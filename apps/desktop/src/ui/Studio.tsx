@@ -1,3 +1,4 @@
+import { folderColor } from './folderColor'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, FolderOpen, Plus, Settings2 } from 'lucide-react'
 import { newSubject } from '../app'
@@ -5,7 +6,10 @@ import { teacherModels, modelNames, type StudioPort, type StudyStore, type Subje
 import { Modal, Setup } from './StudySetup'
 import { StudyRoom } from './StudyRoom'
 import { usePreference } from './usePreference'
+import { DraftingPrint } from './DraftingPrint'
+import { DrawingSession } from './Illustration'
 import './studio.css'
+import './studio-drafting.css'
 
 function Create({
   create,
@@ -34,7 +38,9 @@ function Create({
           try {
             await create(newSubject(crypto.randomUUID(), name.trim()))
           } catch (reason) {
-            fail(typeof reason === 'string' ? reason : 'Couldn’t save. Choose a private folder and try again.')
+            fail(
+              typeof reason === 'string' ? reason : 'Couldn’t save. Choose a private folder and try again.',
+            )
           } finally {
             setBusy(false)
           }
@@ -132,13 +138,15 @@ export function Studio({
         if (row.data.id === notice?.id) notify(undefined)
       }
     } catch (e) {
-      fail(typeof e === 'string' ? e : 'Couldn’t open this subject. Check the folder and its Study.json file.')
+      fail(
+        typeof e === 'string' ? e : 'Couldn’t open this subject. Check the folder and its Study.json file.',
+      )
     } finally {
       loading(false)
     }
   }
   return (
-    <>
+    <DrawingSession>
       {[current, working !== current ? working : undefined].map(
         (room) =>
           room && (
@@ -168,14 +176,19 @@ export function Studio({
       )}
       {!current && (
         <main className="studio-home">
-          <div>
+          <div className={list.length ? 'shelf' : 'start-sheet'}>
+            {!list.length && (
+              <div className="folder-print">
+                <DraftingPrint />
+              </div>
+            )}
             {!list.length && onboarding === 'new' ? (
               <>
                 <span className="logo" aria-hidden="true" />
                 <h1>Meet your teacher</h1>
                 <p>
-                  Connect your Google account through Antigravity. Then bring a goal or a set of notes and plan
-                  your first lesson together.
+                  Connect your Google account through Antigravity. Then bring a goal or a set of notes and
+                  plan your first lesson together.
                 </p>
                 <div className="study-line">
                   <button className="primary" onClick={() => show(true)}>
@@ -203,26 +216,29 @@ export function Studio({
                     <button onClick={refresh}>Try again</button>
                   </p>
                 )}
-                {list.map((row) => (
-                  <button
-                    key={row.id}
-                    aria-label={row.name}
-                    className="subject-row"
-                    disabled={busy}
-                    onClick={() => resume(row.id)}
-                  >
-                    <span className="key">
-                      <FolderOpen />
-                    </span>
-                    {row.name}
-                    {notice?.id === row.id ? (
-                      <small role="status">{notice.status}</small>
-                    ) : working?.data.id === row.id ? (
-                      <small role="status">Teacher working…</small>
-                    ) : null}
-                    <ChevronRight />
-                  </button>
-                ))}
+                <div className="subject-folders">
+                  {list.map((row) => (
+                    <button
+                      key={row.id}
+                      aria-label={row.name}
+                      className="subject-row"
+                      data-folder={folderColor(row.id)}
+                      disabled={busy}
+                      onClick={() => resume(row.id)}
+                    >
+                      <span className="key">
+                        <FolderOpen />
+                      </span>
+                      <span className="folder-name">{row.name}</span>
+                      {notice?.id === row.id ? (
+                        <small role="status">{notice.status}</small>
+                      ) : working?.data.id === row.id ? (
+                        <small role="status">Teacher working…</small>
+                      ) : null}
+                      <ChevronRight />
+                    </button>
+                  ))}
+                </div>
                 <div className="study-line">
                   <button className="primary" disabled={busy} onClick={() => create(true)}>
                     <Plus /> New subject
@@ -279,6 +295,6 @@ export function Studio({
           close={() => show(false)}
         />
       )}
-    </>
+    </DrawingSession>
   )
 }

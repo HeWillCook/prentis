@@ -1,0 +1,185 @@
+/* Personal subjects use the same sheets, graph paper, keys and inks as the offline lesson. */
+:root[data-palette=drafting-room] {
+  & .studio-home { padding: clamp(24px, 9vh, 116px) 20px 48px; }
+  & .studio-home > div {
+    position: relative; max-width: 800px; padding: clamp(18px, 3.8vw, 44px);
+    border-radius: 8px; background: var(--canvas); border: 1px solid var(--line); box-shadow: var(--paper-edge);
+  }
+  & .studio-home .logo { display: none; }
+  & .start-sheet :is(h1,p) { max-width: 60%; }
+  & .start-sheet .folder-print { width: 31%; top: 30%; right: 5%; transform: translateY(-50%) rotate(5deg); }
+  & .studio-home details { border-top: 1px solid var(--line); margin-top: 26px; padding-top: 14px; }
+  & .studio-home details p { max-width: none; margin-bottom: 8px; }
+  & .studio-home summary, & .study-modal summary { cursor: pointer; color: var(--accent); }
+  & .studio-home button:not(.primary,.subject-row) { color: var(--accent); }
+  & .subject-folders:not(:empty) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); gap: 32px 16px; margin: 50px 0 28px; }
+  & .studio-home .subject-row {
+    display: grid; grid-template-columns: auto 1fr auto; align-content: center; position: relative;
+    border-radius: 0 6px 6px 6px; border: 1px solid var(--line); box-shadow: 0 3px var(--line);
+    padding: 16px; gap: 4px 14px; background: linear-gradient(var(--paper),var(--canvas));
+  }
+  & [data-folder] { --tab: var(--ochre); --paper: color-mix(in srgb, var(--tab) 11%, var(--canvas)); }
+  & [data-folder=mint] { --tab: var(--mint); }
+  & [data-folder=violet] { --tab: var(--violet); }
+  & [data-folder=clay] { --tab: var(--clay); }
+  & .subject-row::before {
+    content: ''; position: absolute; bottom: 100%; left: -1px; width: 45%; height: 15px;
+    border: 1px solid var(--line); border-top: 3px solid var(--tab); border-bottom: 0;
+    border-radius: 7px 14px 0 0; background: var(--paper);
+  }
+  & .subject-row:hover { border-color: var(--tab); }
+  & .subject-row .key { background: var(--graph), var(--canvas); border-radius: 4px; transform: rotate(-5deg); }
+  & .subject-row .key svg, & .subject-row small { color: var(--tab); }
+  & .subject-row small { grid-area: 2/2; margin: 0; }
+  & .subject-row > svg { grid-area: 1/3; }
+  & .folder-name { min-width: 0; overflow-wrap: anywhere; }
+
+  /* A single subject tab anchors the file controls, save state and teacher connection. */
+  & .study-room { --gutter: 15px; padding-top: 14px; }
+  & .study-top { flex-wrap: wrap-reverse; padding: 0 var(--gutter); border: 0; gap: 6px; justify-content: start; }
+  & .study-top strong {
+    order: -1; margin-right: auto; align-self: end; padding: 9px 24px;
+    max-width: 34%; font-size: 1rem; line-height: 1.5;
+    border: 1px solid var(--line); border-top: 3px solid var(--tab); border-bottom: 0;
+    border-radius: 8px 15px 0 0; color: var(--tab); background: linear-gradient(var(--paper), var(--canvas));
+  }
+  & .study-top button { color: var(--ink); gap: 5px; font-size: .88rem; padding-inline: 9px; }
+  & .study-top button svg { color: var(--accent); }
+  & .study-top strong svg { vertical-align: -.18em; margin-right: 6px; }
+  & .study-top small { color: var(--muted); }
+  & .study-top [data-save="Not saved"], & .study-top .interrupt, & .study-top .compact-interrupt { color: var(--ochre); font-weight: 650; }
+  & .workspace.guide-workspace { margin: 0 var(--gutter) 14px; }
+  & .guide-workspace nav { margin-top: 0; border-top-left-radius: 0; }
+  & .guide-workspace nav .subject, & .guide-workspace .nav-title span { display: none; }
+  & .guide-workspace .nav-title { margin-left: auto; }
+  & .workspace.guide-workspace nav.folded .thread-link svg { display: block; }
+  & .guide-workspace .guide-panes {
+    flex: 1; width: 100%; background: var(--canvas); box-shadow: var(--paper-edge);
+    border: 1px solid var(--line); border-top: 0; border-radius: 0 0 7px 7px;
+  }
+  & .guide-panes.planning { background: var(--graph), var(--nav); }
+  & .guide-panes.planning .study-chat { border-inline: 1px solid var(--line); background: var(--canvas); }
+  & .study-chat .pane-head h1 { font-size: 1.07rem; max-height: 4.6em; overflow: auto; }
+  & .study-log { padding: 20px var(--pad); }
+  & .study-log .teacher-name { font-size: .93rem; color: var(--accent); }
+  & .study-log article p { font-size: 1.04rem; line-height: 1.52; margin-block: 6px 14px; }
+  & .study-log .learner { width: fit-content; white-space: pre-wrap; }
+  & .study-log .work-snapshot { justify-content: flex-end; font: .8rem var(--mono); color: var(--ochre); margin-bottom: 14px; }
+  & .study-log article button[aria-pressed] { color: var(--accent); border: 1px dashed var(--border); padding: 6px 10px; }
+  & .study-log article button[aria-pressed=true] { border-style: solid; background: var(--past); }
+  & .teacher-status { border-left: 3px solid var(--mint); background: var(--nav); padding: 8px 12px; }
+  & .teacher-status span:last-child { font: .78rem var(--mono); margin-left: auto; }
+  & .study-compose { border: 0; padding: 8px var(--pad) 14px; }
+  & .study-compose .question-form { margin: 5px 1px; }
+  & .study-compose textarea { margin: 0 0 5px; display: block; resize: vertical; border: none; background: transparent; }
+  & .study-compose .chat-scope { justify-content: center; text-align: center; color: var(--muted); }
+  & .study-compose .study-line { gap: 6px; }
+  & .study-files, & .guide-options { color: var(--accent); }
+  & .guide-options[open] { background: var(--canvas); padding: 5px; border-top: 1px solid var(--line); }
+  & .guide-options small { color: var(--muted); }
+  & .study-room [role=alert], & .study-modal [role=alert], & .studio-home [role=alert] {
+    background: var(--amber-fill); color: var(--ink); padding: 10px 14px; border-left: 3px solid var(--ochre);
+  }
+
+  /* Path proposals, accepted topics, history and scratch copies. */
+  & .proposal { padding: 16px; background: var(--nav); border: 1px solid var(--line); border-top: 3px solid var(--mint); box-shadow: 0 2px var(--line); }
+  & .proposal > small, & .math-tool > .study-line:first-child small {
+    font: .83rem var(--mono); color: var(--ochre); border: 1px solid var(--line); padding: 4px 7px; background: var(--canvas);
+  }
+  & .proposal ol { padding-left: 1.7em; background: var(--canvas); }
+  & .proposal li { border-bottom: 1px solid var(--line); padding-block: 8px; }
+  & .proposal li::marker { color: var(--accent); font: .86rem var(--mono); }
+  & .guide-workspace .course-intro:not(:has(.subject-print)) { display: block; }
+  & .guide-workspace .path-map li { flex-basis: clamp(158px, 31%, 250px); }
+  & .guide-workspace .course-intro p { min-width: 0; }
+  & .guide-library input { background: var(--nav); border-radius: var(--radius); }
+  & .guide-library .tabs { flex-wrap: wrap; }
+  & .guide-library > p { background: var(--graph); border: 1px dashed var(--border); padding: 32px 18px; text-align: center; }
+  & .guide-library .artifact-row, & .history-record { padding: 12px; border: 1px solid var(--line); margin-top: -1px; }
+  & .guide-library .artifact-row > span:nth-child(2) { min-width: 0; }
+  & .history-record { border-left: 3px solid var(--violet); background: var(--nav); }
+  & .history-record[open] { background: var(--canvas); }
+  & .history-record summary { color: var(--accent); }
+
+  /* Setup, message preview, file handling and review use the same paper as Learn. */
+  & .study-modal {
+    border-radius: 7px; border-color: var(--line); border-top: 4px solid var(--ochre);
+    box-shadow: var(--paper-edge), 0 22px 80px #0004; padding: 20px 24px;
+  }
+  & .study-modal::backdrop { background: #04152c88; }
+  & .study-modal > .study-line:first-child { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+  & .study-modal :is(input,select,textarea,pre), & .math-fields input { border-radius: var(--radius); }
+  & .study-modal :is(pre,.folder-list) { background: var(--nav); border: 1px solid var(--line); border-radius: var(--radius); }
+  & .study-modal .file-drop { background: var(--graph); border-color: var(--accent); border-radius: var(--radius); }
+  & .study-modal .file-drop input::file-selector-button {
+    background: var(--key-face); color: var(--accent); border: 1px solid var(--border); padding: 7px 10px; border-radius: 4px;
+  }
+  & .study-modal .folder-location { color: var(--accent); font: .85rem/1.6 var(--mono); }
+  & .study-modal .material-selection { top: -20px; }
+  & .study-modal .review-question { background: var(--past); border: 1px solid var(--border); border-radius: 9px 9px 2px 9px; }
+  & .study-modal [role=status] { padding: 8px 12px; background: var(--nav); border-left: 3px solid var(--mint); }
+  & .study-modal .source-file { border-bottom: 1px solid var(--line); padding: 6px; }
+  & .study-modal .source-file[open] { background: var(--nav); }
+
+  & .study-board { background: var(--graph), var(--canvas); padding: 0; }
+  & .study-board > .pane-head { padding: 6px 14px; min-height: 50px; }
+  & .drawing-only .study-board > .pane-head { position: sticky; top: 0; z-index: 2; }
+  & .study-board fieldset { margin: 0; padding: var(--pad); }
+  & .math-tool {
+    margin: 0 auto; padding: 0 16px 16px; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--canvas); box-shadow: var(--paper-edge);
+  }
+  & .study-modal .math-tool { margin-block: 16px; }
+  & .math-tool h2 { font-size: clamp(1.22rem, 1.6vw, 1.52rem); margin-bottom: 14px; }
+  & .math-tool .study-stat { font: 1rem/1.5 var(--mono); margin-block: 4px; }
+  & .math-tool .drawing-sheet { margin-inline: -16px; padding-inline: 10px; }
+  & .math-graph .illustration { --plot-fill: var(--paint-mint); --plot-point: var(--paint-clay); }
+  & .math-graph text { font: 13px var(--mono); fill: var(--ink); }
+  & .math-option { border-radius: 4px; }
+  & .math-tool textarea { display: block; line-height: 1.55rem; padding-top: 0; }
+  & .math-tool[data-tool=cards] > p:first-of-type {
+    border: 1px solid var(--line); border-top: 4px solid var(--violet); padding: 20px;
+    box-shadow: 2px 3px var(--line); font-size: 1.14rem;
+  }
+  & .math-answer { border-left-color: var(--mint); background: var(--nav); }
+  & .math-tool ol { padding-left: 2rem; }
+  & .math-tool li { border-bottom: 1px solid var(--line); padding: 8px; }
+  & .math-tool li::marker { color: var(--accent); font: .86rem var(--mono); }
+}
+@media (max-width: 900px) {
+  :root[data-palette=drafting-room] {
+    & .study-room { --gutter: 7px; padding-top: 7px; }
+    & .workspace.guide-workspace { margin-bottom: 7px; }
+    & .study-top { gap: 3px; }
+    & .study-top button { padding-inline: 5px; font-size: .81rem; }
+    & .study-top strong { padding: 7px 12px; font-size: .94rem; max-width: 28%; }
+    & .study-top small { font-size: .77rem; }
+  }
+}
+@media (max-width: 720px) {
+  :root[data-palette=drafting-room] {
+    & .studio-home { padding: 15px; }
+    & .start-sheet .folder-print { width: 27%; }
+    & .study-top strong { max-width: 36%; }
+    & .study-top button span {
+      position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+    & .study-top :is(.model-setup,.folder-setup) { min-width: 32px; }
+    & .study-top button svg { flex: none; }
+    & .study-top strong svg { display: none; }
+    & .study-top .interrupt, & .study-top .compact-interrupt { max-width: 40%; }
+    & .guide-workspace nav.folded .thread-link { width: 30px; }
+    & .study-board > .pane-head { min-height: 40px; }
+    & .study-board fieldset { padding: 10px; }
+    & .study-compose { padding-block: 2px 5px; }
+    & .study-compose .question-form { padding-bottom: 5px; }
+    & .study-compose button { min-height: 28px; padding-block: 4px; }
+    & .study-log { padding-block: 12px; }
+    & .planning .study-log h1 { margin-block: 0 10px; }
+  }
+}
+@media (max-height: 475px) {
+  .study-room .study-chat { display: block; }
+  .study-room .study-log { max-height: 62vh; }
+  .study-room .study-compose { max-height: none; }
+}

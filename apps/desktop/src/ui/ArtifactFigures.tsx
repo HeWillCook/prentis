@@ -5,7 +5,10 @@ import { Illustration } from './Illustration'
 
 // Keep arbitrary-length text in HTML. One sheet has room for four numbered nodes.
 export function DiagramFigure({ id, title, body }: { id: string; title: string; body: string }) {
-  const steps = body.split('\n').filter(line => line.trim())
+  return <SequenceFigure id={id} title={title} steps={body.split('\n').filter(line => line.trim())} />
+}
+
+export function SequenceFigure({ id, title, steps }: { id: string; title: string; steps: ReactNode[] }) {
   const [first, setFirst] = useState(0)
   const visible = steps.slice(first, first + 4)
   const more = first + visible.length < steps.length

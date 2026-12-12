@@ -86,7 +86,7 @@
     & .mode { font-size: .75rem; }
     & .appearance { margin-left: auto; }
     & nav { flex-wrap: wrap; gap: 3px; }
-    & .workspace:not(.collapsed) nav .thread-link svg { display: none; }
+    & .workspace:not(.collapsed) nav:not(.folded) .thread-link svg { display: none; }
   }
 }
 
@@ -108,7 +108,7 @@
   & .learner p { margin: 0; font-size: inherit; }
   & .suggestion { font-weight: 450; font-size: .82rem; padding: 5px 10px; min-height: 28px; border: 1px solid var(--line); border-radius: 20px; background: var(--nav); }
   & .composer .suggestion svg { display: none; }
-  & .question-form {
+  & :is(.question-form,.math-tool textarea) {
     border: 1px solid var(--border); border-radius: 8px; padding: 5px 9px 9px 16px;
     background: linear-gradient(90deg, transparent 11px, #f98e684f 11px 12px, transparent 12px),
       repeating-linear-gradient(transparent 0 calc(1.55rem - 1px), var(--grid) calc(1.55rem - 1px) 1.55rem), var(--canvas);
@@ -122,7 +122,7 @@
 
 :root[data-palette=drafting-room] {
   & .bench { background: var(--graph), var(--canvas); }
-  & .bench-body {
+  & .bench-body, & .study-board fieldset {
     background: repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px 8px) top left / 100% 6px no-repeat,
       repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px 40px) top left / 100% 11px no-repeat,
       repeating-linear-gradient(var(--border) 0 1px, transparent 1px 8px) top left / 6px 100% no-repeat;
@@ -245,9 +245,9 @@
     background: color-mix(in srgb, var(--cover) 12%, var(--canvas));
     box-shadow: inset 0 -3px 0 var(--canvas), 0 2px var(--line);
   }
-  & .file-symbol.diagram { --cover: var(--violet); background-image: var(--graph); }
-  & .file-symbol.flashcard { --cover: var(--ochre); transform: rotate(-4deg); box-shadow: 3px 3px var(--line); }
-  & .file-symbol.simulation { --cover: var(--accent); background-image: var(--graph); }
+  & .file-symbol:is(.diagram,.plot,.ode) { --cover: var(--violet); background: var(--graph), color-mix(in srgb, var(--cover) 12%, var(--canvas)); }
+  & .file-symbol:is(.flashcard,.cards) { --cover: var(--ochre); transform: rotate(-4deg); box-shadow: 3px 3px var(--line); }
+  & .file-symbol:is(.simulation,.steps,.quiz) { --cover: var(--accent); background: var(--graph), color-mix(in srgb, var(--cover) 12%, var(--canvas)); }
   & .file-symbol.pdf { --cover: var(--clay); }
   & .empty-library { border: 1px dashed var(--border); background: var(--graph); }
   & .empty-library p, & .empty-library h2 { background: var(--canvas); width: fit-content; margin-inline: auto; }

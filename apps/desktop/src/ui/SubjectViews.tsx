@@ -27,6 +27,8 @@ import {
   type Work,
 } from '../contracts'
 import { MathBench, MathText } from './MathBench'
+import { PathConnector } from './PathConnector'
+import { DraftingPrint } from './DraftingPrint'
 import { Modal } from './StudySetup'
 import { usePreference } from './usePreference'
 
@@ -64,7 +66,7 @@ export function SubjectNav({
         </button>
         <span>Subject</span>
       </div>
-      <div className="subject">
+      <div className="subject" title={data.name}>
         <BookOpen />
         <span>{data.name}</span>
       </div>
@@ -162,7 +164,8 @@ export function SubjectViews({
   useEffect(() => {
     const key = currentKey.current
     const map = key?.parentElement
-    if (key && map && view === 'map') map.scrollLeft = key.offsetLeft - (map.clientWidth - key.offsetWidth) / 2
+    if (key && map && view === 'map')
+      map.scrollLeft = key.offsetLeft - (map.clientWidth - key.offsetWidth) / 2
   }, [view, page, topic, next?.id])
   const topics = subjectHistory(data)
   const detail = topics.find((t) => t.id === topic)
@@ -207,7 +210,9 @@ export function SubjectViews({
               className="artifact-row"
               onClick={() => materials({ id: f.id, page: result.hits?.get(f.id) ?? 0 })}
             >
-              <FileText />
+              <span className="file-symbol pdf">
+                <FileText />
+              </span>
               <span>
                 {f.name}
                 <small>{f.disk?.path ?? 'Saved text'}</small>
@@ -226,7 +231,9 @@ export function SubjectViews({
           )
           .map((item) => (
             <button className="artifact-row" key={item.key} onClick={() => open(item)}>
-              <BookOpen />
+              <span className={'file-symbol ' + item.entry.tool!.kind}>
+                <BookOpen />
+              </span>
               <span>
                 <MathText>{item.entry.tool!.title}</MathText>
                 <small>
@@ -336,6 +343,7 @@ export function SubjectViews({
         ) : (
           <>
             <div className="course-intro">
+              <DraftingPrint />
               <h1>{data.name}</h1>
               <p>
                 <MathText>{data.goal || 'Set a goal with your teacher.'}</MathText>
@@ -389,11 +397,12 @@ export function SubjectViews({
                   </div>
                 </div>
                 <ol className={'course-path path-' + view}>
-                  {steps.map((s) => {
+                  {steps.map((s, index) => {
                     const current = next === s
                     const old = topics.find((t) => t.id === s.id)?.items.findLast((i) => i.entry.tool)
                     return (
                       <li key={s.id} ref={current ? currentKey : null} data-current={current}>
+                        {view === 'map' && index < steps.length - 1 && <PathConnector />}
                         {current && <span className="up-next">Up next</span>}
                         <button
                           aria-label={'Learn: ' + s.topic}
@@ -448,12 +457,27 @@ export function SubjectViews({
   )
 }
 
-export function ReviewItem({ item, close, reuse }: { item: SavedItem; close: () => void; reuse?: () => void }) {
+export function ReviewItem({
+  subjectId,
+  item,
+  close,
+  reuse,
+}: {
+  subjectId: string
+  item: SavedItem
+  close: () => void
+  reuse?: () => void
+}) {
   const [work, change] = useState<Work>(blankWork)
   return (
     <Modal title="Review activity" close={close}>
       <small>Practice copy · your saved work stays in Learn.</small>
-      <MathBench tool={item.entry.tool!} work={work} change={(patch) => change({ ...work, ...patch })} />
+      <MathBench
+        identity={'review:' + subjectId + ':' + item.key}
+        tool={item.entry.tool!}
+        work={work}
+        change={(patch) => change({ ...work, ...patch })}
+      />
       {reuse && (
         <button className="outline" onClick={reuse}>
           Use in Learn

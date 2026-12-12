@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowRight, ChevronLeft, RotateCcw } from 'lucide-react'
+import { ArrowRight, ChevronLeft, RotateCcw } from 'lucide-react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import { navigateWork, plotValues, trajectory } from '../app'
+import { Illustration } from './Illustration'
+import { SequenceFigure } from './ArtifactFigures'
 import { blankWork, type Activity, type Work } from '../contracts'
 
 function Equation({ source }: { source: string }) {
@@ -10,7 +12,13 @@ function Equation({ source }: { source: string }) {
   useEffect(() => {
     const el = ref.current!
     try {
-      katex.render(source, el, { trust: false, strict: 'error', maxSize: 10, maxExpand: 300, throwOnError: true })
+      katex.render(source, el, {
+        trust: false,
+        strict: 'error',
+        maxSize: 10,
+        maxExpand: 300,
+        throwOnError: true,
+      })
     } catch {
       el.textContent = source
     }
@@ -68,7 +76,9 @@ function NumberField({
   )
 }
 
-function Plotter({ tool, work, change }: { tool: Plot; work: Work; change: Change }) {
+type FigureProps<T> = { tool: T; work: Work; change: Change; identity: string }
+
+function Plotter({ tool, work, change, identity }: FigureProps<Plot>) {
   const { family } = tool
   const { a, b, x, points, area, min, max, discrete, tail, sample, spread } = plotValues(tool, work)
   const left = tail === 'left'
@@ -79,7 +89,10 @@ function Plotter({ tool, work, change }: { tool: Plot; work: Work; change: Chang
   const line = points.map((p) => px(p.x) + ',' + py(p.y)).join(' ')
   const label = 'P(' + (sample > 1 ? 'X̄' : 'X') + (left ? ' ≤ ' : ' > ') + fmt(x) + ') ≈ ' + area.toFixed(5)
   const edge = Math.min(460, Math.max(40, px(x)))
-  const index = Math.min(points.length - 2, Math.max(0, Math.floor(((edge - 40) / 420) * (points.length - 1))))
+  const index = Math.min(
+    points.length - 2,
+    Math.max(0, Math.floor(((edge - 40) / 420) * (points.length - 1))),
+  )
   const next = points[index + 1]!,
     prev = points[index]!
   const height = py(prev.y) + ((py(next.y) - py(prev.y)) * (edge - px(prev.x))) / (px(next.x) - px(prev.x))
@@ -103,45 +116,54 @@ function Plotter({ tool, work, change }: { tool: Plot; work: Work; change: Chang
           <option value="right">Above</option>
         </select>
       </div>
-      <svg className="math-graph" viewBox="0 0 500 220" role="img" aria-label={family + ' distribution. ' + label}>
-        {[0.25, 0.5, 0.75, 1].map((f) => (
-          <line key={f} x1={40} x2={460} y1={py(f * peak)} y2={py(f * peak)} stroke="var(--line)" />
-        ))}
-        {discrete ? (
-          points.map((p) => (
-            <rect
-              key={p.x}
-              x={px(p.x) - unit * 0.41}
-              y={py(p.y)}
-              height={180 - py(p.y)}
-              width={unit * 0.82}
-              fill={p.x <= x === left ? 'var(--action)' : 'var(--guide)'}
-            />
-          ))
-        ) : (
-          <>
-            <polygon
-              points={
-                left
-                  ? '40,180 ' + shade + ' ' + boundary + ' ' + edge + ',180'
-                  : edge + ',180 ' + boundary + ' ' + shade + ' 460,180'
-              }
-              fill="var(--action)"
-              opacity=".32"
-            />
-            <polyline points={line} stroke="var(--accent)" strokeWidth="2.8" fill="none" />
-          </>
-        )}
-        {x >= min && x <= max && (
-          <line x1={px(x)} x2={px(x)} y1="18" y2="180" stroke="var(--amber)" strokeDasharray="4 3" />
-        )}
-        <path d="M40 180H460" stroke="var(--muted)" />
-        {[min, (min + max) / 2, max].map((v) => (
-          <text key={v} x={px(v)} y="202" textAnchor="middle">
-            {fmt(v)}
-          </text>
-        ))}
-      </svg>
+      <div className="drawing-sheet math-graph">
+        <Illustration
+          identity={identity}
+          viewBox="0 0 500 220"
+          label={family + ' distribution. ' + label}
+          note={'Shading shows probability ' + (left ? 'at or below' : 'above') + ' x.'}
+        >
+          {[0.25, 0.5, 0.75, 1].map((f) => (
+            <line key={f} x1={40} x2={460} y1={py(f * peak)} y2={py(f * peak)} stroke="var(--line)" />
+          ))}
+          <g data-wash="">
+            {discrete ? (
+              points.map((p) => (
+                <rect
+                  key={p.x}
+                  x={px(p.x) - unit * 0.41}
+                  y={py(p.y)}
+                  height={180 - py(p.y)}
+                  width={unit * 0.82}
+                  fill={p.x <= x === left ? 'var(--plot-fill, var(--action))' : 'var(--guide)'}
+                />
+              ))
+            ) : (
+              <>
+                <polygon
+                  points={
+                    left
+                      ? '40,180 ' + shade + ' ' + boundary + ' ' + edge + ',180'
+                      : edge + ',180 ' + boundary + ' ' + shade + ' 460,180'
+                  }
+                  fill="var(--plot-fill, var(--action))"
+                  opacity=".55"
+                />
+                <polyline points={line} stroke="var(--accent)" strokeWidth="2.8" fill="none" />
+              </>
+            )}
+          </g>
+          {x >= min && x <= max && (
+            <line x1={px(x)} x2={px(x)} y1="18" y2="180" stroke="var(--amber)" strokeDasharray="4 3" />
+          )}
+          <path d="M40 180H460" stroke="var(--muted)" />
+          {[min, (min + max) / 2, max].map((v) => (
+            <text key={v} x={px(v)} y="202" textAnchor="middle">
+              {fmt(v)}
+            </text>
+          ))}
+        </Illustration>
+      </div>
       <label>
         Cutoff x
         <input
@@ -192,14 +214,12 @@ function Plotter({ tool, work, change }: { tool: Plot; work: Work; change: Chang
         />
       </div>
       {normal && <p>Standard error σ/√n = {fmt(spread)}</p>}
-      <small>
-        Shading shows probability {left ? 'at or below' : 'above'} x. The value includes tails beyond this view.
-      </small>
+      <small>The value includes tails beyond this view.</small>
     </>
   )
 }
 
-function SlopeField({ tool, work, change }: { tool: Field; work: Work; change: Change }) {
+function SlopeField({ tool, work, change, identity }: FigureProps<Field>) {
   const [a, b, y0] = (work.params ?? [tool.a, tool.b, tool.initial]) as [number, number, number]
   const end = Math.min(5, 3 / Math.max(0.001, Math.abs(a)))
   const y1 = trajectory(a, b, y0, end)
@@ -216,48 +236,58 @@ function SlopeField({ tool, work, change }: { tool: Field; work: Work; change: C
       <p className="study-stat">
         y′ = {a}y {b < 0 ? '−' : '+'} {Math.abs(b)} &nbsp; · &nbsp; y(0) = {y0}
       </p>
-      <svg
-        className="math-graph"
-        viewBox="0 0 500 220"
-        role="img"
-        aria-label={'Solution from ' + y0 + ' to ' + fmt(y1) + ' over ' + fmt(end) + ' time units'}
-      >
-        {Array.from({ length: 17 * 9 }, (_, i) => {
-          const x = 65 + 25 * (i % 17),
-            y = lo + ((hi - lo) * Math.floor(i / 17)) / 8
-          const theta = Math.atan(((a * y + b) * end * 162) / (400 * (hi - lo)))
-          const dx = 8 * Math.cos(theta),
-            dy = -8 * Math.sin(theta)
-          return (
-            <line
-              key={i}
-              x1={x - dx}
-              y1={Y(y) - dy}
-              x2={x + dx}
-              y2={Y(y) + dy}
-              stroke="var(--muted)"
-              opacity=".6"
-            />
-          )
-        })}
-        <path d="M65 20V185H465" stroke="var(--muted)" fill="none" />
-        <polyline points={path} stroke="var(--accent)" strokeWidth="3" fill="none" />
-        <circle cx="65" cy={Y(y0)} r="5" fill="var(--amber)" />
-        <text x={56} y={Y(y0) + 4} textAnchor="end">
-          {fmt(y0)}
-        </text>
-        <text x={56} y={Y(y1) + 4} textAnchor="end">
-          {Math.abs(Y(y1) - Y(y0)) > 18 ? fmt(y1) : ''}
-        </text>
-        <text x="64" y="209">
-          0
-        </text>
-        <text x="465" y="209" textAnchor="end">
-          t = {fmt(end)}
-        </text>
-      </svg>
+      <div className="drawing-sheet math-graph">
+        <Illustration
+          identity={identity}
+          viewBox="-25 0 525 220"
+          label={'Solution from ' + y0 + ' to ' + fmt(y1) + ' over ' + fmt(end) + ' time units'}
+          note="Each dash shows the local slope."
+        >
+          {Array.from({ length: 17 * 9 }, (_, i) => {
+            const x = 65 + 25 * (i % 17),
+              y = lo + ((hi - lo) * Math.floor(i / 17)) / 8
+            const theta = Math.atan(((a * y + b) * end * 162) / (400 * (hi - lo)))
+            const dx = 8 * Math.cos(theta),
+              dy = -8 * Math.sin(theta)
+            return (
+              <line
+                key={i}
+                x1={x - dx}
+                y1={Y(y) - dy}
+                x2={x + dx}
+                y2={Y(y) + dy}
+                stroke="var(--muted)"
+                opacity=".6"
+              />
+            )
+          })}
+          <path d="M65 20V185H465" stroke="var(--muted)" fill="none" />
+          <g data-wash="">
+            <polyline points={path} stroke="var(--accent)" strokeWidth="3" fill="none" />
+            <circle cx="65" cy={Y(y0)} r="6" stroke="var(--accent)" fill="var(--plot-point, var(--amber))" />
+          </g>
+          <text x={56} y={Y(y0) + 4} textAnchor="end">
+            {fmt(y0)}
+          </text>
+          <text x={56} y={Y(y1) + 4} textAnchor="end">
+            {Math.abs(Y(y1) - Y(y0)) > 18 ? fmt(y1) : ''}
+          </text>
+          <text x="64" y="209">
+            0
+          </text>
+          <text x="465" y="209" textAnchor="end">
+            t = {fmt(end)}
+          </text>
+        </Illustration>
+      </div>
       <div className="math-fields">
-        <NumberField name="Coefficient a" value={a} min={-5} max={5} set={(v) => change({ params: [v, b, y0] })} />
+        <NumberField
+          name="Coefficient a"
+          value={a}
+          min={-5}
+          max={5}
+          set={(v) => change({ params: [v, b, y0] })}
+        />
         <NumberField
           name="Constant b"
           value={b}
@@ -276,19 +306,19 @@ function SlopeField({ tool, work, change }: { tool: Field; work: Work; change: C
       <p>
         Initial slope {fmt(a * y0 + b)}. At t = {fmt(end)}, y ≈ {fmt(y1)}.
       </p>
-      <small>
-        Each dash shows the local slope. Change the starting value to follow another solution. The axes rescale.
-      </small>
+      <small>Change the starting value to follow another solution. The axes rescale.</small>
     </>
   )
 }
 
 export function MathBench({
+  identity,
   tool,
   work,
   change,
   ask,
 }: {
+  identity: string
   tool: Activity
   work: Work
   change: Change
@@ -299,7 +329,7 @@ export function MathBench({
   const quiz = tool.kind === 'quiz' ? tool : undefined
   const answered = work.input.trim()
   return (
-    <section className="math-tool">
+    <section className="math-tool" data-tool={tool.kind}>
       <div className="study-line">
         <small>
           {tool.kind === 'plot'
@@ -316,7 +346,13 @@ export function MathBench({
         </small>
         <button
           onClick={() =>
-            change({ ...blankWork, params: undefined, tail: undefined, sample: undefined, responses: undefined })
+            change({
+              ...blankWork,
+              params: undefined,
+              tail: undefined,
+              sample: undefined,
+              responses: undefined,
+            })
           }
         >
           <RotateCcw /> Reset
@@ -325,17 +361,17 @@ export function MathBench({
       <h2>
         <MathText>{tool.title}</MathText>
       </h2>
-      {tool.kind === 'plot' && <Plotter tool={tool} work={work} change={change} />}
-      {tool.kind === 'ode' && <SlopeField tool={tool} work={work} change={change} />}
-      {tool.kind === 'diagram' &&
-        tool.nodes.map((node, i) => (
-          <div className="math-node" key={i}>
-            {i > 0 && <ArrowDown />}
-            <p>
-              <MathText>{node}</MathText>
-            </p>
-          </div>
-        ))}
+      {tool.kind === 'plot' && <Plotter identity={identity} tool={tool} work={work} change={change} />}
+      {tool.kind === 'ode' && <SlopeField identity={identity} tool={tool} work={work} change={change} />}
+      {tool.kind === 'diagram' && (
+        <SequenceFigure
+          id={identity}
+          title={tool.title}
+          steps={tool.nodes.map((node, i) => (
+            <MathText key={i}>{node}</MathText>
+          ))}
+        />
+      )}
       {tool.kind === 'path' && (
         <>
           <ol>

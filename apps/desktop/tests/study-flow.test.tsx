@@ -712,3 +712,95 @@ test('editing while uploads are being filed preserves the new draft and source p
   expect(mainThread(saved()).draft).toBe('My new question')
   expect(saved().sources[0]?.disk?.path).toBe('Manywise/Uploads/Math/Notes.md')
 })
+
+test('personal study draws each graph and diagram locally and preserves work across stock and pane changes', async () => {
+  const { user, click, teach } = enter(newSubject('calculus', 'Calculus'))
+  await click('Appearance')
+  await click('Drafting Room')
+  await user.keyboard('{Escape}')
+  await click('Calculus')
+  const field = screen.getByLabelText('Ask the teacher')
+  await user.type(field, 'Keep this question')
+  for (const kind of ['plot', 'binomial', 'poisson', 'exponential', 'ode', 'diagram']) {
+    await user.click(screen.getByText('More'))
+    await user.selectOptions(screen.getByLabelText('Open a local activity'), kind)
+    expect(screen.getByRole('img')).toBeVisible()
+    expect(screen.getByRole('group', { name: 'Drawing controls' })).toBeVisible()
+    await click('Redraw')
+    if (kind === 'ode') {
+      const initial = screen.getByLabelText('Initial y(0)')
+      await user.clear(initial)
+      await user.type(initial, '5')
+      await click('Hide workbench')
+      expect(screen.queryByRole('img')).toBeNull()
+      await click('Switch to light mode')
+      await click('Show workbench')
+      expect(screen.getByLabelText('Initial y(0)')).toHaveValue(5)
+    }
+  }
+  expect(field).toHaveValue('Keep this question')
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test.each(['Stop reply', 'Escape'])(
+  'narrow personal study returns to the draft after %s from an activity',
+  async (action) => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private measure: ResizeObserverCallback) {}
+        observe() {
+          this.measure([{ contentRect: { width: 520 } } as ResizeObserverEntry], {} as ResizeObserver)
+        }
+        disconnect() {}
+      },
+    )
+    try {
+      const data = newSubject('math', 'Calculus')
+      mainThread(data).entries = [localEntry(starter(true)[0])]
+      const { user, click, teach, ask, cancel } = enter(data)
+      teach.mockImplementation(() => new Promise(() => {}))
+      await click('Calculus')
+      await ask('Help me')
+      await waitFor(() => expect(teach).toHaveBeenCalledOnce())
+      await click('Open workbench')
+      expect(await screen.findByRole('button', { name: 'Back to chat' })).toHaveFocus()
+      await user.type(screen.getByLabelText('Your reasoning'), 'My attempt')
+      await click('Back to chat')
+      await user.type(screen.getByLabelText('Ask the teacher'), 'Use a graph')
+      expect(screen.getByRole('button', { name: 'Steer' })).toBeEnabled()
+      await click('Open workbench')
+      expect(screen.getByLabelText('Your reasoning')).toHaveValue('My attempt')
+      if (action === 'Escape') await user.keyboard('{Escape}')
+      else await click('Stop reply')
+      expect(cancel).toHaveBeenCalled()
+      await waitFor(() => expect(screen.getByLabelText('Ask the teacher')).toHaveFocus())
+      expect(screen.getByLabelText('Ask the teacher')).toBeVisible()
+      expect(screen.getByLabelText('Ask the teacher')).toHaveValue('Use a graph')
+      expect(teach).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  },
+)
+
+test('opening a folder keeps its tab color and dismissing Appearance leaves a pending turn alone', async () => {
+  const { user, click, teach, ask, cancel } = enter(newSubject('math', 'Calculus'))
+  await click('Appearance')
+  await click('Drafting Room')
+  await user.keyboard('{Escape}')
+  const folder = await screen.findByRole('button', { name: 'Calculus' })
+  const color = folder.dataset.folder
+  expect(color).toBeTruthy()
+  await user.click(folder)
+  expect(screen.getByRole('main')).toHaveAttribute('data-folder', color)
+  teach.mockImplementation(() => new Promise(() => {}))
+  await ask('How does the slope change?')
+  await waitFor(() => expect(teach).toHaveBeenCalledOnce())
+  await click('Appearance')
+  await user.keyboard('{Escape}')
+  expect(screen.getByRole('button', { name: 'Appearance' })).toHaveFocus()
+  expect(cancel).not.toHaveBeenCalled()
+  await click('Stop')
+  expect(cancel).toHaveBeenCalledOnce()
+})

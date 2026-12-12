@@ -46,7 +46,11 @@
 .guide-workspace nav.folded .thread-link { padding:0; width:37px; justify-content:center; }
 .guide-workspace nav.folded .thread-link svg { display:block; }
 .guide-panes, .study-board, .study-chat { min-width:0; min-height:0; }
-.guide-panes.planning { display:grid; width:min(100%,730px); margin-inline:auto; }
+.guide-panes.chat-only .study-chat { width:min(100%,730px); }
+.guide-panes:not(.planning) .study-chat { grid-template-rows:auto minmax(0,1fr) auto; }
+.study-chat .pane-head h1 { min-width:0; flex:1; }
+.study-board > .pane-head { min-height:42px; padding:0 0 8px; }
+.study-top strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .study-chat { display:grid; grid-template-rows:minmax(0,1fr) auto; }
 .study-log button[aria-pressed=true] { background:var(--tint); color:var(--accent); }
 .study-log h1 { font-size:1.35rem; letter-spacing:-.04em; margin-bottom:24px; }
@@ -92,26 +96,15 @@
 .math-tool .study-stat { color:var(--accent); font-size:1.15rem; font-weight:580; font-variant-numeric:tabular-nums; }
 .math-copy { white-space:pre-wrap; min-width:0; }
 .formula { display:inline-block; vertical-align:middle; max-width:100%; overflow-x:auto; padding:2px 0; }
-.math-tool .math-graph { display:block; width:100%; height:auto; background:var(--canvas); border:1px solid var(--line); border-radius:12px; margin:12px 0; }
 .math-graph text { fill:var(--muted); font-size:12px; }
 .math-tool input[type=range] { width:100%; margin:10px 0; }
 .math-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(98px,1fr)); gap:12px; margin:14px 0; }
 .math-option { display:flex; gap:10px; align-items:baseline; margin:10px 0; border:1px solid var(--guide); padding:12px; border-radius:10px; cursor:pointer; }
 .math-option:has(:checked) { background:var(--tint); border-color:var(--accent); }
 .math-answer { margin:15px 0; padding:16px; border-left:3px solid var(--accent); background:var(--tint); }
-.math-node { text-align:center; }
-.math-node p { background:var(--surface); padding:12px; border:1px solid var(--guide); border-radius:10px; margin:6px 0; }
-
-.compact-board { display:none; }
-.study-board:focus { outline-offset:-3px; }
+.study-board:focus, .study-log:focus-visible { outline-offset:-3px; }
 @media(max-width:900px){
-  .guide-panes.panes { display:flex; flex-direction:column; overflow:auto; }
-  .panes .study-chat,.study-board { flex:none; overflow:visible; }
-  .compact-board { display:inline-flex; color:var(--accent); }
-  .study-board { order:1; padding:14px 20px 20px; }
   .math-tool { margin-top:14px; }
-  .panes .study-chat { order:2; display:block; }
-  .panes .study-log { max-height:46vh; }
   .study-top { padding:6px; gap:4px; }
   .study-top strong { max-width:36%; }
 }

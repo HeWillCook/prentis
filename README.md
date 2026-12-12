@@ -18,7 +18,7 @@ Manywise keeps up to two recent subject conversations open in Antigravity while 
 
 **Progress** shows the next step and the path in map or list form. **Learn** keeps one conversation and your workbench. **Topics** includes past work even after a change of plan. **Artifacts** separates uploads and created activities. Opening an activity there makes a scratch copy. **Use in Learn** brings it into the conversation for fresh practice. Existing subjects retain their previously active conversation and older histories. Use **Plan with my teacher** to replace an earlier starter path.
 
-Click the model name to switch Gemini models. Antigravity is the only connected provider. Offline math examples are under **More**. You can use those and review saved activities without a Google connection.
+Click the model name or the sliders icon in a narrow window to switch Gemini models. Antigravity is the only connected provider. Offline math examples are under **More**. You can use those and review saved activities without a Google connection.
 
 The supported CLI is 1.5.30 on macOS. If your existing CLI updates, use the managed version. No automatic API key or AI credit fallback. Google may retain or review shared interactions. Removing a file reference leaves the original and any teacher notes on disk. It cannot retract sent prompts or erase saved conversations. See the [live trial and limitations](docs/trials/provider.md).
 
@@ -42,9 +42,11 @@ In saved practice, the subject navigation takes you to **Progress**, **Learn**, 
 
 ## Try the Drafting Room
 
-Open **Try the demo** or choose **Open saved practice → Start timeline**. Mark step 3 and start typing a question. Try **What is a wait list?** above the composer. Your question stays put. Choose **B · Wait list** in the reply to inspect who is registered at this step.
+In a personal subject, open **Learn → More → Offline math examples**. Choose **Slope field**, change the starting value and select **Redraw**. The curve updates locally. Drag the divider or use its arrow keys to adjust the space for your work. In a narrow window use **Open workbench** and **Back to chat**. To see what a message would share with Google, choose **More → Preview message**.
 
-- Select **C · Signal** in the drawing. The label above your question shows the prefix that will be sent. Remove it with the × or send with Enter. Shift+Enter starts a new line. A question shares only your message and any attached label. Answer and help requests have a separate preview.
+For the scripted lesson, expand **Operating Systems example** on the home screen. Choose **Try the demo** or **Open saved practice → Start timeline**. Mark step 3 and start typing a question. Try **What is a wait list?** above the composer. Your question stays put. Choose **B · Wait list** in the reply to inspect who is registered at this step.
+
+- Select **C · Signal** in the drawing. The label above your question shows the prefix that will be sent. Remove it with the × or send with Enter. Shift+Enter starts a new line. In this example, a question shares only your message and any attached label with the scripted teacher. Answer and help requests have a separate preview.
 - Drag the divider or focus it and use the arrow keys. **Hide workbench** keeps you in the same conversation. **Questions** has its own draft. In a narrow window, use **Open drawing** and **Back to chat**.
 - **Redraw** repeats the illustration. **Replay** steps through events and pauses before the signal while you’re predicting. **Text** shows the same values and order.
 - In saved practice, **Save reply** opens an editable note. **Make flashcard** pairs the question with the reply. Choose **Save artifact** to keep it in the topic. A temporary label on an unfinished question clears on restart.

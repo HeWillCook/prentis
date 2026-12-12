@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { folderColor } from './folderColor'
+import { useEffect, useRef, useState } from 'react'
 import {
   FolderOpen,
   ArrowLeft,
@@ -6,11 +7,14 @@ import {
   BookOpen,
   FileText,
   Eye,
-  GripVertical,
+  PanelRight,
+  X,
   Settings2,
   Sparkles,
   Square,
 } from 'lucide-react'
+import { OpenDrawing, StudyPanes } from './StudyPanes'
+import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
 import {
   finishLesson,
@@ -126,9 +130,13 @@ export function StudyRoom({
   const [page, visit] = useState<Page>(next && !data.journey ? 'Progress' : 'Learn')
   const [topic, pick] = useState<string>()
   const [item, open] = useState<SavedItem>()
-  const [split, setSplit] = useState(40)
-  const panes = useRef<HTMLDivElement>(null)
-  const resize = (n: number) => setSplit(Math.max(30, Math.min(55, Math.round(n))))
+  const entry = thread.entries[thread.current]!
+  const view = useWorkbenchView({ inLesson: visible && page === 'Learn', guided: !!entry.tool })
+  const { narrow, showChat, showBench, changePane, setDrawing, reveal } = view
+  function showActivity() {
+    reveal()
+    requestAnimationFrame(() => panel.current?.focus({ preventScroll: true }))
+  }
   const items = new Map(subjectHistory(data).flatMap((t) => t.items.map((item) => [item.key, item] as const)))
   const [unread, mark] = useState(false)
   const location = useRef({ visible, page })
@@ -145,13 +153,9 @@ export function StudyRoom({
     stop()
     edit(acceptPlan(data, pending))
     go('Learn')
-    requestAnimationFrame(() => {
-      panel.current?.focus({ preventScroll: true })
-      panes.current?.scrollTo?.(0, 0)
-    })
+    showActivity()
   }
 
-  const entry = thread.entries[thread.current]!
   const [refs, select] = useState<Reference[]>([])
   const [source, materials] = useState<Reference | null>()
   const library = rawFiles.length > 0
@@ -171,8 +175,10 @@ export function StudyRoom({
   const math = /2552|differential/i.test(data.name)
   const following = useRef(true)
   useEffect(() => {
-    if (log.current && following.current) log.current.scrollTop = log.current.scrollHeight
-  }, [thread.entries.length, thread.id, busy, page, pending, error, visible])
+    if (!log.current || !following.current) return
+    const introduction = thread.entries.length === 1 && !busy && !error && !entry.tool && pending < 0
+    log.current.scrollTop = introduction ? 0 : log.current.scrollHeight
+  }, [thread.entries.length, thread.id, busy, page, pending, error, visible, showChat, entry.tool])
   useEffect(() => {
     panel.current?.scrollTo?.(0, 0)
   }, [thread.id, thread.current, page])
@@ -195,8 +201,10 @@ export function StudyRoom({
     update({ entries: [...thread.entries, { ...item, topicId: next?.id }], current: thread.entries.length })
     open(undefined)
     go('Learn')
+    showActivity()
   }
   function ask(text: string) {
+    setDrawing(false)
     go('Learn')
     if (draft.trim()) replace(text)
     else compose(text)
@@ -356,9 +364,14 @@ export function StudyRoom({
     setBusy(false)
     void release(id)
     fail(
-      stage === 'Preparing preview' ? 'Preview cancelled.' : 'Stopped. You can edit and resend your question.',
+      stage === 'Preparing preview'
+        ? 'Preview cancelled.'
+        : 'Stopped. You can edit and resend your question.',
     )
-    input.current?.focus()
+    if (narrow && !showChat) {
+      setDrawing(false)
+      requestAnimationFrame(() => input.current?.focus())
+    } else input.current?.focus()
   }
   useEffect(() => {
     if (!busy || !visible) return
@@ -370,10 +383,10 @@ export function StudyRoom({
     }
     window.addEventListener('keydown', interrupt)
     return () => window.removeEventListener('keydown', interrupt)
-  }, [busy, stage, visible])
+  }, [busy, stage, visible, narrow, showChat])
   if (!visible) return null
   return (
-    <main className="study-room">
+    <main className="study-room" data-folder={folderColor(data.id)}>
       <div className="study-top">
         <button
           disabled={locked}
@@ -386,28 +399,44 @@ export function StudyRoom({
         >
           <ArrowLeft /> Subjects
         </button>
-        <strong>{data.name}</strong>
-        <small>{root && status === 'Saved locally' ? 'Saved to folder' : status}</small>
-        {status === 'Not saved' && <button onClick={() => void release(generation.current)}>Retry save</button>}
+        <strong title={data.name}>
+          <BookOpen aria-hidden="true" />
+          {data.name}
+        </strong>
+        <small data-save={status}>{root && status === 'Saved locally' ? 'Saved to folder' : status}</small>
+        {status === 'Not saved' && (
+          <button onClick={() => void release(generation.current)}>Retry save</button>
+        )}
         {port.folder && (
-          <button disabled={locked} onClick={() => showFolder(true)}>
+          <button
+            className="folder-setup"
+            title="Subject folder"
+            disabled={locked}
+            onClick={() => showFolder(true)}
+          >
             <FolderOpen />
-            Subject folder{port.folder.warning(data.id) ? ' · Check sync' : ''}
+            <span>Subject folder</span>
+            {port.folder.warning(data.id) ? ' · Check sync' : ''}
           </button>
         )}
         {busy && currentRequest.current && (
           <button
-            className={page === 'Learn' ? 'compact-interrupt' : 'interrupt'}
+            className={page === 'Learn' && showChat ? 'compact-interrupt' : 'interrupt'}
             aria-label="Stop reply"
             onClick={stop}
           >
             <Square />
-            {stage}… · Stop
+            <span>{stage}… · </span>Stop
           </button>
         )}
         {unread && <button onClick={() => go('Learn')}>Reply ready</button>}
-        <button className="model-setup" disabled={locked || busy || !!otherTeacher} onClick={setup}>
-          <Settings2 /> {modelNames[model]}
+        <button
+          className="model-setup"
+          title={modelNames[model]}
+          disabled={locked || busy || !!otherTeacher}
+          onClick={setup}
+        >
+          <Settings2 /> <span>{modelNames[model]}</span>
         </button>
       </div>
       <div className="workspace guide-workspace">
@@ -426,318 +455,338 @@ export function StudyRoom({
             start={start}
             calibrate={() => {
               stop()
+              setDrawing(false)
               edit(planOlderSubject(data))
               go('Learn')
               requestAnimationFrame(() => input.current?.focus())
             }}
           />
         ) : (
-          <div
-            className={'guide-panes' + (entry.tool ? ' panes' : ' planning')}
-            ref={panes}
-            style={{ '--split': split + '%' } as CSSProperties}
-          >
-            <div className="study-chat">
-              <div
-                className="study-log"
-                ref={log}
-                onScroll={(e) => {
-                  const node = e.currentTarget
-                  following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48
-                }}
-              >
-                <h1>
-                  <MathText>{next?.topic ?? 'Let’s plan your first lesson'}</MathText>
-                </h1>
-                {thread.entries.map((e, i) => {
-                  const candidate = e.recall ? items.get(e.recall.key) : undefined
-                  const recalled = candidate?.entry.tool ? candidate : undefined
-                  const file = data.sources.find((f) => 'source-' + f.id === e.recall?.key)
-                  return (
-                    <article key={i}>
-                      {e.question && <p className="learner">{e.question}</p>}
-                      {e.sentWork && <small>When you asked · {e.sentWork}</small>}
-                      <small>
-                        <Sparkles />{' '}
-                        {e.origin === 'folder'
-                          ? 'Subject folder'
-                          : e.origin === 'local'
-                            ? 'Manywise'
-                            : modelNames[e.model ?? teacherModels[0]]}
-                      </small>
-                      <p>
-                        {library && thread.entries.length === 1 && e.origin === 'local' && !e.tool ? (
-                          'Your teacher can use the ' +
-                          (rawFiles.length === 1 ? 'file' : 'files') +
-                          ' you added. What would you like to be ready for?'
-                        ) : (
-                          <MathText>{e.text}</MathText>
-                        )}
-                      </p>
-                      {e.plan && pending === i ? (
-                        <ProposalView
-                          plan={e.plan}
-                          start={start}
-                          revise={() => ask('I’d like to change ')}
-                          disabled={locked}
-                        />
-                      ) : (
-                        e.tool && (
-                          <button
-                            disabled={locked}
-                            aria-pressed={thread.current === i}
-                            onClick={() => {
-                              if (e.topicId && e.topicId !== next?.id) {
-                                open(items.get('activity-' + data.threads.indexOf(thread) + '-' + i))
-                              } else {
-                                update({ current: i })
-                                panel.current?.focus()
-                              }
-                            }}
-                          >
-                            <BookOpen /> <MathText>{e.tool.title}</MathText>
-                          </button>
-                        )
-                      )}
-                      {e.recall && (recalled || file) && (
-                        <div>
-                          <p>{e.recall.reason}</p>
-                          <button
-                            className="suggestion"
-                            disabled={locked}
-                            onClick={() => (file ? materials({ id: file.id, page: 0 }) : open(recalled))}
-                          >
-                            Revisit <MathText>{file?.name ?? recalled?.entry.tool?.title ?? ''}</MathText>
-                          </button>
-                        </div>
-                      )}
-                      {e.refs.map((r) => {
-                        const file = data.sources.find((f) => f.id === r.id)
-                        return file ? (
-                          <button
-                            className="suggestion"
-                            disabled={locked}
-                            key={r.id + r.page}
-                            onClick={() => materials(r)}
-                          >
-                            {file.name} · {r.label ?? 'Excerpt ' + (r.page + 1)}
-                          </button>
-                        ) : (
-                          <small key={r.id + r.page}>Source removed</small>
-                        )
-                      })}
-                    </article>
-                  )
-                })}
-                {busy && (
-                  <article>
-                    {sending && <p className="learner">{thread.draft}</p>}
-                    <TeacherStatus stage={stage} />
-                  </article>
+          <StudyPanes
+            as="section"
+            view={view}
+            className={entry.tool ? 'guide-panes' : 'guide-panes planning'}
+            chat={
+              <div className="study-chat" hidden={!showChat}>
+                {entry.tool && (
+                  <div className="pane-head">
+                    <h1>
+                      <MathText>{next?.topic ?? data.name}</MathText>
+                    </h1>
+                    {!narrow && (
+                      <button
+                        className="icon"
+                        onClick={() => changePane(!showBench)}
+                        title={showBench ? 'Hide workbench' : 'Show workbench'}
+                        aria-label={showBench ? 'Hide workbench' : 'Show workbench'}
+                      >
+                        <PanelRight />
+                      </button>
+                    )}
+                  </div>
                 )}
-                {unavailable > 0 && (
-                  <p role="alert">
-                    {unavailable === 1 ? 'One file is' : unavailable + ' files are'} missing or changed. Open
-                    Subject folder to check for updates.
-                  </p>
-                )}
-                {!busy && thread.nextDraft !== undefined && (
-                  <article>
-                    <p className="learner">{thread.draft}</p>
-                    <button onClick={() => update({ draft: thread.nextDraft ?? '', nextDraft: thread.draft })}>
-                      Edit interrupted question
-                    </button>
-                  </article>
-                )}
-                {error && <p role="alert">{error}</p>}
-                {thread.entries.length >= 500 && (
-                  <p role="alert">This subject has reached its limit of 500 entries. Your work is saved.</p>
-                )}
-              </div>
-              <div className="study-compose">
-                <textarea
-                  aria-label="Ask the teacher"
-                  ref={input}
-                  rows={2}
-                  readOnly={locked}
-                  aria-keyshortcuts="Enter Shift+Enter"
-                  title={
-                    sending
-                      ? 'Enter to interrupt and resend with your direction · Shift+Enter for a new line'
-                      : 'Enter to send · Shift+Enter for a new line'
-                  }
-                  maxLength={4000}
-                  placeholder={
-                    sending
-                      ? 'Steer your teacher…'
-                      : next || entry.tool
-                        ? 'Ask about this step…'
-                        : library
-                          ? 'What would you like to work on?'
-                          : 'I’d like to learn…'
-                  }
-                  value={draft}
-                  onChange={(e) => compose(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === 'Enter' &&
-                      !e.shiftKey &&
-                      !e.nativeEvent.isComposing &&
-                      e.nativeEvent.keyCode !== 229
-                    ) {
-                      e.preventDefault()
-                      if (!e.repeat && !locked) void submit(sending ? 'steer' : 'send')
-                    }
-                  }}
-                />
-                <div className="study-line">
-                  <button
-                    className="study-files"
-                    disabled={locked}
-                    onClick={() => materials(null)}
-                    title="Add or manage course materials"
-                  >
-                    <FileText />
-                    {library ? rawFiles.length + (rawFiles.length === 1 ? ' file' : ' files') : 'Add materials'}
-                    {refs.length ? ' · ' + refs.length + ' excerpts' : ''}
-                  </button>
-                  <details className="guide-options">
-                    <summary>More</summary>
-                    <small>
-                      Your teacher remembers this subject’s conversation while connected. Google may retain and
-                      review shared messages and files. AI credit fallback is off.
-                    </small>
-                    <button
-                      disabled={locked || full || busy || !!otherTeacher || !draft.trim()}
-                      aria-label="Preview message"
-                      onClick={(e) => {
-                        e.currentTarget.closest('details')!.open = false
-                        void submit('preview')
-                      }}
-                    >
-                      <Eye /> Preview message
-                    </button>
-                    <select
-                      aria-label="Open a local activity"
-                      value=""
-                      disabled={locked || full}
-                      onChange={(e) => {
-                        openTool(e.target.value)
-                        e.target.closest('details')!.open = false
-                      }}
-                    >
-                      <option value="" disabled>
-                        Offline math examples…
-                      </option>
-                      {tools.map(([name, kind]) => (
-                        <option key={kind} value={kind}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </details>
-                  {busy && !currentRequest.current ? null : busy ? (
-                    <button className="outline" onClick={stop}>
-                      <Square /> Stop
-                    </button>
-                  ) : (
-                    <button
-                      className="primary"
-                      disabled={!!otherTeacher || (!canStart && !draft.trim()) || full || !!review}
-                      onClick={() => void submit(canStart ? 'start' : 'send')}
-                    >
-                      {canStart ? 'Plan my first lesson' : 'Send'} <ArrowUp />
-                    </button>
-                  )}
-                  {sending && currentRequest.current && draft.trim() && (
-                    <button
-                      className="primary"
-                      title="Interrupt and resend with this direction"
-                      onClick={() => void submit('steer')}
-                    >
-                      Steer <ArrowUp />
-                    </button>
-                  )}
-                </div>
-                {sending && currentRequest.current && draft.trim() && (
-                  <small className="chat-scope">
-                    Steer stops this reply and adds your direction to the question.
-                  </small>
-                )}
-                {otherTeacher && (
-                  <small role="status">Teacher working in {otherTeacher}. You can send when it finishes.</small>
-                )}
-                {!busy && (
-                  <small className="chat-scope">
-                    Google
-                    {unavailable
-                      ? ' · ' + (rawFiles.length - unavailable) + ' of ' + rawFiles.length + ' files available'
-                      : library
-                        ? ' · Subject files included'
-                        : ''}
-                    {entry.tool ? ' · Current step' : ''}
-                    {pending >= 0 ? ' · Proposed path' : ''}
-                    {previous ? ' · Recent chat' : ''}
-                  </small>
-                )}
-              </div>
-            </div>
-            {entry.tool && (
-              <>
                 <div
-                  role="separator"
-                  aria-label="Resize workbench"
-                  aria-valuemin={30}
-                  aria-valuemax={55}
-                  aria-valuenow={split}
-                  aria-orientation="vertical"
+                  className="study-log"
                   tabIndex={0}
-                  className="divider"
-                  onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
-                  onPointerMove={(event) => {
-                    const rect = panes.current?.getBoundingClientRect()
-                    if (rect && event.currentTarget.hasPointerCapture(event.pointerId))
-                      resize((100 * (event.clientX - rect.left)) / rect.width)
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-                    event.preventDefault()
-                    resize(split + (event.key === 'ArrowLeft' ? -2 : 2))
+                  aria-label="Lesson conversation"
+                  ref={log}
+                  onScroll={(e) => {
+                    const node = e.currentTarget
+                    following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48
                   }}
                 >
-                  <GripVertical />
+                  {!entry.tool && (
+                    <h1>
+                      <MathText>{next?.topic ?? 'Let’s plan your first lesson'}</MathText>
+                    </h1>
+                  )}
+                  {thread.entries.map((e, i) => {
+                    const candidate = e.recall ? items.get(e.recall.key) : undefined
+                    const recalled = candidate?.entry.tool ? candidate : undefined
+                    const file = data.sources.find((f) => 'source-' + f.id === e.recall?.key)
+                    return (
+                      <article key={i}>
+                        {e.question && <p className="learner">{e.question}</p>}
+                        {e.sentWork && <small className="work-snapshot">When you asked · {e.sentWork}</small>}
+                        <small className="teacher-name">
+                          <Sparkles />{' '}
+                          {e.origin === 'folder'
+                            ? 'Subject folder'
+                            : e.origin === 'local'
+                              ? 'Manywise'
+                              : modelNames[e.model ?? teacherModels[0]]}
+                        </small>
+                        <p>
+                          {library && thread.entries.length === 1 && e.origin === 'local' && !e.tool ? (
+                            'Your teacher can use the ' +
+                            (rawFiles.length === 1 ? 'file' : 'files') +
+                            ' you added. What would you like to be ready for?'
+                          ) : (
+                            <MathText>{e.text}</MathText>
+                          )}
+                        </p>
+                        {e.plan && pending === i ? (
+                          <ProposalView
+                            plan={e.plan}
+                            start={start}
+                            revise={() => ask('I’d like to change ')}
+                            disabled={locked}
+                          />
+                        ) : (
+                          e.tool && (
+                            <button
+                              disabled={locked}
+                              aria-pressed={thread.current === i}
+                              onClick={() => {
+                                if (e.topicId && e.topicId !== next?.id) {
+                                  open(items.get('activity-' + data.threads.indexOf(thread) + '-' + i))
+                                } else {
+                                  update({ current: i })
+                                  showActivity()
+                                }
+                              }}
+                            >
+                              <BookOpen /> <MathText>{e.tool.title}</MathText>
+                            </button>
+                          )
+                        )}
+                        {e.recall && (recalled || file) && (
+                          <div>
+                            <p>{e.recall.reason}</p>
+                            <button
+                              className="suggestion"
+                              disabled={locked}
+                              onClick={() => (file ? materials({ id: file.id, page: 0 }) : open(recalled))}
+                            >
+                              Revisit <MathText>{file?.name ?? recalled?.entry.tool?.title ?? ''}</MathText>
+                            </button>
+                          </div>
+                        )}
+                        {e.refs.map((r) => {
+                          const file = data.sources.find((f) => f.id === r.id)
+                          return file ? (
+                            <button
+                              className="suggestion"
+                              disabled={locked}
+                              key={r.id + r.page}
+                              onClick={() => materials(r)}
+                            >
+                              {file.name} · {r.label ?? 'Excerpt ' + (r.page + 1)}
+                            </button>
+                          ) : (
+                            <small key={r.id + r.page}>Source removed</small>
+                          )
+                        })}
+                      </article>
+                    )
+                  })}
+                  {busy && (
+                    <article>
+                      {sending && <p className="learner">{thread.draft}</p>}
+                      <TeacherStatus stage={stage} />
+                    </article>
+                  )}
+                  {unavailable > 0 && (
+                    <p role="alert">
+                      {unavailable === 1 ? 'One file is' : unavailable + ' files are'} missing or changed.
+                      Open Subject folder to check for updates.
+                    </p>
+                  )}
+                  {!busy && thread.nextDraft !== undefined && (
+                    <article>
+                      <p className="learner">{thread.draft}</p>
+                      <button
+                        onClick={() => update({ draft: thread.nextDraft ?? '', nextDraft: thread.draft })}
+                      >
+                        Edit interrupted question
+                      </button>
+                    </article>
+                  )}
+                  {error && <p role="alert">{error}</p>}
+                  {thread.entries.length >= 500 && (
+                    <p role="alert">This subject has reached its limit of 500 entries. Your work is saved.</p>
+                  )}
                 </div>
-
-                <div className="study-board" ref={panel} tabIndex={-1}>
-                  <div className="study-line">
-                    <strong>Workbench</strong>
-                    <button className="compact-board" onClick={() => input.current?.focus()}>
-                      Ask a question
-                    </button>
-                  </div>
-                  <fieldset disabled={locked}>
-                    <MathBench
-                      key={thread.id + ':' + thread.current}
-                      tool={entry.tool}
-                      work={entry.work}
-                      change={(patch) =>
-                        update({
-                          entries: thread.entries.map((e) =>
-                            e === entry ? { ...e, work: { ...e.work, ...patch } } : e,
-                          ),
-                        })
+                <div className="study-compose">
+                  {entry.tool && <OpenDrawing view={view} label="Open workbench" />}
+                  <div className="question-form">
+                    <textarea
+                      aria-label="Ask the teacher"
+                      ref={input}
+                      rows={2}
+                      readOnly={locked}
+                      aria-keyshortcuts="Enter Shift+Enter"
+                      title={
+                        sending
+                          ? 'Enter to interrupt and resend with your direction · Shift+Enter for a new line'
+                          : 'Enter to send · Shift+Enter for a new line'
                       }
-                      ask={ask}
+                      maxLength={4000}
+                      placeholder={
+                        sending
+                          ? 'Steer your teacher…'
+                          : next || entry.tool
+                            ? 'Ask about this step…'
+                            : library
+                              ? 'What would you like to work on?'
+                              : 'I’d like to learn…'
+                      }
+                      value={draft}
+                      onChange={(e) => compose(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === 'Enter' &&
+                          !e.shiftKey &&
+                          !e.nativeEvent.isComposing &&
+                          e.nativeEvent.keyCode !== 229
+                        ) {
+                          e.preventDefault()
+                          if (!e.repeat && !locked) void submit(sending ? 'steer' : 'send')
+                        }
+                      }}
                     />
-                  </fieldset>
+                    <div className="study-line">
+                      <button
+                        className="study-files"
+                        disabled={locked}
+                        onClick={() => materials(null)}
+                        title="Add or manage course materials"
+                      >
+                        <FileText />
+                        {library
+                          ? rawFiles.length + (rawFiles.length === 1 ? ' file' : ' files')
+                          : 'Add materials'}
+                        {refs.length ? ' · ' + refs.length + ' excerpts' : ''}
+                      </button>
+                      <details className="guide-options">
+                        <summary>More</summary>
+                        <small>
+                          Your teacher remembers this subject’s conversation while connected. Google may
+                          retain and review shared messages and files. AI credit fallback is off.
+                        </small>
+                        <button
+                          disabled={locked || full || busy || !!otherTeacher || !draft.trim()}
+                          aria-label="Preview message"
+                          onClick={(e) => {
+                            e.currentTarget.closest('details')!.open = false
+                            void submit('preview')
+                          }}
+                        >
+                          <Eye /> Preview message
+                        </button>
+                        <select
+                          aria-label="Open a local activity"
+                          value=""
+                          disabled={locked || full}
+                          onChange={(e) => {
+                            openTool(e.target.value)
+                            e.target.closest('details')!.open = false
+                          }}
+                        >
+                          <option value="" disabled>
+                            Offline math examples…
+                          </option>
+                          {tools.map(([name, kind]) => (
+                            <option key={kind} value={kind}>
+                              {name}
+                            </option>
+                          ))}
+                        </select>
+                      </details>
+                      {busy && !currentRequest.current ? null : busy ? (
+                        <button className="outline" onClick={stop}>
+                          <Square /> Stop
+                        </button>
+                      ) : (
+                        <button
+                          className="primary"
+                          disabled={!!otherTeacher || (!canStart && !draft.trim()) || full || !!review}
+                          onClick={() => void submit(canStart ? 'start' : 'send')}
+                        >
+                          {canStart ? 'Plan my first lesson' : 'Send'} <ArrowUp />
+                        </button>
+                      )}
+                      {sending && currentRequest.current && draft.trim() && (
+                        <button
+                          className="primary"
+                          title="Interrupt and resend with this direction"
+                          onClick={() => void submit('steer')}
+                        >
+                          Steer <ArrowUp />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {sending && currentRequest.current && draft.trim() && (
+                    <small className="chat-scope">
+                      Steer stops this reply and adds your direction to the question.
+                    </small>
+                  )}
+                  {otherTeacher && (
+                    <small role="status">
+                      Teacher working in {otherTeacher}. You can send when it finishes.
+                    </small>
+                  )}
+                  {!busy && (
+                    <small className="chat-scope">
+                      Google
+                      {unavailable
+                        ? ' · ' +
+                          (rawFiles.length - unavailable) +
+                          ' of ' +
+                          rawFiles.length +
+                          ' files available'
+                        : library
+                          ? ' · Subject files included'
+                          : ''}
+                      {entry.tool ? ' · Current step' : ''}
+                      {pending >= 0 ? ' · Proposed path' : ''}
+                      {previous ? ' · Recent chat' : ''}
+                    </small>
+                  )}
                 </div>
-              </>
+              </div>
+            }
+          >
+            {entry.tool && showBench && (
+              <div className="study-board" ref={panel} tabIndex={-1}>
+                <div className="pane-head">
+                  <strong>Workbench</strong>
+                  {narrow && (
+                    <button
+                      className="icon"
+                      ref={view.backToChat}
+                      aria-label="Back to chat"
+                      onClick={() => changePane(false)}
+                    >
+                      <X />
+                    </button>
+                  )}
+                </div>
+                <fieldset disabled={locked}>
+                  <MathBench
+                    key={thread.id + ':' + thread.current}
+                    identity={data.id + ':' + thread.id + ':' + thread.current}
+                    tool={entry.tool}
+                    work={entry.work}
+                    change={(patch) =>
+                      update({
+                        entries: thread.entries.map((e) =>
+                          e === entry ? { ...e, work: { ...e.work, ...patch } } : e,
+                        ),
+                      })
+                    }
+                    ask={ask}
+                  />
+                </fieldset>
+              </div>
             )}
-          </div>
+          </StudyPanes>
         )}
       </div>
       {item && (
         <ReviewItem
+          subjectId={data.id}
           item={item}
           close={() => open(undefined)}
           reuse={full ? undefined : () => append({ ...localEntry(item.entry.tool), refs: item.entry.refs })}
@@ -841,7 +890,9 @@ export function StudyRoom({
                 can group new uploads. It can save reference notes in Manywise/Teacher. Other drafts and saved
                 answers stay private. Google may retain shared content.
               </p>
-              {unavailable > 0 && <p>{unavailable} missing or changed. Check Subject folder to update them.</p>}
+              {unavailable > 0 && (
+                <p>{unavailable} missing or changed. Check Subject folder to update them.</p>
+              )}
               <details>
                 <summary>Subject files</summary>
                 <ul>

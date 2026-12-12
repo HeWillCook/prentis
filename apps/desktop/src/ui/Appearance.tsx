@@ -29,6 +29,7 @@ export function Appearance({ palette, setPalette }: { palette: PaletteName; setP
     }
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
+      event.stopPropagation()
       setOpen(false)
       trigger.current?.focus()
     }
