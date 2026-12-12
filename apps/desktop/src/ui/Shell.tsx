@@ -3,12 +3,15 @@ import { ArrowRight, Radio } from 'lucide-react'
 import { openPractice, type Practice } from '../app'
 import type { StudioPort, StudyStore, TeacherPort } from '../contracts'
 import { Studio } from './Studio'
+import { SubjectPrint } from './SubjectPrint'
 import { Thread } from './Thread'
-import { Appearance } from './Appearance'
+import { usePreference } from './usePreference'
+import { Appearance, DraftingRoom, palettes } from './Appearance'
 
 type Props = { mode: 'local' | 'demo'; studio?: StudioPort; children?: ReactNode; store?: StudyStore; teacher?: TeacherPort }
 
 export function Shell({ mode, children, store, teacher, studio }: Props) {
+  const [palette, setPalette] = usePreference('palette', palettes)
   const [demo, setDemo] = useState(mode === 'demo')
   const [practice, setPractice] = useState<Practice>()
   const [loading, setLoading] = useState(false)
@@ -27,13 +30,13 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
     }
   }
 
-  return <div className="shell">
+  return <DraftingRoom value={palette === 'drafting-room'}><div className="shell">
     <header className="brandbar">
-      {(demo || practice || studio) && <>
+      {(demo || practice || studio || palette === 'drafting-room') && <>
         <strong><span className="logo" aria-hidden="true" /> Manywise</strong>
         {(demo || practice) && <span className="mode"><Radio size={15} />{practice ? 'Local practice' : 'Demo'} · simulated teacher</span>}
       </>}
-      <Appearance />
+      <Appearance palette={palette} setPalette={setPalette} />
     </header>
     {practice && teacher ? <Thread teacher={teacher} practice={practice} /> : demo ? children : studio ? <Studio port={studio} store={store} examples={<>
       <p>Explore missed wake-ups with the scripted teacher.</p>
@@ -43,7 +46,11 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
     </>}/> : <main className="welcome">
       <span className="logo" aria-hidden="true" />
       <h1>Welcome to Manywise</h1>
-      <p>Explore missed wake-ups in Operating Systems with a scripted teacher. Continue where you left off or try a temporary demo.</p>
+      <div className="subject-folder">
+        <div className="folder-print" aria-hidden="true"><SubjectPrint /></div>
+        <strong>Operating Systems</strong>
+        <p>Explore missed wake-ups with a scripted teacher. Continue where you left off or try a temporary demo.</p>
+      </div>
       {store && teacher && <button className="primary" disabled={loading} onClick={start}>
         {loading ? 'Opening…' : 'Open saved practice'} <ArrowRight />
       </button>}
@@ -51,5 +58,5 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
       <small>Offline · Practice stays on this Mac. Demo work clears on close.</small>
       {failed && <p role="alert">Couldn’t open saved practice. Your data hasn’t been reset. Try again or use the temporary demo.</p>}
     </main>}
-  </div>
+  </div></DraftingRoom>
 }

@@ -54,6 +54,34 @@ The first worked example is `teaching-tools/stepper/`. A contributor should need
 3. Implement deterministic transitions, save/restore and a checker if objective verification is possible. Without verification, label the task exploratory. Keep React rendering in `ui`; use shared controls or extend the view there when necessary.
 4. Pass the common replay, malformed input, compatibility, keyboard and zero-request tests. Register once. A new permission or protocol change requires separate review, not a workaround in the tool.
 
+## Adding a drawing to an artifact
+
+Start with [DiagramFigure and ExportFigure](apps/desktop/src/ui/ArtifactFigures.tsx) for a saved sequence or [TraceFigure](apps/desktop/src/ui/TraceFigure.tsx) for an interactive example. A drawing belongs in `ui`. It reads the same validated data as the text view. For example, the worker, queue and wait list all read `currentTrace(trace)`. The stepper owns which step is visible, and the lesson owns when a learner may explore.
+
+[Illustration](apps/desktop/src/ui/Illustration.tsx) supplies the SVG surface, optional HTML labels, control row, Redraw and a short takeaway. A minimal static figure can use the same drawing behavior as a replay.
+
+```tsx
+<div className="drawing-sheet">
+  <Illustration identity={`diagram:${artifact.id}:overview`}
+    viewBox="0 0 240 96" label={artifact.title}>
+    <g data-wash="" stroke="var(--pen)" strokeWidth="2">
+      <rect x="68" y="16" width="104" height="64" rx="6" fill="var(--paint-mint)" />
+      <path d="M80 36h80M80 52h46" fill="none" />
+    </g>
+  </Illustration>
+  <p>{artifact.body}</p>
+</div>
+```
+
+1. **Choose a stable identity.** Include the activity or artifact ID and figure or page. Keep the cursor, selection, theme and current reply out of it. Mount the figure when visible. One `DrawingSession` surrounds the workspace, so returning from Topics shows the finished drawing. React supplies separate instance IDs for SVG masks.
+2. **Draw the finished state first.** Use local SVG elements, [shared pigments](apps/desktop/src/ui/illustration.css) and one non-nested `data-wash` group per painted object. Put static guides outside the groups. [Motion](apps/desktop/src/ui/figureMotion.ts) sketches the contours and masks the paint, then removes its temporary elements. Interaction, reduced motion and missing browser APIs leave the finished state available. Keep author text in React text nodes. Never inject document or teacher markup into the SVG.
+3. **Keep controls usable without the picture.** Supply HTML buttons through `labels`, transport or paging through `controls`, and an optional short `note`. Use `Leader` to match a key to a shape on narrow sheets. Keep long text in HTML. Scope interactive references to the current activity, thread and revision. The [worker example](apps/desktop/src/ui/figureReferences.ts) only recognizes known labels. Pointing stays local until the learner sends the visible prefix.
+4. **Test the boundary.** Check text and image agreement before and after replay, keyboard focus, both stocks, narrow layouts and reduced motion. Verify that Redraw, selecting a key and switching views produce zero teacher requests or evidence. [Illustration tests](apps/desktop/src/ui/Illustration.test.tsx) cover identity and cleanup. [Lesson tests](apps/desktop/tests/lesson.test.tsx) cover pointing, privacy and the prediction pause.
+
+When an exercise pairs a drawing with conversation, use [StudyPanes](apps/desktop/src/ui/StudyPanes.tsx) and [useWorkbenchView](apps/desktop/src/ui/useWorkbenchView.ts) for the divider, narrow layout and focus handoff. Keep drafts and teacher delivery with the exercise. Both the worker timeline and Photo export follow this pattern.
+
+Use the existing artifact reader and save path for a new presentation of existing data. A new persisted kind needs a validated storage contract. A new learner decision or checker belongs in a [teaching tool](#adding-a-teaching-tool).
+
 ## Performance decisions
 
 Keep pointer movement, animation and replay off the model and native round-trip paths. Coalesce draft saves and flush on navigation. Measure before adding workers, indexes or Rust processing.

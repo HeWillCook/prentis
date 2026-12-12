@@ -82,3 +82,17 @@ test('a different task earns transfer, not recall until a day later; corrections
   expect(screen.getByText('2 of 4 milestones')).toBeVisible()
   expect(screen.getByText(/fresh check/i)).toBeVisible()
 })
+
+test('the drawn path and list keep the same evidence labels and action', async () => {
+  const draft = practice(1)
+  const go = vi.fn()
+  render(<Progress draft={draft} edit={vi.fn()} go={go} />)
+  const map = screen.getByRole('list', { name: 'Learning path' })
+  expect(map.querySelector('svg[data-connector]')).toHaveAttribute('aria-hidden', 'true')
+  const label = screen.getByRole('button', { name: 'Open topic: Missed wake-ups' })
+  expect(label).toHaveAccessibleDescription('With help')
+  await userEvent.click(screen.getByRole('button', { name: 'List' }))
+  expect(label).toHaveAccessibleDescription('With help')
+  await userEvent.click(screen.getByRole('button', { name: 'Start photo export' }))
+  expect(go).toHaveBeenCalledWith('export')
+})

@@ -1,3 +1,5 @@
+import { Thread } from './Thread'
+import { reasons } from '../contracts'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -98,4 +100,32 @@ test('unsupported saved choices fall back and blocked writes still allow switchi
   expect(screen.getByRole('button', { name: 'Iris' })).toHaveAttribute('aria-pressed', 'true')
   await user.click(screen.getByRole('button', { name: 'Harbor' }))
   expect(document.documentElement).toHaveAttribute('data-palette', 'harbor')
+})
+
+test('switches paper stock without replacing the exercise', async () => {
+  const prefs = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => prefs.get(key) ?? null,
+    setItem: (key: string, value: string) => prefs.set(key, value),
+  })
+  const user = userEvent.setup()
+  const shell = render(<Shell mode="demo"><Thread teacher={{ stream: vi.fn() }} /></Shell>)
+  const click = (name: string) => user.click(screen.getByRole('button', { name }))
+  await user.selectOptions(screen.getByLabelText('Wakes at step'), '3')
+  await user.selectOptions(screen.getByLabelText('My reasoning'), reasons.item)
+  await user.type(screen.getByLabelText('Ask a question'), 'Why?')
+  await click('Appearance')
+  await click('Drafting Room')
+  await click('Low')
+  await user.keyboard('{Escape}')
+  await click('Switch to light mode')
+  expect(screen.getByText('Paper')).toHaveAttribute('aria-pressed', 'true')
+  await click('Switch to dark mode')
+  expect(screen.getByText('Blueprint')).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByLabelText('Wakes at step')).toHaveValue('3')
+  expect(screen.getByLabelText('My reasoning')).toHaveValue(reasons.item)
+  expect(screen.getByLabelText('Ask a question')).toHaveValue('Why?')
+  shell.unmount()
+  render(<Shell mode="demo" />)
+  expect(document.documentElement.dataset).toMatchObject({ palette: 'drafting-room', keys: 'low', theme: 'dark' })
 })

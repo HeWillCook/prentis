@@ -1,4 +1,4 @@
-import { render, screen, within, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { Shell } from '../src/ui'
@@ -270,4 +270,193 @@ test('map and list use the same real topics and keep the current lesson intact',
   await user.click(await button('Progress'))
   expect(await screen.findByText('0 of 2 topics practiced')).toBeVisible()
   expect(app.stream).not.toHaveBeenCalled()
+})
+
+test('hiding the workbench keeps the same conversation and prediction', async () => {
+  const user = userEvent.setup()
+  const app = local()
+  app.launch()
+  await user.click(await button('Open saved practice'))
+  await user.click(await button('Start timeline'))
+  await user.click(await button('Previous step'))
+  await user.click(await button(/Mark step 3/))
+  const reason = screen.getByLabelText<HTMLSelectElement>('My reasoning')
+  await user.selectOptions(reason, reason.options[1]!)
+  const choice = reason.value
+  const question = () => screen.getByLabelText('Ask a question')
+  await user.type(question(), 'One{Shift>}{Enter}{/Shift}two')
+  await user.click(await button('Hide workbench'))
+  expect(screen.queryByRole('region', { name: 'Workbench' })).toBeNull()
+  expect(question()).toHaveValue('One\ntwo')
+  await user.click(await button('Show workbench'))
+  const divider = screen.getByRole('separator')
+  divider.focus()
+  const split = Number(divider.getAttribute('aria-valuenow'))
+  await user.keyboard('{ArrowRight}')
+  expect(divider).toHaveAttribute('aria-valuenow', String(split + 2))
+  await user.click(await button('Topics'))
+  await user.click(await button('Learn'))
+  expect(await screen.findByLabelText('Ask a question')).toHaveValue('One\ntwo')
+  expect(screen.getByLabelText('Wakes at step')).toHaveValue('3')
+  expect(screen.getByLabelText('My reasoning')).toHaveValue(choice)
+  expect(screen.getByText('Step 1 of 5')).toBeVisible()
+  expect(app.stream).not.toHaveBeenCalled()
+})
+
+test('saving a reply is explicit and preserves both drafts', async () => {
+  const user = userEvent.setup()
+  const app = local()
+  const first = app.launch()
+  await user.click(await button('Open saved practice'))
+  await user.click(await button('Learn'))
+  await user.click(await button(/Mark step 3/))
+  await user.type(screen.getByLabelText('Ask a question'), 'Unsent')
+  await user.click(await button('What is a wait list?'))
+  const reply = (await screen.findByText(/list of workers/i)).textContent!
+  const bookmark = await button('Save reply')
+  await user.click(bookmark)
+  expect(screen.getByLabelText('Note text')).toHaveValue(reply)
+  await user.click(await button('Cancel'))
+  expect(bookmark).toHaveFocus()
+  expect(app.read().artifacts ?? []).toHaveLength(0)
+  await user.click(bookmark)
+  await user.click(await button('Save artifact'))
+  await user.click(await button('Artifacts'))
+  expect(await button('Open artifact: What is a wait list?')).toBeVisible()
+  expect(app.read().artifacts).toMatchObject([{ activityId: 'first-trace', origin: 'teacher', kind: 'note', body: reply }])
+  first.unmount()
+  app.launch()
+  await user.click(await button('Open saved practice'))
+  await user.click(await button('Learn'))
+  expect(await screen.findByLabelText('Ask a question')).toHaveValue('Unsent')
+  expect(screen.getByLabelText('Wakes at step')).toHaveValue('3')
+  expect(app.read().lesson.submissions).toEqual([])
+  expect(app.read().artifacts).toHaveLength(1)
+})
+
+test('long questions need an explicit edit and edited cards belong to the learner', async () => {
+  const user = userEvent.setup()
+  const app = local()
+  app.launch()
+  await user.click(await button('Open saved practice'))
+  await user.click(await button('Learn'))
+  const input = await screen.findByLabelText('Ask a question')
+  const title = 'x'.repeat(161)
+  fireEvent.change(input, { target: { value: title } })
+  await user.click(await button('Send question'))
+  await user.click(await button('Make flashcard'))
+  const question = screen.getByLabelText('Question')
+  expect(question).toHaveValue(title)
+  expect(screen.getByRole('alert')).toHaveTextContent(/160/)
+  expect(await button('Save artifact')).toBeDisabled()
+  await user.clear(question)
+  await user.type(question, 'Who?')
+  fireEvent.change(screen.getByLabelText('Answer'), { target: { value: 'Registered workers.' } })
+  await user.click(await button('Save artifact'))
+  await user.click(await button('Artifacts'))
+  expect(await button('Open artifact: Who?')).toBeVisible()
+  expect(app.read().artifacts).toMatchObject([{ origin: 'learner', title: 'Who?', kind: 'flashcard', body: 'Registered workers.' }])
+})
+
+test('an unpaired explanation can only be saved as a note', async () => {
+  const draft = restoreDraft(interrupted)
+  draft.lesson.messages.wake = [{ author: 'teacher', text: 'An explanation.' }]
+  draft.lesson.threadId = 'wake'
+  draft.view = 'lesson'
+  const app = local(draft)
+  app.launch()
+  await userEvent.click(await button('Open saved practice'))
+  expect(await button('Save reply')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Make flashcard' })).toBeNull()
+})
+
+test('paper and blueprint preserve course and artifact context', async () => {
+  const user = userEvent.setup()
+  const source = restoreDraft(interrupted)
+  source.view = 'progress'
+  source.activeLesson = 'wake'
+  source.drafts.wake = 'Unfinished'
+  source.artifacts = [{ id: 'timeline', activityId: 'first-trace', version: 1, at: 12,
+    order: ['read', 'set', 'register', 'signal', 'wait'], buffered: false }]
+  const app = local(source)
+  app.launch()
+  const click = async (name: string | RegExp) => user.click(await button(name))
+  await click('Appearance')
+  await click('Drafting Room')
+  await user.keyboard('{Escape}')
+  await click('Open saved practice')
+  const suggested = (await button('Learn: Missed wake-ups')).getAttribute('aria-current')
+  const topics = () => page().getAllByRole('button', { name: /^Open topic:/ }).map(item => item.getAttribute('aria-describedby'))
+  const before = topics()
+  await click('List')
+  await click('Switch to light mode')
+  expect(topics()).toEqual(before)
+  expect(await button('Learn: Missed wake-ups')).toHaveAttribute('aria-current', suggested!)
+  await click('Open topic: Missed wake-ups')
+  await click('Open artifact: Worker timeline 1')
+  expect(await screen.findByRole('img', { name: /Step 0/ })).toBeVisible()
+  await click('Next step')
+  await click('Switch to dark mode')
+  expect(screen.getByText('Step 1 of 5')).toBeVisible()
+  await click('Close replay')
+  await click('Artifacts')
+  await click(/^Uploads/)
+  await user.type(screen.getByLabelText('Search artifacts'), 'sample')
+  await click('Upload')
+  await click('Cancel')
+  expect(screen.getByLabelText('Search artifacts')).toHaveValue('sample')
+  expect(await button(/^Uploads/)).toHaveAttribute('aria-pressed', 'true')
+  await click('Learn')
+  expect(await screen.findByLabelText('Ask a question')).toHaveValue('Unfinished')
+  await click('Artifacts')
+  await click('Open artifact: Worker timeline 1')
+  await click('Redraw')
+  expect(app.read().lesson.submissions).toEqual(source.lesson.submissions)
+  expect(app.stream).not.toHaveBeenCalled()
+})
+
+test('saved diagrams draw their actual steps and preserve literal text', async () => {
+  const source = restoreDraft(interrupted)
+  source.artifacts = [{ id: 'diagram', activityId: 'photo-export', version: 1, at: 12, origin: 'learner',
+    kind: 'diagram', title: 'Three events', body: 'A\n<b>Literal</b>\nEnd' }]
+  const app = local(source)
+  app.launch()
+  const user = userEvent.setup()
+  await user.click(await button('Open saved practice'))
+  await user.click(await button('Artifacts'))
+  await user.click(await button('Open artifact: Three events'))
+  await user.click(await button('Redraw'))
+  expect(screen.getByRole('img', { name: 'Three events · 3 steps' })).toBeVisible()
+  expect(screen.getByText('<b>Literal</b>')).toBeVisible()
+  expect(app.stream).not.toHaveBeenCalled()
+})
+
+test('a narrow Photo export uses the same drawing controls without spending a turn or losing its draft', async () => {
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private measure: ResizeObserverCallback) {}
+    observe() {
+      this.measure([{ contentRect: { width: 520 } } as ResizeObserverEntry], {} as ResizeObserver)
+    }
+    disconnect() {}
+  })
+  try {
+    const user = userEvent.setup()
+    const app = local()
+    app.launch()
+    await user.click(await button('Open saved practice'))
+    await user.click(await button('Learn: Event subscriptions'))
+    const draft = await screen.findByLabelText('Ask a question')
+    await user.type(draft, 'Unfinished')
+    expect(screen.queryByRole('img', { name: /Photo editor/ })).toBeNull()
+    await user.click(await button('Open drawing'))
+    expect(await button('Back to chat')).toHaveFocus()
+    expect(screen.getByRole('img', { name: /Photo editor/ })).toBeVisible()
+    expect(draft).not.toBeVisible()
+    await user.click(await button('Back to chat'))
+    expect(await button('Open drawing')).toHaveFocus()
+    expect(draft).toHaveValue('Unfinished')
+    expect(app.stream).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

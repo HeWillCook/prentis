@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createLesson, preview, reduceLesson, runTurn, reasons, type LessonState } from '../src/app'
 import { demoTeacher, fakeTeacher } from '../src/adapters'
@@ -134,6 +134,10 @@ test('a wrong prediction leads to a repair without losing the original answer', 
   await user.keyboard('{Enter}{Enter}')
   expect(await screen.findByText(/wait list was empty/)).toBeVisible()
   expect(within(screen.getByRole('log')).getByText(/Prediction did not match/)).toBeVisible()
+  for (let visit = 0; visit < 2; visit++) {
+    await user.click(button('Reorder and replay'))
+    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Move /)
+  }
   await user.click(button('Move Join wait list earlier'))
   for (let step = 0; step < 5; step++) await user.click(button('Next step'))
   expect(screen.getByText(/The signal reached the worker/)).toBeVisible()
@@ -175,4 +179,196 @@ test('keyboard help, cancel, retry and switching preserve the exact step', async
   expect(screen.queryByRole('region', { name: 'Workbench' })).not.toBeInTheDocument()
   await user.click(nav.getByText('Missed wake-ups'))
   expect(screen.getByText('Step 1 of 5')).toBeVisible()
+})
+
+test('Enter sends once, Shift+Enter inserts a line, composition Enter does nothing', async () => {
+  const teacher = demoTeacher(0)
+  const stream = vi.spyOn(teacher, 'stream')
+  const user = userEvent.setup()
+  render(<Thread teacher={teacher} />)
+  const input = screen.getByLabelText('Ask a question')
+  await user.type(input, 'First{Shift>}{Enter}{/Shift}second')
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+  expect(input).toHaveValue('First\nsecond')
+  expect(stream).not.toHaveBeenCalled()
+  await user.keyboard('{Enter}')
+  expect(stream).toHaveBeenCalledTimes(1)
+  expect(input).toHaveValue('')
+  expect(input).toHaveFocus()
+})
+
+test('Questions keeps an independent draft, and a suggestion leaves typed text alone', async () => {
+  const user = userEvent.setup()
+  render(<Thread teacher={demoTeacher(0)} />)
+  const input = () => screen.getByLabelText('Ask a question')
+  await user.type(input(), 'Original')
+  await user.click(screen.getByText('What is a wait list?'))
+  await screen.findByText(/list of workers/i)
+  await user.click(screen.getByText('Questions'))
+  await user.type(input(), 'Separate')
+  await user.click(screen.getByRole('button', { name: 'Missed wake-ups' }))
+  expect(input()).toHaveValue('Original')
+  await user.click(screen.getByText('Questions'))
+  expect(input()).toHaveValue('Separate')
+})
+
+const control = (name: string | RegExp) => screen.getByRole('button', { name })
+
+test('a reference focuses a value without selecting a prediction', async () => {
+  const user = userEvent.setup()
+  render(<Thread teacher={demoTeacher(0)} />)
+  await user.click(control('What is a wait list?'))
+  const link = await screen.findByRole('button', { name: 'B · Wait list — Inspect wait list' })
+  await user.click(control('Hide workbench'))
+  await user.click(link)
+  expect(control(/^B · Wait list, Empty/)).toHaveFocus()
+  expect(screen.getByLabelText('Wakes at step')).toHaveValue('')
+  expect(screen.getByText('Step 2 of 5')).toBeVisible()
+  expect(screen.queryByText(/Previous answers/)).toBeNull()
+})
+
+test('only the displayed label and question leave the composer', async () => {
+  const teacher = demoTeacher(0)
+  const stream = vi.spyOn(teacher, 'stream')
+  const user = userEvent.setup()
+  render(<Thread teacher={teacher} />)
+  await user.click(control(/Mark step 3/))
+  await user.selectOptions(screen.getByLabelText('My reasoning'), reasons.other)
+  await user.type(screen.getByLabelText('Explain your thinking'), 'Private')
+  const wait = control(/^B · Wait list,/)
+  await user.click(wait)
+  expect(screen.getByText('Wait list ·')).toBeVisible()
+  const input = screen.getByLabelText('Ask a question')
+  expect(input).toHaveAccessibleDescription('Wait list ·')
+  await user.type(input, 'Who can join?')
+  await user.click(control('Remove reference'))
+  expect(input).toHaveFocus()
+  expect(input).not.toHaveAccessibleDescription()
+  await user.click(wait)
+  await user.click(control('Send question'))
+  await screen.findByText(/list of workers/i)
+  expect(stream).toHaveBeenCalledTimes(1)
+  const turn = stream.mock.calls[0]![0]
+  expect(turn.text).toBe('Wait list · Who can join?')
+  expect(turn.checkpoint).toBeUndefined()
+  expect(JSON.stringify(turn)).not.toContain('Private')
+  expect(screen.getByLabelText('Explain your thinking')).toHaveValue('Private')
+  expect(screen.getByLabelText('Wakes at step')).toHaveValue('3')
+  expect(screen.getByText('Step 2 of 5')).toBeVisible()
+  expect(screen.queryByText(/Previous answers/)).toBeNull()
+  expect(control(/Inspect wait list/)).toBeVisible()
+  await user.click(control('Hint'))
+  expect(screen.getByText(/0 hints/)).toBeVisible()
+})
+
+test('pins expire with a revision or thread switch and overflow keeps the full draft', async () => {
+  const teacher = demoTeacher(0)
+  const stream = vi.spyOn(teacher, 'stream')
+  render(<Thread teacher={teacher} />)
+  const input = screen.getByLabelText('Ask a question')
+  const wait = control(/^B · Wait list,/)
+  const divider = screen.getByRole('separator')
+  for (let i = 0; i < 34; i++) {
+    fireEvent.click(wait)
+    fireEvent.keyDown(divider, { key: i % 2 ? 'ArrowRight' : 'ArrowLeft' })
+    fireEvent.click(screen.getByLabelText('Remove reference'))
+  }
+  const text = 'x'.repeat(1001 - 'Wait list · '.length)
+  fireEvent.change(input, { target: { value: text } })
+  fireEvent.click(wait)
+  expect(screen.getByRole('alert')).toHaveTextContent(/1,000/)
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(input).toHaveValue(text)
+  fireEvent.click(control('Previous step'))
+  expect(screen.queryByLabelText('Remove reference')).toBeNull()
+  fireEvent.click(wait)
+  fireEvent.click(control('Questions'))
+  fireEvent.click(control('Missed wake-ups'))
+  expect(screen.queryByLabelText('Remove reference')).toBeNull()
+  expect(input).toHaveValue(text)
+  expect(stream).not.toHaveBeenCalled()
+})
+
+test('a help preview never submits an unfinished question', async () => {
+  const teacher = demoTeacher(0)
+  const stream = vi.spyOn(teacher, 'stream')
+  const user = userEvent.setup()
+  render(<Thread teacher={teacher} />)
+  await user.type(screen.getByLabelText('Ask a question'), 'Unsent')
+  await user.click(control('Hint'))
+  expect(stream).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('Ask a question')).toHaveValue('Unsent')
+})
+
+test('redraw is local and text follows the same repaired trace', async () => {
+  const teacher = demoTeacher(0)
+  const stream = vi.spyOn(teacher, 'stream')
+  const user = userEvent.setup()
+  render(<Thread teacher={teacher} />)
+  await user.click(control(/^B · Wait list,/))
+  await user.click(control('Redraw'))
+  expect(screen.getByLabelText('Wakes at step')).toHaveValue('')
+  expect(screen.getByText('Step 2 of 5')).toBeVisible()
+  expect(control('Next step')).toBeDisabled()
+  expect(stream).not.toHaveBeenCalled()
+  await user.click(control(/Mark step 3/))
+  await user.selectOptions(screen.getByLabelText('My reasoning'), reasons.item)
+  await user.click(control('Review answer'))
+  await user.click(control('Send answer'))
+  await screen.findByText(/wait list was empty/)
+  await user.click(control('Move Join wait list earlier'))
+  for (let i = 0; i < 4; i++) await user.click(control('Next step'))
+  expect(control('C · Signal, Delivered')).toBeVisible()
+  await user.click(control('Text'))
+  expect(control('C · Signal, Delivered')).toBeVisible()
+  expect(control('D · Worker, Notified')).toBeVisible()
+  expect(stream).toHaveBeenCalledTimes(1)
+  expect(screen.getByText('Previous answers (1)')).toBeVisible()
+})
+
+test('a late question reply cannot attach a reference to another conversation', async () => {
+  const user = userEvent.setup()
+  render(<Thread teacher={demoTeacher(45)} />)
+  const input = screen.getByLabelText('Ask a question')
+  await user.type(input, 'Keep here')
+  await user.click(control('What is a wait list?'))
+  await user.click(control('Questions'))
+  await user.type(input, 'Keep separate')
+  await new Promise(resolve => setTimeout(resolve, 110))
+  expect(screen.queryByText(/list of workers/i)).toBeNull()
+  expect(input).toHaveValue('Keep separate')
+  await user.click(control('Missed wake-ups'))
+  expect(input).toHaveValue('Keep here')
+  expect(screen.queryByLabelText(/Inspect wait list/)).toBeNull()
+})
+
+test('the drawing and its playback share one accessible toolbar before event editing', () => {
+  render(<Thread teacher={demoTeacher(0)} />)
+  const bar = screen.getByRole('group', { name: 'Drawing controls' })
+  expect(within(bar).getByRole('button', { name: 'Replay' })).toBeVisible()
+  expect(within(bar).getByRole('button', { name: 'Redraw' })).toBeVisible()
+  expect(bar.compareDocumentPosition(control(/Mark step 1/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+test('a narrow workspace waits to draw until opened and returns to the composer after picking', async () => {
+  const user = userEvent.setup()
+  let measure!: ResizeObserverCallback
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: ResizeObserverCallback) { measure = callback }
+    observe() {}
+    disconnect() {}
+  })
+  try {
+    render(<Thread teacher={demoTeacher(0)} />)
+    expect(screen.queryByRole('img', { name: /Step 2/ })).toBeNull()
+    act(() => measure([{ contentRect: { width: 520 } } as ResizeObserverEntry], {} as ResizeObserver))
+    fireEvent.click(control('Open drawing'))
+    expect(control('Back to chat')).toHaveFocus()
+    expect(screen.queryByLabelText('Ask a question')?.closest('section')).not.toBeVisible()
+    await user.click(control('B · Wait list, Empty'))
+    expect(screen.getByLabelText('Ask a question')).toHaveFocus()
+    expect(screen.getByLabelText('Remove reference')).toBeVisible()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

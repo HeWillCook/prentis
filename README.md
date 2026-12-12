@@ -36,9 +36,18 @@ Inside `Manywise`, the teacher can leave optional Markdown reference notes in `T
 
 ## Set up your workspace
 
-Use the palette icon in the upper right to open **Appearance**. Choose **Iris** (default), **Harbor**, **Carbon**, **Mulberry** or **Linen** and set the key height to **Raised** (default) or **Low**. The sun or moon switches light and dark mode independently. Manywise keeps your existing mode and starts in dark mode on a new install.
+Open **Appearance** with the palette icon in the upper right and choose **Drafting Room**. Switch between **Paper** and **Blueprint** in the top bar. Manywise keeps your existing appearance. A fresh installation starts in dark Iris with raised keys. You can also choose Harbor, Carbon, Mulberry or Linen and lower the keys.
 
-In saved practice, expand the sidebar to see the destination names. On **Progress**, switch between **Map** and **List**. Press a key to work on that exercise or select the topic name to see its history and artifacts. Appearance and path view are saved locally, separately from your work.
+In saved practice, the subject navigation takes you to **Progress**, **Learn**, **Topics** and **Artifacts**. On Progress, switch between **Map** and **List**. Press a key to work on that exercise or select the topic name to see its history and artifacts. Appearance and path view are saved locally, separately from your work.
+
+## Try the Drafting Room
+
+Open **Try the demo** or choose **Open saved practice → Start timeline**. Mark step 3 and start typing a question. Try **What is a wait list?** above the composer. Your question stays put. Choose **B · Wait list** in the reply to inspect who is registered at this step.
+
+- Select **C · Signal** in the drawing. The label above your question shows the prefix that will be sent. Remove it with the × or send with Enter. Shift+Enter starts a new line. A question shares only your message and any attached label. Answer and help requests have a separate preview.
+- Drag the divider or focus it and use the arrow keys. **Hide workbench** keeps you in the same conversation. **Questions** has its own draft. In a narrow window, use **Open drawing** and **Back to chat**.
+- **Redraw** repeats the illustration. **Replay** steps through events and pauses before the signal while you’re predicting. **Text** shows the same values and order.
+- In saved practice, **Save reply** opens an editable note. **Make flashcard** pairs the question with the reply. Choose **Save artifact** to keep it in the topic. A temporary label on an unfinished question clears on restart.
 
 ## Try the two-day lesson
 
@@ -77,7 +86,7 @@ Start with [AGENTS.md](AGENTS.md) and the [implementation plan](docs/superpowers
 | --- | --- |
 | Course and progress | [Course overview](apps/desktop/src/app/course.ts) and [evidence rules](apps/desktop/src/learning/progress.ts) |
 | Teacher and exercises | [Scripted responses](apps/desktop/src/adapters/demo.ts) and [teaching tools](apps/desktop/src/teaching-tools/registry.ts) |
-| Desktop and design | [Workspace](apps/desktop/src/ui/Thread.tsx), [Keypress reference](docs/design/keypress.png) and [palettes](apps/desktop/src/ui/palettes.css) |
+| Desktop and design | [Workspace](apps/desktop/src/ui/Thread.tsx), [drawing guide](ARCHITECTURE.md#adding-a-drawing-to-an-artifact) and [palettes](apps/desktop/src/ui/palettes.css) |
 | Local data | [Storage contract](apps/desktop/src/contracts/storage.ts) and [SQLite implementation](apps/desktop/src-tauri/src/storage.rs) |
 
 Start live study changes in [StudyRoom](apps/desktop/src/ui/StudyRoom.tsx), [subject contracts](apps/desktop/src/contracts/studio.ts), [math tools](apps/desktop/src/teaching-tools/math.ts), [native preview](apps/desktop/src-tauri/src/subjects.rs) and the [Antigravity adapter](apps/desktop/src-tauri/src/antigravity.rs). [Guidance](apps/desktop/src/app/guidance.ts) connects a revisable path to one main conversation and topic histories. A prerequisite graph, checked generated assessments and cross-thread mastery for these subjects remain open.
@@ -87,5 +96,6 @@ Start live study changes in [StudyRoom](apps/desktop/src/ui/StudyRoom.tsx), [sub
 - [Product and experience](PRODUCT.md) · [Vocabulary](GLOSSARY.md)
 - [Architecture](ARCHITECTURE.md) · [Why a thin Tauri host?](docs/adr/0001-thin-native-host.md)
 - [Two-day proof of concept](docs/superpowers/specs/2026-12-11-manywise-poc-design.md) · [Implementation plan](docs/superpowers/plans/2026-12-11-manywise-poc.md)
+- [Drafting Room design](docs/superpowers/specs/2026-12-12-drafting-room.md) · [Interactive study](docs/design/drafting-room.html#chat) · [Experience review and screenshots](docs/trials/drafting-room.md)
 
 Created in [T3 Code](https://t3.codes).

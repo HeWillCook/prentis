@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, CloudUpload, Sparkles, ChevronRight, FileText, Files, Network, NotepadText, Search, SquareStack, Waypoints, X } from 'lucide-react'
+import { CloudUpload, Sparkles, ChevronRight, FileText, Files, Network, NotepadText, Search, SquareStack, Waypoints, X } from 'lucide-react'
 import { coursePath, exampleOrder, findArtifacts, kinds, libraryEntries, studyExamples, type Entry, type Kind } from '../app'
 import { artifactSchema, type Draft, type ActivityId } from '../contracts'
 import { dateLabel, type Creation, type LibraryActions } from './courseNavigation'
+import { DiagramFigure } from './ArtifactFigures'
 import { Replay } from './Replay'
 import { TeacherHelp } from './TeacherHelp'
 import { importPdf, PdfReader } from './PdfReader'
@@ -13,8 +14,8 @@ const icons = { simulation: Waypoints, note: NotepadText, flashcard: SquareStack
 export function ArtifactComposer({ request, save, close }: Pick<LibraryActions, 'save'> & { request: Creation; close(): void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [kind, setKind] = useState(request.kind)
-  const [title, setTitle] = useState('')
-  const [body, setBody] = useState('')
+  const [title, setTitle] = useState(request.prefill?.title ?? '')
+  const [body, setBody] = useState(request.prefill?.body ?? '')
   const [file, setFile] = useState<File>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,14 +31,20 @@ export function ArtifactComposer({ request, save, close }: Pick<LibraryActions, 
     setError('')
   }
   useLayoutEffect(() => {
-    if (request.kind) choose(request.kind)
+    const trigger = document.activeElement
+    if (request.kind && !request.prefill) choose(request.kind)
     const element = dialog.current!
     if (element.showModal) element.showModal()
     else element.open = true
-    return () => element.close?.()
+    return () => {
+      element.close?.()
+      if (trigger instanceof HTMLElement) trigger.focus()
+    }
   }, [request])
+  const overflow = title.length > 160 ? 'Shorten the ' + (kind === 'flashcard' ? 'question' : 'title') + ' to 160 characters.'
+    : body.length > 16000 ? 'Shorten the content to 16,000 characters.' : ''
   async function submit() {
-    if (busy || (uploading ? !file : !kind)) return
+    if (busy || overflow || (uploading ? !file : !kind)) return
     setBusy(true)
     setError('')
     try {
@@ -107,16 +114,18 @@ export function ArtifactComposer({ request, save, close }: Pick<LibraryActions, 
         }} /><small>PDF up to 12 MB · Markdown or text up to 16,000 characters</small></label>}
       {kind === 'simulation' ? <p>Build an editable {activity === 'first-trace' ? 'worker timeline' : 'export order'}. Move events and step through the result. This counts as guided practice for this exercise.</p> :
         <label>{kind === 'flashcard' ? 'Question' : 'Title'}
-          <input required maxLength={160} value={title} disabled={busy} onChange={event => { setTitle(event.target.value); setEdited(true) }} />
+          {request.prefill ? <textarea required rows={2} value={title} disabled={busy}
+            onChange={event => { setTitle(event.target.value); setEdited(true) }} /> :
+          <input required maxLength={160} value={title} disabled={busy} onChange={event => { setTitle(event.target.value); setEdited(true) }} />}
         </label>}
       {!uploading && kind !== 'simulation' && <label>
         {kind === 'flashcard' ? 'Answer' : kind === 'diagram' ? 'Steps, one per line' : 'Note text'}
         <textarea required maxLength={16000} rows={5} value={body} onChange={event => { setBody(event.target.value); setEdited(true) }} />
       </label>}
-      {error && <p role="alert">{error}</p>}
+      {(overflow || error) && <p role="alert">{overflow || error}</p>}
       <div className="actions">
-        {uploading ? <button type="button" disabled={busy} onClick={close}>Cancel</button> : <button type="button" disabled={busy} onClick={() => { setKind(undefined); setFile(undefined) }}>Change type</button>}
-        <button className="primary" disabled={busy || (uploading && !file)}>{busy ? 'Saving…' : 'Save artifact'}</button>
+        {uploading || request.prefill ? <button type="button" disabled={busy} onClick={close}>Cancel</button> : <button type="button" disabled={busy} onClick={() => { setKind(undefined); setFile(undefined) }}>Change type</button>}
+        <button className="primary" disabled={busy || !!overflow || (uploading && !file)}>{busy ? 'Saving…' : 'Save artifact'}</button>
       </div>
     </form>}
   </dialog>
@@ -146,10 +155,8 @@ export function ArtifactDetail({ entry, close, save, store }: Pick<LibraryAction
     </div>
     <small>{entry.topic.title} · {kinds[entry.kind]}</small>
     {artifact.kind === 'pdf' ? <PdfReader store={store} id={artifact.id} />
-      : artifact.kind === 'diagram' ? <ol className="flow-diagram">
-        {artifact.body.split('\n').filter(line => line.trim()).map((line, index) =>
-          <li key={index}>{index > 0 && <ArrowDown />}<span>{line}</span></li>)}
-      </ol> : <>
+      : artifact.kind === 'diagram' ? <DiagramFigure id={artifact.id} title={name} body={artifact.body} />
+      : <>
         {(artifact.kind === 'note' || revealed) && <p className="note-body">{artifact.body}</p>}
         {artifact.kind === 'flashcard' && <button className="outline flip" onClick={() => setRevealed(!revealed)}>
           {revealed ? 'Hide answer' : 'Show answer'}

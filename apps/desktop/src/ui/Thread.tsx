@@ -1,12 +1,18 @@
-import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useEffect, useReducer, useRef, useState } from 'react'
 import {
-  ArrowUp, BookOpen, HardDrive, Files, GraduationCap, Plus, ChevronRight, CircleHelp, GripVertical, Lightbulb,
-  MessageCircle, PanelLeft, PanelsTopLeft, Sparkles, Square, Waypoints, Route, ListTree,
+  PanelRight, BookOpen, HardDrive, Files, GraduationCap, Plus, CircleHelp, Lightbulb,
+  MessageCircle, PanelLeft, PanelsTopLeft, Sparkles, Waypoints, Route, ListTree,
 } from 'lucide-react'
 import { ArtifactComposer } from './Artifacts'
+import { ReplyActions } from './ReplyActions'
 import { requestedKind, courseOverview, createLesson, defaultDetails, preview, reduceLesson, runTurn, snapshotLesson, type Practice } from '../app'
 import type { Artifact, Checkpoint, Draft, TeacherPort } from '../contracts'
 import { useJournal } from './useJournal'
+import { formatQuestion, partForQuestion, partLabel, parts, type FigurePart } from './figureReferences'
+import { DrawingSession } from './Illustration'
+import { OpenDrawing, StudyPanes } from './StudyPanes'
+import { useWorkbenchView } from './useWorkbenchView'
+import { QuestionComposer } from './QuestionComposer'
 import { Workbench } from './Workbench'
 import { newArtifact } from './Replay'
 import { calendar, Progress, ProgressLink } from './Progress'
@@ -18,7 +24,7 @@ export function Thread({ teacher, practice }: { teacher: TeacherPort; practice?:
   const [creation, setCreation] = useState<Creation>()
   const [notice, setNotice] = useState('')
   const [collapsed, setCollapsed] = useState(!!practice)
-  const [split, setSplit] = useState(38)
+  const following = useRef(true)
   const [details, setDetails] = useState<Omit<Draft, 'lesson'>>(() => practice?.initial ?? defaultDetails())
   function edit(change: Partial<Omit<Draft, 'lesson'>>) {
     setDetails(previous => ({ ...previous, ...change }))
@@ -46,24 +52,45 @@ export function Thread({ teacher, practice }: { teacher: TeacherPort; practice?:
   const setDrafts = (drafts: Draft['drafts']) => setDetails(previous => ({ ...previous, drafts }))
   const { status, flush, closeFailed } = useJournal(practice, state, details)
   const [review, setReview] = useState<Checkpoint>()
-  const panes = useRef<HTMLDivElement>(null)
   const history = useRef<HTMLDivElement>(null)
-  const composer = useRef<HTMLInputElement>(null)
+  const composer = useRef<HTMLTextAreaElement>(null)
   const hint = useRef<HTMLButtonElement>(null)
   const solution = useRef<HTMLButtonElement>(null)
   const answer = useRef<HTMLButtonElement>(null)
-  const restoreFocus = useRef<Checkpoint['kind'] | undefined>(undefined)
+  const restoreFocus = useRef<Checkpoint['kind'] | 'composer'>(undefined)
   const { threadId, pending, messages } = state
   const guided = threadId === 'wake'
   const turn = pending?.turn
   const draft = drafts[threadId]
   const currentReview = review?.revision === state.revision && !pending ? review : undefined
-  const resize = (percent: number) => setSplit(Math.max(30, Math.min(55, Math.round(percent))))
+  const scope = threadId + ':first-trace:' + state.revision
+  const [selection, select] = useState<{ scope: string; part: FigurePart; pinned: boolean }>()
+  const selected = selection?.scope === scope ? selection.part : undefined
+  const pin = selection?.pinned ? selected : undefined
+  const [references, setReferences] = useState<{ scope: string; links: Record<number, FigurePart> }>()
+  const view = useWorkbenchView({ inLesson: details.view === 'lesson', guided, reviewing: !!currentReview })
+  const { panes, hidden, narrow, setDrawing, backToChat, showBench, showChat, changePane, reveal } = view
+
+  function inspect(part: FigurePart) {
+    reveal()
+    select({ scope, part, pinned: false })
+  }
+  useLayoutEffect(() => {
+    if (!selected) return
+    if (pin) composer.current?.focus()
+    else panes.current?.querySelector<HTMLButtonElement>('[data-part="' + selected + '"]')?.focus()
+  }, [selection])
+
+  function pick(part: FigurePart) {
+    if (currentReview) return
+    setDrawing(false)
+    select({ scope, part, pinned: true })
+  }
 
   useEffect(() => {
     const kind = restoreFocus.current
     if (kind && !review) {
-      const target = { hint, solution, answer }[kind]
+      const target = { hint, solution, answer, composer }[kind]
       target.current?.focus()
       restoreFocus.current = undefined
     }
@@ -72,6 +99,8 @@ export function Thread({ teacher, practice }: { teacher: TeacherPort; practice?:
   useEffect(() => {
     if (!turn) return
     const controller = new AbortController()
+    const part = guided && !turn.checkpoint && partForQuestion(turn.text)
+    const replyIndex = messages.wake.length
     async function stream(request: NonNullable<typeof turn>) {
       if (practice && !await flush()) {
         if (!controller.signal.aborted) dispatch({ type: 'cancel' })
@@ -79,31 +108,49 @@ export function Thread({ teacher, practice }: { teacher: TeacherPort; practice?:
       }
       if (controller.signal.aborted) return
       for await (const event of runTurn(teacher, request, controller.signal)) {
+        if (controller.signal.aborted) return
+        if (part && event.type === 'done') {
+          setReferences(previous => ({ scope, links: {
+            ...(previous?.scope === scope ? previous.links : {}), [replyIndex]: part,
+          } }))
+        }
         dispatch({ type: 'event', turn: request, event })
       }
     }
     void stream(turn)
     return () => controller.abort()
-  }, [teacher, turn, practice, flush])
+  }, [teacher, turn, practice, flush, scope, guided, messages.wake.length])
 
   useEffect(() => {
-    if (history.current) history.current.scrollTop = history.current.scrollHeight
+    following.current = true
+  }, [threadId, details.view])
+
+  useEffect(() => {
+    if (following.current && history.current) {
+      history.current.scrollTop = messages[threadId].length ? history.current.scrollHeight : 0
+    }
   }, [threadId, messages, pending?.text, state.error, details.view])
 
-  function ask(text: string) {
-    if (!text.trim() || pending) return
+  function ask(text: string, pinned = false) {
+    if (!text.trim() || text.trim().length > 1000 || pending) return false
     setReview(undefined)
-    const kind = practice && requestedKind(text)
+    const kind = practice && !pinned && requestedKind(text)
     if (kind) setCreation({ activity: 'first-trace', kind })
-    else dispatch({ type: 'ask', text })
-    composer.current?.focus()
+    else {
+      following.current = true
+      dispatch({ type: 'ask', text })
+      composer.current?.focus()
+    }
+    return true
   }
 
   function confirm() {
     if (!currentReview) return
     dispatch({ type: 'send', checkpoint: currentReview, at: Date.now() })
     setReview(undefined)
-    composer.current?.focus()
+    setDrawing(false)
+    following.current = true
+    restoreFocus.current = 'composer'
   }
 
   const active = details.view === 'progress' ? coursePage.topic ? 'index' : coursePage.from : 'learn'
@@ -122,11 +169,16 @@ export function Thread({ teacher, practice }: { teacher: TeacherPort; practice?:
         ?? courseOverview({ ...details, lesson: snapshotLesson(state) }, Date.now(), calendar).next.exercise.route
       : destination
     if (id === 'export') {
+      select(undefined)
+      setReferences(undefined)
       edit({ view: 'export', activeLesson: 'export' })
       return
     }
     edit({ view: 'lesson', activeLesson: 'wake' })
-    if (destination !== 'learn') dispatch({ type: 'switch', threadId: id })
+    if (destination !== 'learn') {
+      setDrawing(false)
+      dispatch({ type: 'switch', threadId: id })
+    }
   }
 
   const current = practice ? active : threadId
@@ -134,7 +186,7 @@ export function Thread({ teacher, practice }: { teacher: TeacherPort; practice?:
     ['progress', 'Progress', Route], ['learn', 'Learn', GraduationCap],
     ['index', 'Topics', ListTree], ['artifacts', 'Artifacts', Files],
   ] as const : [['wake', 'Missed wake-ups', Waypoints], ['questions', 'Questions', MessageCircle]] as const
-  return <div className={`workspace ${collapsed ? 'collapsed' : ''}`}>
+  return <DrawingSession><div className={`workspace ${collapsed ? 'collapsed' : ''}`}>
     {practice && (status === 'Not saved' || closeFailed) && <div className="save-error" role="alert">
       {status === 'Not saved' ? 'Changes not saved. Keep this window open and check disk space or other Manywise windows.' : 'Check save status before quitting.'}
       <button className="outline" onClick={() => void flush()}>Retry save</button>
@@ -155,41 +207,57 @@ export function Thread({ teacher, practice }: { teacher: TeacherPort; practice?:
           <Icon /><span>{name}</span>
         </button>
       })}
-      {practice && collapsed && <span className="save-indicator" title={status} aria-label={status} role="img"><HardDrive /></span>}
+      {practice && collapsed && <span className="save-indicator" title={status} aria-label={status} role="img"><HardDrive /><span>{status}</span></span>}
       <div className="nav-note"><small>{practice ? status : 'Offline example'}</small>
-        {practice ? 'On this Mac only' : 'Work clears when you close Manywise.'}</div>
+        <span>{practice ? 'On this Mac only' : 'Work clears when you close Manywise.'}</span></div>
     </nav>
     {creation && <ArtifactComposer request={creation} close={() => setCreation(undefined)} save={saveArtifact} />}
     {notice && <div role="status" className="artifact-notice">{notice}</div>}
-    {details.view !== 'lesson' ? <Progress library={{ store: practice?.store, save: saveArtifact, create: setCreation }} draft={{ ...details, lesson: snapshotLesson(state) }} edit={edit} go={switchThread} page={coursePage} />
-      : <main className={`panes ${guided ? '' : 'chat-only'}`} ref={panes} style={{ '--split': `${split}%` } as CSSProperties}>
-      <section className="conversation" aria-label="Teacher">
+    {details.view !== 'lesson' ? <Progress library={{ store: practice?.store, save: saveArtifact, create: setCreation }}
+      draft={{ ...details, lesson: snapshotLesson(state) }} edit={edit} go={switchThread} page={coursePage} />
+    : <StudyPanes view={view} chat={
+      <section className="conversation" hidden={!showChat} aria-label="Teacher">
         <div className="pane-head"><h1>{guided ? 'Missed wake-ups' : 'Questions'}</h1>
           {practice && <button className="icon" title={guided ? 'Questions' : 'Return to timeline'}
             aria-label={guided ? 'Questions' : 'Return to timeline'} onClick={() => void switchThread(guided ? 'questions' : 'wake')}>
             {guided ? <MessageCircle /> : <Waypoints />}</button>}
+          {guided && !narrow && <button className="icon" disabled={!!currentReview}
+            aria-label={hidden ? 'Show workbench' : 'Hide workbench'} title={hidden ? 'Show workbench' : 'Hide workbench'}
+            onClick={() => changePane(hidden)}><PanelRight /></button>}
         </div>
-        <div className="history" ref={history}>
+        <div className="history" tabIndex={0} ref={history} onScroll={({ currentTarget: log }) => {
+          following.current = log.scrollHeight - log.scrollTop - log.clientHeight < 32
+        }}>
           <div className="teacher-name"><span><Sparkles /></span>Teacher</div>
           {guided ? <>
             <p><strong>One item. One signal.</strong> The worker checked an empty queue. Now the notifier has added an item.</p>
             <p>Only workers already on the wait list get the signal. Missed signals aren’t saved.</p>
             <p className="prompt">Pick a wake-up step or <strong>Stays asleep</strong>, then explain why.</p>
-            {!messages.wake.length && <button className="suggestion" onClick={() => ask('What is a wait list?')}>
-              <CircleHelp />What is a wait list?<ChevronRight />
-            </button>}
           </> : <p>Ask about the queue, the wait list, or how a signal works. Your timeline is right where you left it.</p>}
           <div role="log" aria-label="Conversation" aria-relevant="additions">
-          {messages[threadId].map(({ author, text, assessment, correct }, index) => <div className={author} key={`${threadId}-${index}`}>
-            {author === 'teacher' && <div className="teacher-name"><span><Sparkles /></span>Teacher</div>}
-            {assessment ? <>
-              <p><strong>{correct ? 'Correct prediction' : 'Prediction did not match'}</strong> · Checked by the simulation</p>
-              {details.corrections[assessment.attemptId] ? <p>Interpretation set aside. Check this reasoning again.</p> :
-                <><p>{assessment.rationale}</p><p className="prompt">{assessment.nextPrompt}</p></>}
-              {practice && assessment.attemptId === state.submissions.at(-1)?.checkpoint.attemptId &&
-                <ProgressLink draft={{ ...details, lesson: snapshotLesson(state) }} go={switchThread} />}
-            </> : <p>{text}</p>}
-          </div>)}
+            {messages[threadId].map(({ author, text, assessment, correct }, index) => {
+              const previous = messages[threadId][index - 1]
+              const question = previous?.author === 'learner' ? previous.text : undefined
+              const part = references?.scope === scope && references.links[index]
+              return <div className={author} key={`${threadId}-${index}`}>
+                {author === 'teacher' && <div className="teacher-name"><span><Sparkles /></span>Teacher
+                  {practice && !assessment && text.trim() && <ReplyActions activity="first-trace"
+                    question={question} body={text} create={setCreation} />}
+                </div>}
+                {assessment ? <>
+                  <p><strong>{correct ? 'Correct prediction' : 'Prediction did not match'}</strong> · Checked by the simulation</p>
+                  {details.corrections[assessment.attemptId] ? <p>Interpretation set aside. Check this reasoning again.</p> :
+                    <><p>{assessment.rationale}</p><p className="prompt">{assessment.nextPrompt}</p></>}
+                  {practice && assessment.attemptId === state.submissions.at(-1)?.checkpoint.attemptId &&
+                    <ProgressLink draft={{ ...details, lesson: snapshotLesson(state) }} go={switchThread} />}
+                </> : <p>{text}</p>}
+                {assessment && state.saved && assessment.attemptId === state.submissions.at(-1)?.checkpoint.attemptId &&
+                  <button className="figure-link" onClick={() => reveal(true)}>Reorder and replay</button>}
+                {author === 'teacher' && !assessment && part && <button className="figure-link"
+                  aria-label={partLabel(part) + ' — Inspect ' + parts[part].name.toLowerCase()}
+                  disabled={!!currentReview} onClick={() => inspect(part)}>{partLabel(part)}</button>}
+              </div>
+            })}
           </div>
           {pending && <p aria-hidden="true" className="streaming">{pending.turn.checkpoint ? 'Thinking…' : pending.text || 'Thinking…'}</p>}
           {state.error && <div role="alert">{state.error} <button className="outline" onClick={() => {
@@ -197,43 +265,37 @@ export function Thread({ teacher, practice }: { teacher: TeacherPort; practice?:
           }}>Retry</button></div>}
         </div>
         <div className="composer">
-          <div className="help">
-            {practice && <button onClick={() => setCreation({ activity: 'first-trace' })}><Plus />Create artifact</button>}
+          {guided && <OpenDrawing view={view} />}
+          {guided && !messages.wake.length && <button className="suggestion" disabled={!!pending}
+            onClick={() => ask('What is a wait list?')}><CircleHelp />What is a wait list?</button>}
+          <QuestionComposer prefix={formatQuestion('', pin)} removePart={() => { select(undefined); composer.current?.focus() }}
+            inputRef={composer} value={draft} pending={!!pending}
+            onChange={text => setDrafts({ ...drafts, [threadId]: text })}
+            onSend={() => {
+              if (ask(formatQuestion(draft, pin), !!pin)) {
+                setDrafts({ ...drafts, [threadId]: '' })
+                select(undefined)
+              }
+            }}
+            onStop={() => { dispatch({ type: 'cancel' }); composer.current?.focus() }}>
+            {practice && <button type="button" onClick={() => setCreation({ activity: 'first-trace' })}><Plus />Create artifact</button>}
             {guided && !state.saved && <>
-            <button ref={hint} disabled={!!pending} onClick={() => setReview(preview(state, 'hint'))}><Lightbulb />Hint</button>
-            <button ref={solution} disabled={!!pending} onClick={() => setReview(preview(state, 'solution'))}><PanelsTopLeft />Show answer</button>
+              <button type="button" ref={hint} disabled={!!pending} onClick={() => setReview(preview(state, 'hint'))}><Lightbulb />Hint</button>
+              <button type="button" ref={solution} disabled={!!pending} onClick={() => setReview(preview(state, 'solution'))}><PanelsTopLeft />Show answer</button>
             </>}
-          </div>
-          <form onSubmit={event => {
-            event.preventDefault()
-            if (!pending && draft.trim()) { ask(draft); setDrafts({ ...drafts, [threadId]: '' }) }
-          }}>
-            <input aria-label="Ask a question" ref={composer} placeholder="Ask a question…" value={draft} maxLength={1000}
-              onChange={event => setDrafts({ ...drafts, [threadId]: event.target.value })} />
-            {pending ? <button key="stop" className="primary icon" type="button" aria-label="Stop" onClick={() => {
-              dispatch({ type: 'cancel' }); composer.current?.focus()
-            }}><Square /></button> : <button key="send" type="submit" className="primary icon" disabled={!draft.trim()} aria-label="Send question"><ArrowUp /></button>}
-          </form>
+          </QuestionComposer>
           <small>Questions share only your message, never your draft.</small>
         </div>
-      </section>
-      {guided && <>
-        <div role="separator" aria-label="Resize workbench" aria-valuemin={30} aria-valuemax={55} aria-valuenow={split}
-          aria-orientation="vertical" tabIndex={0} className="divider"
-          onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)}
-          onPointerMove={event => {
-            const rect = panes.current?.getBoundingClientRect()
-            if (rect && event.currentTarget.hasPointerCapture(event.pointerId)) resize(100 * (event.clientX - rect.left) / rect.width)
-          }} onKeyDown={event => {
-            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-            event.preventDefault()
-            resize(split + (event.key === 'ArrowLeft' ? -2 : 2))
-          }}><GripVertical /></div>
-        <Workbench state={state} dispatch={dispatch} review={currentReview} answerRef={answer} onReview={() => setReview(preview(state))}
-          saveTimeline={practice ? () => saveArtifact(newArtifact('first-trace', state.trace)) : undefined}
-          text={details.textView ?? false} setText={textView => edit({ textView })}
-          onConfirm={confirm} onDismiss={() => { restoreFocus.current = currentReview?.kind; setReview(undefined) }} />
-      </>}
-    </main>}
-  </div>
+      </section>}>
+      {guided && <Workbench selected={selected} onPick={pick} visible={showBench} backRef={backToChat}
+        onBack={narrow ? () => changePane(false) : undefined} state={state} dispatch={dispatch} review={currentReview} answerRef={answer} onReview={() => setReview(preview(state))}
+        saveTimeline={practice ? () => saveArtifact(newArtifact('first-trace', state.trace)) : undefined}
+        text={details.textView ?? false} setText={textView => edit({ textView })}
+        onConfirm={confirm} onDismiss={() => {
+          restoreFocus.current = currentReview?.kind
+          setDrawing(currentReview?.kind === 'answer')
+          setReview(undefined)
+        }} />}
+    </StudyPanes>}
+  </div></DrawingSession>
 }

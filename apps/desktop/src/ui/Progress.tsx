@@ -1,3 +1,4 @@
+import { SubjectPrint } from './SubjectPrint'
 import { Library } from './Artifacts'
 import { Activity, ArrowRight, BellRing, CalendarDays, Check, ChevronRight, List, ListTree, Map, Play, Radio } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
@@ -72,12 +73,18 @@ function LearningPath({ course, go, view, setView }: {
       </div>
     </div>
     <ol className={'course-path path-' + view} aria-label="Learning path">
-      {course.topics.map(item => {
+      {course.topics.map((item, index) => {
         const current = item.id === course.next.id
         const independent = !item.result.freshCheck && item.result.level === 'independent'
         const Icon = current ? Play : independent ? Check : item.exercise.route === 'wake' ? BellRing : Radio
         const style = current ? 'hot' : independent ? 'past' : ''
         return <li key={item.id} data-current={current} data-practiced={!!item.work.length}>
+          {view === 'map' && index < course.topics.length - 1 &&
+            <svg data-connector="" aria-hidden="true" viewBox="0 0 280 64" preserveAspectRatio="none">
+              <path d="M0 32H55C90 32 88 12 115 12H165C192 12 190 32 225 32H280" />
+              <path d="M0 32H55C90 32 88 17 115 17H165C192 17 190 32 225 32H280" strokeDasharray="4 4" />
+              <circle cx="140" cy="12" r="5" fill="var(--canvas)" />
+            </svg>}
           {current && <span className="up-next">Up next</span>}
           <button className={'key path-key ' + style} aria-label={'Learn: ' + item.title}
             aria-current={current ? 'step' : undefined} title={'Learn: ' + item.title}
@@ -109,7 +116,7 @@ export function Progress({ draft, edit, go, library, page = { from: 'progress' }
     if (heading.current) heading.current.closest('main')!.scrollTop = 0
   }, [page.from, page.topic, draft.view])
   if (draft.view === 'export') return <ExportTask challenge={challenge} timelineFirst={draft.timelineFirst}
-    chat={draft.exportChat} update={exportChat => edit({ exportChat })} create={kind => library?.create({ activity: 'photo-export', kind })}
+    chat={draft.exportChat} update={exportChat => edit({ exportChat })} create={library?.create}
     progress={progress}
     setTimelineFirst={timelineFirst => edit({ timelineFirst })}
     corrected={!!last && !!corrections[last.checkpoint.attemptId]}
@@ -144,6 +151,7 @@ export function Progress({ draft, edit, go, library, page = { from: 'progress' }
         </ol>
       </> : <>
         <div className="course-intro">
+          <SubjectPrint />
           <h1 tabIndex={-1} ref={heading}>Operating Systems</h1>
           <p>{practiced} of {topics.length} topics practiced</p>
         </div>

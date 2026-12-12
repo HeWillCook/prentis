@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState, type Dispatch, type Ref } from 'react'
 import {
   ArrowDown, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight,
-  Flag, Pause, Play, RotateCcw, StepForward,
+  X, Flag, Pause, Play, RotateCcw,
 } from 'lucide-react'
 import { canSubmit, predictionPause, type LearnerAction, type LessonState } from '../app'
 import { reasons, type Checkpoint } from '../contracts'
 import { actor, currentTrace, eventLabels, tools, verify } from '../teaching-tools'
 
+import { TraceFigure } from './TraceFigure'
+import type { FigurePart } from './figureReferences'
+
 type Props = {
+  selected?: FigurePart
+  onPick(part: FigurePart): void
+  visible: boolean
+  onBack?: () => void
+  backRef: Ref<HTMLButtonElement>
   state: LessonState
   dispatch: Dispatch<LearnerAction>
   review?: Checkpoint
@@ -19,30 +27,38 @@ type Props = {
   onConfirm(): void
   onDismiss(): void
 }
-function Timeline({ state, dispatch, review, text, setText }: Pick<Props, 'state' | 'dispatch' | 'review' | 'text' | 'setText'>) {
+function Timeline({ state, dispatch, review, text, setText, visible, selected, onPick }: Props) {
   const [playing, setPlaying] = useState(false)
   const { trace, saved, response } = state
-  const { order, cursor, buffered } = trace
-  const live = currentTrace(trace)
+  const { order, cursor } = trace
   const limit = saved ? order.length : predictionPause
   const done = cursor === limit
   const locked = !!state.pending || !!review
-  const signal = live.listeners === null ? 'Not sent' : live.delivered ? 'Delivered' : buffered ? 'Buffered' : 'Missed'
-  const worker = live.skipped ? 'Skipped wait' : live.blocked ? 'Asleep' : live.delivered ? 'Notified' : 'Running'
   const marked = !saved && response.marker
 
   useEffect(() => {
     if (!playing) return
-    if (done || locked) { setPlaying(false); return }
+    if (done || locked || !visible) { setPlaying(false); return }
     const timer = window.setTimeout(() => dispatch({ type: 'step' }), 620)
     return () => window.clearTimeout(timer)
-  }, [cursor, dispatch, done, locked, playing])
+  }, [cursor, dispatch, done, locked, playing, visible])
 
   function act(action: LearnerAction) {
     setPlaying(false)
     dispatch(action)
   }
+  const playback = <div className="playback">
+    <button className="icon" aria-label="Reset timeline" disabled={locked} onClick={() => act({ type: 'reset' })}><RotateCcw /></button>
+    <button className="icon" aria-label="Previous step" disabled={cursor === 0 || locked} onClick={() => act({ type: 'back' })}><ChevronLeft /></button>
+    <span>Step {cursor} of {order.length}</span>
+    <button className="icon" aria-label="Next step" disabled={done || locked} onClick={() => act({ type: 'step' })}><ChevronRight /></button>
+    <button className="outline" disabled={locked} onClick={() => {
+      if (!playing) dispatch({ type: 'reset' })
+      setPlaying(!playing)
+    }}>{playing ? <Pause /> : <Play />}{playing ? 'Pause' : 'Replay'}</button>
+  </div>
   return <>
+    {visible && <TraceFigure controls={playback} trace={trace} selected={selected} onPick={onPick} disabled={!!review} text={text} />}
     <div className="tool-title">
       <h3>Event order</h3>
       <div className="tabs">
@@ -83,22 +99,6 @@ function Timeline({ state, dispatch, review, text, setText }: Pick<Props, 'state
           </div>
         })}
       </div>}
-      <div className="values" role="status">
-        <div>Queue<strong>{live.item ? '1 item' : 'Empty'}</strong></div>
-        <div className={live.listeners === false && !buffered ? 'highlight' : ''}>Wait list<strong>{live.registered ? 'Worker' : 'Empty'}</strong></div>
-        <div>Signal<strong>{signal}</strong></div>
-        <div>Worker<strong>{worker}</strong></div>
-      </div>
-      <div className="playback">
-        <button className="icon" aria-label="Reset timeline" disabled={locked} onClick={() => act({ type: 'reset' })}><RotateCcw /></button>
-        <button className="icon" aria-label="Previous step" disabled={cursor === 0 || locked} onClick={() => act({ type: 'back' })}><ChevronLeft /></button>
-        <span>Step {cursor} of {order.length}</span>
-        <button className="icon" aria-label="Next step" disabled={done || locked} onClick={() => act({ type: 'step' })}><ChevronRight /></button>
-        <button className="outline" disabled={locked} onClick={() => {
-          if (!playing) dispatch({ type: 'reset' })
-          setPlaying(!playing)
-        }}>{playing ? <Pause /> : <Play />}{playing ? 'Pause' : 'Replay'}</button>
-      </div>
     </div>
     {saved && text && <div className="text-order">
       {order.map((event, index) => <div key={event}>{eventLabels[event]}
@@ -153,13 +153,14 @@ export function Workbench(props: Props) {
   const { response, trace, saved, pending } = state
   const [savedOrder, setSavedOrder] = useState<string>()
   const signature = JSON.stringify([trace.order, trace.buffered])
-  return <section className="bench" aria-label="Workbench">
-    <div className="pane-head"><h2><StepForward />Workbench</h2>
+  return <section hidden={!props.visible} className="bench" aria-label="Workbench">
+    <div className="pane-head"><h2><span className="fig-number">Fig. 01</span>Worker timeline</h2>
       <button className="outline" disabled={!!pending || !!review} onClick={() => dispatch({ type: saved ? 'resume' : 'explore' })}>
         {saved ? 'Back to prediction' : 'Explore freely'}</button>
+      {props.onBack && !review && <button ref={props.backRef} className="icon" aria-label="Back to chat" onClick={props.onBack}><X /></button>}
     </div>
     <div className="bench-body">
-      <Timeline state={state} dispatch={dispatch} review={review} text={props.text} setText={props.setText} />
+      <Timeline {...props} />
       {review ? <Review {...props} /> : saved ? <Exploration state={state} dispatch={dispatch} /> :
         <fieldset className="prediction" disabled={!!pending}>
           <legend>Will the worker wake up?</legend>

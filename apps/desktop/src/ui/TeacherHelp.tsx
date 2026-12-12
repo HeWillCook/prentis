@@ -1,6 +1,9 @@
-import { ArrowUp, MessageCircle, Sparkles, X } from 'lucide-react'
+import type { LibraryActions } from './courseNavigation'
+import { ReplyActions } from './ReplyActions'
+import { QuestionComposer } from './QuestionComposer'
+import { MessageCircle, Sparkles, X } from 'lucide-react'
 import { useState } from 'react'
-import { requestedKind, studyExamples, studyReply, type Kind } from '../app'
+import { requestedKind, studyExamples, studyReply } from '../app'
 import type { ActivityId, Artifact, Draft } from '../contracts'
 
 type Chat = NonNullable<Draft['exportChat']>
@@ -10,7 +13,7 @@ export function TeacherHelp({ activity, artifact, chat, update, create }: {
   artifact?: Artifact
   chat?: Chat
   update?(value: Chat): void
-  create?(kind: Kind): void
+  create?: LibraryActions['create']
 }) {
   const [open, setOpen] = useState(!!update)
   const [local, setLocal] = useState<Chat>({ draft: '', messages: [] })
@@ -21,7 +24,7 @@ export function TeacherHelp({ activity, artifact, chat, update, create }: {
     if (!text) return
     const kind = requestedKind(text)
     if (kind && create) {
-      create(kind)
+      create({ activity, kind })
       change({ messages, draft: '' })
       return
     }
@@ -31,20 +34,27 @@ export function TeacherHelp({ activity, artifact, chat, update, create }: {
   if (!open) return <button className="ask-local" onClick={() => setOpen(true)}><MessageCircle />Ask teacher</button>
   return <section className="local-chat" aria-label="Teacher">
     <div className="teacher-name">
-      <span><Sparkles /></span>Teacher
+      {!messages.length && <><span><Sparkles /></span>Teacher</>}
       {!update && <button className="icon" aria-label="Close teacher" onClick={() => setOpen(false)}><X /></button>}
     </div>
     <div className="local-log" role="log" ref={element => { if (element) element.scrollTop = element.scrollHeight }}>
       {!messages.length && <p>{update ? 'Which event could the panel miss? Try an order, or ask about subscriptions and flags.'
         : artifact && 'kind' in artifact && artifact.kind === 'pdf' ? 'I can discuss the topic. Paste a passage to ask about it.'
           : 'What would you like to understand about this ' + (artifact ? 'artifact?' : 'exercise?')}</p>}
-      {messages.map((message, index) => <p key={index} className={message.author}>{message.text}</p>)}
+      {messages.map(({ author, text }, index) => {
+        const previous = messages[index - 1]
+        return author === 'learner' ? <p key={index} className="learner">{text}</p> :
+          <div className="teacher" key={index}>
+            <div className="teacher-name"><span><Sparkles /></span>Teacher
+              {create && <ReplyActions activity={activity} body={text} create={create}
+                question={previous?.author === 'learner' ? previous.text : undefined} />}
+            </div>
+            <p>{text}</p>
+          </div>
+      })}
     </div>
-    <form className="question-bar" onSubmit={event => { event.preventDefault(); send() }}>
-      <input autoFocus={!update} aria-label={update ? 'Ask a question' : 'Ask about this'} value={draft} maxLength={1000}
-        placeholder="Ask a question…" onChange={event => change({ messages, draft: event.target.value })} />
-      <button className="icon primary" disabled={!draft.trim()} aria-label="Send question"><ArrowUp /></button>
-    </form>
+    <QuestionComposer autoFocus={!update} label={update ? 'Ask a question' : 'Ask about this'}
+      value={draft} onChange={value => change({ messages, draft: value })} onSend={send} />
   </section>
 }
 
