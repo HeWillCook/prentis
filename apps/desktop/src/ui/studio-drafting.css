@@ -1,11 +1,10 @@
 /* Personal subjects use the same sheets, graph paper, keys and inks as the offline lesson. */
-:root[data-palette=drafting-room] {
+:root[data-theme] {
   & .studio-home { padding: clamp(24px, 9vh, 116px) 20px 48px; }
   & .studio-home > div {
     position: relative; max-width: 800px; padding: clamp(18px, 3.8vw, 44px);
     border-radius: 8px; background: var(--canvas); border: 1px solid var(--line); box-shadow: var(--paper-edge);
   }
-  & .studio-home .logo { display: none; }
   & .start-sheet :is(h1,p) { max-width: 60%; }
   & .start-sheet .folder-print { width: 31%; top: 30%; right: 5%; transform: translateY(-50%) rotate(5deg); }
   & .studio-home details { border-top: 1px solid var(--line); margin-top: 26px; padding-top: 14px; }
@@ -147,7 +146,7 @@
   & .math-tool li::marker { color: var(--accent); font: .86rem var(--mono); }
 }
 @media (max-width: 900px) {
-  :root[data-palette=drafting-room] {
+  :root[data-theme] {
     & .study-room { --gutter: 7px; padding-top: 7px; }
     & .workspace.guide-workspace { margin-bottom: 7px; }
     & .study-top { gap: 3px; }
@@ -157,7 +156,7 @@
   }
 }
 @media (max-width: 720px) {
-  :root[data-palette=drafting-room] {
+  :root[data-theme] {
     & .studio-home { padding: 15px; }
     & .start-sheet .folder-print { width: 27%; }
     & .study-top strong { max-width: 36%; }

@@ -168,6 +168,14 @@ export function StudyRoom({
   const [review, preview] = useState<{ share: Share; approved: string }>()
   const generation = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
+  // Restore focus as the dialog or pane closes. A later animation frame could
+  // steal Enter from the next control and send an unfinished draft.
+  const focusDraft = useRef(false)
+  useEffect(() => {
+    if (!focusDraft.current) return
+    focusDraft.current = false
+    if (showChat && !document.querySelector('dialog[open]')) input.current?.focus()
+  })
   const log = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
 
@@ -208,7 +216,7 @@ export function StudyRoom({
     go('Learn')
     if (draft.trim()) replace(text)
     else compose(text)
-    requestAnimationFrame(() => input.current?.focus())
+    focusDraft.current = true
   }
   function openTool(kind: string) {
     if (!kind) return
@@ -354,7 +362,7 @@ export function StudyRoom({
   function dismissPreview() {
     preview(undefined)
     void port.cancel()
-    requestAnimationFrame(() => input.current?.focus())
+    focusDraft.current = true
   }
   function stop() {
     if (!currentRequest.current) return
@@ -370,7 +378,7 @@ export function StudyRoom({
     )
     if (narrow && !showChat) {
       setDrawing(false)
-      requestAnimationFrame(() => input.current?.focus())
+      focusDraft.current = true
     } else input.current?.focus()
   }
   useEffect(() => {
@@ -458,7 +466,7 @@ export function StudyRoom({
               setDrawing(false)
               edit(planOlderSubject(data))
               go('Learn')
-              requestAnimationFrame(() => input.current?.focus())
+              focusDraft.current = true
             }}
           />
         ) : (
@@ -834,7 +842,7 @@ export function StudyRoom({
           initial={source ?? undefined}
           close={() => {
             materials(undefined)
-            if (page === 'Learn') requestAnimationFrame(() => input.current?.focus())
+            if (page === 'Learn') focusDraft.current = true
           }}
         />
       )}

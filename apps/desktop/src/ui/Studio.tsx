@@ -184,7 +184,6 @@ export function Studio({
             )}
             {!list.length && onboarding === 'new' ? (
               <>
-                <span className="logo" aria-hidden="true" />
                 <h1>Meet your teacher</h1>
                 <p>
                   Connect your Google account through Antigravity. Then bring a goal or a set of notes and

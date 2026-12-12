@@ -1,7 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { demoTeacher, studyStore, studioPort } from './adapters'
 import { Shell, Thread } from './ui'
-import '@fontsource-variable/inter'
 import './ui/theme.css'
 
 const teacher = demoTeacher()

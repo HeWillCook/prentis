@@ -36,7 +36,7 @@ Inside `Manywise`, the teacher can leave optional Markdown reference notes in `T
 
 ## Set up your workspace
 
-Open **Appearance** with the palette icon in the upper right and choose **Drafting Room**. Switch between **Paper** and **Blueprint** in the top bar. Manywise keeps your existing appearance. A fresh installation starts in dark Iris with raised keys. You can also choose Harbor, Carbon, Mulberry or Linen and lower the keys.
+Manywise opens in **Drafting Room**. Choose **Blueprint** for deep navy or **Paper** for warm ivory in the top bar. Use the layers icon to change the key height. Fresh installations start with Blueprint and raised keys. Upgrading keeps your light or dark preference and key height.
 
 In saved practice, the subject navigation takes you to **Progress**, **Learn**, **Topics** and **Artifacts**. On Progress, switch between **Map** and **List**. Press a key to work on that exercise or select the topic name to see its history and artifacts. Appearance and path view are saved locally, separately from your work.
 
@@ -88,7 +88,7 @@ Start with [AGENTS.md](AGENTS.md) and the [implementation plan](docs/superpowers
 | --- | --- |
 | Course and progress | [Course overview](apps/desktop/src/app/course.ts) and [evidence rules](apps/desktop/src/learning/progress.ts) |
 | Teacher and exercises | [Scripted responses](apps/desktop/src/adapters/demo.ts) and [teaching tools](apps/desktop/src/teaching-tools/registry.ts) |
-| Desktop and design | [Workspace](apps/desktop/src/ui/Thread.tsx), [drawing guide](ARCHITECTURE.md#adding-a-drawing-to-an-artifact) and [palettes](apps/desktop/src/ui/palettes.css) |
+| Desktop and design | [Workspace](apps/desktop/src/ui/Thread.tsx), [drawing guide](ARCHITECTURE.md#adding-a-drawing-to-an-artifact) and [paper stocks](apps/desktop/src/ui/paper-stocks.css) |
 | Local data | [Storage contract](apps/desktop/src/contracts/storage.ts) and [SQLite implementation](apps/desktop/src-tauri/src/storage.rs) |
 
 Start live study changes in [StudyRoom](apps/desktop/src/ui/StudyRoom.tsx), [subject contracts](apps/desktop/src/contracts/studio.ts), [math tools](apps/desktop/src/teaching-tools/math.ts), [native preview](apps/desktop/src-tauri/src/subjects.rs) and the [Antigravity adapter](apps/desktop/src-tauri/src/antigravity.rs). [Guidance](apps/desktop/src/app/guidance.ts) connects a revisable path to one main conversation and topic histories. A prerequisite graph, checked generated assessments and cross-thread mastery for these subjects remain open.

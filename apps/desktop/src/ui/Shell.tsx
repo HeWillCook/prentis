@@ -5,13 +5,11 @@ import type { StudioPort, StudyStore, TeacherPort } from '../contracts'
 import { Studio } from './Studio'
 import { SubjectPrint } from './SubjectPrint'
 import { Thread } from './Thread'
-import { usePreference } from './usePreference'
-import { Appearance, DraftingRoom, palettes } from './Appearance'
+import { Appearance } from './Appearance'
 
 type Props = { mode: 'local' | 'demo'; studio?: StudioPort; children?: ReactNode; store?: StudyStore; teacher?: TeacherPort }
 
 export function Shell({ mode, children, store, teacher, studio }: Props) {
-  const [palette, setPalette] = usePreference('palette', palettes)
   const [demo, setDemo] = useState(mode === 'demo')
   const [practice, setPractice] = useState<Practice>()
   const [loading, setLoading] = useState(false)
@@ -30,13 +28,11 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
     }
   }
 
-  return <DraftingRoom value={palette === 'drafting-room'}><div className="shell">
+  return <div className="shell">
     <header className="brandbar">
-      {(demo || practice || studio || palette === 'drafting-room') && <>
-        <strong><span className="logo" aria-hidden="true" /> Manywise</strong>
-        {(demo || practice) && <span className="mode"><Radio size={15} />{practice ? 'Local practice' : 'Demo'} · simulated teacher</span>}
-      </>}
-      <Appearance palette={palette} setPalette={setPalette} />
+      <strong><span className="logo" aria-hidden="true" /> Manywise</strong>
+      {(demo || practice) && <span className="mode"><Radio size={15} />{practice ? 'Local practice' : 'Demo'} · simulated teacher</span>}
+      <Appearance />
     </header>
     {practice && teacher ? <Thread teacher={teacher} practice={practice} /> : demo ? children : studio ? <Studio port={studio} store={store} examples={<>
       <p>Explore missed wake-ups with the scripted teacher.</p>
@@ -44,7 +40,6 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
       <button onClick={()=>setDemo(true)} disabled={loading}>Try the demo</button>
       {failed && <p role="alert">Couldn’t open saved practice. Try again.</p>}
     </>}/> : <main className="welcome">
-      <span className="logo" aria-hidden="true" />
       <h1>Welcome to Manywise</h1>
       <div className="subject-folder">
         <div className="folder-print" aria-hidden="true"><SubjectPrint /></div>
@@ -58,5 +53,5 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
       <small>Offline · Practice stays on this Mac. Demo work clears on close.</small>
       {failed && <p role="alert">Couldn’t open saved practice. Your data hasn’t been reset. Try again or use the temporary demo.</p>}
     </main>}
-  </div></DraftingRoom>
+  </div>
 }

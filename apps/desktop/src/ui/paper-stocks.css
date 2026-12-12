@@ -1,0 +1,20 @@
+/* Blueprint is the first paint. Paper shares its semantic tokens. */
+:root {
+  --blueprint: #101f36;
+  --canvas: var(--blueprint); --nav: #0c192d; --desk: #080f1d;
+  --ink: #edf3fc; --muted: #afc2dc; --line: #354b69;
+  --accent: #b1d3ff; --action: #bddaff; --action-side: #668fbc; --on-action: #0c2341;
+  --key-face: #182c48; --key-side: #071222; --key-stroke: #6786ad; --key-glyph: var(--accent);
+  --past: #233e60; --past-side: #3e5878; --on-past: var(--ink);
+  --grid: #a1cfff10; --major: #bad8ff17; --ochre: #ffcf83;
+  --mint: #82ddbd; --clay: #ffae84; --violet: #ccb5ff;
+}
+:root[data-theme=light] {
+  --canvas: #fffef8; --nav: #f5f3ec; --desk: #e2e0d8;
+  --ink: #122f5e; --muted: #425c81; --line: #b7c3cf;
+  --accent: #194dbb; --action: var(--accent); --action-side: #103b8b; --on-action: white;
+  --key-face: #fffefb; --key-side: #b7c3cf; --key-stroke: #99b3d3;
+  --past: #e3ecfa; --past-side: #99b3d3;
+  --grid: #2564ad12; --major: #2564ad18; --ochre: #895117;
+  --mint: #12745b; --clay: #a94719; --violet: #6844ad;
+}

@@ -38,9 +38,6 @@
 .study-top strong { margin-right:auto; }
 .study-top button { flex:none; }
 
-@media(min-width:901px) {
-  .workspace.guide-workspace:has(nav.folded) { grid-template-columns:62px minmax(0,1fr); }
-}
 .guide-workspace nav.folded { align-items:center; }
 .guide-workspace nav.folded span, .guide-workspace nav.folded .subject { display:none; }
 .guide-workspace nav.folded .thread-link { padding:0; width:37px; justify-content:center; }

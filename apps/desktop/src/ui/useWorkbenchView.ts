@@ -1,13 +1,10 @@
-import { useContext, useLayoutEffect, useRef, useState } from 'react'
-import { DraftingRoom } from './Appearance'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 // Pane state belongs to the mounted workspace, never to a journal revision.
 export function useWorkbenchView({ inLesson = true, guided = true, reviewing = false }: {
   inLesson?: boolean; guided?: boolean; reviewing?: boolean
 } = {}) {
-  const drafting = useContext(DraftingRoom)
-  const [width, setSplit] = useState<number>()
-  const split = width ?? (drafting ? 50 : 38)
+  const [split, setSplit] = useState(50)
   const [hidden, setHidden] = useState(false)
   const [narrow, setNarrow] = useState<boolean | undefined>(
     typeof ResizeObserver === 'undefined' ? false : undefined)

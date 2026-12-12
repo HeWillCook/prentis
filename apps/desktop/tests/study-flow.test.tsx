@@ -715,9 +715,7 @@ test('editing while uploads are being filed preserves the new draft and source p
 
 test('personal study draws each graph and diagram locally and preserves work across stock and pane changes', async () => {
   const { user, click, teach } = enter(newSubject('calculus', 'Calculus'))
-  await click('Appearance')
-  await click('Drafting Room')
-  await user.keyboard('{Escape}')
+  expect(screen.getByText('Blueprint')).toHaveAttribute('aria-pressed', 'true')
   await click('Calculus')
   const field = screen.getByLabelText('Ask the teacher')
   await user.type(field, 'Keep this question')
@@ -786,9 +784,7 @@ test.each(['Stop reply', 'Escape'])(
 
 test('opening a folder keeps its tab color and dismissing Appearance leaves a pending turn alone', async () => {
   const { user, click, teach, ask, cancel } = enter(newSubject('math', 'Calculus'))
-  await click('Appearance')
-  await click('Drafting Room')
-  await user.keyboard('{Escape}')
+  expect(screen.getByText('Blueprint')).toHaveAttribute('aria-pressed', 'true')
   const folder = await screen.findByRole('button', { name: 'Calculus' })
   const color = folder.dataset.folder
   expect(color).toBeTruthy()
@@ -804,3 +800,32 @@ test('opening a folder keeps its tab color and dismissing Appearance leaves a pe
   await click('Stop')
   expect(cancel).toHaveBeenCalledOnce()
 })
+
+test.each(['Preview message', 'Add materials'])(
+  'leaving %s cannot redirect the next Enter from Subjects to Send',
+  async (action) => {
+    const { user, click, teach, saved } = enter(newSubject('math', 'Calculus'))
+    await click('Calculus')
+    const draft = screen.getByLabelText('Ask the teacher')
+    await user.type(draft, 'Keep this private')
+    if (action === 'Preview message') await user.click(screen.getByText('More'))
+    await click(action)
+    await screen.findByRole('dialog')
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback))
+    try {
+      await click(action === 'Preview message' ? 'Go back' : 'Close')
+      expect(draft).toHaveFocus()
+      const subjects = screen.getByRole('button', { name: 'Subjects' })
+      subjects.focus()
+      frames.forEach((frame) => frame(0))
+      expect(subjects).toHaveFocus()
+      await user.keyboard('{Enter}')
+      await screen.findByRole('button', { name: 'Calculus' })
+      expect(teach).not.toHaveBeenCalled()
+      expect(mainThread(saved()).draft).toBe('Keep this private')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  },
+)

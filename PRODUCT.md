@@ -61,7 +61,7 @@ Progress belongs to the whole subject. Lead with one useful next action and a co
 
 Use four destinations within a subject. Progress shows the path. Learn keeps the active session available during review. Topics opens the history of each topic. Artifacts collects the subject’s materials.
 
-Use the same topic order, suggested exercise and evidence in Map and List. A raised key opens the exercise. Its topic name opens the history. Use depth sparingly for actions, selected navigation and timeline steps. Pair color with a label or symbol. Default to Iris with raised keys and let learners change palette, key height or light and dark mode without leaving their work.
+Use the same topic order, suggested exercise and evidence in Map and List. A raised key opens the exercise. Its topic name opens the history. Use depth sparingly for actions, selected navigation and timeline steps. Pair color with a label or symbol. Use Drafting Room throughout Manywise. Start with Blueprint and raised keys. Let learners switch between Paper and Blueprint or change key height without leaving their work. Preserve those choices across upgrades.
 
 Separate Uploads from Created in Manywise in both the library and individual topics. Keep origin visible even when an imported note and a generated note share a title. Let the learner search across topics, switch sections without retyping, and cancel an upload without losing their place.
 

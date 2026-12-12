@@ -4,7 +4,7 @@ Manywise 0.1.0 on macOS 26.3, with Node 26.9.0 and pnpm 10.34.10. The first tria
 
 ## The first exchange
 
-Select **Appearance → Drafting Room**, expand **Operating Systems example**, open the worker timeline and mark step 3. Start a question and use **What is a wait list?**. The typed question remains available. **B · Wait list** in the reply brings the current value into focus. The list is empty at step 2. The signal still reads **Not sent**.
+Expand **Operating Systems example**, open the worker timeline and mark step 3. Start a question and use **What is a wait list?**. The typed question remains available. **B · Wait list** in the reply brings the current value into focus. The list is empty at step 2. The signal still reads **Not sent**.
 
 ![The worker timeline in Blueprint with the wait list focused and an unfinished question](drafting-room/blueprint.png)
 
