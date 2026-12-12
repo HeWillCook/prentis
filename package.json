@@ -1,0 +1,16 @@
+{
+  "name": "manywise",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "scripts": {
+    "dev": "pnpm --filter desktop exec tauri dev",
+    "dev:demo": "VITE_MANYWISE_MODE=demo pnpm --filter desktop exec tauri dev --features ephemeral",
+    "build": "pnpm --filter desktop exec tauri build --bundles app",
+    "test": "pnpm --filter desktop test",
+    "test:native": "cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml",
+    "typecheck": "pnpm --filter desktop exec tsc --noEmit",
+    "check:architecture": "node scripts/check-boundaries.mjs",
+    "check": "pnpm typecheck && pnpm check:architecture && pnpm test && pnpm test:native"
+  },
+  "devDependencies": { "typescript": "5.9.3" }
+}

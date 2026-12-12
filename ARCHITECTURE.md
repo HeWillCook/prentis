@@ -1,0 +1,60 @@
+# Manywise architecture
+
+**Accepted direction, not an inventory of implemented code.** Manywise is a platform-independent TypeScript application with a lightweight Rust host. [Decision and alternatives](docs/adr/0001-thin-native-host.md). Build one modular application, not services or a plugin platform.
+
+## Design rules
+
+| Principle | Consequence | Planned proof |
+| --- | --- | --- |
+| Local first | The learner owns sources, history, drafts and evidence. | Restart disconnected and resume the exact problem. |
+| Model independent | Provider formats stop at an adapter. No provider owns memory. | Run the same teacher protocol with a deterministic fake and an authorized provider. |
+| Interaction first | Local actions update immediately. Share meaningful decisions, not a stream of gestures. | Replay 100 manipulations with zero harness turns. |
+| Modular by design | A business rule has one owner; effects cross named interfaces. | Reject forbidden imports and cycles, including through re-exports. |
+| Agent friendly | One public entry per module, small examples, executable contracts. | Add a second tool using the first as a guide without editing the teacher or mastery rules. |
+
+## Allowed dependencies
+
+Start with directories under `apps/desktop/src/`. The table lists **allowed direct internal imports**, not required dependencies. Import through each module's `index.ts`, not private files. Tests use the same rules except for cross-module integration tests outside `src/`. Do not create unused modules or packages. Extract a package when a second consumer needs it.
+
+| Module | Owns | May import |
+| --- | --- | --- |
+| `contracts` | Versioned schemas, identifiers and interfaces for external effects | None |
+| `learning` | Evidence interpretation, review suggestions and path rules | `contracts` |
+| `documents` | Text segmentation, reference resolution and excerpt selection | `contracts` |
+| `workbench` | Generic tool interface, revisions, action validation and replay | `contracts` |
+| `teaching-tools` | Built-in tools, checkers, declarative scene vocabulary and registry | `contracts`, `workbench` |
+| `agent` | Context selection, turn budget, teacher protocol and cancellation | `contracts` |
+| `adapters` | Typed native bridge and fake implementations of effect interfaces | `contracts` |
+| `app` | Use cases joining the rules, tools, teacher and injected effects | All above except `adapters` |
+| `ui` | React views, accessible controls and presentation state | `app`, `contracts`, `workbench`, `teaching-tools` |
+| `main.tsx` | Select adapters, assemble the application, mount the UI | `app`, `adapters`, `ui` |
+
+Only `ui` and `main.tsx` use React. Only `adapters/tauri.ts` imports Tauri. Portable modules must run in tests without React, browser globals, Node, Tauri, a database or a model. Pass a clock and IDs into rules rather than reading global time or randomness. Prefer plain functions and explicit arguments over a dependency injection framework, generic event bus or global store.
+
+## Ownership and trust
+
+- **Learner → app:** the app selects subject, thread, activity and attempt IDs. A local edit updates workbench state and saves a draft. A deliberate submission freezes the response, revision, task version and assistance history. Retries reuse the attempt ID. Asking for help records assistance, never a grade.
+- **Teacher → app:** parse complete [teacher actions](docs/superpowers/specs/2026-12-11-manywise-poc-design.md#what-the-teacher-can-do) as bounded, versioned data. Validate against the initiating turn and current scope before applying. Stream text as text; never execute partial actions. Reject stale results without overwriting work. The checker decides objective correctness, the teacher proposes a rationale, and `learning` derives progress from evidence. No `setMastery` tool.
+- **App → host:** Rust in `apps/desktop/src-tauri/` owns selected files, managed copies, SQLite transactions and migrations, and the lifecycle of approved local harness processes. Expose specific operations, never arbitrary paths, SQL, URLs, shell commands or credentials. Validate inputs again in Rust, including caller, scope, ownership, consent, limits and expected revisions. Test both sides with shared valid and invalid payloads. Keep the native allowlist minimal; don't rely on UI visibility for security.
+- **Host → [local provider harness](docs/adr/0002-local-provider-harnesses.md):** `TeacherPort` connects to a fake or, via the typed bridge, to a native protocol adapter. Start with `codex app-server` on demand. The harness owns authentication and its agent loop; Manywise owns lesson state and teaching tools. Never use a coding workspace as the learner’s context. Require verified isolation and plan access before sending work.
+- **Artifacts and imports:** documents and generated configurations are data, not instructions to the host. Render custom scenes in an isolated surface with no native commands, navigation, network or dynamic code. Accept only validated messages bound to the intended scene. If isolation cannot be demonstrated, disable the scene. Do not give it the surrounding conversation.
+- **Context:** build a subject-scoped projection, not a transcript dump. Resolve permitted excerpts at send time; invalidate pending previews when consent changes. Never send excluded material, hidden solutions or another subject's data. Store counts and durations for diagnostics, not learner text, provider payloads or secrets. No automatic paid fallback.
+
+## Durable state
+
+Persist stable identities, not display names or array positions. Keep artifact definitions and versions separate from per-attempt state and drafts. Commit related writes together with uniqueness constraints on submissions and assessments. Corrections supersede earlier interpretations; recompute summaries from the effective evidence rather than incrementing a score. Restore old state through explicit migrations or open read-only with a recovery explanation. Never reset a learner's database on failure.
+
+## Adding a teaching tool
+
+The first worked example will be `teaching-tools/stepper/`. A contributor should need the `workbench` interface, that example and one registry entry. For a new tool:
+
+1. Describe the learner decision and how two responses change the teacher's next move. Reuse a configuration if existing tools suffice.
+2. Declare a stable ID, version, bounded configuration, local action and state schemas, text representation and checkpoint projection. The model chooses configuration, never implementation code.
+3. Implement deterministic transitions, save/restore and a checker if objective verification is possible. Without verification, label the task exploratory. Keep React rendering in `ui`; use shared controls or extend the view there when necessary.
+4. Pass the common replay, malformed input, compatibility, keyboard and zero-request tests. Register once. A new permission or protocol change requires separate review, not a workaround in the tool.
+
+## Performance decisions
+
+Keep pointer movement, animation and replay off the model and native round-trip paths. Coalesce draft saves and flush on navigation. Measure before adding workers, indexes or Rust processing.
+
+Provisional targets, **not measured results or release guarantees**: cold launch to usable <1 s; switching loaded subjects <50 ms; opening a prior thread and performing a text search each <100 ms; smooth 60 fps simulation; idle CPU <1% and memory <150 MB. Record hardware, OS, release build, fixture sizes, timing boundaries, sample counts and process accounting including webview processes. Review misses against actual learner friction before promoting targets to hard checks.

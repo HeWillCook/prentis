@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "subjectId": "os",
+  "lesson": {
+    "threadId": "wake",
+    "revision": 3,
+    "sequence": 1,
+    "trace": {
+      "order": [
+        "read",
+        "set",
+        "signal",
+        "register",
+        "wait"
+      ],
+      "buffered": false,
+      "goal": "predict",
+      "cursor": 2
+    },
+    "response": {
+      "choices": [
+        "Only workers on the list receive a signal.",
+        "An item in the queue wakes the worker.",
+        "A signal only works after the worker falls asleep.",
+        "I have another explanation."
+      ],
+      "prediction": false,
+      "marker": null,
+      "choice": "Only workers on the list receive a signal.",
+      "explanation": ""
+    },
+    "hintsUsed": 0,
+    "solutionSeen": false,
+    "messages": {
+      "wake": [],
+      "questions": []
+    },
+    "submissions": [
+      {
+        "checkpoint": {
+          "type": "checkpoint",
+          "version": 1,
+          "requestId": "request-1",
+          "activityId": "first-trace",
+          "attemptId": "attempt-1",
+          "revision": 3,
+          "kind": "answer",
+          "response": {
+            "prediction": false,
+            "marker": null,
+            "choice": "Only workers on the list receive a signal.",
+            "explanation": ""
+          },
+          "stateDelta": {
+            "order": [
+              "read",
+              "set",
+              "signal",
+              "register",
+              "wait"
+            ],
+            "cursor": 2,
+            "buffered": false
+          },
+          "hintsUsed": 0,
+          "solutionSeen": false
+        },
+        "at": 1730000000000,
+        "correct": true
+      }
+    ],
+    "retry": {
+      "subjectId": "os",
+      "threadId": "wake",
+      "requestId": "request-1",
+      "text": "Stays asleep",
+      "checkpoint": {
+        "type": "checkpoint",
+        "version": 1,
+        "requestId": "request-1",
+        "activityId": "first-trace",
+        "attemptId": "attempt-1",
+        "revision": 3,
+        "kind": "answer",
+        "response": {
+          "prediction": false,
+          "marker": null,
+          "choice": "Only workers on the list receive a signal.",
+          "explanation": ""
+        },
+        "stateDelta": {
+          "order": [
+            "read",
+            "set",
+            "signal",
+            "register",
+            "wait"
+          ],
+          "cursor": 2,
+          "buffered": false
+        },
+        "hintsUsed": 0,
+        "solutionSeen": false
+      }
+    }
+  },
+  "drafts": {
+    "wake": "",
+    "questions": ""
+  },
+  "view": "lesson",
+  "challenge": {
+    "order": [
+      "read",
+      "read",
+      "register",
+      "wait",
+      "set",
+      "signal"
+    ],
+    "reason": "",
+    "attempts": []
+  },
+  "corrections": {},
+  "timelineFirst": false
+}

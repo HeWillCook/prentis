@@ -1,0 +1,21 @@
+{
+  "inspect-wait-list": {
+    "rationale": "The wait list was empty at step 3. The item stays in the queue, but the signal is gone.",
+    "nextPrompt": "Move “Join wait list” before “Send signal” and replay. What changes?"
+  },
+  "construct-counterexample": {
+    "rationale": "You distinguished the queued item from the missed signal.",
+    "nextPrompt": "I moved registration earlier. Can you construct a failing order again?"
+  },
+  "clarify": {
+    "rationale": "I can check the outcome, but I can’t tell how your explanation leads to it. This demo only evaluates the selected reason, not free text.",
+    "nextPrompt": "Who is on the wait list at the instant the notifier sends the signal? Revisit your reasoning or ask for a hint."
+  },
+  "hint": "Look at who has joined the wait list just before step 3. What does the signal reach at that moment?",
+  "solution": "The worker stays asleep. Step 3 sends a signal to an empty list. The worker joins at step 4, then waits at step 5. There won’t be another signal.",
+  "waitList": "A wait list is a list of workers registered to receive a signal. Joining it and going to sleep are separate steps here.",
+  "queue": "The queue stores items until someone takes them. A worker checks the queue only at a Check queue step. It doesn’t keep checking while asleep.",
+  "signal": "A signal tells registered workers that something changed. In this example, a registered worker remembers receiving it, even if it hasn’t gone to sleep yet.",
+  "buffer": "A buffered signal is saved for a future waiter, even if nobody is registered yet. Try it in Explore and replay the same order.",
+  "fallback": "I’m a scripted demo, so I can only answer a few questions. Ask about the wait list, the queue, signals, or buffering."
+}

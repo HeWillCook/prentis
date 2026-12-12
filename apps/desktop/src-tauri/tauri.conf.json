@@ -1,0 +1,19 @@
+{
+  "productName": "Manywise",
+  "identifier": "local.manywise.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm web",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "pnpm build:web",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "title": "Manywise", "width": 1300, "height": 860, "minWidth": 540, "minHeight": 520 }],
+    "security": {
+      "capabilities": ["main"],
+      "csp": "default-src 'none'; connect-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'",
+      "devCsp": "default-src 'self'; connect-src 'self' ws://127.0.0.1:1420; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-src 'none'"
+    }
+  },
+  "bundle": { "active": true, "targets": ["app"], "icon": ["icons/icon.png", "icons/icon.icns"] }
+}

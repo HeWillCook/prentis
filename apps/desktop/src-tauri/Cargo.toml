@@ -1,0 +1,20 @@
+[package]
+name = "manywise"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.93"
+
+[features]
+ephemeral = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.21.7"
+tauri = { version = "2", features = [] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

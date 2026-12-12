@@ -1,0 +1,180 @@
+:root, [data-palette=iris] {
+  --canvas: #1a1b24;
+  --nav: #222431;
+  --ink: #f0effa;
+  --muted: #b1b2c8;
+  --line: #323544;
+  --past: #454464;
+  --past-side: #34324d;
+  --on-past: #e0dcff;
+  --action: #b4abff;
+  --action-side: #7364cb;
+  --on-action: #272244;
+  --accent: #c0baff;
+  --key-face: #373a45;
+  --key-side: #262831;
+  --key-stroke: #161827;
+  --key-glyph: #ced0de;
+}
+[data-theme=light][data-palette=iris], [data-theme=light] [data-palette=iris] {
+  --canvas: #f8f9fc;
+  --nav: #eceef6;
+  --ink: #252739;
+  --muted: #5c6078;
+  --line: #dfe2ed;
+  --past: #ebedfa;
+  --past-side: #bcbfe0;
+  --on-past: #504c93;
+  --action: #6965be;
+  --action-side: #44409a;
+  --on-action: #ffffff;
+  --accent: #5147af;
+  --key-face: #fcfdff;
+  --key-side: #d7dae6;
+  --key-stroke: #c5c9d8;
+  --key-glyph: #687084;
+}
+[data-palette=harbor] {
+  --canvas: #131c29;
+  --nav: #1b2737;
+  --ink: #eaf2fd;
+  --muted: #a9bad0;
+  --line: #2c3a4c;
+  --past: #354c69;
+  --past-side: #1b2b40;
+  --on-past: #c8e2ff;
+  --action: #88bbfb;
+  --action-side: #4977ae;
+  --on-action: #102745;
+  --accent: #9cc6ff;
+  --key-face: #2c3b4d;
+  --key-side: #202b39;
+  --key-stroke: #121c27;
+  --key-glyph: #bbcde2;
+}
+[data-theme=light][data-palette=harbor], [data-theme=light] [data-palette=harbor] {
+  --canvas: #f9fbfd;
+  --nav: #ecf1f6;
+  --ink: #182737;
+  --muted: #55687c;
+  --line: #d9e2ec;
+  --past: #dce9f6;
+  --past-side: #a2b7d2;
+  --on-past: #285384;
+  --action: #356bb4;
+  --action-side: #214881;
+  --on-action: #ffffff;
+  --accent: #2f5d97;
+  --key-face: #fbfdff;
+  --key-side: #ccd9e8;
+  --key-stroke: #becbda;
+  --key-glyph: #60748d;
+}
+[data-palette=carbon] {
+  --canvas: #191a1c;
+  --nav: #222325;
+  --ink: #f1f2f4;
+  --muted: #b4b5b8;
+  --line: #333437;
+  --past: #4b4d50;
+  --past-side: #303235;
+  --on-past: #f5f5f5;
+  --action: #d9dcde;
+  --action-side: #868b90;
+  --on-action: #282b2d;
+  --accent: #dadbde;
+  --key-face: #37393b;
+  --key-side: #27282a;
+  --key-stroke: #121214;
+  --key-glyph: #d4d5d6;
+}
+[data-theme=light][data-palette=carbon], [data-theme=light] [data-palette=carbon] {
+  --canvas: #fafafa;
+  --nav: #efefef;
+  --ink: #212326;
+  --muted: #5c6066;
+  --line: #dfdfdf;
+  --past: #d6d7d9;
+  --past-side: #a3a5a8;
+  --on-past: #303135;
+  --action: #333537;
+  --action-side: #18191a;
+  --on-action: #ffffff;
+  --accent: #292b30;
+  --key-face: #fdfdfd;
+  --key-side: #d6d7da;
+  --key-stroke: #c4c6c9;
+  --key-glyph: #676c72;
+}
+[data-palette=mulberry] {
+  --canvas: #211c22;
+  --nav: #2d252e;
+  --ink: #f6eef5;
+  --muted: #c2afbe;
+  --line: #3f333e;
+  --past: #613e54;
+  --past-side: #392532;
+  --on-past: #f5cfe5;
+  --action: #e9a5c6;
+  --action-side: #9c6182;
+  --on-action: #3b152b;
+  --accent: #f0aece;
+  --key-face: #413642;
+  --key-side: #2d2630;
+  --key-stroke: #1e1821;
+  --key-glyph: #e0cddc;
+}
+[data-theme=light][data-palette=mulberry], [data-theme=light] [data-palette=mulberry] {
+  --canvas: #fcf9fa;
+  --nav: #f3edef;
+  --ink: #32242f;
+  --muted: #6e6069;
+  --line: #e9dfe4;
+  --past: #efdae5;
+  --past-side: #cca9bd;
+  --on-past: #884665;
+  --action: #9d4c70;
+  --action-side: #6b304b;
+  --on-action: #ffffff;
+  --accent: #8b375d;
+  --key-face: #fffcfe;
+  --key-side: #e4d3dd;
+  --key-stroke: #cfbfca;
+  --key-glyph: #7c6773;
+}
+[data-palette=linen] {
+  --canvas: #201f1d;
+  --nav: #2b2926;
+  --ink: #f5f1e9;
+  --muted: #c1b9ac;
+  --line: #3c3933;
+  --past: #534b40;
+  --past-side: #3c342d;
+  --on-past: #f7e9d5;
+  --action: #e5c38e;
+  --action-side: #a7895d;
+  --on-action: #322718;
+  --accent: #e6c695;
+  --key-face: #413e39;
+  --key-side: #302d28;
+  --key-stroke: #181714;
+  --key-glyph: #e1dacf;
+}
+[data-theme=light][data-palette=linen], [data-theme=light] [data-palette=linen] {
+  --canvas: #fcfaf6;
+  --nav: #f2efe8;
+  --ink: #332f2a;
+  --muted: #6b645b;
+  --line: #e6e0d5;
+  --past: #e7decc;
+  --past-side: #b7ab99;
+  --on-past: #66543b;
+  --action: #5c5246;
+  --action-side: #383028;
+  --on-action: #fffcf6;
+  --accent: #675642;
+  --key-face: #fffefb;
+  --key-side: #e0dbce;
+  --key-stroke: #cbc5b7;
+  --key-glyph: #746f65;
+}
