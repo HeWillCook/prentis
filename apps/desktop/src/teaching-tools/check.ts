@@ -3,6 +3,14 @@ import type { Activity, Work } from '../contracts'
 // Only judge a response with an explicit key and an unambiguous notation.
 // A unit, derivation or ambiguous expression needs a teacher, not a mismatch.
 function numeric(input: string) {
+  const power = /^(\d+(?:\.\d+)?)\^(?:\{(-?\d+)\}|(-?\d+))$/.exec(input.trim().replaceAll('−','-'))
+  if(power){
+    const base=Number(power[1]), exponent=Number(power[2]??power[3])
+    if (!Number.isFinite(base)||Math.abs(exponent)>100||(!base&&exponent<=0))return
+    const value=base**exponent
+    if(Number.isFinite(value)&&(value!==0||base===0))return value
+    return
+  }
   const parts = input
     .trim()
     .replaceAll('−', '-')

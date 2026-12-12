@@ -21,6 +21,12 @@ export function calculate(formula: Formula, t: number, x?: number) {
         case '/':
           stack.push(stack.pop()! / right)
           break
+        case '^':
+          stack.push(stack.pop()! ** right)
+          break
+        case 'ln':
+          stack.push(Math.log(right))
+          break
         default:
           stack.push(Math[token](right))
       }

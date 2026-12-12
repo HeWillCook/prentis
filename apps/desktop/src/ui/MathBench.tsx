@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useId, type ReactNode } from 'react'
-import { ArrowRight, ChevronLeft, RotateCcw } from 'lucide-react'
+import { ArrowRight, ChevronLeft, GripHorizontal, Pencil, RotateCcw, Sparkles } from 'lucide-react'
 import { MathText } from './MathText'
 export { MathText } from './MathText'
-import { CanvasView } from './CanvasView'
+import { MathEntry, formatMath } from './MathEntry'
+import { CanvasView,CanvasGuide } from './CanvasView'
 import { useCheckpoint } from './Practice'
 import { checkpoint, navigateWork, plotValues, trajectory } from '../app'
 import { Illustration } from './Illustration'
@@ -306,16 +307,35 @@ export function MathBench({
   work,
   change,
   ask,
-  point,
+  point,mark,
   diagramVisit,
   explanation,
+  explanationFigure,
+  expandedFigure,
+  hideStops,
+  savedCheck,
+  teacher,topic,cue,method,walking,
+  spatial,
+  separateWalkthrough,
   temporary,
   review,
 }: {
   review?: boolean
+  spatial?: boolean
+  separateWalkthrough?: boolean
   point?: string | number
+  mark?:number
   diagramVisit?: number
   explanation?: ReactNode
+  explanationFigure?: ReactNode
+  expandedFigure?: boolean
+  hideStops?: boolean
+  savedCheck?: { message: string; advance?: boolean }
+  teacher?:ReactNode
+  topic?:string
+  cue?:string
+  method?:ReactNode
+  walking?:boolean
   temporary?: boolean
   identity: string
   tool: Activity
@@ -333,56 +353,72 @@ export function MathBench({
     checkpoint(tool, work, review ? 'review' : temporary ? 'example' : 'exercise'),
     work,
     response,
-    !response || (!!answered && !work.shown),
+    !response || (!!answered && !answered.includes('□') && !work.shown),
+    savedCheck,
   )
   const field = useRef<HTMLTextAreaElement>(null)
+  const activeStepRef = useRef<HTMLDivElement>(null)
+  const prevStep = useRef(work.index)
+  useEffect(() => {
+    if (tool.kind === 'steps' && work.index > prevStep.current) {
+      activeStepRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+    }
+    prevStep.current = work.index
+  }, [tool.kind, work.index])
+  const hideExercise = !!walking && !separateWalkthrough
   return (
-    <section className="math-tool" data-tool={tool.kind}>
-      <div className="study-line">
-        <small>
-          {tool.kind === 'plot'
-            ? tool.family + ' distribution'
-            : tool.kind === 'ode'
-              ? 'Slope field'
-              : list
-                ? (tool.kind === 'steps' ? 'Step ' : 'Card ') + (work.index + 1) + ' of ' + list.length
-                : tool.kind === 'quiz'
-                  ? 'Practice'
-                  : tool.kind === 'path'
-                    ? 'Suggested path'
-                    : tool.kind === 'canvas'
-                      ? 'Interactive model'
-                      : 'Diagram'}
-        </small>
-        <button
-          onClick={() =>
-            change({
-              ...blankWork,
-              value: undefined,
-              node: undefined,
-              params: undefined,
-              tail: undefined,
-              sample: undefined,
-              responses: undefined,
-            })
-          }
+    <section className={'math-tool' + (spatial ? ' spatial-problem' : '')} data-tool={tool.kind}>
+      <div className="problem-head">
+        <div className="study-line" data-card-drag={spatial ? 'problem' : undefined}>
+          <small>
+            {spatial && <GripHorizontal className="card-grip" aria-hidden="true" />}
+            {topic&&!list?<MathText>{topic}</MathText>:tool.kind === 'plot'
+              ? tool.family + ' distribution'
+              : tool.kind === 'ode'
+                ? 'Slope field'
+                : list
+                  ? (tool.kind === 'steps' ? 'Step ' : 'Card ') + (work.index + 1) + ' of ' + list.length
+                  : tool.kind === 'quiz'
+                    ? 'Practice'
+                    : tool.kind === 'path'
+                      ? 'Suggested path'
+                      : tool.kind === 'canvas'
+                        ? 'Interactive model'
+                        : 'Diagram'}
+          </small>
+          <button
+            onClick={() =>
+              change({
+                ...blankWork,
+                value: undefined,
+                node: undefined,
+                params: undefined,
+                tail: undefined,
+                sample: undefined,
+                responses: undefined,
+              })
+            }
+          >
+            <RotateCcw /> Reset
+          </button>
+        </div>
+        <h2
+          tabIndex={point === 'step' && !item ? -1 : undefined}
+          className={point === 'step' && !item ? 'teacher-point' : undefined}
         >
-          <RotateCcw /> Reset
-        </button>
+          <MathText>{tool.title}</MathText>
+        </h2>
       </div>
-      <h2
-        tabIndex={point === 'step' && !item ? -1 : undefined}
-        className={point === 'step' && !item ? 'teacher-point' : undefined}
-      >
-        <MathText>{tool.title}</MathText>
-      </h2>
-      {!item && !quiz && point === undefined && explanation}
+      <div className={'board-content' + (expandedFigure ? ' figure-expanded' : '')}>
+      <div className="board-figure">
       {tool.kind === 'canvas' && (
         <CanvasView
           identity={identity}
           tool={tool}
+          mark={mark}
           value={work.value ?? tool.control.start}
-          highlight={point === 'control'}
+          point={point}
+          ask={ask}
           change={(value) => change({ value })}
         />
       )}
@@ -409,29 +445,89 @@ export function MathBench({
         <>
           <ol>
             {tool.topics.map((t, i) => (
-              <li key={i}>{t}</li>
+              <li key={i}><MathText>{t}</MathText></li>
             ))}
           </ol>
         </>
       )}
-      {item && (
+      {explanationFigure}
+      </div>
+      <div className="board-instruction">
+      {teacher}
+      {tool.kind==='canvas'&&<CanvasGuide tool={tool} workValue={work.value} change={value=>change({value})} point={point} cue={cue} hideStops={hideStops}/>}
+      {method}
+      {!hideExercise && tool.kind === 'steps' && work.index > 0 && (
+        <ol className="step-scratchpad" aria-label="Earlier steps">
+          {tool.steps.slice(0, work.index).map((past, i) => {
+            const saved = work.responses?.[String(i)]
+            const pointed = point === i + 1
+            return (
+              <li
+                key={i}
+                tabIndex={pointed ? -1 : undefined}
+                className={'past-step' + (pointed ? ' teacher-point' : '')}
+              >
+                {pointed && <Sparkles className="pointer-star" aria-hidden="true" />}
+                <div className="past-step-head">
+                  <small>Step {i + 1}</small>
+                  <button
+                    type="button"
+                    className="edit-step"
+                    aria-label={'Edit step ' + (i + 1)}
+                    onClick={() => change(navigateWork(work, i))}
+                  >
+                    <Pencil aria-hidden="true" /> Edit
+                  </button>
+                </div>
+                <p className="past-prompt">
+                  <MathText>{past.ask}</MathText>
+                </p>
+                {saved?.input.trim() && (
+                  <div className="past-answer">
+                    <MathText>{formatMath(saved.input)}</MathText>
+                  </div>
+                )}
+                {saved?.shown && (
+                  <div className="past-why">
+                    <MathText>{past.why}</MathText>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      )}
+      {!hideExercise&&item && (
+        <div ref={activeStepRef} className={tool.kind === 'steps' && work.index > 0 ? 'active-step-prompt' : undefined}>
         <p
-          tabIndex={point === 'step' ? -1 : undefined}
-          className={point === 'step' ? 'teacher-point' : undefined}
+          tabIndex={point === 'step' || (tool.kind === 'steps' && point === work.index + 1) ? -1 : undefined}
+          className={point === 'step' || (tool.kind === 'steps' && point === work.index + 1) ? 'teacher-point' : undefined}
         >
           <MathText>{item.ask}</MathText>
         </p>
+        </div>
       )}
-      {point !== undefined && explanation}
+      {explanation}
       {tool.kind === 'diagram' && (
-        <small>
-          {work.node
-            ? 'Selected for discussion · Step ' + work.node
-            : 'Select a step to discuss it with your teacher.'}
-        </small>
+        <div className="study-line">
+          <small>
+            {work.node
+              ? 'Selected for discussion · Step ' + work.node
+              : 'Select a step to discuss it with your teacher.'}
+          </small>
+          {work.node && ask && (
+            <button
+              type="button"
+              className="suggestion"
+              onClick={() => ask('Explain step ' + work.node + ' (“' + tool.nodes[work.node! - 1] + '”): ')}
+            >
+              Ask about step {work.node}
+            </button>
+          )}
+        </div>
       )}
-      {!item && !quiz && tool.kind !== 'path' && practice.controls}
-      {(item || quiz) && (
+      {!hideExercise&&!item && !quiz && tool.kind !== 'path' && practice.controls}
+      {!hideExercise&&(item || quiz) && (
         <>
           {quiz?.choices ? (
             quiz.choices.map((choice, i) => (
@@ -448,8 +544,8 @@ export function MathBench({
               </label>
             ))
           ) : (
-            <textarea
-              ref={field}
+            <MathEntry rows={1}
+              field={field}
               aria-keyshortcuts={practice.mode === 'Explore' ? undefined : 'Enter Shift+Enter'}
               onKeyDown={practice.onKeyDown}
               aria-label={temporary ? 'Example reasoning' : 'Your reasoning'}
@@ -459,7 +555,7 @@ export function MathBench({
               maxLength={2000}
               value={work.input}
               readOnly={work.shown}
-              onChange={(e) => change({ input: e.target.value })}
+              set={(input) => change({input})}
             />
           )}
           {!work.shown && practice.controls}
@@ -498,6 +594,20 @@ export function MathBench({
                 Next step <ArrowRight />
               </button>
             )}
+            {!work.shown && practice.advance && (!list || work.index + 1 >= list.length) && ask && (
+              <button
+                className="primary"
+                onClick={() =>
+                  ask(
+                    'I completed this step.' +
+                      (answered ? ' My response was “' + work.input + '”.' : '') +
+                      ' Adapt our path and give me one next activity.',
+                  )
+                }
+              >
+                Plan my next step
+              </button>
+            )}
             {!work.shown ? (
               <button
                 className={practice.mode === 'Explore' ? 'primary' : 'outline'}
@@ -532,7 +642,10 @@ export function MathBench({
               )
             )}
           </div>
-          {answered && ask && !work.shown && (
+          {!answered&&ask&&!temporary&&!work.shown&&practice.mode==='Guided'&&(
+            <button className="request-hint" onClick={()=>ask('Give me one hint about this step without revealing the answer.')}>Give me a hint</button>
+          )}
+          {answered && ask && !work.shown && !practice.advance && (
             <button
               className="suggestion"
               onClick={() =>
@@ -542,14 +655,11 @@ export function MathBench({
               Ask about my reasoning
             </button>
           )}
-          {point === undefined && explanation}
-          <small>
-            {practice.mode === 'Explore'
-              ? 'Explore privately. Reveal when ready.'
-              : 'Practice only. Asking and revealing leave your progress unchanged.'}
-          </small>
+
+          {practice.mode === 'Explore' && <small>Explore privately. Reveal when ready.</small>}
         </>
       )}
+      </div></div>
     </section>
   )
 }

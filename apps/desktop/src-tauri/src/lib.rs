@@ -80,6 +80,7 @@ enum Operation {
     Create(PathBuf, Value),
     Open(PathBuf, String),
     Copy(String, String, std::fs::File),
+    ReadFile(String, String),
     Organize(String, i64, FilingTicket),
 }
 
@@ -118,6 +119,7 @@ async fn database(window: WebviewWindow, operation: Operation) -> Result<Value, 
             Operation::Create(path, data) => folders::create_project(&db, &path, data),
             Operation::Open(path, hash) => folders::open_project(&db, &path, &hash),
             Operation::Copy(id, name, file) => folders::copy_upload(&db, &id, &name, file),
+            Operation::ReadFile(id, path) => folders::read_file(&db, &id, &path),
             Operation::Folder(id, action, path) => {
                 match action.as_str() {
                     "link" => {
@@ -228,27 +230,36 @@ async fn subject_folder(
     database(window, Operation::Folder(id, action, path)).await
 }
 #[tauri::command]
-fn stage_original(window: WebviewWindow, offset: u64, encoded: String) -> Result<(), &'static str> {
+async fn stage_original(
+    window: WebviewWindow,
+    offset: u64,
+    encoded: String,
+) -> Result<(), &'static str> {
     use std::io::{Seek, Write};
     authorize(&window)?;
     let err = "Could not copy upload.";
     if encoded.len() > 5_592_408 {
         return Err(err);
     }
-    let bytes = STANDARD.decode(encoded).map_err(|_| err)?;
-    if bytes.len() > 4_194_304 {
-        return Err(err);
-    }
-    let state = window.state::<Session>();
-    let mut staged = state.original.lock().unwrap();
-    if offset == 0 {
-        *staged = Some(tempfile::tempfile().map_err(|_| err)?)
-    }
-    let file = staged.as_mut().ok_or(err)?;
-    if file.stream_position().map_err(|_| err)? != offset {
-        return Err(err);
-    }
-    file.write_all(&bytes).map_err(|_| err)
+    let owner = window.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = STANDARD.decode(encoded).map_err(|_| err)?;
+        if bytes.len() > 4_194_304 {
+            return Err(err);
+        }
+        let state = owner.state::<Session>();
+        let mut staged = state.original.lock().unwrap();
+        if offset == 0 {
+            *staged = Some(tempfile::tempfile().map_err(|_| err)?)
+        }
+        let file = staged.as_mut().ok_or(err)?;
+        if file.stream_position().map_err(|_| err)? != offset {
+            return Err(err);
+        }
+        file.write_all(&bytes).map_err(|_| err)
+    })
+    .await
+    .map_err(|_| err)?
 }
 #[tauri::command]
 async fn save_original(
@@ -272,6 +283,15 @@ async fn save_original(
     }
     file.rewind().map_err(|_| err)?;
     database(window, Operation::Copy(id, name, file)).await
+}
+
+#[tauri::command]
+async fn read_subject_file(
+    window: WebviewWindow,
+    id: String,
+    path: String,
+) -> Result<Value, &'static str> {
+    database(window, Operation::ReadFile(id, path)).await
 }
 
 #[tauri::command]
@@ -421,7 +441,8 @@ async fn teach_lesson(
 
     let cache = window.state::<Session>().cache.clone();
     let prompt: Value = serde_json::from_str(&approved).map_err(|_| "Invalid preview")?;
-    let filing = share["folder"] == true && prompt["organizeUploads"] == true;
+    let fast = antigravity::is_fast_check(&prompt);
+    let filing = !fast && share["folder"] == true && prompt["organizeUploads"] == true;
 
     let session_window = window.clone();
     with_harness(window, move |dir, cancel| {
@@ -437,8 +458,15 @@ async fn teach_lesson(
         let session = session_window.state::<Session>();
         let subject = subjects::key(&share["id"])?;
         let mut scope = antigravity::Scope::new(&share, &prompt, folders::status(&db, subject)?)?;
-        let mut harness = session.conversations.lock().unwrap().take(&scope, fresh);
-        if share["folder"] == true {
+        let mut harness = {
+            let mut pool = session.conversations.lock().unwrap();
+            if fast {
+                pool.take_fast(&scope, fresh)
+            } else {
+                pool.take(&scope, fresh)
+            }
+        };
+        if !fast && share["folder"] == true {
             let _ = progress.send("Preparing your library".into());
             harness.prepare_subject(
                 &db,
@@ -450,7 +478,9 @@ async fn teach_lesson(
             subjects::recheck(&db, &share, &approved)?;
         }
         let _ = progress.send(
-            if share["folder"] == true {
+            if fast {
+                "Checking step"
+            } else if share["folder"] == true {
                 "Thinking with your library"
             } else {
                 "Thinking"
@@ -467,7 +497,7 @@ async fn teach_lesson(
         if cancel.load(Ordering::SeqCst) {
             return Err("Discarded an outdated reply.");
         }
-        if share["folder"] == true {
+        if !fast && share["folder"] == true {
             if let Ok(value) = serde_json::from_str::<Value>(
                 reply
                     .trim()
@@ -502,7 +532,12 @@ async fn teach_lesson(
             }
         }
         if !cancel.load(Ordering::SeqCst) {
-            session.conversations.lock().unwrap().keep(scope, harness);
+            let mut pool = session.conversations.lock().unwrap();
+            if fast {
+                pool.keep_fast(scope, harness);
+            } else {
+                pool.keep(scope, harness);
+            }
         }
         Ok(reply)
     })
@@ -533,6 +568,7 @@ pub fn run() {
             subject_folder,
             stage_original,
             save_original,
+            read_subject_file,
             list_subjects,
             load_subject,
             save_subject,

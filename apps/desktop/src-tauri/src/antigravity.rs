@@ -31,17 +31,69 @@ fn lesson_instructions(library: bool, continuing: bool) -> String {
     include_str!("lesson.txt").replace("{file_policy}", policy)
 }
 
+pub const FAST_MODEL: &str = "gemini-4-hydrogen-medium";
+
+pub fn is_fast_check(payload: &Value) -> bool {
+    let work = &payload["visibleWork"];
+    work["submission"].is_string() && work["keyMatches"].is_boolean()
+}
+
+pub fn effective_model<'a>(payload: &Value, requested: &'a str) -> &'a str {
+    if is_fast_check(payload) {
+        fast_model_for(requested)
+    } else {
+        requested
+    }
+}
+
+fn fast_model_for(requested: &str) -> &str {
+    match requested {
+        "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium" => {
+            FAST_MODEL
+        }
+        other => other,
+    }
+}
+
+// A simple keyed answer still gets an independent teacher review. Keep the
+// current session, provider and sharing boundary, and skip lesson authoring.
+fn turn_instructions(payload: &Value, library: bool, continuing: bool) -> String {
+    if is_fast_check(payload) {
+        return include_str!("checkpoint.txt").to_owned();
+    }
+    lesson_instructions(library, continuing)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn keyed_checks_use_a_short_teacher_turn_even_with_a_library() {
+        for matched in [false, true] {
+            let check = json!({"visibleWork":{"submission":"exercise","keyMatches":matched}});
+            let instructions = turn_instructions(&check, true, true);
+            assert!(instructions.len() < 2000);
+            assert!(instructions.contains("retry"));
+            assert!(instructions.contains("point"));
+            assert!(!instructions.contains("Out/Next.json"));
+            assert!(is_fast_check(&check));
+            assert_eq!(effective_model(&check, "gemini-4-neon-medium"), FAST_MODEL);
+        }
+        assert!(!is_fast_check(&json!({})));
+        assert_eq!(effective_model(&json!({}), "gemini-4-neon-medium"), "gemini-4-neon-medium");
+        assert_eq!(turn_instructions(&json!({}), true, false), lesson_instructions(true, false));
+    }
     #[test]
     fn teaching_actions_are_available_on_every_turn() {
         for library in [false, true] {
             for continuing in [false, true] {
                 let prompt = lesson_instructions(library, continuing);
-                for kind in ["point", "compare", "demonstrate", "canvas", "pulse", "curve", "bars"] {
+                for kind in ["point", "compare", "demonstrate", "canvas", "pulse", "curve", "bars", "sketch", "ring", "quad", "field"] {
                     assert!(prompt.contains(&format!(r#""kind":"{kind}""#)));
                 }
+                assert!(prompt.contains(r#""walkthrough""#));
+                assert!(prompt.contains("wall of text"));
+                assert!(prompt.contains("NEVER use diagram"));
                 assert_eq!(prompt.contains("Out/Next.json"), library);
                 assert!(!prompt.contains("{file_policy}"));
                 assert!(prompt.contains("Try another way"));
@@ -263,16 +315,28 @@ impl Harness {
     }
     fn check(&mut self, cancel: &AtomicBool) -> Result<&'static str> {
         verify(&self.bin, cancel)?;
-        let version = run(self.command()?.arg("--version"), None, cancel, 10)?;
+        // Run the three read-only checks on the verified binary concurrently.
+        let mut version_cmd = self.command()?;
+        version_cmd.arg("--version");
+        let mut login_cmd = self.command()?;
+        login_cmd.args(["login", "--status"]);
+        let mut usage_cmd = self.command()?;
+        usage_cmd.args(["usage", "--json"]);
+        let (version, status, bytes) = std::thread::scope(|s| {
+            let v = s.spawn(|| run(&mut version_cmd, None, cancel, 10));
+            let l = s.spawn(|| run(&mut login_cmd, None, cancel, 12));
+            let u = s.spawn(|| run(&mut usage_cmd, None, cancel, 25));
+            (
+                v.join().unwrap_or(Err(FAILED)),
+                l.join().unwrap_or(Err(FAILED)),
+                u.join().unwrap_or(Err(FAILED)),
+            )
+        });
+        let version = version?;
         if String::from_utf8_lossy(&version).trim() != "1.5.30" {
             return Err(UNSUPPORTED);
         }
-        let Ok(status) = run(
-            self.command()?.args(["login", "--status"]),
-            None,
-            cancel,
-            12,
-        ) else {
+        let Ok(status) = status else {
             return Ok("signedOut");
         };
         if !String::from_utf8_lossy(&status)
@@ -282,8 +346,7 @@ impl Harness {
             return Ok("signedOut");
         }
         self.account = Sha256::digest(&status).into();
-        let bytes = run(self.command()?.args(["usage", "--json"]), None, cancel, 25)?;
-        let data = serde_json::from_slice(&bytes).map_err(|_| FAILED)?;
+        let data = serde_json::from_slice(&bytes?).map_err(|_| FAILED)?;
         if has_quota(&data) {
             Ok("ready")
         } else {
@@ -326,9 +389,11 @@ impl Harness {
         ) {
             return Err(UNSUPPORTED);
         }
+        let mut payload: Value = serde_json::from_str(approved).map_err(|_| FAILED)?;
+        let fast = is_fast_check(&payload);
+        let active_model = effective_model(&payload, model);
         let work = self.work.path().canonicalize().map_err(|_| FAILED)?;
-        let library = work.join("Library").is_dir();
-        let instructions = lesson_instructions(library, self.process.is_some());
+        let library = !fast && work.join("Library").is_dir();
         let mut settings = SETTINGS.to_string();
         if library {
             let mut config: Value = serde_json::from_str(SETTINGS).map_err(|_| FAILED)?;
@@ -343,7 +408,7 @@ impl Harness {
         if library {
             crate::folders::clear_output(&work)?;
         }
-        let mut payload: Value = serde_json::from_str(approved).map_err(|_| FAILED)?;
+        let instructions = turn_instructions(&payload, library, self.process.is_some());
         if self.process.is_some() {
             // The CLI already has the conversation. Avoid replaying the transcript.
             payload.as_object_mut().ok_or(FAILED)?.remove("recent");
@@ -360,15 +425,27 @@ impl Harness {
                 "--settings",
                 &settings,
                 "--model",
-                model,
+                active_model,
                 "--print-timeout",
-                if library { "300s" } else { "90s" },
+                if fast {
+                    "45s"
+                } else if library {
+                    "300s"
+                } else {
+                    "90s"
+                },
             ]))?);
         }
         let result = self.process.as_mut().ok_or(FAILED)?.turn(
             message,
             cancel,
-            if library { 310 } else { 100 },
+            if fast {
+                50
+            } else if library {
+                310
+            } else {
+                100
+            },
         )?;
         if library {
             if let Some(text) = crate::folders::output(&work)? {

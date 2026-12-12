@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react'
 import { animateFigure } from './figureMotion'
 import './illustration.css'
 
+export const StaticDrawing = createContext(false)
 const Seen = createContext<Set<string> | null>(null)
 
 export function DrawingSession({ children }: { children: ReactNode }) {
@@ -25,6 +26,7 @@ export function Illustration({ identity, label, viewBox, children, labels, note,
   const id = useId()
   const svg = useRef<SVGSVGElement>(null)
   const seen = useContext(Seen)
+  const preview=useContext(StaticDrawing)
   const finish = useRef<() => void>(undefined)
   function stop() {
     finish.current?.()
@@ -35,6 +37,7 @@ export function Illustration({ identity, label, viewBox, children, labels, note,
     if (svg.current) finish.current = animateFigure(svg.current)
   }
   useLayoutEffect(() => {
+    if(preview)return
     if (!seen?.has(identity)) {
       seen?.add(identity)
       redraw()
@@ -46,7 +49,8 @@ export function Illustration({ identity, label, viewBox, children, labels, note,
       document.removeEventListener('pointerdown', stop, true)
       document.removeEventListener('keydown', stop, true)
     }
-  }, [identity, seen])
+  }, [identity, seen, preview])
+  if(preview)return <svg viewBox={viewBox} role="img" aria-label={label}>{children}</svg>
 
   return <div className="illustration">
     <div className="plate">

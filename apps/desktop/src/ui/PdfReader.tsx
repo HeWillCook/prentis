@@ -3,8 +3,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import type { StudyStore } from '../contracts'
 
-// PDF rendering is only used by the separate Operating Systems example.
-async function openPdf(data: Uint8Array) {
+export async function openPdf(data: Uint8Array) {
   const pdf = await import('pdfjs-dist/legacy/build/pdf.mjs')
   pdf.GlobalWorkerOptions.workerSrc = workerUrl
   const task = pdf.getDocument({

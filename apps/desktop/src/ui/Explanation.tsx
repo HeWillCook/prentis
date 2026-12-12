@@ -1,4 +1,4 @@
-import { Lightbulb, RefreshCw, SlidersHorizontal, X } from 'lucide-react'
+import { Lightbulb, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, X } from 'lucide-react'
 import type { SavedHelp, Work } from '../contracts'
 import { useCheckpoint } from './Practice'
 import { comparisonCheckpoint } from '../app'
@@ -143,6 +143,11 @@ export function ExplanationView({
   dismiss,
   includeAnswer,
   ask,
+  point,
+  mark,
+  hideStops,
+  expanded,
+  toggleExpand,
 }: {
   review?: boolean
   identity: string
@@ -153,6 +158,11 @@ export function ExplanationView({
   dismiss?: () => void
   includeAnswer?: () => void
   ask?: (q: string) => void
+  point?: string | number
+  mark?: number
+  hideStops?: boolean
+  expanded?: boolean
+  toggleExpand?: () => void
 }) {
   const { action, base, variation } = help
   return (
@@ -162,6 +172,17 @@ export function ExplanationView({
           <Lightbulb aria-hidden="true" />{' '}
           {action.kind === 'compare' ? 'Compare' : action.kind === 'point' ? 'Look here' : 'Example'}
         </strong>
+        {toggleExpand && (
+          <button
+            type="button"
+            aria-pressed={expanded}
+            title={expanded ? 'Show beside your work' : 'Expand visual'}
+            onClick={toggleExpand}
+          >
+            {expanded ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+            {expanded ? 'Side by side' : 'Expand'}
+          </button>
+        )}
         {ask && (
           <>
             <button onClick={() => ask('Adjust this explanation. I’d like to change ')}>
@@ -181,16 +202,22 @@ export function ExplanationView({
           </button>
         )}
       </div>
-      <p className="help-label">
-        <MathText>{action.label}</MathText>
-      </p>
+      {!(action.kind === 'demonstrate' && action.label.trim() === action.tool.title.trim()) && (
+        <p className="help-label">
+          <MathText>{action.label}</MathText>
+        </p>
+      )}
       {action.kind === 'demonstrate' && (
         <MathBench
           review={review}
           identity={identity}
           tool={action.tool}
+          ask={ask}
           work={work}
           change={change}
+          point={point}
+          mark={mark}
+          hideStops={hideStops}
           temporary
         />
       )}

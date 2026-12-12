@@ -4,8 +4,8 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Check,
   ChevronRight,
-  FileText,
   Files,
   GraduationCap,
   List,
@@ -19,6 +19,7 @@ import {
 import { guidance, mainThread, subjectHistory, type SavedItem } from '../app'
 import { useMaterialSearch } from './useMaterialSearch'
 import {
+  type StoredMaterial,
   type StudioPort,
   blankWork,
   type Proposal,
@@ -26,6 +27,8 @@ import {
   type Subject,
   type Work,
 } from '../contracts'
+import { ActivityBadge, FileBadge, folderLabel, formatFileSize } from './FileBadge'
+import { FileViewer } from './FileViewer'
 import { PracticeMode } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { PathConnector } from './PathConnector'
@@ -45,11 +48,13 @@ export function SubjectNav({
   data,
   page,
   go,
+  children,
   disabled,
 }: {
   data: Subject
   page: Page
   go: (page: Page) => void
+  children?: React.ReactNode
   disabled: boolean
 }) {
   const [mode, resize] = usePreference('subjectNav', ['expanded', 'collapsed'])
@@ -85,6 +90,7 @@ export function SubjectNav({
           <span>{name}</span>
         </button>
       ))}
+      {children}
     </nav>
   )
 }
@@ -143,6 +149,8 @@ type Props = {
   calibrate: () => void
   materials: (r: Reference | null) => void
   start: () => void
+  viewingFile?: StoredMaterial
+  onViewFile?: (file?: StoredMaterial) => void
 }
 export function SubjectViews({
   port,
@@ -156,10 +164,18 @@ export function SubjectViews({
   materials,
   start,
   calibrate,
+  viewingFile,
+  onViewFile,
 }: Props) {
   const [view, setView] = usePreference('pathView', ['map', 'list'])
   const [section, setSection] = useState<'Created in Manywise' | 'Uploads'>('Created in Manywise')
   const [search, query] = useState('')
+  const [localFile, setLocalFile] = useState<StoredMaterial>()
+  const activeFile = viewingFile ?? localFile
+  const setActiveFile = (f?: StoredMaterial) => {
+    setLocalFile(f)
+    onViewFile?.(f)
+  }
   const { steps, next, pending } = guidance(data)
   const currentKey = useRef<HTMLLIElement>(null)
   useEffect(() => {
@@ -205,56 +221,84 @@ export function SubjectViews({
       {result.status && <small role="status">{result.status}</small>}
       {section === 'Uploads' ? (
         files.length ? (
-          files.map((f) => (
-            <button
-              key={f.id}
-              className="artifact-row"
-              onClick={() => materials({ id: f.id, page: result.hits?.get(f.id) ?? 0 })}
-            >
-              <span className="file-symbol pdf">
-                <FileText />
-              </span>
-              <span>
-                {f.name}
-                <small>{f.disk?.path ?? 'Saved text'}</small>
-              </span>
-              <ChevronRight />
-            </button>
-          ))
+          <div className="artifact-compact-list">
+            {files.map((f) => (
+              <button
+                key={f.id}
+                className="artifact-row compact"
+                title={f.disk ? f.name + ' · ' + f.disk.path : f.name}
+                onClick={() => {
+                  if (f.disk && port.folder?.readFile) {
+                    setActiveFile(f)
+                  } else {
+                    materials({ id: f.id, page: result.hits?.get(f.id) ?? 0 })
+                  }
+                }}
+              >
+                <FileBadge name={f.name} compact />
+                <span className="artifact-row-text">
+                  <span className="artifact-row-name">{f.name}</span>
+                  <small>
+                    {f.disk ? formatFileSize(f.disk.size) + ' · ' + folderLabel(f.disk.path) : 'Saved text'}
+                  </small>
+                </span>
+                <ChevronRight />
+              </button>
+            ))}
+          </div>
         ) : (
           <p>{search ? 'No matching files.' : 'No uploads here yet.'}</p>
         )
       ) : created.length ? (
-        created
-          .toSorted(
-            (a, b) =>
-              Number(b.threadId === data.active) - Number(a.threadId === data.active) || b.index - a.index,
-          )
-          .map((item) => (
-            <button className="artifact-row" key={item.key} onClick={() => open(item)}>
-              <span className={'file-symbol ' + item.entry.tool!.kind}>
-                <BookOpen />
-              </span>
-              <span>
-                <MathText>{item.entry.tool!.title}</MathText>
-                <small>
-                  <MathText>{item.topic}</MathText> ·{' '}
-                  {item.entry.origin === 'agent'
-                    ? 'Teacher'
-                    : item.entry.origin === 'folder'
-                      ? 'Subject folder'
-                      : 'Manywise'}{' '}
-                  · {item.entry.tool!.kind}
-                </small>
-              </span>
-              <ChevronRight />
-            </button>
-          ))
+        <div className="artifact-compact-list">
+          {created
+            .toSorted(
+              (a, b) =>
+                Number(b.threadId === data.active) - Number(a.threadId === data.active) || b.index - a.index,
+            )
+            .map((item) => (
+              <button className="artifact-row compact" key={item.key} onClick={() => open(item)}>
+                <ActivityBadge kind={item.entry.tool!.kind} />
+                <span className="artifact-row-text">
+                  <span className="artifact-row-name">
+                    <MathText>{item.entry.tool!.title}</MathText>
+                  </span>
+                  <small>
+                    <MathText>{item.topic}</MathText> ·{' '}
+                    {item.entry.origin === 'agent'
+                      ? 'Teacher'
+                      : item.entry.origin === 'folder'
+                        ? 'Subject folder'
+                        : 'Manywise'}{' '}
+                    · {item.entry.tool!.kind}
+                  </small>
+                </span>
+                <ChevronRight />
+              </button>
+            ))}
+        </div>
       ) : (
         <p>{search ? 'No matching activities.' : 'Activities your teacher makes will appear here.'}</p>
       )}
     </section>
   )
+  if (activeFile && (page === 'Artifacts' || detail)) {
+    return (
+      <section className="study-view course-view viewer-view" key={page + ':file:' + activeFile.id}>
+        <FileViewer
+          subjectId={data.id}
+          port={port}
+          file={activeFile}
+          backLabel={detail ? detail.name : 'Artifacts'}
+          close={() => setActiveFile(undefined)}
+          ask={(q) => {
+            setActiveFile(undefined)
+            ask(q)
+          }}
+        />
+      </section>
+    )
+  }
   return (
     <section className="study-view course-view" key={page + topic}>
       <div className="course-body">
@@ -400,14 +444,16 @@ export function SubjectViews({
                 <ol className={'course-path path-' + view}>
                   {steps.map((s, index) => {
                     const current = next === s
-                    const old = topics.find((t) => t.id === s.id)?.items.findLast((i) => i.entry.tool)
+                    const topicEntries = topics.find((t) => t.id === s.id)?.items ?? []
+                    const old = topicEntries.findLast((i) => i.entry.tool)
+                    const practiced = topicEntries.some((i) => i.entry.tool || i.entry.work.input.trim())
                     return (
-                      <li key={s.id} ref={current ? currentKey : null} data-current={current}>
+                      <li key={s.id} ref={current ? currentKey : null} data-current={current} data-practiced={practiced}>
                         {view === 'map' && index < steps.length - 1 && <PathConnector />}
                         {current && <span className="up-next">Up next</span>}
                         <button
                           aria-label={'Learn: ' + s.topic}
-                          className={'key path-key' + (current ? ' hot' : '')}
+                          className={'key path-key' + (current ? ' hot' : practiced ? ' past' : '')}
                           onClick={() =>
                             current
                               ? go('Learn')
@@ -420,14 +466,20 @@ export function SubjectViews({
                                   )
                           }
                         >
-                          {current ? <Play /> : <BookOpen />}
+                          {current ? <Play /> : practiced ? <Check /> : <BookOpen />}
                         </button>
                         <button className="path-topic" onClick={() => pick(s.id)}>
                           <span className="topic-name">
                             <MathText>{s.topic}</MathText>
                             <ChevronRight />
                           </span>
-                          <span className="topic-status">{s.minutes} min</span>
+                          <span className="topic-status">
+                            {current
+                              ? (practiced ? 'In progress · ' : 'Up next · ') + s.minutes + ' min'
+                              : practiced
+                                ? 'Practiced'
+                                : 'Not started · ' + s.minutes + ' min'}
+                          </span>
                         </button>
                       </li>
                     )

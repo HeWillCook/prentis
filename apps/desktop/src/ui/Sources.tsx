@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FilePlus2 } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronRight, Eye, FilePlus2, Loader2, Trash2 } from 'lucide-react'
 import {
   importLimits as limits,
   type DiskFile,
@@ -8,6 +8,7 @@ import {
   type StoredMaterial,
   type LocatedPassage,
 } from '../contracts'
+import { FileBadge, folderLabel, formatFileSize } from './FileBadge'
 import { Modal } from './StudySetup'
 import { copyOriginal } from './courseImport'
 import { useMaterialSearch } from './useMaterialSearch'
@@ -23,6 +24,7 @@ type Props = {
   save: (m: StoredMaterial[]) => void
   select: (r: Reference[]) => void
   close: () => void
+  viewFile?: (file: StoredMaterial) => void
   initial?: Reference
 }
 
@@ -135,12 +137,6 @@ function LegacyPassages({
   )
 }
 
-function formatSize(size: number) {
-  if (size < 1000) return size + ' B'
-  if (size < 1e6) return Math.ceil(size / 1000) + ' KB'
-  return (size / 1e6).toFixed(1) + ' MB'
-}
-
 export function Sources({
   subjectId,
   linked,
@@ -152,6 +148,7 @@ export function Sources({
   save,
   select,
   close,
+  viewFile,
   initial,
 }: Props) {
   const [filter, search] = useState('')
@@ -163,7 +160,7 @@ export function Sources({
     initial?.id ?? (sources.length === 1 && !sources[0]?.disk ? sources[0]?.id : undefined),
   )
   const controller = useRef<AbortController | undefined>(undefined)
-  const activeFile = useRef<HTMLDetailsElement>(null)
+  const activeFile = useRef<HTMLLIElement>(null)
   useEffect(() => {
     if (opened && opened === initial?.id) activeFile.current?.scrollIntoView?.({ block: 'start' })
   }, [opened, initial?.id])
@@ -180,20 +177,18 @@ export function Sources({
     const failed: string[] = []
     const copied: DiskFile[] = []
     try {
+      const label = files.length === 1 ? 'Uploading 1 file…' : 'Uploading ' + files.length + ' files…'
+      report(label)
       for (const [index, file] of files.entries()) {
         if (task.signal.aborted) break
         if (sources.length + copied.length >= limits.files) {
           failed.push('This subject already has ' + limits.files + ' files.')
           break
         }
-        const prefix = index + 1 + ' of ' + files.length + ' · ' + file.name
+        if (files.length > 1) report('Uploading ' + (index + 1) + ' of ' + files.length + ' files…')
         try {
           if (!port.folder || !linked) throw Error()
-          copied.push(
-            await copyOriginal(port.folder, subjectId, file, task.signal, (percent) =>
-              report(prefix + ' · ' + percent + '%'),
-            ),
-          )
+          copied.push(await copyOriginal(port.folder, subjectId, file, task.signal, () => {}))
         } catch {
           if (task.signal.aborted) break
           failed.push(file.name + ' — Couldn’t copy. Check the file type, folder and available space.')
@@ -218,6 +213,7 @@ export function Sources({
   return (
     <Modal
       title="Course materials"
+      className="sources-modal"
       close={() => {
         if (!busy) close()
       }}
@@ -279,12 +275,18 @@ export function Sources({
         </>
       )}
       {busy && (
-        <div className="study-line">
-          <span role="status">{progress}</span>
+        <div className="study-line upload-status">
+          <span role="status">
+            <Loader2 className="spin" aria-hidden="true" /> {progress}
+          </span>
           {controller.current && <button onClick={() => controller.current?.abort()}>Stop copying</button>}
         </div>
       )}
-      {notice && <p role="status">{notice}</p>}
+      {notice && (
+        <p className="upload-done" role="status">
+          <CheckCircle2 aria-hidden="true" /> {notice}
+        </p>
+      )}
       {errors.length > 0 && (
         <ul role="alert">
           {errors.map((message, i) => (
@@ -325,58 +327,101 @@ export function Sources({
           </button>
         </div>
       )}
-      {files.map((source) => {
-        const expanded = opened === source.id
-        const query = source.name.toLowerCase().includes(filter.trim().toLowerCase()) ? '' : filter.trim()
-        return (
-          <details className="source-file" key={source.id} ref={expanded ? activeFile : null} open={expanded}>
-            <summary
-              onClick={(e) => {
-                e.preventDefault()
-                open(expanded ? undefined : source.id)
-                confirm('')
-              }}
-            >
-              {source.name} · {source.disk ? formatSize(source.disk.size) : 'Saved text'}
-            </summary>
-            {expanded && (
-              <>
-                {source.disk && <small>{source.disk.path}</small>}
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    if (remove !== source.id) {
-                      confirm(source.id)
-                      return
-                    }
-                    save(sources.filter((s) => s.id !== source.id))
-                    select(refs.filter((r) => r.id !== source.id))
-                    setNotice('')
-                  }}
-                >
-                  {remove === source.id
-                    ? linked
-                      ? 'Remove from app · keep disk files'
-                      : 'Confirm removal of local text'
-                    : 'Remove source'}
-                </button>
-                {source.count && !source.disk && (
-                  <LegacyPassages
-                    key={query}
-                    port={port}
-                    subjectId={subjectId}
-                    source={source}
-                    refs={refs}
-                    select={select}
-                    query={query}
-                    first={!filter && initial?.id === source.id ? initial.page : 0}
-                  />
+      {!!files.length && (
+        <ul className="compact-file-list">
+          {files.map((source) => {
+            const legacy = !!source.count && !source.disk
+            const expanded = legacy && opened === source.id
+            const query = source.name.toLowerCase().includes(filter.trim().toLowerCase()) ? '' : filter.trim()
+            const confirming = remove === source.id
+            const canView = !!source.disk && !!port.folder?.readFile && !!viewFile
+            return (
+              <li
+                className={'compact-file-item' + (expanded ? ' expanded' : '')}
+                key={source.id}
+                ref={expanded ? activeFile : null}
+              >
+                <div className="compact-file-row">
+                  <button
+                    className="compact-file-main"
+                    title={source.disk ? source.name + ' · ' + source.disk.path : source.name}
+                    onClick={() => {
+                      if (canView) {
+                        viewFile(source)
+                      } else if (legacy) {
+                        open(expanded ? undefined : source.id)
+                        confirm('')
+                      }
+                    }}
+                  >
+                    <FileBadge name={source.name} compact />
+                    <span className="compact-file-info">
+                      <span className="compact-file-name">{source.name}</span>
+                      <small className="compact-file-meta">
+                        {source.disk
+                          ? formatFileSize(source.disk.size) + ' · ' + folderLabel(source.disk.path)
+                          : 'Saved text'}
+                      </small>
+                    </span>
+                    {legacy && (expanded ? <ChevronDown className="compact-caret" /> : <ChevronRight className="compact-caret" />)}
+                  </button>
+                  <div className="compact-file-actions">
+                    {canView && (
+                      <button
+                        className="icon"
+                        aria-label={'View ' + source.name}
+                        title="Open in app"
+                        disabled={busy}
+                        onClick={() => viewFile(source)}
+                      >
+                        <Eye />
+                      </button>
+                    )}
+                    {confirming ? (
+                      <button
+                        className="compact-confirm-remove"
+                        disabled={busy}
+                        onClick={() => {
+                          save(sources.filter((s) => s.id !== source.id))
+                          select(refs.filter((r) => r.id !== source.id))
+                          confirm('')
+                          setNotice('')
+                        }}
+                      >
+                        {linked ? 'Remove from app · keep disk files' : 'Confirm removal of local text'}
+                      </button>
+                    ) : (
+                      <button
+                        className="icon"
+                        aria-label="Remove source"
+                        title="Remove from subject"
+                        disabled={busy}
+                        onClick={() => confirm(source.id)}
+                      >
+                        <Trash2 />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {expanded && (
+                  <div className="compact-file-passages">
+                    <LegacyPassages
+                      key={query}
+                      port={port}
+                      subjectId={subjectId}
+                      source={source}
+                      refs={refs}
+                      select={select}
+                      query={query}
+                      first={!filter && initial?.id === source.id ? initial.page : 0}
+                    />
+                  </div>
                 )}
-              </>
-            )}
-          </details>
-        )
-      })}
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </Modal>
   )
 }

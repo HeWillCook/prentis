@@ -1,4 +1,5 @@
 import {
+  insight,walkthrough,
   explanation,
   filingPlan,
   activity,
@@ -18,6 +19,228 @@ export function parseFiling(raw: string) {
   }
 }
 
+const colorAliases: Record<string, 'mint' | 'gold' | 'clay' | 'violet' | 'ink'> = {
+  mint: 'mint',
+  green: 'mint',
+  teal: 'mint',
+  emerald: 'mint',
+  cyan: 'mint',
+  gold: 'gold',
+  amber: 'gold',
+  yellow: 'gold',
+  orange: 'gold',
+  ochre: 'gold',
+  clay: 'clay',
+  red: 'clay',
+  coral: 'clay',
+  rose: 'clay',
+  crimson: 'clay',
+  pink: 'clay',
+  violet: 'violet',
+  purple: 'violet',
+  indigo: 'violet',
+  blue: 'violet',
+  sky: 'violet',
+  ink: 'ink',
+  white: 'ink',
+  black: 'ink',
+  gray: 'ink',
+  grey: 'ink',
+  slate: 'ink',
+  muted: 'ink',
+}
+
+function snapGrid(value: number, min: number, max: number, step: number) {
+  const clamped = Math.min(max, Math.max(min, value))
+  const idx = Math.round((clamped - min) / step)
+  return Number(Math.min(max, Math.max(min, min + idx * step)).toPrecision(10))
+}
+
+function normalizeMark(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const m = raw as Record<string, unknown>
+  const color = typeof m.color === 'string' ? colorAliases[m.color.toLowerCase().trim()] : undefined
+  const label = typeof m.label === 'string' && m.label.trim() ? m.label.trim().slice(0, 120) : undefined
+  const base: Record<string, unknown> = {
+    kind: m.kind,
+    x: m.x,
+    y: m.y,
+    ...(label !== undefined ? { label } : {}),
+    ...(color !== undefined ? { color } : {}),
+  }
+  if (m.kind === 'dot') return { ...base, ...(m.radius !== undefined ? { radius: m.radius } : {}) }
+  if (m.kind === 'ring') return { ...base, radius: m.radius }
+  if (m.kind === 'box') return { ...base, width: m.width, height: m.height }
+  if (m.kind === 'line' || m.kind === 'arrow') return { ...base, toX: m.toX, toY: m.toY }
+  if (m.kind === 'quad') return { ...base, toX: m.toX, toY: m.toY, cx: m.cx, cy: m.cy }
+  if (m.kind === 'text') return { ...base, label: label ?? 'Note' }
+  return raw
+}
+
+function normalizeBlock(raw: unknown, control?: { min: number; max: number }): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const b = raw as Record<string, unknown>
+  const lbl = typeof b.label === 'string' && b.label.trim() ? b.label.trim().slice(0, 120) : undefined
+  if (b.kind === 'sketch') {
+    const marks = Array.isArray(b.marks) ? b.marks.slice(0, 48).map(normalizeMark) : b.marks
+    return { kind: 'sketch', label: lbl ?? 'Diagram', marks }
+  }
+  if (b.kind === 'note') {
+    const text = typeof b.text === 'string' ? b.text.trim().slice(0, 1200) : b.text
+    return { kind: 'note', text }
+  }
+  if (b.kind === 'value') return { kind: 'value', label: lbl ?? 'Value', formula: b.formula }
+  if (b.kind === 'pulse') return { kind: 'pulse', area: b.area }
+  if (b.kind === 'curve') {
+    let x = b.x
+    if (b.probe && control && Array.isArray(x) && x.length === 2 && typeof x[0] === 'number' && typeof x[1] === 'number') {
+      x = [Math.min(x[0], control.min), Math.max(x[1], control.max)]
+    }
+    const compare =
+      b.compare && typeof b.compare === 'object' && !Array.isArray(b.compare)
+        ? {
+            label:
+              typeof (b.compare as Record<string, unknown>).label === 'string'
+                ? ((b.compare as Record<string, unknown>).label as string).trim().slice(0, 120)
+                : 'Comparison',
+            formula: (b.compare as Record<string, unknown>).formula,
+          }
+        : undefined
+    return {
+      kind: 'curve',
+      label: lbl ?? 'Curve',
+      x,
+      y: b.y,
+      formula: b.formula,
+      ...(compare ? { compare } : {}),
+      ...(b.probe !== undefined ? { probe: Boolean(b.probe) } : {}),
+    }
+  }
+  if (b.kind === 'bars') {
+    const items = Array.isArray(b.items)
+      ? b.items.slice(0, 6).map((item) => {
+          if (!item || typeof item !== 'object' || Array.isArray(item)) return item
+          const it = item as Record<string, unknown>
+          return {
+            label: typeof it.label === 'string' ? it.label.trim().slice(0, 120) : it.label,
+            formula: it.formula,
+          }
+        })
+      : b.items
+    return { kind: 'bars', items }
+  }
+  if (b.kind === 'field') {
+    return {
+      kind: 'field',
+      label: lbl ?? 'Vector field',
+      a: b.a,
+      b: b.b,
+      c: b.c,
+      d: b.d,
+      ...(b.x !== undefined ? { x: b.x } : {}),
+      ...(b.y !== undefined ? { y: b.y } : {}),
+      ...(b.start !== undefined ? { start: b.start } : {}),
+    }
+  }
+  return raw
+}
+
+function normalizeTool(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const t = raw as Record<string, unknown>
+  if (t.kind !== 'canvas') return raw
+  let control = t.control as Record<string, unknown> | undefined
+  let bounds: { min: number; max: number; step: number } | undefined
+  if (control && typeof control === 'object' && !Array.isArray(control)) {
+    const min = Number(control.min)
+    const maxRaw = Number(control.max)
+    const step = Number(control.step)
+    const startRaw = Number(control.start)
+    if (Number.isFinite(min) && Number.isFinite(maxRaw) && Number.isFinite(step) && step >= 0.0001 && maxRaw > min) {
+      const steps = Math.max(1, Math.min(10000, Math.round((maxRaw - min) / step)))
+      const max = Number((min + steps * step).toPrecision(10))
+      const start = snapGrid(Number.isFinite(startRaw) ? startRaw : min, min, max, step)
+      bounds = { min, max, step }
+      control = {
+        label: typeof control.label === 'string' && control.label.trim() ? control.label.trim().slice(0, 120) : 'Control',
+        min,
+        max,
+        start,
+        step,
+      }
+    }
+  }
+  const blocks = Array.isArray(t.blocks) ? t.blocks.slice(0, 7).map((b) => normalizeBlock(b, bounds)) : t.blocks
+  let stops: unknown = undefined
+  if (Array.isArray(t.stops) && bounds) {
+    const seen = new Set<number>()
+    const cleaned = []
+    for (const item of t.stops.slice(0, 5)) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      const s = item as Record<string, unknown>
+      const atNum = Number(s.at)
+      if (!Number.isFinite(atNum)) {
+        cleaned.push(item)
+        continue
+      }
+      const at =
+        atNum >= bounds.min && atNum <= bounds.max
+          ? snapGrid(atNum, bounds.min, bounds.max, bounds.step)
+          : atNum
+      if (seen.has(at)) {
+        cleaned.push(item)
+        continue
+      }
+      seen.add(at)
+      const cue = typeof s.cue === 'string' && s.cue.trim() ? s.cue.trim().slice(0, 120) : s.cue
+      const notice = typeof s.notice === 'string' && s.notice.trim() ? s.notice.trim().slice(0, 240) : undefined
+      cleaned.push({
+        at,
+        cue,
+        ...(s.target !== undefined ? { target: s.target } : {}),
+        ...(s.mark !== undefined ? { mark: s.mark } : {}),
+        ...(notice !== undefined ? { notice } : {}),
+      })
+    }
+    if (cleaned.length) stops = cleaned
+  }
+  return {
+    ...t,
+    kind: 'canvas',
+    version: t.version === undefined ? 1 : t.version,
+    title: typeof t.title === 'string' && t.title.trim() ? t.title.trim().slice(0, 300) : 'Interactive model',
+    control,
+    ...(stops ? { stops } : {}),
+    blocks,
+    ...(t.question !== undefined ? { question: t.question } : {}),
+  }
+}
+
+function normalizeExplanation(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const e = raw as Record<string, unknown>
+  const version = e.version === undefined ? 1 : e.version
+  if (e.kind === 'demonstrate') {
+    const tool = normalizeTool(e.tool)
+    const fallbackTitle =
+      tool && typeof tool === 'object' && typeof (tool as Record<string, unknown>).title === 'string'
+        ? ((tool as Record<string, unknown>).title as string)
+        : 'Visual explanation'
+    const label = typeof e.label === 'string' && e.label.trim() ? e.label.trim().slice(0, 300) : fallbackTitle
+    return { version, kind: 'demonstrate', label, tool }
+  }
+  if (e.kind === 'point') {
+    const label = typeof e.label === 'string' && e.label.trim() ? e.label.trim().slice(0, 300) : 'Look here'
+    return { version, kind: 'point', label, target: e.target, ...(e.mark !== undefined ? { mark: e.mark } : {}) }
+  }
+  if (e.kind === 'compare') {
+    const label = typeof e.label === 'string' && e.label.trim() ? e.label.trim().slice(0, 300) : 'Compare'
+    if ('sample' in e && !('initial' in e)) return { version, kind: 'compare', label, sample: e.sample }
+    if ('initial' in e && !('sample' in e)) return { version, kind: 'compare', label, initial: e.initial }
+  }
+  return raw
+}
+
 export function parseLesson(raw: string, reportInvalidTool = false): TeacherReply {
   if (!raw.trim() || raw.length > 64000) throw Error('Invalid response')
   let data
@@ -28,13 +251,18 @@ export function parseLesson(raw: string, reportInvalidTool = false): TeacherRepl
   }
   if (!data || typeof data.text !== 'string' || !data.text.trim() || data.text.length > 16000)
     throw Error('Invalid response')
-  const tool = activity.safeParse(data.tool)
+  const tool = activity.safeParse(normalizeTool(data.tool))
   const plan = proposal.safeParse(data.plan)
   const previous = recall.safeParse(data.recall)
   const reply: TeacherReply = { text: data.text }
+  const method=walkthrough.safeParse(data.walkthrough)
+  if(method.success)reply.walkthrough=method.data
+  const note=insight.safeParse(data.insight)
+  if(note.success)reply.insight=note.data
   if (data.move === 'continue' || data.move === 'retry') reply.move = data.move
+  if (data.layout === 'center' || data.layout === 'split' || data.layout === 'visual-focus') reply.layout = data.layout
   if (data.explanation != null) {
-    const action = explanation.safeParse(data.explanation)
+    const action = explanation.safeParse(normalizeExplanation(data.explanation))
     if (!action.success || data.tool != null || data.plan != null || data.recall != null)
       return { ...reply, visualUnavailable: true }
     return { ...reply, explanation: action.data }
@@ -55,12 +283,21 @@ export function shareFocus(tool: Activity | undefined, work: Work) {
   if (kind === 'steps' || kind === 'cards') {
     const list = kind === 'steps' ? tool.steps : tool.cards
     const item = list[work.index]
+    const priorSteps =
+      kind === 'steps' && work.index > 0
+        ? tool.steps.slice(0, work.index).map((s, i) => ({
+            step: i + 1,
+            ask: s.ask,
+            revealedExplanation: work.responses?.[String(i)]?.shown ? s.why : undefined,
+          }))
+        : undefined
     return {
       kind,
       title,
       step: work.index + 1,
       ask: item?.ask,
       revealedExplanation: work.shown ? item?.why : undefined,
+      ...(priorSteps ? { priorSteps } : {}),
     }
   }
   if (kind === 'canvas')
@@ -69,6 +306,7 @@ export function shareFocus(tool: Activity | undefined, work: Work) {
       title,
       control: tool.control,
       blocks: tool.blocks,
+      stops:tool.stops,
       value: work.value ?? tool.control.start,
       ask: tool.question?.ask,
       revealedExplanation: work.shown ? tool.question?.why : undefined,

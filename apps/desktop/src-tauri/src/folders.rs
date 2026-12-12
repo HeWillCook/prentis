@@ -21,6 +21,7 @@ const DIR: OFlags = OFlags::DIRECTORY
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC);
 const MAX_EDIT: u64 = 12_000_000;
+const MAX_VIEW: u64 = 25_000_000;
 const GUIDE: &str = include_str!("folder-guide.txt");
 
 fn digest(bytes: &[u8]) -> String {
@@ -315,6 +316,34 @@ fn checked_file(folder: &Folder, disk: &Value) -> Result<File> {
     }
     Ok(file)
 }
+pub fn read_file(db: &Connection, id: &str, path: &str) -> Result<Value> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let folder = bound(db, id)?.ok_or(IO)?;
+    let row = subjects::load(db, id)?;
+    let registered = row["data"]["sources"]
+        .as_array()
+        .is_some_and(|list| list.iter().any(|s| s["disk"]["path"].as_str() == Some(path)));
+    if !registered {
+        return Err("File is not part of this subject.");
+    }
+    let file = source(&folder, path)?;
+    let size = file.metadata().map_err(|_| IO)?.len();
+    if size > MAX_VIEW {
+        return Err("This file is over 25 MB. Open it from Subject folder instead.");
+    }
+    let mut buf = Vec::with_capacity(size as usize);
+    file.take(MAX_VIEW + 1)
+        .read_to_end(&mut buf)
+        .map_err(|_| IO)?;
+    if buf.len() as u64 > MAX_VIEW {
+        return Err("This file is over 25 MB. Open it from Subject folder instead.");
+    }
+    Ok(json!({
+        "data": STANDARD.encode(&buf),
+        "size": buf.len(),
+    }))
+}
+
 pub fn verify_files(db: &Connection, id: &str, disks: &[&Value]) -> Result<()> {
     if disks.is_empty() {
         return Ok(());
@@ -947,4 +976,34 @@ fn raw_study_survives_a_new_database_without_extraction() {
     std::fs::write(&snapshot, "external edit").unwrap();
     assert!(subjects::save(&fresh, 1, &row["data"]).is_err());
     assert_eq!(std::fs::read_to_string(&snapshot).unwrap(), "external edit");
+}
+
+#[cfg(test)]
+#[test]
+fn read_file_serves_only_registered_subject_files_and_rejects_traversal() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let db = crate::storage::open(Path::new(":memory:")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut data = json!({"version":1,"id":"s","name":"Stats","goal":"","deadline":"","active":"t","topics":[],"threads":[{"id":"t","entries":[{"text":"Hello"}],"draft":""}],"sources":[]});
+    subjects::save(&db, 0, &data).unwrap();
+    link(&db, "s", dir.path()).unwrap();
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"# Lecture 1\n$$x^2$$").unwrap();
+    file.rewind().unwrap();
+    let disk = copy_upload(&db, "s", "Lecture.md", file).unwrap();
+    let path = disk["path"].as_str().unwrap().to_owned();
+    data["sources"] = json!([{"id":"lec","name":"Lecture.md","disk":disk}]);
+    subjects::save(&db, 1, &data).unwrap();
+
+    let result = read_file(&db, "s", &path).unwrap();
+    assert_eq!(result["size"], 19);
+    assert_eq!(
+        STANDARD.decode(result["data"].as_str().unwrap()).unwrap(),
+        b"# Lecture 1\n$$x^2$$"
+    );
+    // Unregistered file and traversal attempts must be rejected.
+    std::fs::write(dir.path().join("Secret.txt"), b"private").unwrap();
+    assert!(read_file(&db, "s", "Secret.txt").is_err());
+    assert!(read_file(&db, "s", "Manywise/Study.json").is_err());
+    assert!(read_file(&db, "s", "../Secret.txt").is_err());
 }

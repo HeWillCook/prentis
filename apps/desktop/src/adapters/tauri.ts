@@ -72,13 +72,26 @@ export const studioPort: StudioPort = {
       return report
     },
     async stage(offset, bytes) {
-      const array = new Uint8Array(bytes)
-      let raw = ''
-      for (let i = 0; i < array.length; i += 16384) raw += String.fromCharCode(...array.subarray(i, i + 16384))
-      await invoke('stage_original', { offset, encoded: btoa(raw) })
+      // Offload base64 encoding from the JS thread to WebKit's native FileReader.
+      const encoded = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => {
+          const result = typeof reader.result === 'string' ? reader.result : ''
+          const comma = result.indexOf(',')
+          if (comma < 0) reject(Error('Encoding failed'))
+          else resolve(result.slice(comma + 1))
+        }
+        reader.onerror = () => reject(reader.error ?? Error('Encoding failed'))
+        reader.readAsDataURL(new Blob([bytes]))
+      })
+      await invoke('stage_original', { offset, encoded })
     },
     async copy(id, name, size) {
       return diskFile.parse(await invoke('save_original', { id, name, size }))
+    },
+    async readFile(id, path) {
+      const res = await invoke<{ data: string; size: number }>('read_subject_file', { id, path })
+      return { data: String(res.data), size: Number(res.size) }
     },
     unavailable: (id) => unavailable.get(id) ?? 0,
     warning: (id) => folderWarnings.get(id),

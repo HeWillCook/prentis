@@ -9,7 +9,17 @@ import {
   type StudioPort,
 } from '../contracts'
 
-export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function Modal({
+  title,
+  close,
+  className,
+  children,
+}: {
+  title: string
+  close: () => void
+  className?: string
+  children: ReactNode
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = ref.current!
@@ -30,7 +40,7 @@ export function Modal({ title, close, children }: { title: string; close: () => 
         e.preventDefault()
         close()
       }}
-      className="study-modal"
+      className={className ? 'study-modal ' + className : 'study-modal'}
     >
       <div className="study-line">
         <h2>{title}</h2>

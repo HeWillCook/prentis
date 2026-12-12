@@ -7,10 +7,10 @@ export type Checkpoint = {
   check: string
   focus: string
   local?: ReturnType<typeof localCheck>
-  location: 'exercise' | 'example' | 'review'
+  location: 'exercise' | 'example' | 'review' | 'walkthrough'
 }
 
-export function checkpoint(tool: Activity, work: Work, location: Checkpoint['location']): Checkpoint {
+export function checkpoint(tool: Activity, work: Work, location: Exclude<Checkpoint['location'],'walkthrough'>): Checkpoint {
   const visible = shareFocus(tool, work)!
   const response =
     tool.kind === 'quiz' ||
@@ -27,12 +27,23 @@ export function checkpoint(tool: Activity, work: Work, location: Checkpoint['loc
       : tool.kind === 'diagram' && work.node
         ? '\nExplain step ' + work.node + ': ' + tool.nodes[work.node - 1]
         : '\nHelp me interpret this view.')
+  const priorWork =
+    tool.kind === 'steps' && work.index > 0
+      ? tool.steps
+          .slice(0, work.index)
+          .map((_, i) => {
+            const answer = work.responses?.[String(i)]?.input.trim()
+            return answer ? { step: i + 1, answer } : undefined
+          })
+          .filter((item): item is { step: number; answer: string } => !!item)
+      : []
   return {
     check,
     local,
     location,
     focus: JSON.stringify({
       ...visible,
+      ...(priorWork.length ? { priorWork } : {}),
       targets: [...targets({ tool, work }).keys()],
       submission: location,
       keyMatches: local?.matches,

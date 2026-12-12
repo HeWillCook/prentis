@@ -8,10 +8,14 @@ export function targets({ tool, work }: Pick<Entry, 'tool' | 'work'>) {
   if (!tool) return parts
   parts.set('step', tool.title)
   if (tool.kind === 'canvas') {
+    tool.blocks.forEach((block,i)=>parts.set(i+1, 'label' in block?block.label:block.kind==='note'?block.text.slice(0,300):block.kind))
     if (tool.question) parts.set('step', tool.question.ask)
     parts.set('control', tool.control.label + ' = ' + (work.value ?? tool.control.start))
   }
-  if (tool.kind === 'steps') parts.set('step', tool.steps[work.index]!.ask)
+  if (tool.kind === 'steps') {
+    parts.set('step', tool.steps[work.index]!.ask)
+    for (let i = 0; i <= work.index; i++) parts.set(i + 1, 'Step ' + (i + 1) + ': ' + tool.steps[i]!.ask)
+  }
   if (tool.kind === 'cards') parts.set('step', tool.cards[work.index]!.ask)
   if (tool.kind === 'diagram') tool.nodes.forEach((node, i) => parts.set(i + 1, node))
   if (tool.kind === 'ode') {
@@ -42,6 +46,10 @@ export function bindHelp(thread: StudyThread, action: Explanation): SavedHelp | 
   if (!tool) return
   const help: SavedHelp = { at: thread.current, focus: JSON.stringify(shareFocus(tool, work)), action }
   if (action.kind === 'point') {
+    if(action.mark){
+     const block=tool.kind==='canvas'&&typeof action.target==='number'?tool.blocks[action.target-1]:undefined
+     if(block?.kind!=='sketch'||!block.marks[action.mark-1])return
+    }
     const pointedText = targets(item).get(action.target)
     return pointedText ? { ...help, pointedText } : undefined
   }
@@ -71,6 +79,7 @@ export function activeExplanation(thread: StudyThread) {
 
 export function visibleLesson(thread: StudyThread, includeHelp: boolean) {
   const entry = thread.entries[thread.current]!
+  if(entry.continuation&&!entry.tool&&entry.insight)return JSON.stringify({kind:'reference',...entry.insight})
   const focus = shareFocus(entry.tool, entry.work)
   if (!focus) return ''
   const current = includeHelp && activeExplanation(thread)

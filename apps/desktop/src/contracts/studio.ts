@@ -102,6 +102,7 @@ export interface FolderPort {
   manage(id: string, action: 'link' | 'refresh' | 'reveal'): Promise<FolderReport | null>
   stage(offset: number, bytes: ArrayBuffer): Promise<void>
   copy(id: string, name: string, size: number): Promise<DiskFile>
+  readFile?(id: string, path: string): Promise<{ data: string; size: number }>
   warning(id: string): string | undefined
 }
 export const storedMaterial = z
@@ -188,6 +189,9 @@ export const modelNames: Record<TeacherModel, string> = {
   'gemini-4-carbon-medium': 'Gemini 4 Carbon',
   'gemini-4-hydrogen-medium': 'Gemini 4 Hydrogen',
 }
+export function providerName(model: TeacherModel) {
+  return model.startsWith('gemini-') ? 'Google' : 'Your provider'
+}
 export const recall = z.strictObject({
   key: z.string().regex(/^(?:activity-\d+-\d+|source-[A-Za-z0-9_-]{1,64})$/),
   reason: title,
@@ -196,10 +200,10 @@ const annotation = { version: z.literal(1), label: title }
 const sampleSize = z.int().min(1).max(10000)
 const target = z.union([
   z.enum(['step', 'a', 'b', 'initial', 'cutoff', 'sample', 'tail', 'control']),
-  z.int().min(1).max(10),
+  z.int().min(1).max(15),
 ])
 export const explanation = z.union([
-  z.strictObject({ ...annotation, kind: z.literal('point'), target }),
+  z.strictObject({ ...annotation, kind: z.literal('point'), target, mark:z.int().min(1).max(48).optional() }),
   z.strictObject({
     ...annotation,
     kind: z.literal('demonstrate'),
@@ -242,8 +246,24 @@ const savedHelp = z
       : base?.kind === 'ode' && parameter.safeParse(variation ?? action.initial).success
   })
 export type SavedHelp = z.infer<typeof savedHelp>
+export const walkthrough=z.strictObject({
+ title,
+ steps:z.array(z.strictObject({
+  how:z.string().trim().min(1).max(900),
+  why:z.string().trim().min(1).max(900),
+  at:z.number().min(-10000).max(10000).optional(),
+  target:z.int().positive().max(7).optional(),
+  mark:z.int().positive().max(48).optional(),
+ })).min(1).max(6)
+})
+export type Walkthrough=z.infer<typeof walkthrough>
+export const insight = z.strictObject({title,body:prose})
+export type CanvasLayout = 'center' | 'split' | 'visual-focus'
 export type TeacherReply = {
+  walkthrough?:Walkthrough
+  insight?: z.infer<typeof insight>
   move?: 'continue' | 'retry'
+  layout?: CanvasLayout
   text: string
   tool?: Activity
   plan?: Proposal
@@ -254,6 +274,20 @@ export type TeacherReply = {
 const entry = z
   .strictObject({
     question: z.string().max(4000),
+    insight:insight.optional(),
+    walkthrough:walkthrough.optional(),
+    methodPart:z.int().min(0).max(5).optional(),
+    methodClosed:z.boolean().optional(),
+    requestedMethod:z.literal(true).optional(),
+    followUp:z.enum(['retry','continue']).optional(),
+    annotation:z.string().max(4000).optional(),
+    // App-owned provenance, separate from teacher output and visible work.
+    checkIn:z.literal(true).optional(),
+    boardAt:z.int().min(0).max(499).optional(),
+    position:work.omit({input:true,shown:true,responses:true}).optional(),
+    continuation:z.string().max(96).optional(),
+    savedDirection:z.string().max(4000).optional(),
+    savedQuestion:z.string().max(4000).optional(),
     help: savedHelp.optional(),
     visualUnavailable: z.literal(true).optional(),
     sentWork: z.string().max(500).optional(),
@@ -295,6 +329,12 @@ const thread = z
     id,
     name: title,
     entries: z.array(entry).max(500),
+    approach:z.enum(['explain','practice']).optional(),
+    returnTo:z.strictObject({
+      current:z.int().min(0).max(499),activeHelp:z.int().min(0).max(499).optional(),
+      draft:z.string().max(4000),nextDraft:z.string().max(4000).optional(),
+      scroll:z.number().nonnegative().optional()
+    }).optional(),
     activeHelp: z.int().min(0).max(499).optional(),
     current: z.int().min(0).max(499),
     draft: z.string().max(4000),
@@ -302,6 +342,8 @@ const thread = z
   })
   .refine(
     (t) =>
+      (!t.returnTo || (!!t.entries[t.returnTo.current] && !t.entries[t.returnTo.current]?.help &&
+       (t.returnTo.activeHelp===undefined||t.entries[t.returnTo.activeHelp]?.help?.at===t.returnTo.current))) &&
       !!t.entries[t.current] &&
       !t.entries[t.current]?.help &&
       (t.activeHelp === undefined || t.entries[t.activeHelp]?.help?.at === t.current) &&

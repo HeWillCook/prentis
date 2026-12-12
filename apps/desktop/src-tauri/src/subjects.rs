@@ -462,6 +462,9 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
     }
     let mut prompt = json!({"subject":string(&data["name"],300)?,"goal":string(&data["goal"],500)?,
         "exam":string(&data["deadline"],10)?,"question":question,"excerpts":excerpts});
+    if let Some(approach @ ("explain" | "practice")) = thread["approach"].as_str() {
+        prompt["approach"] = json!(approach);
+    }
     let steps = data["topics"]
         .as_array()
         .filter(|steps| !steps.is_empty() && data["calibrating"] != true);
@@ -493,6 +496,9 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
                 array(&history["entries"], 500)?.as_slice()
             };
             for (i, entry) in visible.iter().enumerate().rev() {
+                if entry["continuation"].is_string() {
+                    continue;
+                }
                 if let Some(title) = entry["tool"]["title"].as_str() {
                     tools.push(json!({"key":format!("activity-{ti}-{i}"),"name":title.chars().take(100).collect::<String>()}));
                     if tools.len() == 24 {
@@ -532,7 +538,7 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
                 .rev()
                 .take(3)
                 .rev()
-                .filter(|entry| included(entry))
+                .filter(|entry| !entry["continuation"].is_string() && included(entry))
                 .map(|e| json!({"asked":e["question"],"reply":e["text"]}))
                 .collect(),
         );

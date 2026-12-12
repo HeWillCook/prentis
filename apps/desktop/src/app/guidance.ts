@@ -29,9 +29,49 @@ export function canShareEntry(data: Subject, reply: Entry, refs: Reference[]) {
   )
 }
 
+// Keep a missed step in view until it is revisited. This is a teaching
+// cue only, never an assessment of the learner or an update to mastery.
+export function retries(thread:Subject['threads'][number]){
+ const step=thread.entries[thread.current]!.work.index
+ let count=0
+ for(const entry of thread.entries){
+  if(entry.boardAt!==thread.current||entry.position?.index!==step)continue
+  if(entry.followUp==='continue')count=0
+  if(entry.followUp==='retry')count++
+ }
+ return count
+}
+
+export function currentMethod(thread:Subject['threads'][number]){
+ const board=thread.entries[thread.current]!
+ return thread.entries.findLast(e=>(e.walkthrough||e.requestedMethod)&&
+  (e===board||(!e.tool&&!e.sentWork&&e.boardAt===thread.current&&e.position?.index===board.work.index)))
+}
+
 export function lessonContext(data: Subject, since: number, refs: Reference[] = []) {
   const thread = mainThread(data)
   const previous = thread.entries.length > since
+  const context=canShareEntry(data,thread.entries[thread.current]!,refs) ? visibleLesson(thread, canShareHelp(data, refs)) : ''
+  const revisit=retries(thread)
+  const method=currentMethod(thread)
+  const viewing=method?.walkthrough&&!method.methodClosed&&canShareEntry(data,method,refs)
+  const stepIndex=viewing?Math.min(method.methodPart??0,method.walkthrough!.steps.length-1):0
+  const displayed=viewing?method.walkthrough!.steps[stepIndex]:undefined
+  const walkthroughInfo=viewing&&displayed?{
+    view:'walkthrough' as const,
+    part:stepIndex+1,
+    walkthrough:{
+      title:method.walkthrough!.title,
+      part:stepIndex+1,
+      total:method.walkthrough!.steps.length,
+      how:displayed.how,
+      why:displayed.why,
+    }
+  }:undefined
+  const base=context?JSON.parse(context):undefined
+  const merged=base?{...base,revisit:revisit||undefined,...(walkthroughInfo??{})}:walkthroughInfo
+  const enhanced=merged?JSON.stringify(merged):''
+  const compact=base&&walkthroughInfo?JSON.stringify({...base,revisit:revisit||undefined,view:'walkthrough',part:walkthroughInfo.part}):context
   return {
     thread: thread.id,
     entryCount: thread.entries.length,
@@ -40,7 +80,7 @@ export function lessonContext(data: Subject, since: number, refs: Reference[] = 
     previous,
     proposal: guidance(data).pending >= 0,
     ...(previous ? { since } : {}),
-    focus: visibleLesson(thread, canShareHelp(data, refs)),
+    focus: enhanced.length<=12000?enhanced:compact.length<=12000?compact:context,
   }
 }
 
@@ -91,6 +131,7 @@ export function subjectHistory(data: Subject) {
       items: [] as SavedItem[],
     }
     thread.entries.forEach((entry, index) => {
+      if(entry.continuation)return
       const topic = topics.find((t) => t.id === entry.topicId) ?? fallback
       if (!topics.includes(topic)) topics.push(topic)
       topic.items.push({
@@ -118,13 +159,22 @@ export function addReply(
   library?: boolean,
   sentWork?: string,
   original = mainThread(data),
+  checkIn = false,
+  followUp?:Entry['followUp'],
+  requestedMethod=false,
 ): Subject {
   const thread = mainThread(data)
-  const { explanation, move: _suggestion, ...content } = reply
+  const { explanation, move: _suggestion, layout: _layout, ...content } = reply
   const help = explanation && bindHelp(original, explanation)
   const sourceIds =
-    library && (help || reply.tool) ? data.sources.filter((s) => s.disk).map((s) => s.id) : undefined
+    library && (help || reply.tool || reply.insight||reply.walkthrough) ? data.sources.filter((s) => s.disk).map((s) => s.id) : undefined
+  const board=original.entries[original.current]!
+  const {index,value,node,params,sample,tail}=board.work
   const entry: Entry = {
+    ...(checkIn?{checkIn:true as const,followUp}:{}),
+    ...(requestedMethod?{requestedMethod:true as const}:{}),
+    ...(reply.walkthrough&&!requestedMethod&&reply.tool&&thread.approach==='practice'?{methodClosed:true}:{}),
+    ...(board.tool||board.continuation||board.walkthrough?{boardAt:original.current,position:{index,value,node,params,sample,tail}}:{}),
     ...content,
     ...(sourceIds ? { sourceIds } : {}),
     ...(help ? { help } : explanation ? { visualUnavailable: true as const } : {}),
@@ -135,12 +185,12 @@ export function addReply(
     question: thread.draft,
     ...(sentWork ? { sentWork } : {}),
     model,
-    topicId: guidance(data).next?.id,
+    topicId: thread.returnTo ? board.topicId : guidance(data).next?.id,
   }
   return changeMain(data, {
     entries: [...thread.entries, entry],
     draft: '',
-    current: entry.tool && !entry.plan && !sentWork ? thread.entries.length : thread.current,
+    current: (entry.tool || (!board.tool && entry.walkthrough)) && !entry.plan && !sentWork && !retries(thread) ? thread.entries.length : thread.current,
     ...(help && !sentWork ? { activeHelp: thread.entries.length } : {}),
   })
 }
@@ -182,8 +232,13 @@ export function finishLesson(sent: Subject, live: Subject, reply: TeacherReply, 
   // A checkpoint can offer a hint, never change the activity or propose a path.
   // A scratch copy or nested example has no authority over the main drawing.
   if (share.check) {
-    const main = JSON.parse(share.focus).submission === 'exercise'
-    const feedback: TeacherReply = { text: reply.text, explanation: main ? reply.explanation : undefined }
+    const focus=JSON.parse(share.focus)
+    const method=focus.request==='walkthrough'
+    const main = focus.submission === 'exercise'||method
+    const followUp=main&&!method&&!changed?(focus.keyMatches===false?'retry':reply.move??(focus.keyMatches===true?'continue':undefined)):undefined
+    const feedback: TeacherReply = { text: reply.text, insight:reply.insight,
+      walkthrough:method?reply.walkthrough:undefined,
+      explanation: main ? reply.explanation : undefined }
     const submitted = changeMain(live, { draft: share.check })
     const checked = addReply(
       submitted,
@@ -193,6 +248,9 @@ export function finishLesson(sent: Subject, live: Subject, reply: TeacherReply, 
       share.folder,
       main ? sentWork : undefined,
       original,
+      !method,
+      followUp,
+      method,
     )
     return changeMain(checked, {
       draft: thread.draft,

@@ -10,6 +10,7 @@ export function useSubject(
 ) {
   const [data, render] = useState(initial.data)
   const [status, setStatus] = useState('Saved locally')
+  const [saveError, setSaveError] = useState('')
   const state = useRef({
     revision: initial.revision,
     data: initial.data,
@@ -22,7 +23,7 @@ export function useSubject(
     while (journal.data !== journal.saved) {
       const next = journal.data
       const revision = await port.save(next, journal.revision)
-      if (revision !== journal.revision + 1) throw Error()
+      if (revision !== journal.revision + 1) throw Error('Save out of sync.')
       journal.revision = revision
       journal.saved = next
     }
@@ -36,9 +37,12 @@ export function useSubject(
         })
         await journal.writing
       }
+      setSaveError('')
       setStatus('Saved locally')
       return journal.revision
-    } catch {
+    } catch (err) {
+      const detail = typeof err === 'string' ? err : err instanceof Error ? err.message : 'Save failed.'
+      setSaveError(detail)
       setStatus('Not saved')
       return null
     }
@@ -93,5 +97,5 @@ export function useSubject(
       window.clearTimeout(journal.timer)
     }
   }, [saves, initial.data.id])
-  return { data, edit, flush, status, journal, addFiles, organize }
+  return { data, edit, flush, status, saveError, journal, addFiles, organize }
 }

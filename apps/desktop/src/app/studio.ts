@@ -132,6 +132,8 @@ export function localEntry(tool?: Activity): Entry {
         ? 'Predict which way the area will move, then drag the cutoff. Try changing the spread while keeping the cutoff fixed.'
         : tool?.kind === 'ode'
           ? 'Change the initial value. Where does the slope switch sign?'
+          : tool?.kind==='canvas'
+            ? tool.blocks.find(block=>block.kind==='note')?.text??'Change the setting and watch what moves.'
           : tool
             ? 'Try a prediction before revealing the next step. You can ask about this exact point at any time.'
             : 'Add course materials or tell me what you want to practice. Ask for one problem, a study path, or a hint.',
@@ -141,7 +143,7 @@ export function localEntry(tool?: Activity): Entry {
 export function calibrationIntro(): Entry {
   const intro = localEntry()
   intro.text =
-    'What would you like to be able to do? Tell me where you’re starting, or share something you’re working from. We’ll figure out a first step together.'
+    'What would you like to be able to do? I’m finding your starting point. Would you like me to explain the method first, or do you know it already and want to practice?'
   return intro
 }
 export function newSubject(id: string, name: string, goal = '', deadline = ''): Subject {

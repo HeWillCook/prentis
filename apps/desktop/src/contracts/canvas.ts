@@ -14,21 +14,43 @@ export const answerCheck = z.union([
 
 // Short postfix expressions: no source strings, variable lookup, recursion or loops.
 const formula = z
-  .array(z.union([number, z.enum(['t', 'x', '+', '-', '*', '/', 'sin', 'cos', 'sqrt', 'abs', 'exp'])]))
+  .array(z.union([number, z.enum(['t', 'x', '+', '-', '*', '/', '^', 'sin', 'cos', 'sqrt', 'abs', 'exp', 'ln'])]))
   .min(1)
-  .max(32)
+  .max(48)
   .refine((tokens) => {
     let depth = 0
     for (const token of tokens) {
       if (typeof token === 'number' || token === 't' || token === 'x') depth++
-      else if (['+', '-', '*', '/'].includes(token)) depth--
+      else if (['+', '-', '*', '/', '^'].includes(token)) depth--
       if (depth < 1) return false
     }
     return depth === 1
   })
 const scalar = formula.refine((tokens) => !tokens.includes('x'))
 const bounds = z.tuple([number, number]).refine(([lo, hi]) => hi - lo >= 0.0001)
+// A drawing is a bounded set of native marks on a 480 × 260 sheet.
+// Coordinates are scalar expressions in the single shared control.
+const coordinate = z.union([number,scalar])
+const mark = {
+  x: coordinate, y: coordinate, label: label.optional(),
+  color: z.enum(['mint','gold','clay','violet','ink']).optional(),
+}
+const line = { ...mark, toX:coordinate, toY:coordinate }
+const sketch = z.strictObject({
+  kind:z.literal('sketch'),label,
+  marks:z.array(z.discriminatedUnion('kind',[
+    z.strictObject({...mark,kind:z.literal('dot'),radius:coordinate.optional()}),
+    z.strictObject({...mark,kind:z.literal('ring'),radius:coordinate}),
+    z.strictObject({...mark,kind:z.literal('box'),width:coordinate,height:coordinate}),
+    z.strictObject({...line,kind:z.literal('line')}),
+    z.strictObject({...line,kind:z.literal('arrow')}),
+    z.strictObject({...line,kind:z.literal('quad'),cx:coordinate,cy:coordinate}),
+    z.strictObject({...mark,kind:z.literal('text'),label}),
+  ])).min(1).max(48),
+})
+const stop=z.strictObject({at:number,cue:label,target:z.int().positive().max(7).optional(),mark:z.int().positive().max(48).optional(),notice:z.string().trim().min(1).max(240).optional()})
 const block = z.discriminatedUnion('kind', [
+  sketch,
   z.strictObject({ kind: z.literal('note'), text }),
   z.strictObject({ kind: z.literal('value'), label, formula: scalar }),
   z.strictObject({ kind: z.literal('pulse'), area: z.number().positive().max(100) }),
@@ -38,6 +60,7 @@ const block = z.discriminatedUnion('kind', [
     x: bounds,
     y: bounds,
     formula,
+    compare: z.strictObject({ label, formula }).optional(),
     probe: z.boolean().optional(),
   }),
   z.strictObject({
@@ -46,6 +69,17 @@ const block = z.discriminatedUnion('kind', [
       .array(z.strictObject({ label, formula: scalar }))
       .min(2)
       .max(6),
+  }),
+  z.strictObject({
+    kind: z.literal('field'),
+    label,
+    a: coordinate,
+    b: coordinate,
+    c: coordinate,
+    d: coordinate,
+    x: bounds.optional(),
+    y: bounds.optional(),
+    start: z.tuple([coordinate, coordinate]).optional(),
   }),
 ])
 export const canvas = z
@@ -60,10 +94,11 @@ export const canvas = z
       start: number,
       step: z.number().min(0.0001).max(10000),
     }),
+    stops:z.array(stop).min(1).max(5).optional(),
     blocks: z.array(block).min(1).max(7),
     question: z.strictObject({ ask: text, why: text, check: answerCheck.optional() }).optional(),
   })
-  .refine(({ control: c, blocks }) => {
+  .refine(({ control: c, blocks, stops }) => {
     const aligned = (n: number) => Math.abs(n - Math.round(n)) < 1e-7
     return (
       c.min < c.max &&
@@ -72,13 +107,19 @@ export const canvas = z
       (c.max - c.min) / c.step <= 10000 &&
       aligned((c.max - c.min) / c.step) &&
       aligned((c.start - c.min) / c.step) &&
-      blocks.some((b) => b.kind === 'pulse' || b.kind === 'curve' || b.kind === 'bars') &&
+      (!stops || (new Set(stops.map(s=>s.at)).size===stops.length &&
+       stops.every(s=>{
+         const block=s.target?blocks[s.target-1]:undefined
+         return s.at>=c.min && s.at<=c.max && aligned((s.at-c.min)/c.step) && (!s.target||!!block)&&
+         (!s.mark||block?.kind==='sketch'&&s.mark<=block.marks.length)
+       }))) &&
+      blocks.some((b) => b.kind === 'sketch' || b.kind === 'pulse' || b.kind === 'curve' || b.kind === 'bars' || b.kind === 'field') &&
       blocks.every((b) =>
         b.kind === 'pulse'
           ? c.min > 0 && c.max / c.min <= 100
           : b.kind !== 'curve' || !b.probe || (c.min >= b.x[0] && c.max <= b.x[1]),
       ) &&
-      JSON.stringify(blocks).length <= 6500
+      JSON.stringify(blocks).length <= 16000 && (!stops||JSON.stringify({blocks,stops}).length<=18000)
     )
   })
 export type Canvas = z.infer<typeof canvas>
