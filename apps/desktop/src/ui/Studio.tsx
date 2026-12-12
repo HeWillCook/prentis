@@ -1,0 +1,284 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronRight, FolderOpen, Plus, Settings2 } from 'lucide-react'
+import { newSubject } from '../app'
+import { teacherModels, modelNames, type StudioPort, type StudyStore, type Subject } from '../contracts'
+import { Modal, Setup } from './StudySetup'
+import { StudyRoom } from './StudyRoom'
+import { usePreference } from './usePreference'
+import './studio.css'
+
+function Create({
+  create,
+  close,
+  folder,
+}: {
+  folder: boolean
+  create: (s: Subject) => Promise<void>
+  close: () => void
+}) {
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failed, fail] = useState('')
+  return (
+    <Modal
+      title="New subject"
+      close={() => {
+        if (!busy) close()
+      }}
+    >
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (!name.trim() || busy) return
+          setBusy(true)
+          try {
+            await create(newSubject(crypto.randomUUID(), name.trim()))
+          } catch (reason) {
+            fail(typeof reason === 'string' ? reason : 'Couldn’t save. Choose a private folder and try again.')
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        <label>
+          Subject name
+          <input
+            required
+            autoFocus
+            maxLength={100}
+            placeholder="Course or skill"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <small>
+          {folder
+            ? 'Choose a private folder next. Your files, lessons and drafts will travel together inside it.'
+            : 'Your teacher will help you set a goal and decide where to begin.'}
+        </small>
+        {failed && <p role="alert">{failed}</p>}
+        <div className="study-line">
+          <button type="button" onClick={close} disabled={busy}>
+            Cancel
+          </button>
+          <button className="primary" disabled={!name.trim() || busy}>
+            {folder ? 'Choose folder…' : 'Create subject'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+export function Studio({
+  port,
+  store,
+  examples,
+}: {
+  port: StudioPort
+  store?: StudyStore
+  examples: ReactNode
+}) {
+  const [install, choose] = usePreference('installation', ['local', 'managed'])
+  const [model, changeModel] = usePreference('teacherModel', teacherModels)
+  const [onboarding, finish] = usePreference('teacherSetup', ['new', 'connected', 'local'])
+  const [setup, show] = useState(false)
+  const [list, setList] = useState<{ id: string; name: string }[]>([])
+  const [current, open] = useState<{ data: Subject; revision: number }>()
+  const [working, setWorking] = useState<typeof current>()
+  const [notice, notify] = useState<{ id: string; status: string }>()
+  const saves = useRef(new Map<string, () => Promise<number | null>>()).current
+  useEffect(() => {
+    if (!store) return
+    void store
+      .watchClose(() => {
+        void Promise.all([...saves.values()].map((save) => save()))
+          .then(async (results) => {
+            if (results.every(Boolean)) await store.finishClose()
+          })
+          .catch(() => fail('Couldn’t save before closing.'))
+      })
+      .catch(() => fail('Couldn’t monitor window closing.'))
+  }, [store, saves])
+  const [error, fail] = useState('')
+  const [busy, loading] = useState(false)
+  const [creating, create] = useState(false)
+  const request = useRef(0)
+  async function refresh() {
+    const id = ++request.current
+    fail('')
+    try {
+      const rows = await port.list()
+      if (id === request.current) setList(rows)
+    } catch {
+      fail('Couldn’t load saved subjects.')
+    }
+  }
+  useEffect(() => {
+    void refresh()
+  }, [port])
+  async function resume(id?: string) {
+    fail('')
+    if (working && id === working.data.id) {
+      notify(undefined)
+      open(working)
+      return
+    }
+    loading(true)
+    try {
+      const row = id ? await port.load(id) : await port.folder?.open?.()
+      if (row) {
+        open(row)
+        if (row.data.id === notice?.id) notify(undefined)
+      }
+    } catch (e) {
+      fail(typeof e === 'string' ? e : 'Couldn’t open this subject. Check the folder and its Study.json file.')
+    } finally {
+      loading(false)
+    }
+  }
+  return (
+    <>
+      {[current, working !== current ? working : undefined].map(
+        (room) =>
+          room && (
+            <StudyRoom
+              key={room.data.id}
+              port={port}
+              saves={saves}
+              initial={room}
+              visible={room === current}
+              otherTeacher={working && working !== room ? working.data.name : undefined}
+              working={(busy) => {
+                if (busy) {
+                  notify(undefined)
+                  setWorking(room)
+                } else setWorking((before) => (before === room ? undefined : before))
+              }}
+              notify={(status) => notify({ id: room.data.id, status })}
+              install={install}
+              model={model}
+              setup={() => show(true)}
+              home={() => {
+                open(undefined)
+                void refresh()
+              }}
+            />
+          ),
+      )}
+      {!current && (
+        <main className="studio-home">
+          <div>
+            {!list.length && onboarding === 'new' ? (
+              <>
+                <span className="logo" aria-hidden="true" />
+                <h1>Meet your teacher</h1>
+                <p>
+                  Connect your Google account through Antigravity. Then bring a goal or a set of notes and plan
+                  your first lesson together.
+                </p>
+                <div className="study-line">
+                  <button className="primary" onClick={() => show(true)}>
+                    Set up my teacher
+                  </button>
+                  <button onClick={() => finish('local')}>Start offline</button>
+                  {port.folder?.open && (
+                    <button disabled={busy || !!working} onClick={() => resume()}>
+                      Open folder
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <h1>{list.length ? 'Your subjects' : 'What are you learning?'}</h1>
+                <p>
+                  {list.length
+                    ? 'Pick up where you left off.'
+                    : 'Give your subject a name. You and your teacher can work out the rest together.'}
+                </p>
+                {error && (
+                  <p role="alert">
+                    {error} Use Open folder if you moved the subject.{' '}
+                    <button onClick={refresh}>Try again</button>
+                  </p>
+                )}
+                {list.map((row) => (
+                  <button
+                    key={row.id}
+                    aria-label={row.name}
+                    className="subject-row"
+                    disabled={busy}
+                    onClick={() => resume(row.id)}
+                  >
+                    <span className="key">
+                      <FolderOpen />
+                    </span>
+                    {row.name}
+                    {notice?.id === row.id ? (
+                      <small role="status">{notice.status}</small>
+                    ) : working?.data.id === row.id ? (
+                      <small role="status">Teacher working…</small>
+                    ) : null}
+                    <ChevronRight />
+                  </button>
+                ))}
+                <div className="study-line">
+                  <button className="primary" disabled={busy} onClick={() => create(true)}>
+                    <Plus /> New subject
+                  </button>
+                  {port.folder?.open && (
+                    <button disabled={busy || !!working} onClick={() => resume()}>
+                      <FolderOpen /> Open folder
+                    </button>
+                  )}
+                  <button disabled={busy || !!working} onClick={() => show(true)}>
+                    <Settings2 /> Teacher · {modelNames[model]}
+                  </button>
+                </div>
+              </>
+            )}
+            {error && !list.length && onboarding === 'new' && (
+              <p role="alert">
+                {error} <button onClick={refresh}>Retry</button>
+              </p>
+            )}
+            {!working && (
+              <details>
+                <summary>Operating Systems example</summary>
+                {examples}
+              </details>
+            )}
+          </div>
+        </main>
+      )}
+      {creating && (
+        <Create
+          folder={!!port.folder?.create}
+          close={() => create(false)}
+          create={async (data) => {
+            const row = port.folder?.create
+              ? await port.folder.create(data)
+              : { data, revision: await port.save(data, 0) }
+            if (row) {
+              create(false)
+              open(row)
+            }
+          }}
+        />
+      )}
+      {setup && (
+        <Setup
+          port={port}
+          install={install}
+          choose={choose}
+          model={model}
+          changeModel={changeModel}
+          offline={() => finish('local')}
+          connected={() => finish('connected')}
+          close={() => show(false)}
+        />
+      )}
+    </>
+  )
+}

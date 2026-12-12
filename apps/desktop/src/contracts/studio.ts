@@ -1,0 +1,280 @@
+import { z } from 'zod'
+import { id } from './activity'
+
+const title = z.string().trim().min(1).max(300)
+const prose = z.string().trim().min(1).max(2400)
+const parameter = z.number().min(-1000).max(1000)
+const plot = z
+  .strictObject({
+    kind: z.literal('plot'),
+    title,
+    family: z.enum(['normal', 'binomial', 'poisson', 'exponential']),
+    sample: z.int().min(1).max(10000).optional(),
+    tail: z.enum(['left', 'right']).optional(),
+    a: parameter,
+    b: parameter,
+    x: z.number().min(-10000).max(10000),
+  })
+  .refine(({ family, a, b }) => {
+    if (family === 'normal') return b >= 0.01
+    if (family === 'binomial') return Number.isInteger(a) && a >= 1 && a <= 100 && b >= 0 && b <= 1
+    return a >= 0.01 && a <= 100
+  })
+const pair = z.strictObject({ ask: prose, why: prose })
+export const activity = z.discriminatedUnion('kind', [
+  plot,
+  z.strictObject({
+    kind: z.literal('ode'),
+    title,
+    a: z.number().min(-5).max(5),
+    b: parameter,
+    initial: parameter,
+  }),
+  z.strictObject({ kind: z.literal('steps'), title, steps: z.array(pair).min(1).max(15) }),
+  z.strictObject({ kind: z.literal('cards'), title, cards: z.array(pair).min(1).max(30) }),
+  z
+    .strictObject({
+      kind: z.literal('quiz'),
+      title,
+      choices: z.array(title).min(2).max(6).optional(),
+      answer: prose,
+      why: prose,
+    })
+    .refine(
+      (q) => !q.choices || (new Set(q.choices).size === q.choices.length && q.choices.includes(q.answer)),
+    ),
+  z.strictObject({ kind: z.literal('diagram'), title, nodes: z.array(title).min(2).max(10) }),
+  z.strictObject({ kind: z.literal('path'), title, topics: z.array(title).min(1).max(16) }),
+])
+export type Activity = z.infer<typeof activity>
+export const passage = z.strictObject({ label: title, text: z.string().max(6000) })
+export const importLimits = { files: 2000, passages: 100_000 } as const
+export const diskFile = z.strictObject({
+  path: z.string().min(1).max(4096),
+  size: z.int().nonnegative(),
+  stamp: z.string().max(128),
+})
+export type DiskFile = z.infer<typeof diskFile>
+export const folderReport = z.strictObject({
+  root: z.string(),
+  revision: z.int().positive(),
+  files: z.array(diskFile),
+  edits: z.array(z.strictObject({ path: z.string(), body: z.string(), key: z.string().optional() })),
+  warnings: z.array(z.string()),
+})
+export type FolderReport = z.infer<typeof folderReport>
+export type FolderEdit = FolderReport['edits'][number]
+export const filingPlan = z
+  .array(
+    z.strictObject({
+      folder: z
+        .string()
+        .min(1)
+        .max(60)
+        .regex(/^[^./:\\][^/:\\]*$/)
+        .refine((name) => name.trim() === name),
+      files: z
+        .array(
+          z
+            .int()
+            .min(0)
+            .max(importLimits.files - 1),
+        )
+        .min(1)
+        .max(importLimits.files),
+    }),
+  )
+  .max(64)
+  .refine((groups) => {
+    const ids = groups.flatMap((group) => group.files)
+    return new Set(ids).size === ids.length
+  })
+export type FilingPlan = z.infer<typeof filingPlan>
+export interface FolderPort {
+  unavailable?(id: string): number
+  create?(data: Subject): Promise<{ data: Subject; revision: number } | null>
+  open?(): Promise<{ data: Subject; revision: number } | null>
+  organize?(id: string, revision: number, groups: FilingPlan): Promise<{ data: Subject; revision: number }>
+
+  status(id: string): Promise<string | null>
+  manage(id: string, action: 'link' | 'refresh' | 'reveal'): Promise<FolderReport | null>
+  stage(offset: number, bytes: ArrayBuffer): Promise<void>
+  copy(id: string, name: string, size: number): Promise<DiskFile>
+  warning(id: string): string | undefined
+}
+export const storedMaterial = z
+  .strictObject({
+    id,
+    name: title,
+    disk: diskFile.optional(),
+    count: z.int().positive().max(importLimits.passages).optional(),
+    gaps: z.int().nonnegative().optional(),
+  })
+  .refine((s) =>
+    s.count === undefined ? !!s.disk && s.gaps === undefined : s.gaps !== undefined && s.gaps <= s.count,
+  )
+export type StoredMaterial = z.infer<typeof storedMaterial>
+export const locatedPassage = passage.extend({
+  page: z
+    .int()
+    .min(0)
+    .max(importLimits.passages - 1),
+})
+export type LocatedPassage = z.infer<typeof locatedPassage>
+const work = z.strictObject({
+  index: z.int().min(0).max(30),
+  input: z.string().max(2000),
+  shown: z.boolean(),
+  params: z.tuple([z.number(), z.number(), z.number()]).optional(),
+  sample: z.int().min(1).max(10000).optional(),
+  tail: z.enum(['left', 'right']).optional(),
+  responses: z
+    .record(
+      z.string().regex(/^[0-9]{1,2}$/),
+      z.strictObject({ input: z.string().max(2000), shown: z.boolean() }),
+    )
+    .optional(),
+})
+export type Work = z.infer<typeof work>
+export const blankWork: Work = { index: 0, input: '', shown: false }
+export const reference = z.strictObject({
+  id,
+  page: z
+    .int()
+    .min(0)
+    .max(importLimits.passages - 1),
+  label: title.optional(),
+})
+export type Reference = z.infer<typeof reference>
+const pathStep = z.strictObject({ topic: title, task: title, minutes: z.int().min(1).max(120) })
+export const proposal = z
+  .strictObject({
+    outcome: z.string().trim().min(1).max(500),
+    reason: prose,
+    next: z.int().positive(),
+    steps: z
+      .array(pathStep.extend({ id: id.optional() }))
+      .min(1)
+      .max(16),
+  })
+  .refine(
+    (p) =>
+      p.next <= p.steps.length && new Set(p.steps.map((s) => s.topic.toLowerCase())).size === p.steps.length,
+  )
+export type Proposal = z.infer<typeof proposal>
+const journey = z
+  .strictObject({
+    steps: z.array(pathStep.extend({ id })).min(1).max(60),
+    next: id,
+    reason: prose,
+    accepted: z.int().nonnegative(),
+    archived: z.array(z.strictObject({ id, name: title })).max(1000),
+  })
+  .refine(
+    (p) => p.steps.some((s) => s.id === p.next) && new Set(p.steps.map((s) => s.id)).size === p.steps.length,
+  )
+export const teacherModels = [
+  'gemini-4-neon-medium',
+  'gemini-4-carbon-medium',
+  'gemini-4-hydrogen-medium',
+] as const
+export type TeacherModel = (typeof teacherModels)[number]
+export const modelNames: Record<TeacherModel, string> = {
+  'gemini-4-neon-medium': 'Gemini 4 Neon',
+  'gemini-4-carbon-medium': 'Gemini 4 Carbon',
+  'gemini-4-hydrogen-medium': 'Gemini 4 Hydrogen',
+}
+export const recall = z.strictObject({
+  key: z.string().regex(/^(?:activity-\d+-\d+|source-[A-Za-z0-9_-]{1,64})$/),
+  reason: title,
+})
+export type TeacherReply = { text: string; tool?: Activity; plan?: Proposal; recall?: z.infer<typeof recall> }
+const entry = z
+  .strictObject({
+    question: z.string().max(4000),
+    sentWork: z.string().max(500).optional(),
+    text: z.string().max(16000),
+    tool: activity.optional(),
+    work,
+    refs: z.array(reference).max(8),
+    origin: z.enum(['local', 'agent', 'folder']),
+    library: z.boolean().optional(),
+    folderKey: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    topicId: id.optional(),
+    plan: proposal.optional(),
+    recall: recall.optional(),
+    model: z.enum(teacherModels).optional(),
+  })
+  .refine(({ tool, work }) => {
+    if (tool?.kind === 'cards' && !tool.cards[work.index]) return false
+    if (tool?.kind === 'steps' && !tool.steps[work.index]) return false
+    if (!work.params) return true
+    const [a, b, x] = work.params
+    if (tool?.kind === 'plot') return plot.safeParse({ ...tool, a, b, x }).success
+    return tool?.kind === 'ode' && activity.safeParse({ ...tool, a, b, initial: x }).success
+  })
+export type Entry = z.infer<typeof entry>
+const thread = z
+  .strictObject({
+    id,
+    name: title,
+    entries: z.array(entry).max(500),
+    current: z.int().min(0).max(499),
+    draft: z.string().max(4000),
+    nextDraft: z.string().max(4000).optional(),
+  })
+  .refine((t) => !!t.entries[t.current])
+export const subject = z
+  .strictObject({
+    version: z.literal(1),
+    id,
+    name: title,
+    goal: z.string().max(500),
+    deadline: z.string().max(10),
+    sources: z.array(storedMaterial).max(importLimits.files),
+    topics: z.array(title).max(60),
+    threads: z.array(thread).min(1).max(100),
+    active: id,
+    journey: journey.optional(),
+    calibrating: z.boolean().optional(),
+  })
+  .refine(
+    (s) =>
+      s.threads.some((t) => t.id === s.active) &&
+      new Set(s.threads.map((t) => t.id)).size === s.threads.length &&
+      new Set(s.sources.map((t) => t.id)).size === s.sources.length,
+  )
+export type Subject = z.infer<typeof subject>
+export type StudyThread = Subject['threads'][number]
+export type Install = 'local' | 'managed'
+export type Connection = 'missing' | 'incompatible' | 'signedOut' | 'quota' | 'ready'
+export type Share = {
+  thread: string
+  entryCount: number
+  id: string
+  revision: number
+  install: Install
+  refs: Reference[]
+  focus: string
+  model: TeacherModel
+  catalog: boolean
+  previous: boolean
+  proposal: boolean
+  since?: number
+  folder?: boolean
+}
+export interface StudioPort {
+  folder?: FolderPort
+  list(): Promise<{ id: string; name: string }[]>
+  load(id: string): Promise<{ revision: number; data: Subject }>
+  save(data: Subject, revision: number): Promise<number>
+  findMaterials(id: string, query: string): Promise<Reference[]>
+  readMaterial(id: string, source: string, from: number, query: string): Promise<LocatedPassage[]>
+  setup(install: Install, action: 'check' | 'install' | 'login' | 'terms'): Promise<Connection>
+  preview(share: Share): Promise<string>
+  teach(share: Share, approved: string, onStatus?: (stage: string) => void): Promise<string>
+  cancel(): Promise<void>
+}

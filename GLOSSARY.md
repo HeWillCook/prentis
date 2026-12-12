@@ -9,7 +9,7 @@ The long-lived home for a learning goal, its sources, learning path, threads, an
 _Avoid_: Project, workspace
 
 **Thread**:
-A conversation within a subject, including the activities attempted along the way. A learner can return to the same thread on another day or start a fresh one without losing subject-level progress.
+A conversation within a subject, including the activities attempted along the way. Learn keeps one main thread per personal subject across days and changes of topic. Older threads remain available as history.
 _Avoid_: Session, lesson
 
 **Learning path**:

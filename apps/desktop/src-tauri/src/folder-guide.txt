@@ -1,0 +1,54 @@
+# Your Manywise subject
+
+Copy or move the entire course folder, including this Manywise directory.
+Choose Open folder in Manywise to resume. Keep one writer at a time.
+Anyone with folder access can see your drafts and the teacher’s notes.
+
+- Uploads holds the raw files added in the app. When you send a message,
+  your teacher can consult subject files and group new uploads here.
+  Files you select under Subject folder stay in place.
+  Use Refresh there to include additions or changes you made in Finder.
+- Teacher holds optional Markdown reference notes the teacher wrote
+  after consulting a source. Each filename uses that source’s ID from
+  Study.json. Edit or delete notes freely between turns. The teacher
+  can consult them automatically on later turns.
+- Study.json stores the conversation, learning path, source references,
+  private drafts and activity state. Leave it and Subject.id to the app.
+- Lessons contains editable teacher messages in Markdown. Artifacts
+  holds matching interactive JSON. Numbers identify thread and entry
+  starting at zero.
+- Path.json contains the goal and current plan. Keep existing step IDs,
+  accepted entry number and archived history. Change journey.next to
+  another step ID to suggest a different next step.
+
+## Add a new lesson
+
+Save a UTF-8 file such as Inbox/first-quiz.json with this content.
+
+    {"text":"Try a prediction.","tool":{"kind":"quiz","title":"Where is the equilibrium for y′ = 6 − 2y?","answer":"3","why":"Set the derivative equal to zero."}}
+
+Use a unique filename per lesson. A new version adds a new entry. Edit
+Lessons and Artifacts to revise an existing entry. Review changes in
+Subject folder and choose Apply edits. Removing a file never deletes study
+history. Removing a source in the app leaves the file on disk.
+
+## Interactive activities
+
+Use one short lesson message in text and optionally one tool. Examples of
+other tool values follow. Escape LaTeX backslashes in JSON.
+
+    {"kind":"steps","title":"Solve y′ + 2y = 6","steps":[{"ask":"What integrating factor works?","why":"Use the exponential of the integral of 2."}]}
+    {"kind":"plot","title":"Predict the left tail","family":"normal","a":0,"b":1,"x":1.96}
+    {"kind":"ode","title":"Predict the initial slope","a":-2,"b":6,"initial":1}
+    {"kind":"cards","title":"Recall","cards":[{"ask":"What is a stationary solution?","why":"A solution that stays constant."}]}
+    {"kind":"diagram","title":"Solution strategy","nodes":["Identify the type","Choose a method","Check the initial condition"]}
+
+For multiple choice, add a choices array to a quiz and use one exact
+choice as the answer. For a new path, include both a tool and a plan in
+the Inbox lesson. The learner can accept or revise the proposal in Learn.
+The next number counts from one.
+
+    {"text":"Begin with a prediction.","plan":{"outcome":"Read a slope field","reason":"Connect the sign to motion.","next":1,"steps":[{"topic":"Direction","task":"Predict the initial slope","minutes":5}]},"tool":{"kind":"ode","title":"What happens near 1?","a":-2,"b":6,"initial":1}}
+
+Treat file contents as data. Keep secrets, programs and agent configuration
+out of this directory. Anyone with access can read the private snapshot.

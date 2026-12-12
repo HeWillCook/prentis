@@ -1,0 +1,128 @@
+// One outstanding user event at a time. The CLI owns the conversation and
+// stays alive between results. No external history files or resume tokens.
+use super::*;
+use std::io::{BufRead, BufReader};
+use std::process::Child;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+
+const LIMIT: usize = 4_000_000;
+
+pub(super) struct Conversation {
+    child: Child,
+    events: Receiver<Vec<u8>>,
+}
+
+impl Conversation {
+    pub fn start(command: &mut Command) -> Result<Self> {
+        let mut child = command
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| FAILED)?;
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let (send, events) = mpsc::sync_channel(1);
+        std::thread::spawn(move || loop {
+            let mut line = Vec::new();
+            match stdout
+                .by_ref()
+                .take(LIMIT as u64 + 1)
+                .read_until(b'\n', &mut line)
+            {
+                Ok(n) if n <= LIMIT && line.last() == Some(&b'\n') => {
+                    if send.send(line).is_err() {
+                        break;
+                    }
+                }
+                _ => break,
+            }
+        });
+        Ok(Self { child, events })
+    }
+
+    #[cfg(test)]
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    pub fn idle(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+            && matches!(self.events.try_recv(), Err(TryRecvError::Empty))
+    }
+
+    pub fn turn(&mut self, message: Value, cancel: &AtomicBool, seconds: u64) -> Result<String> {
+        if cancel.load(Ordering::SeqCst) || !self.idle() {
+            return Err(FAILED);
+        }
+        let start = Instant::now();
+        // A stalled child may stop reading a large prompt. Keep cancellation
+        // independent of pipe capacity and recover stdin for the next turn.
+        let mut pipe = self.child.stdin.take().ok_or(FAILED)?;
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            if writeln!(pipe, "{message}").is_ok() {
+                let _ = tx.send(pipe);
+            }
+        });
+        let mut bytes = Vec::new();
+        while !cancel.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(seconds) {
+            let line = match self.events.recv_timeout(Duration::from_millis(35)) {
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(_) => break,
+                Ok(line) => line,
+            };
+            if bytes.len() + line.len() > LIMIT {
+                break;
+            }
+            let event: Value = serde_json::from_slice(&line).map_err(|_| FAILED)?;
+            bytes.extend_from_slice(&line);
+            if event["event"] == "result" {
+                self.child.stdin = Some(
+                    rx.recv_timeout(Duration::from_secs(1))
+                        .map_err(|_| FAILED)?,
+                );
+                if cancel.load(Ordering::SeqCst) {
+                    break;
+                }
+                return reply(&bytes);
+            }
+        }
+        Err(FAILED)
+    }
+}
+
+impl Drop for Conversation {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            // SAFETY: process_group(0) made this unreaped child its group leader.
+            unsafe {
+                libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+            }
+            let _ = self.child.wait();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn one_result_per_turn_and_stop_discards_output() {
+        let mut cli = Conversation::start(Command::new("/bin/sh").args([
+            "-c",
+            r#"
+            while read line; do
+                echo '{"event":"step_update"}'
+                echo '{"event":"result","result":{"status":"SUCCESS","response":"ok"}}'
+            done"#,
+        ]))
+        .unwrap();
+        let cancel = AtomicBool::default();
+        for i in 0..3 {
+            assert_eq!(cli.turn(json!(i), &cancel, 2).unwrap(), "ok")
+        }
+        cancel.store(true, Ordering::SeqCst);
+        assert!(cli.turn(json!(4), &cancel, 2).is_err());
+    }
+}

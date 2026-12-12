@@ -6,13 +6,15 @@ export const studyStore: StudyStore = {
   async load() {
     return snapshot.parse(await invoke('load_study'))
   },
-  stagePdf(id, encoded) { staged.set(id, encoded) },
+  stagePdf(id, encoded) {
+    staged.set(id, encoded)
+  },
   async readPdf(id) {
     return staged.get(id) ?? invoke<string>('load_pdf', { id })
   },
   async saveDraft(draft, revision) {
-    const ids = draft.artifacts?.map(item => item.id).filter(id => staged.has(id)) ?? []
-    const pdfs = Object.fromEntries(ids.map(id => [id, staged.get(id)]))
+    const ids = draft.artifacts?.map((item) => item.id).filter((id) => staged.has(id)) ?? []
+    const pdfs = Object.fromEntries(ids.map((id) => [id, staged.get(id)]))
     const next = await invoke<number>('save_study', { draft, revision, pdfs })
     for (const id of ids) staged.delete(id)
     return next
@@ -23,4 +25,107 @@ export const studyStore: StudyStore = {
     return invoke('watch_study', { channel })
   },
   finishClose: () => invoke('finish_study'),
+}
+
+import { diskFile, folderReport, subject, reference, locatedPassage, type StudioPort } from '../contracts'
+function projectRow(row: { data: unknown; revision: number } | null) {
+  return row && { data: subject.parse(row.data), revision: row.revision }
+}
+const unavailable = new Map<string, number>()
+const folderWarnings = new Map<string, string>()
+// A cancelled native turn must release its ticket and child before a replacement starts.
+let inFlight: Promise<string> | undefined
+let stopping = Promise.resolve()
+async function track(request: Promise<string>) {
+  inFlight = request
+  try {
+    return await request
+  } finally {
+    if (inFlight === request) inFlight = undefined
+  }
+}
+export const studioPort: StudioPort = {
+  folder: {
+    async create(data) {
+      return projectRow(
+        await invoke('subject_folder', { id: data.id, action: 'create', data: subject.parse(data) }),
+      )
+    },
+    async open() {
+      const candidate = await invoke('subject_folder', { id: '', action: 'open' })
+      if (candidate === null) return null
+      subject.parse(candidate)
+      return projectRow(await invoke('subject_folder', { id: '', action: 'adopt' }))
+    },
+    async organize(id, revision, groups) {
+      const row = await invoke<{ data: unknown; revision: number }>('organize_uploads', {
+        id,
+        revision,
+        groups,
+      })
+      return { data: subject.parse(row.data), revision: row.revision }
+    },
+    status: (id) => invoke('subject_folder', { id, action: 'status' }),
+    async manage(id, action) {
+      const report = folderReport.nullable().parse(await invoke('subject_folder', { id, action }))
+      if (report && !report.warnings.length) folderWarnings.delete(id)
+      return report
+    },
+    async stage(offset, bytes) {
+      const array = new Uint8Array(bytes)
+      let raw = ''
+      for (let i = 0; i < array.length; i += 16384) raw += String.fromCharCode(...array.subarray(i, i + 16384))
+      await invoke('stage_original', { offset, encoded: btoa(raw) })
+    },
+    async copy(id, name, size) {
+      return diskFile.parse(await invoke('save_original', { id, name, size }))
+    },
+    unavailable: (id) => unavailable.get(id) ?? 0,
+    warning: (id) => folderWarnings.get(id),
+  },
+  list: () => invoke('list_subjects'),
+  async load(id) {
+    const row = await invoke<{ data: unknown; revision: number }>('load_subject', { id })
+    return { data: subject.parse(row.data), revision: row.revision }
+  },
+  async save(data, revision) {
+    const snapshot = subject.parse(data)
+    const saved = await invoke<{ revision: number; warning: string | null }>('save_subject', {
+      data: snapshot,
+      revision,
+    })
+    if (saved.warning) folderWarnings.set(data.id, saved.warning)
+    else folderWarnings.delete(data.id)
+    return saved.revision
+  },
+  async findMaterials(id, query) {
+    return reference.array().parse(await invoke('browse_materials', { request: { id, query } }))
+  },
+  async readMaterial(id, source, from, query) {
+    return locatedPassage
+      .array()
+      .max(41)
+      .parse(await invoke('browse_materials', { request: { id, source, from, query } }))
+  },
+  setup: (install, action) => invoke('setup_harness', { install, action }),
+  async preview(share) {
+    await stopping
+    const approved = await track(invoke<string>('preview_lesson', { share }))
+    const count = JSON.parse(approved).library?.unavailable
+    unavailable.set(share.id, Number.isSafeInteger(count) ? count : 0)
+    return approved
+  },
+  teach: (share, approved, onStatus) => {
+    const progress = new Channel<string>()
+    progress.onmessage = (stage) => onStatus?.(stage)
+    return track(invoke<string>('teach_lesson', { share, approved, progress }))
+  },
+  cancel() {
+    const request = inFlight
+    const cancelled = Promise.all([stopping, invoke<void>('cancel_lesson'), request?.catch(() => {})]).then(
+      () => {},
+    )
+    stopping = cancelled.catch(() => {})
+    return cancelled
+  },
 }

@@ -1,4 +1,4 @@
 export { fakeTeacher } from './fake'
 export { guardedTeacher } from './provider'
 export { demoTeacher } from './demo'
-export { studyStore } from './tauri'
+export { studyStore, studioPort } from './tauri'

@@ -8,10 +8,10 @@ const root = resolve('apps/desktop/src')
 const config = ts.readConfigFile(resolve(root, '../tsconfig.json'), ts.sys.readFile)
 const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, resolve(root, '..'))
 const allowed = {
-  contracts: [], learning: ['contracts'], documents: ['contracts'],
+  contracts: [], learning: ['contracts'],
   workbench: ['contracts'], agent: ['contracts'], adapters: ['contracts'],
   'teaching-tools': ['contracts', 'workbench'],
-  app: ['contracts', 'learning', 'documents', 'workbench', 'teaching-tools', 'agent'],
+  app: ['contracts', 'learning', 'workbench', 'teaching-tools', 'agent'],
   ui: ['app', 'contracts', 'workbench', 'teaching-tools'],
   'main.tsx': ['app', 'adapters', 'ui'],
 }

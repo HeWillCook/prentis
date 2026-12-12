@@ -1,5 +1,9 @@
+mod antigravity;
+mod folders;
 pub mod storage;
+mod subjects;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -12,6 +16,7 @@ struct CloseGuard {
 }
 
 fn request_flush(app: &tauri::AppHandle) -> bool {
+    app.state::<Session>().cancel();
     let state = app.state::<Mutex<CloseGuard>>();
     let mut guard = state.lock().unwrap();
     if let Some(channel) = &guard.channel {
@@ -66,6 +71,16 @@ enum Operation {
     Load,
     Save(i64, Value, Value),
     Pdf(String),
+    List,
+    Subject(String),
+    WriteSubject(i64, Value),
+    Browse(Value),
+    Preview(Value),
+    Folder(String, String, Option<PathBuf>),
+    Create(PathBuf, Value),
+    Open(PathBuf, String),
+    Copy(String, String, std::fs::File),
+    Organize(String, i64, FilingTicket),
 }
 
 async fn database(window: WebviewWindow, operation: Operation) -> Result<Value, &'static str> {
@@ -79,6 +94,51 @@ async fn database(window: WebviewWindow, operation: Operation) -> Result<Value, 
         std::fs::create_dir_all(&dir).map_err(|_| "Unavailable")?;
         let mut db = storage::open(&file).map_err(|_| "Could not open study data")?;
         match operation {
+            Operation::List => subjects::list(&db),
+            Operation::Subject(id) => subjects::load(&db, &id),
+            Operation::WriteSubject(revision, data) => {
+                let id = data["id"].as_str().ok_or("Missing subject")?.to_owned();
+                let rev = subjects::write(&db, revision, data)?;
+                // A detached drive must never turn a committed revision into a failed save.
+                let warning = match folders::sync(&db, &id, false) {
+                    Ok(report) => report["warnings"][0].clone(),
+                    Err(e) => Value::from(e),
+                };
+                Ok(serde_json::json!({"revision":rev,"warning":warning}))
+            }
+            Operation::Organize(id, revision, ticket) => {
+                if revision != ticket.revision {
+                    let row = subjects::load(&db, &id)?;
+                    if row["revision"] != revision || row["data"]["sources"] != ticket.sources {
+                        return Err("Uploads changed. Refresh the folder before filing.");
+                    }
+                }
+                folders::organize(&db, &id, revision, &ticket.groups)
+            }
+            Operation::Create(path, data) => folders::create_project(&db, &path, data),
+            Operation::Open(path, hash) => folders::open_project(&db, &path, &hash),
+            Operation::Copy(id, name, file) => folders::copy_upload(&db, &id, &name, file),
+            Operation::Folder(id, action, path) => {
+                match action.as_str() {
+                    "link" => {
+                        if let Some(path) = path {
+                            folders::link(&db, &id, &path)?
+                        } else {
+                            return Ok(Value::Null);
+                        }
+                    }
+                    "reveal" => {
+                        folders::reveal(&db, &id)?;
+                        return Ok(Value::Null);
+                    }
+                    "status" => return folders::status(&db, &id),
+                    "refresh" => (),
+                    _ => return Err("Unknown folder action"),
+                }
+                folders::sync(&db, &id, true)
+            }
+            Operation::Browse(request) => subjects::browse(&db, &request),
+            Operation::Preview(share) => subjects::preview(&db, &share).map(Value::String),
             Operation::Save(revision, draft, pdfs) => {
                 storage::save_with_pdfs(&mut db, revision, &draft, &pdfs)
                     .map(Value::from)
@@ -92,6 +152,126 @@ async fn database(window: WebviewWindow, operation: Operation) -> Result<Value, 
     })
     .await
     .map_err(|_| "Unavailable")?
+}
+
+#[tauri::command]
+async fn subject_folder(
+    window: WebviewWindow,
+    id: String,
+    action: String,
+    data: Option<Value>,
+) -> Result<Value, &'static str> {
+    authorize(&window)?;
+    if action == "adopt" {
+        let (path, hash) = window
+            .state::<Session>()
+            .project
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or("Choose a subject folder again.")?;
+        return database(window, Operation::Open(path, hash)).await;
+    }
+    let opening = action == "open";
+    let path = if matches!(action.as_str(), "link" | "create" | "open") {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let owner = window.clone();
+        window.run_on_main_thread(move || {
+            let Ok(ptr)=owner.ns_window() else {return};
+            // SAFETY: Tauri owns this NSWindow. Borrow it only on the main thread
+            // for the synchronous call that attaches the native sheet.
+            let Some(parent)=(unsafe{ptr.cast::<objc2_app_kit::NSWindow>().as_ref()}) else{return};
+            let panel=objc2_app_kit::NSOpenPanel::openPanel(objc2::MainThreadMarker::new().unwrap());
+            panel.setCanChooseDirectories(true);
+            panel.setCanChooseFiles(false);
+            panel.setCanCreateDirectories(!opening);
+            let (prompt,message)=if opening{
+                ("Open subject","Choose a folder with a saved Manywise subject. This updates its shortcut on this Mac.")
+            }else{
+                ("Choose folder","Choose a private folder. Manywise saves lessons, drafts and uploads in a Manywise subfolder.")
+            };
+            panel.setPrompt(Some(&objc2_foundation::NSString::from_str(prompt)));
+            panel.setMessage(Some(&objc2_foundation::NSString::from_str(message)));
+            let result=panel.clone();
+            let handler=block2::RcBlock::new(move|response:isize|{
+                let path=if response==1 {result.URL().and_then(|url|url.to_file_path())} else {None};
+                let _=tx.send(path);
+            });
+            panel.beginSheetModalForWindow_completionHandler(parent,&handler);
+        }).map_err(|_|"Picker unavailable")?;
+        tauri::async_runtime::spawn_blocking(move || rx.recv())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+    } else {
+        None
+    };
+    if opening || action == "create" {
+        let Some(path) = path else {
+            return Ok(Value::Null);
+        };
+        if opening {
+            let (root, data, hash) =
+                tauri::async_runtime::spawn_blocking(move || folders::inspect_project(&path))
+                    .await
+                    .map_err(|_| "Could not read folder")??;
+            *window.state::<Session>().project.lock().unwrap() = Some((root, hash));
+            return Ok(data);
+        }
+        return database(
+            window,
+            Operation::Create(path, data.ok_or("Missing subject")?),
+        )
+        .await;
+    }
+    database(window, Operation::Folder(id, action, path)).await
+}
+#[tauri::command]
+fn stage_original(window: WebviewWindow, offset: u64, encoded: String) -> Result<(), &'static str> {
+    use std::io::{Seek, Write};
+    authorize(&window)?;
+    let err = "Could not copy upload.";
+    if encoded.len() > 5_592_408 {
+        return Err(err);
+    }
+    let bytes = STANDARD.decode(encoded).map_err(|_| err)?;
+    if bytes.len() > 4_194_304 {
+        return Err(err);
+    }
+    let state = window.state::<Session>();
+    let mut staged = state.original.lock().unwrap();
+    if offset == 0 {
+        *staged = Some(tempfile::tempfile().map_err(|_| err)?)
+    }
+    let file = staged.as_mut().ok_or(err)?;
+    if file.stream_position().map_err(|_| err)? != offset {
+        return Err(err);
+    }
+    file.write_all(&bytes).map_err(|_| err)
+}
+#[tauri::command]
+async fn save_original(
+    window: WebviewWindow,
+    id: String,
+    name: String,
+    size: u64,
+) -> Result<Value, &'static str> {
+    use std::io::Seek;
+    authorize(&window)?;
+    let err = "Incomplete upload.";
+    let mut file = window
+        .state::<Session>()
+        .original
+        .lock()
+        .unwrap()
+        .take()
+        .ok_or(err)?;
+    if file.stream_position().map_err(|_| err)? != size {
+        return Err(err);
+    }
+    file.rewind().map_err(|_| err)?;
+    database(window, Operation::Copy(id, name, file)).await
 }
 
 #[tauri::command]
@@ -114,10 +294,253 @@ async fn save_study(
     database(window, Operation::Save(revision, draft, pdfs)).await
 }
 
+#[tauri::command]
+async fn list_subjects(window: WebviewWindow) -> Result<Value, &'static str> {
+    database(window, Operation::List).await
+}
+#[tauri::command]
+async fn load_subject(window: WebviewWindow, id: String) -> Result<Value, &'static str> {
+    database(window, Operation::Subject(id)).await
+}
+#[tauri::command]
+async fn browse_materials(window: WebviewWindow, request: Value) -> Result<Value, &'static str> {
+    database(window, Operation::Browse(request)).await
+}
+#[tauri::command]
+async fn save_subject(
+    window: WebviewWindow,
+    data: Value,
+    revision: i64,
+) -> Result<Value, &'static str> {
+    database(window, Operation::WriteSubject(revision, data)).await
+}
+#[tauri::command]
+async fn preview_lesson(window: WebviewWindow, share: Value) -> Result<Value, &'static str> {
+    authorize(&window)?;
+    let approved = database(window.clone(), Operation::Preview(share.clone())).await?;
+    let session = window.state::<Session>();
+    session.filing.lock().unwrap().take();
+    *session.preview.lock().unwrap() = Some((share, approved.clone()));
+    Ok(approved)
+}
+
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+struct FilingTicket {
+    id: String,
+    revision: i64,
+    groups: Value,
+    sources: Value,
+}
+#[derive(Default)]
+struct Session {
+    conversations: Mutex<antigravity::Sessions>,
+    cache: Arc<Mutex<folders::Cache>>,
+    original: Mutex<Option<std::fs::File>>,
+    filing: Mutex<Option<FilingTicket>>,
+    project: Mutex<Option<(PathBuf, String)>>,
+    pending: Mutex<Option<Arc<AtomicBool>>>,
+    preview: Mutex<Option<(Value, Value)>>,
+}
+impl Session {
+    fn cancel(&self) {
+        self.filing.lock().unwrap().take();
+        self.preview.lock().unwrap().take();
+        if let Some(flag) = self.pending.lock().unwrap().as_ref() {
+            flag.store(true, Ordering::SeqCst)
+        }
+    }
+}
+#[tauri::command]
+fn cancel_lesson(window: WebviewWindow) -> Result<(), &'static str> {
+    authorize(&window)?;
+    window.state::<Session>().cancel();
+    Ok(())
+}
+
+async fn with_harness(
+    window: WebviewWindow,
+    job: impl FnOnce(&Path, &AtomicBool) -> Result<String, &'static str> + Send + 'static,
+) -> Result<String, &'static str> {
+    authorize(&window)?;
+    let dir = window
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "Unavailable")?;
+    let session = window.state::<Session>();
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut pending = session.pending.lock().unwrap();
+        if pending.is_some() {
+            return Err("Wait for the previous request to stop.");
+        }
+        *pending = Some(cancel.clone());
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || job(&dir, &cancel)).await;
+    session.pending.lock().unwrap().take();
+    result.map_err(|_| "Antigravity stopped")?
+}
+
+#[tauri::command]
+async fn setup_harness(
+    window: WebviewWindow,
+    install: String,
+    action: String,
+) -> Result<String, &'static str> {
+    if matches!(action.as_str(), "install" | "login") {
+        window
+            .state::<Session>()
+            .conversations
+            .lock()
+            .unwrap()
+            .clear();
+    }
+    with_harness(window, move |dir, cancel| {
+        antigravity::setup(&dir.join("harness"), &install, &action, cancel).map(String::from)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn teach_lesson(
+    window: WebviewWindow,
+    share: Value,
+    approved: String,
+    progress: Channel<String>,
+) -> Result<String, &'static str> {
+    authorize(&window)?;
+    let ticket = window.state::<Session>().preview.lock().unwrap().take();
+    if ticket
+        .as_ref()
+        .is_none_or(|(scope, payload)| scope != &share || payload != &approved)
+    {
+        return Err("Review the question again before sending.");
+    }
+
+    let cache = window.state::<Session>().cache.clone();
+    let prompt: Value = serde_json::from_str(&approved).map_err(|_| "Invalid preview")?;
+    let filing = share["folder"] == true && prompt["organizeUploads"] == true;
+
+    let session_window = window.clone();
+    with_harness(window, move |dir, cancel| {
+        let _ = progress.send("Connecting to Antigravity".into());
+        let fresh = antigravity::ready(
+            &dir.join("harness"),
+            share["install"].as_str().ok_or("Missing harness")?,
+            cancel,
+        )?;
+        let db = storage::open(&study_file(dir).map_err(|_| "Unavailable")?)
+            .map_err(|_| "Could not open study data")?;
+        let row = subjects::recheck(&db, &share, &approved)?;
+        let session = session_window.state::<Session>();
+        let subject = subjects::key(&share["id"])?;
+        let mut scope = antigravity::Scope::new(&share, &prompt, folders::status(&db, subject)?)?;
+        let mut harness = session.conversations.lock().unwrap().take(&scope, fresh);
+        if share["folder"] == true {
+            let _ = progress.send("Preparing your library".into());
+            harness.prepare_subject(
+                &db,
+                &row["data"],
+                &prompt["library"],
+                &mut *cache.lock().map_err(|_| "File cache unavailable")?,
+                cancel,
+            )?;
+            subjects::recheck(&db, &share, &approved)?;
+        }
+        let _ = progress.send(
+            if share["folder"] == true {
+                "Thinking with your library"
+            } else {
+                "Thinking"
+            }
+            .into(),
+        );
+        let reply = harness.ask(
+            &approved,
+            share["model"].as_str().ok_or("Select a model")?,
+            cancel,
+        )?;
+        let checked = subjects::recheck(&db, &share, &approved)?;
+        let revision = checked["revision"].as_i64().ok_or("Invalid revision")?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Discarded an outdated reply.");
+        }
+        if share["folder"] == true {
+            if let Ok(value) = serde_json::from_str::<Value>(
+                reply
+                    .trim()
+                    .trim_start_matches("```json")
+                    .trim_end_matches("```")
+                    .trim(),
+            ) {
+                // Optional reference notes must never cost the learner a usable reply.
+                if folders::save_notes(
+                    &db,
+                    share["id"].as_str().ok_or("Invalid subject")?,
+                    revision,
+                    &value,
+                )
+                .is_err()
+                {
+                    let _ = progress.send("Could not save teacher notes".into());
+                }
+                if value["notes"].is_array() {
+                    if let Ok(library) = folders::library_scope(&db, &checked["data"]) {
+                        scope.after_notes(&library);
+                    }
+                }
+                if filing && value["groups"].is_array() && !cancel.load(Ordering::SeqCst) {
+                    *session.filing.lock().unwrap() = Some(FilingTicket {
+                        id: subject.to_owned(),
+                        revision,
+                        groups: value["groups"].clone(),
+                        sources: checked["data"]["sources"].clone(),
+                    });
+                }
+            }
+        }
+        if !cancel.load(Ordering::SeqCst) {
+            session.conversations.lock().unwrap().keep(scope, harness);
+        }
+        Ok(reply)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn organize_uploads(
+    window: WebviewWindow,
+    id: String,
+    revision: i64,
+    groups: Value,
+) -> Result<Value, &'static str> {
+    authorize(&window)?;
+    let ticket = window.state::<Session>().filing.lock().unwrap().take();
+    let ticket = ticket
+        .filter(|t| t.id == id && t.revision <= revision && t.groups == groups)
+        .ok_or("The filing plan expired. Try organizing again.")?;
+    database(window, Operation::Organize(id, revision, ticket)).await
+}
+
 pub fn run() {
     tauri::Builder::default()
+        .manage(Session::default())
         .manage(Mutex::new(CloseGuard::default()))
         .invoke_handler(tauri::generate_handler![
+            organize_uploads,
+            subject_folder,
+            stage_original,
+            save_original,
+            list_subjects,
+            load_subject,
+            save_subject,
+            browse_materials,
+            preview_lesson,
+            setup_harness,
+            teach_lesson,
+            cancel_lesson,
             load_study,
             load_pdf,
             save_study,
@@ -134,6 +557,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Failed to start Manywise")
         .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                let session = app.state::<Session>();
+                session.cancel();
+                session.conversations.lock().unwrap().clear();
+                if let Ok(mut cache) = session.cache.lock() {
+                    *cache = folders::Cache::default();
+                };
+            }
             if let tauri::RunEvent::ExitRequested {
                 api, code: None, ..
             } = event

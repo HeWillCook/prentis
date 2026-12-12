@@ -8,6 +8,7 @@ rust-version = "1.93"
 ephemeral = []
 
 [build-dependencies]
+cc = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
@@ -16,5 +17,12 @@ tauri = { version = "2", features = [] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json = "1"
 
-[dev-dependencies]
+libc = "0.2"
 tempfile = "3"
+rustix = { version = "1.1", features = ["fs"] }
+sha2 = "0.11"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSURL", "std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["block2", "NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSApplication"] }
+zip = { version = "7.2.0", default-features = false, features = ["deflate-flate2"] }

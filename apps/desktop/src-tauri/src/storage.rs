@@ -11,7 +11,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     db.execute_batch("PRAGMA foreign_keys=ON")?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version = tx.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
-    if !(0..=2).contains(&version) {
+    if !(0..=5).contains(&version) {
         return Err(INVALID);
     }
     if version == 0 {
@@ -19,6 +19,16 @@ pub fn open(path: &Path) -> Result<Connection> {
     }
     if version < 2 {
         tx.execute_batch(include_str!("../migrations/002_documents.sql"))?;
+    }
+    if version < 3 {
+        tx.execute_batch(include_str!("../migrations/003_subjects.sql"))?;
+    }
+    if version < 4 {
+        tx.execute_batch(include_str!("../migrations/004_course_passages.sql"))?;
+        crate::subjects::migrate(&tx).map_err(|_| INVALID)?;
+    }
+    if version < 5 {
+        tx.execute_batch(include_str!("../migrations/005_folders.sql"))?;
     }
     tx.commit()?;
     Ok(db)

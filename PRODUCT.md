@@ -30,6 +30,12 @@ The teacher and learner work on the same object. The learner can point to an eve
 4. **Offer direction without taking control.** Suggest one useful next step, why now, and roughly how long it takes. Allow a shorter route, a different branch, or a break. Use goals, deadlines, explicit preferences and later performance, not a permanent learning-style label.
 5. **Respect attention and privacy.** Keep manipulation local. Show what will be sent and let the learner exclude material. No background observation of typing, cameras, or other apps.
 
+## Starting a subject
+
+Connect a teacher, name a subject and choose a private folder. Open an existing folder to resume on another Mac. Begin in Learn with one open question. The teacher learns the desired outcome, prior experience, useful materials and constraints through conversation. A course code alone never selects the curriculum. As soon as there is enough direction, propose a revisable path and prepare its first activity together. Give the learner one clear action to start, with room to steer.
+
+Each personal subject has one main conversation. Bring the workbench in when there is something to try. Let the teacher propose a change based on the learner’s reasoning or a new constraint. Keep the current activity available while discussing the change. Moving or removing a topic preserves its history. A prior artifact can become useful again without starting another conversation.
+
 ## Operating Context
 
 | Moment | What should be obvious |
@@ -40,6 +46,8 @@ The teacher and learner work on the same object. The learner can point to an eve
 | Return later | Can I resume my exact draft or start fresh without repeating my history or seeing the solution? |
 
 Keep navigation secondary and collapsible. In a thread, let the conversation and resizable workbench share focus; hide the workbench for ordinary conversation. Keep the prompt, relevant state and next action together. A hint should point to the work, not bury it in a new transcript. Use shared typography, spacing, focus and control patterns across tools. Avoid a dashboard of competing actions or a wall of decorative progress indicators.
+
+In personal study, Enter sends the message with the context shown in the composer. Shift+Enter adds a line. Adding a file makes it available to the teacher on each message in this subject, including after reopening. Show the file count and provider. Keep preview under More. Let the learner remove files. Uploading alone starts no turn. When there are files and no question or plan yet, offer to plan a first lesson. Check the available materials before asking the learner for details. Handle large documents automatically and cite original pages. Show the outgoing message immediately and keep progress and Stop reachable during a turn. Keep the teacher connected to this subject across messages. Let learners navigate, practice and write while waiting. Preserve their place, work and unsent text when a reply arrives. Escape interrupts and restores the draft. Steer interrupts and sends the original question with the new direction. A learner who just types has shared nothing new. A teacher may change the active example to address the learner’s question. Keep earlier attempts accessible and ask before replacing the learning path.
 
 ## Accessibility & Inclusion
 

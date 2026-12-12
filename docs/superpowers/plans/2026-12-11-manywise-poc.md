@@ -1,10 +1,14 @@
 # Manywise: Two-Day Teaching Loop Implementation Plan
 
+> **December 12 update.** The [Antigravity decision](../../adr/0003-antigravity-study.md) supersedes the Codex-first sequence below. The [live trial](../../trials/provider.md) records the portions of C exercised with personal subjects. Keep the Codex checks below as historical plans.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Use superpowers:subagent-driven-development only if the user explicitly requests delegation. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Import real course material, coach a learner through a missed wake-up, then open a new thread on another day and test an unfamiliar application of the same idea without giving away the answer.
 
 **Architecture:** One desktop app with portable TypeScript modules and a thin Rust host. Wire real and fake effects through the same interfaces. Prove the teaching interaction before building the library around it.
+
+**Current file workflow.** [Portable subjects](../../adr/0005-portable-subjects.md) supersedes the passage extraction, text indexing and linked subject storage tasks below. Keep older passage data readable. New subjects live in folders and the provider harness chooses which raw documents to read.
 
 **Tech Stack:** Tauri 2, React, strict TypeScript, Vite, Rust, SQLite, pnpm, Vitest, Testing Library, a TypeScript import-boundary checker, Zod, rusqlite and Cargo tests. Commit no changes without authorization.
 
