@@ -84,6 +84,12 @@ For a personal activity, follow [MathBench](apps/desktop/src/ui/MathBench.tsx). 
 
 Use the existing artifact reader and save path for a new presentation of existing data. A new persisted kind needs a validated storage contract. A new learner decision or checker belongs in a [teaching tool](#adding-a-teaching-tool).
 
+## Personal practice checkpoints and canvases
+
+[Checkpoints](apps/desktop/src/app/checkpoint.ts) capture a single submitted step or view. The [practice session](apps/desktop/src/ui/Practice.tsx) handles the sharing review and keyboard gestures across Learn, temporary demonstrations and scratch copies. The native projection takes the explicit check question in place of the chat draft. This uses the existing one-use teacher ticket. Results for edited work stay in the conversation. The local [checker](apps/desktop/src/teaching-tools/check.ts) can abstain. A suggested move has no authority over progress.
+
+The [canvas schema](apps/desktop/src/contracts/canvas.ts) describes bounded combinations of built-in drawings and controls. The [calculator](apps/desktop/src/teaching-tools/canvas.ts) operates only on validated numbers and a fixed vocabulary of arithmetic operations. [CanvasView](apps/desktop/src/ui/CanvasView.tsx) draws native illustrations from these values. There is no model-supplied executable scene, HTML, network access or bridge. The activity format works for main exercises, scratch copies and demonstrations. See [the interaction decision](docs/adr/0007-guided-practice.md).
+
 ## Performance decisions
 
 Keep pointer movement, animation and replay off the model and native round-trip paths. Coalesce draft saves and flush on navigation. Measure before adding workers, indexes or Rust processing.

@@ -3,3 +3,5 @@ export { actor, eventLabels, currentTrace, type StepperState, type StepperAction
 export { inspectTrace, verify } from './stepper/wakeup'
 export type { ResponseAction, ResponseState } from './response/tool'
 export * from './math'
+export * from './canvas'
+export { localCheck } from './check'

@@ -26,6 +26,7 @@ import {
   type Subject,
   type Work,
 } from '../contracts'
+import { PracticeMode } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { PathConnector } from './PathConnector'
 import { DraftingPrint } from './DraftingPrint'
@@ -472,7 +473,9 @@ export function ReviewItem({
   return (
     <Modal title="Review activity" close={close}>
       <small>Practice copy · your saved work stays in Learn.</small>
+      <PracticeMode />
       <MathBench
+        review
         identity={'review:' + subjectId + ':' + item.key}
         tool={item.entry.tool!}
         work={work}

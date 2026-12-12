@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { currentTrace, type StepperState } from '../teaching-tools'
 import { Illustration } from './Illustration'
@@ -8,8 +8,11 @@ export function DiagramFigure({ id, title, body }: { id: string; title: string; 
   return <SequenceFigure id={id} title={title} steps={body.split('\n').filter(line => line.trim())} />
 }
 
-export function SequenceFigure({ id, title, steps }: { id: string; title: string; steps: ReactNode[] }) {
-  const [first, setFirst] = useState(0)
+export function SequenceFigure({ id, title, steps, highlight, selected, select }: { selected?:number;select?:(node?:number)=>void;highlight?: number; id: string; title: string; steps: ReactNode[] }) {
+  const [first, setFirst] = useState(() => 4 * Math.floor(((highlight ?? selected ?? 1) - 1) / 4))
+  useEffect(() => {
+    if (highlight) setFirst(4 * Math.floor((highlight - 1) / 4))
+  }, [highlight])
   const visible = steps.slice(first, first + 4)
   const more = first + visible.length < steps.length
   const controls = steps.length > 4 && <>
@@ -30,7 +33,13 @@ export function SequenceFigure({ id, title, steps }: { id: string; title: string
       </g>)}
     </Illustration>
     <ol className="diagram-steps" start={first + 1}>
-      {visible.map((step, i) => <li key={first + i}>{step}</li>)}
+      {visible.map((step, i) => {
+        const node = first + i + 1
+        return <li key={node} tabIndex={node === highlight ? -1 : undefined} className={node === highlight ? 'teacher-point' : undefined}>
+          {select ? <button className="node-choice" aria-pressed={selected === node}
+            onClick={() => select(selected === node ? undefined : node)}>{step}</button> : step}
+        </li>
+      })}
     </ol>
   </div>
 }

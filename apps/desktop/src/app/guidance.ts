@@ -1,4 +1,5 @@
-import { calibrationIntro, shareFocus } from './studio'
+import { activeExplanation, bindHelp, visibleLesson } from './explanation'
+import { calibrationIntro } from './studio'
 import {
   blankWork,
   type Entry,
@@ -13,10 +14,23 @@ export function mainThread(data: Subject) {
   return data.threads.find((t) => t.id === data.active)!
 }
 
-// A message always follows the saved subject, even while its folder label is loading.
-export function lessonContext(data: Subject, since: number) {
+// Do not send an old explanation when even one of its possible sources was withdrawn.
+export function canShareHelp(data: Subject, refs: Reference[]) {
+  const active = activeExplanation(mainThread(data))
+  if (!active) return false
+  return canShareEntry(data, active.entry, refs)
+}
+export function canShareEntry(data: Subject, reply: Entry, refs: Reference[]) {
+  const sources = reply.sourceIds ?? reply.help?.sourceIds
+  const available = new Set(data.sources.filter((s) => s.disk).map((s) => s.id))
+  return (
+    (!reply.library || (!!sources?.length && sources.every((id) => available.has(id)))) &&
+    reply.refs.every((r) => refs.some((s) => s.id === r.id && s.page === r.page))
+  )
+}
+
+export function lessonContext(data: Subject, since: number, refs: Reference[] = []) {
   const thread = mainThread(data)
-  const entry = thread.entries[thread.current]!
   const previous = thread.entries.length > since
   return {
     thread: thread.id,
@@ -26,7 +40,7 @@ export function lessonContext(data: Subject, since: number) {
     previous,
     proposal: guidance(data).pending >= 0,
     ...(previous ? { since } : {}),
-    focus: JSON.stringify(shareFocus(entry.tool, entry.work)) ?? '',
+    focus: visibleLesson(thread, canShareHelp(data, refs)),
   }
 }
 
@@ -46,7 +60,9 @@ export function guidance(data: Subject) {
     }))
   const next = data.calibrating
     ? undefined
-    : (steps.find((s) => s.id === data.journey?.next) ?? steps.find((s) => s.topic === thread.name) ?? steps[0])
+    : (steps.find((s) => s.id === data.journey?.next) ??
+      steps.find((s) => s.topic === thread.name) ??
+      steps[0])
   const pending = thread.entries.findLastIndex((e) => !!e.plan)
   return {
     steps,
@@ -90,7 +106,9 @@ export function subjectHistory(data: Subject) {
   return topics
 }
 export function changeMain(data: Subject, patch: Partial<Subject['threads'][number]>): Subject {
-  return { ...data, threads: data.threads.map((t) => (t.id === data.active ? { ...t, ...patch } : t)) }
+  const thread = { ...mainThread(data), ...patch }
+  if (thread.activeHelp !== undefined && !activeExplanation(thread)) delete thread.activeHelp
+  return { ...data, threads: data.threads.map((t) => (t.id === data.active ? thread : t)) }
 }
 export function addReply(
   data: Subject,
@@ -99,10 +117,17 @@ export function addReply(
   model?: TeacherModel,
   library?: boolean,
   sentWork?: string,
+  original = mainThread(data),
 ): Subject {
   const thread = mainThread(data)
+  const { explanation, move: _suggestion, ...content } = reply
+  const help = explanation && bindHelp(original, explanation)
+  const sourceIds =
+    library && (help || reply.tool) ? data.sources.filter((s) => s.disk).map((s) => s.id) : undefined
   const entry: Entry = {
-    ...reply,
+    ...content,
+    ...(sourceIds ? { sourceIds } : {}),
+    ...(help ? { help } : explanation ? { visualUnavailable: true as const } : {}),
     work: blankWork,
     origin: 'agent',
     ...(library ? { library } : {}),
@@ -115,7 +140,8 @@ export function addReply(
   return changeMain(data, {
     entries: [...thread.entries, entry],
     draft: '',
-    current: entry.tool && !entry.plan ? thread.entries.length : thread.current,
+    current: entry.tool && !entry.plan && !sentWork ? thread.entries.length : thread.current,
+    ...(help && !sentWork ? { activeHelp: thread.entries.length } : {}),
   })
 }
 function describeWork({ tool, work }: Entry) {
@@ -141,20 +167,44 @@ export function finishLesson(sent: Subject, live: Subject, reply: TeacherReply, 
   if (
     sent.id !== live.id ||
     original.id !== thread.id ||
-    thread.draft !== original.draft ||
+    (!share.check && thread.draft !== original.draft) ||
     thread.entries.length >= 500 ||
     sent.journey !== live.journey
   )
     throw Error('Stale reply')
   const changed =
     original.current !== thread.current ||
+    original.activeHelp !== thread.activeHelp ||
+    (original.activeHelp !== undefined &&
+      original.entries[original.activeHelp] !== thread.entries[original.activeHelp]) ||
     original.entries[original.current]?.work !== thread.entries[thread.current]?.work
   const sentWork = changed ? describeWork(original.entries[original.current]!) : undefined
-  const result = addReply(live, reply, share.refs, share.model, share.folder, sentWork)
+  // A checkpoint can offer a hint, never change the activity or propose a path.
+  // A scratch copy or nested example has no authority over the main drawing.
+  if (share.check) {
+    const main = JSON.parse(share.focus).submission === 'exercise'
+    const feedback: TeacherReply = { text: reply.text, explanation: main ? reply.explanation : undefined }
+    const submitted = changeMain(live, { draft: share.check })
+    const checked = addReply(
+      submitted,
+      feedback,
+      share.refs,
+      share.model,
+      share.folder,
+      main ? sentWork : undefined,
+      original,
+    )
+    return changeMain(checked, {
+      draft: thread.draft,
+      nextDraft: thread.nextDraft,
+      ...(changed ? { activeHelp: thread.activeHelp } : {}),
+    })
+  }
+  const result = addReply(live, reply, share.refs, share.model, share.folder, sentWork, original)
   return changeMain(result, {
     draft: thread.nextDraft ?? '',
     nextDraft: undefined,
-    ...(changed ? { current: thread.current } : {}),
+    ...(changed ? { current: thread.current, activeHelp: thread.activeHelp } : {}),
   })
 }
 
@@ -187,6 +237,7 @@ export function acceptPlan(data: Subject, index: number): Subject {
     return {
       ...t,
       current: t === thread ? index : t.current,
+      ...(t === thread ? { activeHelp: undefined } : {}),
       entries: t.entries.map((e, i) => {
         if (t === thread && i === index) return { ...e, topicId: next.id }
         return original && !e.topicId ? { ...e, topicId: original } : e

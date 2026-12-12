@@ -80,3 +80,39 @@ export function navigateWork(work: Work, index: number): Work {
   }
   return { index, responses, input: responses[index]?.input ?? '', shown: responses[index]?.shown ?? false }
 }
+
+type Baseline = NonNullable<import('../contracts').SavedHelp['base']>
+type Curve = { value: number; points: { x: number; y: number }[]; spread?: number; slope?: number }
+
+// Give both curves one coordinate system. Sample each normal curve across
+// its own support so even a much narrower peak is represented.
+export function comparison(base: Baseline, variation: number) {
+  function curve(value: number): Curve {
+    if (base.kind === 'normal') {
+      const spread = base.sd / Math.sqrt(value)
+      return { value, spread, points: distribution('normal', base.mean, spread, base.mean).points }
+    }
+    const { a, b } = base
+    const end = Math.min(5, 3 / Math.max(0.001, Math.abs(a)))
+    const points = Array.from({ length: 101 }, (_, i) => {
+      const x = (i * end) / 100
+      return { x, y: trajectory(a, b, value, x) }
+    })
+    return { value, points, slope: a * value + b }
+  }
+  const series: [Curve, Curve] = [
+    curve(base.kind === 'normal' ? base.sample : base.initial),
+    curve(variation),
+  ]
+  const points = series.flatMap((s) => s.points)
+  const low = base.kind === 'normal' ? 0 : Math.min(...points.map((p) => p.y))
+  const high = Math.max(...points.map((p) => p.y))
+  const pad = base.kind === 'normal' ? 0 : Math.max((high - low) * 0.08, 0.001)
+  return {
+    series,
+    low: low - pad,
+    high: high + pad,
+    min: Math.min(...points.map((p) => p.x)),
+    max: Math.max(...points.map((p) => p.x)),
+  }
+}

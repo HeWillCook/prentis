@@ -417,7 +417,14 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
     let entries = array(&thread["entries"], 500)?;
     let end = share["entryCount"].as_u64().unwrap_or(entries.len() as u64) as usize;
     let entries = entries.get(..end).ok_or(STALE)?;
-    let question = string(&thread["draft"], 4000)?;
+    // A deliberate step submission has its own question. Neither draft belongs to it.
+    let question = match share.get("check") {
+        Some(check) if share["thread"].is_string() && !string(&share["focus"], 12000)?.is_empty() => {
+            string(check, 4000)?
+        }
+        Some(_) => return Err(INVALID),
+        None => string(&thread["draft"], 4000)?,
+    };
     let registered = array(&data["sources"], MAX_SOURCES)?
         .iter()
         .any(|s| s["disk"].is_object());
@@ -724,4 +731,19 @@ fn later_practice_can_save_without_changing_the_approved_question() {
     data["threads"][0]["id"] = json!("other");
     save(&db, 3, &data).unwrap();
     assert!(recheck(&db, &share, &approved).is_err());
+}
+
+#[test]
+fn a_step_check_uses_only_the_submitted_answer_and_frozen_view() {
+    let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+    let data = json!({"version":1,"id":"s","name":"Calculus","goal":"","deadline":"","sources":[],
+        "active":"t","topics":[],"threads":[{"id":"t","draft":"PRIVATE","entries":[]}]});
+    save(&db, 0, &data).unwrap();
+    let mut share = json!({"id":"s","thread":"t","revision":1,"refs":[],"focus":"{\"step\":1}","check":"Check my step: x = 2"});
+    let approved = preview(&db, &share).unwrap();
+    assert!(approved.contains("x = 2") && !approved.contains("PRIVATE"));
+    share["check"] = json!("Different answer");
+    assert!(recheck(&db, &share, &approved).is_err());
+    share["check"] = json!(" ");
+    assert!(preview(&db, &share).is_err());
 }

@@ -1,4 +1,13 @@
-import { filingPlan, activity, proposal, recall, type TeacherReply, type Activity, type Work } from '../contracts'
+import {
+  explanation,
+  filingPlan,
+  activity,
+  proposal,
+  recall,
+  type TeacherReply,
+  type Activity,
+  type Work,
+} from '../contracts'
 
 export function parseFiling(raw: string) {
   try {
@@ -9,7 +18,7 @@ export function parseFiling(raw: string) {
   }
 }
 
-export function parseLesson(raw: string): TeacherReply {
+export function parseLesson(raw: string, reportInvalidTool = false): TeacherReply {
   if (!raw.trim() || raw.length > 64000) throw Error('Invalid response')
   let data
   try {
@@ -23,7 +32,17 @@ export function parseLesson(raw: string): TeacherReply {
   const plan = proposal.safeParse(data.plan)
   const previous = recall.safeParse(data.recall)
   const reply: TeacherReply = { text: data.text }
-  if (data.plan != null && !plan.success) return reply
+  if (data.move === 'continue' || data.move === 'retry') reply.move = data.move
+  if (data.explanation != null) {
+    const action = explanation.safeParse(data.explanation)
+    if (!action.success || data.tool != null || data.plan != null || data.recall != null)
+      return { ...reply, visualUnavailable: true }
+    return { ...reply, explanation: action.data }
+  }
+  if (data.plan != null && !plan.success)
+    return reportInvalidTool ? { ...reply, visualUnavailable: true } : reply
+  if (reportInvalidTool && data.tool != null && (!tool.success || tool.data.kind === 'path'))
+    return { ...reply, visualUnavailable: true }
   if (tool.success && tool.data.kind !== 'path') reply.tool = tool.data
   if (plan.success && reply.tool) reply.plan = plan.data
   if (previous.success) reply.recall = previous.data
@@ -36,10 +55,26 @@ export function shareFocus(tool: Activity | undefined, work: Work) {
   if (kind === 'steps' || kind === 'cards') {
     const list = kind === 'steps' ? tool.steps : tool.cards
     const item = list[work.index]
-    return { kind, title, step: work.index + 1, ask: item?.ask, explanation: work.shown ? item?.why : undefined }
+    return {
+      kind,
+      title,
+      step: work.index + 1,
+      ask: item?.ask,
+      revealedExplanation: work.shown ? item?.why : undefined,
+    }
   }
+  if (kind === 'canvas')
+    return {
+      kind,
+      title,
+      control: tool.control,
+      blocks: tool.blocks,
+      value: work.value ?? tool.control.start,
+      ask: tool.question?.ask,
+      revealedExplanation: work.shown ? tool.question?.why : undefined,
+    }
   if (kind === 'quiz')
-    return { kind, title, choices: tool.choices, explanation: work.shown ? tool.why : undefined }
+    return { kind, title, choices: tool.choices, revealedExplanation: work.shown ? tool.why : undefined }
   if (kind === 'plot' || kind === 'ode')
     return {
       kind,
@@ -49,5 +84,6 @@ export function shareFocus(tool: Activity | undefined, work: Work) {
       tail: kind === 'plot' ? (work.tail ?? tool.tail ?? 'left') : undefined,
       parameters: work.params ?? [tool.a, tool.b, kind === 'plot' ? tool.x : tool.initial],
     }
+  if (kind === 'diagram') return { ...tool, selectedNode: work.node }
   return tool
 }

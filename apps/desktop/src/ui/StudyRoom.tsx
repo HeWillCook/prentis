@@ -17,6 +17,10 @@ import { OpenDrawing, StudyPanes } from './StudyPanes'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
 import {
+  activeExplanation,
+  fitsWork,
+  canShareHelp,
+  canShareEntry,
   finishLesson,
   steerQuestion,
   acceptPlan,
@@ -32,6 +36,9 @@ import {
   lessonContext,
   firstLessonRequest,
   starter,
+  impulse,
+  sampling,
+  type Checkpoint,
 } from '../app'
 import {
   modelNames,
@@ -41,12 +48,16 @@ import {
   type Entry,
   type Install,
   type Reference,
+  type SavedHelp,
+  type Work,
   type Share,
   type StudioPort,
   type StudyThread,
   type Subject,
 } from '../contracts'
 import { Modal } from './StudySetup'
+import { ExplanationView, anotherWay } from './Explanation'
+import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { SubjectFolder } from './SubjectFolder'
 import { Sources } from './Sources'
@@ -62,6 +73,8 @@ const tools = [
   ['Quiz', 'quiz'],
   ['Flashcards', 'cards'],
   ['Diagram', 'diagram'],
+  ['Dirac delta · Impulse', 'impulse'],
+  ['Dirac delta · Sampling', 'sampling'],
 ] as const
 type Props = {
   port: StudioPort
@@ -156,6 +169,13 @@ export function StudyRoom({
     showActivity()
   }
 
+  const active = activeExplanation(thread)
+  const [reviewHelp, inspectHelp] = useState<{
+    help: SavedHelp
+    work: Work
+    identity: string
+    entry: Entry
+  }>()
   const [refs, select] = useState<Reference[]>([])
   const [source, materials] = useState<Reference | null>()
   const library = rawFiles.length > 0
@@ -179,6 +199,18 @@ export function StudyRoom({
   const log = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
 
+  const [diagramVisit, revisitDiagram] = useState(0)
+  const focusHelp = useRef(false)
+  useEffect(() => {
+    if (!focusHelp.current) return
+    focusHelp.current = false
+    const target =
+      panel.current?.querySelector<HTMLElement>(
+        '.teacher-point input, select.teacher-point, .teacher-point[tabindex]',
+      ) ?? panel.current?.querySelector<HTMLElement>('.explanation')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: target.matches('.explanation') ? 'start' : 'center' })
+  })
   const [replacement, replace] = useState('')
   const math = /2552|differential/i.test(data.name)
   const following = useRef(true)
@@ -218,10 +250,65 @@ export function StudyRoom({
     else compose(text)
     focusDraft.current = true
   }
+  function showHelp(index: number) {
+    const reply = thread.entries[index]!
+    if (!reply.help) return
+    if (!fitsWork(thread, reply.help)) {
+      inspectHelp({
+        entry: reply,
+        help: reply.help,
+        work: reply.work,
+        identity: data.id + ':' + thread.id + ':review-help:' + index,
+      })
+      return
+    }
+    if (reply.help.action.kind === 'point' && typeof reply.help.action.target === 'number')
+      revisitDiagram((visit) => visit + 1)
+    update({ activeHelp: index })
+    reveal()
+    focusHelp.current = true
+  }
+  function dismissHelp() {
+    const exercise = panel.current?.querySelector<HTMLElement>('.math-tool')
+    const target =
+      exercise?.querySelector<HTMLElement>('.teacher-point input,select.teacher-point') ??
+      exercise?.querySelector<HTMLElement>(
+        ':scope > textarea,:scope > .math-option input:enabled,:scope > .math-fields [data-practice-field]',
+      )
+    update({ activeHelp: undefined })
+    if (target) target.focus()
+    else panel.current?.focus()
+  }
+  function editHelp(patch: Partial<Work>, variation?: number) {
+    if (!active) return
+    update({
+      entries: thread.entries.map((e) =>
+        e === active.entry
+          ? {
+              ...e,
+              work: { ...e.work, ...patch },
+              help: variation === undefined ? active.help : { ...active.help, variation },
+            }
+          : e,
+      ),
+    })
+  }
+  function includeWork(text: string) {
+    const combined = (draft.trim() ? draft + '\n\n' : '') + text
+    if (combined.length > 4000) {
+      fail('Shorten your question before including your answer.')
+      return
+    }
+    compose(combined)
+    setDrawing(false)
+    focusDraft.current = true
+  }
   function openTool(kind: string) {
     if (!kind) return
     const builtIn = [...starter(math), ...starter(!math)].find((t) => t.kind === kind)
     const other: Record<string, Activity> = {
+      impulse,
+      sampling,
       binomial: {
         kind: 'plot',
         title: 'How likely are at most three successes?',
@@ -243,7 +330,8 @@ export function StudyRoom({
     append(localEntry(builtIn ?? other[kind]))
   }
   const currentRequest = useRef(false)
-  const sending = busy && stage !== 'Preparing preview'
+  const [checking, checkStep] = useState<Checkpoint>()
+  const sending = busy && !checking && stage !== 'Preparing preview'
   // A second draft can also survive a stop, failure or app restart.
   const draft = thread.nextDraft ?? (sending ? '' : thread.draft)
   function compose(value: string) {
@@ -253,8 +341,13 @@ export function StudyRoom({
         : { draft: value },
     )
   }
+  const hasAnswer = !!entry.work.input.trim()
+  const included =
+    hasAnswer &&
+    (draft.includes('My work: ' + entry.work.input) ||
+      draft.includes('My response was “' + entry.work.input + '”'))
   const full = thread.entries.length >= (busy ? 499 : 500)
-  const locked = !!review || (busy && !sending)
+  const locked = !!review || (busy && !sending && !checking)
   const canStart = library && !next && pending < 0 && !entry.tool && !draft.trim() && !thread.draft
   async function release(id: number) {
     const saved = await flush()
@@ -263,8 +356,9 @@ export function StudyRoom({
     else notify('Retry save')
   }
   async function submit(
-    mode: 'preview' | 'send' | 'start' | 'steer',
+    mode: 'preview' | 'send' | 'start' | 'steer' | 'check',
     prepared?: { share: Share; approved: string },
+    checkpoint?: Checkpoint,
   ) {
     const steering = mode === 'steer'
     if (
@@ -274,7 +368,7 @@ export function StudyRoom({
       (!prepared && review)
     )
       return
-    if (mode === 'start' ? !canStart : !draft.trim()) return
+    if (!checkpoint && (mode === 'start' ? !canStart : !draft.trim())) return
     const question = steering
       ? steerQuestion(thread.draft, draft)
       : mode === 'start'
@@ -284,14 +378,15 @@ export function StudyRoom({
       fail('Shorten your direction to fit the 4,000 character message limit.')
       return
     }
-    if (question !== thread.draft || thread.nextDraft !== undefined)
+    if (!checkpoint && (question !== thread.draft || thread.nextDraft !== undefined))
       update({ draft: question, nextDraft: undefined })
     const snapshot = journal.data
     const id = ++generation.current
     currentRequest.current = true
     following.current = true
     working(true)
-    if (mode !== 'preview') input.current?.focus({ preventScroll: true })
+    checkStep(checkpoint)
+    if (mode !== 'preview' && !checkpoint) input.current?.focus({ preventScroll: true })
     preview(undefined)
     setBusy(true)
     setStage(mode === 'preview' ? 'Preparing preview' : steering ? 'Redirecting' : 'Preparing message')
@@ -309,7 +404,10 @@ export function StudyRoom({
         install,
         model,
         refs,
-        ...lessonContext(snapshot, sessionStart),
+        ...lessonContext(snapshot, sessionStart, refs),
+        ...(checkpoint
+          ? { check: checkpoint.check, focus: checkpoint.focus, catalog: false, proposal: false }
+          : {}),
       }
       if (revision !== share.revision) throw Error()
       const approved = prepared?.approved ?? (await port.preview(share))
@@ -326,7 +424,7 @@ export function StudyRoom({
         if (id === generation.current) setStage(stage)
       })
       if (id !== generation.current) return
-      const reply = parseLesson(raw)
+      const reply = parseLesson(raw, true)
       currentRequest.current = false
       const groups = share.folder ? parseFiling(raw) : undefined
       if (groups?.length && port.folder?.organize) {
@@ -341,6 +439,7 @@ export function StudyRoom({
       edit(finishLesson(snapshot, journal.data, reply, share))
       if (!location.current.visible) notify('Reply ready')
       else if (location.current.page !== 'Learn') mark(true)
+      return reply
     } catch {
       if (id === generation.current && !location.current.visible) notify('No reply · Draft saved')
       if (id === generation.current)
@@ -355,6 +454,7 @@ export function StudyRoom({
       if (id === generation.current) {
         currentRequest.current = false
         setBusy(false)
+        checkStep(undefined)
         void release(id)
       }
     }
@@ -370,7 +470,12 @@ export function StudyRoom({
     currentRequest.current = false
     void port.cancel()
     setBusy(false)
+    checkStep(undefined)
     void release(id)
+    if (checking) {
+      fail('Stopped checking. Your work is still here.')
+      return
+    }
     fail(
       stage === 'Preparing preview'
         ? 'Preview cancelled.'
@@ -393,7 +498,8 @@ export function StudyRoom({
     return () => window.removeEventListener('keydown', interrupt)
   }, [busy, stage, visible, narrow, showChat])
   if (!visible) return null
-  return (
+  const scope = JSON.stringify([data.id, thread.id, install, model, data.sources.map((s) => s.id), refs])
+  const room = (
     <main className="study-room" data-folder={folderColor(data.id)}>
       <div className="study-top">
         <button
@@ -533,6 +639,25 @@ export function StudyRoom({
                             <MathText>{e.text}</MathText>
                           )}
                         </p>
+                        {e.visualUnavailable && (
+                          <small role="status">Couldn’t show that example. Your work is unchanged.</small>
+                        )}
+                        {e.help && (
+                          <button disabled={locked} onClick={() => showHelp(i)}>
+                            <BookOpen />{' '}
+                            {thread.activeHelp === i && active ? 'View explanation' : 'Show again'}
+                          </button>
+                        )}
+                        {i === thread.entries.length - 1 &&
+                          e.origin === 'agent' &&
+                          !e.help &&
+                          !e.plan &&
+                          !e.tool &&
+                          !busy && (
+                            <button className="suggestion" disabled={locked} onClick={() => ask(anotherWay)}>
+                              Try another way
+                            </button>
+                          )}
                         {e.plan && pending === i ? (
                           <ProposalView
                             plan={e.plan}
@@ -590,7 +715,7 @@ export function StudyRoom({
                   })}
                   {busy && (
                     <article>
-                      {sending && <p className="learner">{thread.draft}</p>}
+                      {(sending || checking) && <p className="learner">{checking?.check ?? thread.draft}</p>}
                       <TeacherStatus stage={stage} />
                     </article>
                   )}
@@ -654,6 +779,15 @@ export function StudyRoom({
                       }}
                     />
                     <div className="study-line">
+                      {hasAnswer && !included && (
+                        <button
+                          className="suggestion"
+                          disabled={locked}
+                          onClick={() => includeWork('My work: ' + entry.work.input)}
+                        >
+                          Include my work
+                        </button>
+                      )}
                       <button
                         className="study-files"
                         disabled={locked}
@@ -748,6 +882,9 @@ export function StudyRoom({
                           ? ' · Subject files included'
                           : ''}
                       {entry.tool ? ' · Current step' : ''}
+                      {active &&
+                        (canShareHelp(data, refs) ? ' · Explanation included' : ' · Explanation excluded')}
+                      {hasAnswer ? (included ? ' · Work in message' : ' · Draft answer excluded') : ''}
                       {pending >= 0 ? ' · Proposed path' : ''}
                       {previous ? ' · Recent chat' : ''}
                     </small>
@@ -760,6 +897,10 @@ export function StudyRoom({
               <div className="study-board" ref={panel} tabIndex={-1}>
                 <div className="pane-head">
                   <strong>Workbench</strong>
+                  <PracticeMode />
+                  <span role="status" className="help-notice">
+                    {active ? 'Teacher explanation available. ' + active.help.action.label : ''}
+                  </span>
                   {narrow && (
                     <button
                       className="icon"
@@ -772,33 +913,92 @@ export function StudyRoom({
                   )}
                 </div>
                 <fieldset disabled={locked}>
-                  <MathBench
-                    key={thread.id + ':' + thread.current}
-                    identity={data.id + ':' + thread.id + ':' + thread.current}
-                    tool={entry.tool}
-                    work={entry.work}
-                    change={(patch) =>
-                      update({
-                        entries: thread.entries.map((e) =>
-                          e === entry ? { ...e, work: { ...e.work, ...patch } } : e,
-                        ),
-                      })
-                    }
-                    ask={ask}
-                  />
+                  <PrivateCopy value={!canShareEntry(data, entry, refs)}>
+                    <MathBench
+                      key={thread.id + ':' + thread.current}
+                      identity={data.id + ':' + thread.id + ':' + thread.current}
+                      tool={entry.tool}
+                      work={entry.work}
+                      change={(patch) =>
+                        update({
+                          entries: thread.entries.map((e) =>
+                            e === entry ? { ...e, work: { ...e.work, ...patch } } : e,
+                          ),
+                        })
+                      }
+                      ask={ask}
+                      diagramVisit={diagramVisit}
+                      point={active?.help.action.kind === 'point' ? active.help.action.target : undefined}
+                      explanation={
+                        active && (
+                          <PrivateCopy value={!canShareHelp(data, refs)}>
+                            <ExplanationView
+                              key={thread.activeHelp}
+                              identity={data.id + ':' + thread.id + ':help:' + thread.activeHelp}
+                              help={active.help}
+                              work={active.entry.work}
+                              change={editHelp}
+                              vary={(n) => editHelp({}, n)}
+                              includeAnswer={
+                                active.entry.work.input.trim() &&
+                                !draft.includes('My example answer: ' + active.entry.work.input)
+                                  ? () => includeWork('My example answer: ' + active.entry.work.input)
+                                  : undefined
+                              }
+                              dismiss={dismissHelp}
+                              ask={ask}
+                            />
+                          </PrivateCopy>
+                        )
+                      }
+                    />
+                  </PrivateCopy>
                 </fieldset>
               </div>
             )}
           </StudyPanes>
         )}
       </div>
+      {reviewHelp && (
+        <Modal title="Earlier explanation" close={() => inspectHelp(undefined)}>
+          <small>Practice copy · your current exercise stays open.</small>
+          {reviewHelp.help.pointedText && (
+            <p>
+              <MathText>{reviewHelp.help.pointedText}</MathText>
+            </p>
+          )}
+          <PracticeMode />
+          <PrivateCopy value={!canShareEntry(data, reviewHelp.entry, refs)}>
+            <ExplanationView
+              review
+              identity={reviewHelp.identity}
+              help={reviewHelp.help}
+              work={reviewHelp.work}
+              change={(patch) => inspectHelp({ ...reviewHelp, work: { ...reviewHelp.work, ...patch } })}
+              vary={(n) => inspectHelp({ ...reviewHelp, help: { ...reviewHelp.help, variation: n } })}
+            />
+          </PrivateCopy>
+        </Modal>
+      )}
       {item && (
-        <ReviewItem
-          subjectId={data.id}
-          item={item}
-          close={() => open(undefined)}
-          reuse={full ? undefined : () => append({ ...localEntry(item.entry.tool), refs: item.entry.refs })}
-        />
+        <PrivateCopy value={!canShareEntry(data, item.entry, refs)}>
+          <ReviewItem
+            subjectId={data.id}
+            item={item}
+            close={() => open(undefined)}
+            reuse={
+              full
+                ? undefined
+                : () =>
+                    append({
+                      ...localEntry(item.entry.tool),
+                      refs: item.entry.refs,
+                      library: item.entry.library,
+                      sourceIds: item.entry.sourceIds,
+                    })
+            }
+          />
+        </PrivateCopy>
       )}
       {folderOpen && port.folder && (
         <SubjectFolder
@@ -853,6 +1053,7 @@ export function StudyRoom({
             <button onClick={() => replace('')}>Keep draft</button>
             <button
               onClick={() => {
+                focusDraft.current = true
                 compose(replacement)
                 replace('')
               }}
@@ -877,6 +1078,7 @@ export function StudyRoom({
             {next ? ' · learning path' : ''}
             {data.deadline ? ' · exam date' : ''}
             {review.share.focus ? ' · visible step' : ''}
+            {active && canShareHelp(data, refs) ? ' · visible explanation' : ''}
             {review.share.previous ? ' · up to 3 recent turns' : ''}
             {review.share.proposal ? ' · proposed path' : ''}
             {review.share.catalog ? ' · artifact names' : ''}
@@ -926,5 +1128,34 @@ export function StudyRoom({
         </Modal>
       )}
     </main>
+  )
+  return (
+    <PracticeSession
+      scope={scope}
+      busy={busy}
+      stop={stop}
+      send={(request) => submit('check', undefined, request)}
+      blocked={
+        otherTeacher
+          ? 'Teacher working in ' + otherTeacher
+          : full
+            ? 'Conversation full'
+            : review
+              ? 'Close the preview first'
+              : undefined
+      }
+      materials={
+        data.name +
+        ' · ' +
+        modelNames[model] +
+        ' · ' +
+        rawFiles.length +
+        ' subject files · ' +
+        refs.length +
+        ' excerpts · Subject goal, path and recent chat.'
+      }
+    >
+      {room}
+    </PracticeSession>
   )
 }

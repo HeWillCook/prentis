@@ -55,7 +55,10 @@ export function applyFolderEdits(data: Subject, edits: FolderEdit[]): Subject {
           throw Error()
         const thread = mainThread(next)
         if (key && thread.entries.some((e) => e.folderKey === key)) continue
-        if (incoming.tool && !incoming.plan) thread.current = thread.entries.length
+        if (incoming.tool && !incoming.plan) {
+          thread.current = thread.entries.length
+          delete thread.activeHelp
+        }
         thread.entries.push({
           ...incoming,
           origin: 'folder',
@@ -90,6 +93,7 @@ export function applyFolderEdits(data: Subject, edits: FolderEdit[]): Subject {
           })
           item.work = blankWork
         }
+        if (thread.current === Number(match[3])) delete thread.activeHelp
         item.tool = tool
       } else throw Error()
       item.origin = 'folder'

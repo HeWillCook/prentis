@@ -11,6 +11,11 @@ export function starter(math: boolean): Activity[] {
           steps: [
             {
               ask: 'What factor turns the left side into a product derivative?',
+              check: {
+                rate: 2,
+                variable: 't',
+                hint: 'Differentiate your factor. Does the coefficient have the same sign and size as the one on y?',
+              },
               why: 'We need μ′ = 2μ. Choose $μ = e^{2t}$. The product rule now gives $(e^{2t}y)^{\\prime} = 6e^{2t}$.',
             },
             {
@@ -70,6 +75,7 @@ export function starter(math: boolean): Activity[] {
           steps: [
             {
               ask: 'A random sample of 36 from a normal population has mean 10. Known σ = 3. What is the standard error?',
+              check: { value: 0.5, hint: 'Use the square root of the sample size in the denominator.' },
               why: 'The standard deviation of the sample mean is σ/√n = 3/6 = 0.5.',
             },
             {

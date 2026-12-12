@@ -829,3 +829,459 @@ test.each(['Preview message', 'Add materials'])(
     }
   },
 )
+test('a comparison adapts to local changes, switches format and can be dismissed or replayed offline', async () => {
+  const data = newSubject('one', 'Probability')
+  const plot = localEntry(starter(false)[0])
+  plot.work = { ...plot.work, sample: 25 }
+  mainThread(data).entries = [plot]
+  const { user, click, teach, ask, saved } = enter(data)
+  await click('Probability')
+  teach
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        text: 'Compare the widths.',
+        explanation: { kind: 'compare', version: 1, sample: 100, label: 'Hold the mean fixed' },
+      }),
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        text: 'Here is the calculation.',
+        explanation: {
+          kind: 'demonstrate',
+          version: 1,
+          label: 'Follow the variance',
+          tool: {
+            kind: 'steps',
+            title: 'Average',
+            steps: [{ ask: 'How do variances add?', why: 'Add them.' }],
+          },
+        },
+      }),
+    )
+  await ask('Why does it shrink?')
+  expect(await screen.findByText('Hold the mean fixed')).toBeVisible()
+  expect(screen.getByLabelText('Sample n')).toHaveValue(25)
+  const variation = screen.getByLabelText('Comparison sample size')
+  await user.clear(variation)
+  await user.type(variation, '64')
+  await click('Try another way')
+  expect(teach).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(screen.getByLabelText('Ask the teacher')).toHaveFocus())
+  await click('Send')
+  expect(await screen.findByText('How do variances add?')).toBeVisible()
+  expect(JSON.parse(teach.mock.calls[1]![0].focus).explanation.sample).toBe(64)
+  await click('Dismiss')
+  expect(screen.queryByText('How do variances add?')).toBeNull()
+  await user.click(screen.getAllByRole('button', { name: 'Show again' })[0]!)
+  expect(screen.getByLabelText('Comparison sample size')).toHaveValue(64)
+  await waitFor(() => expect(mainThread(saved()).activeHelp).toBe(1))
+  expect(teach).toHaveBeenCalledTimes(2)
+})
+
+test('a private step stays intact when pointing, adjusting and including work', async () => {
+  const data = newSubject('one', 'Calculus')
+  mainThread(data).entries = [localEntry(starter(true)[0])]
+  const { user, click, teach, ask } = enter(data)
+  await click('Calculus')
+  teach.mockResolvedValueOnce(
+    JSON.stringify({
+      text: 'Look at the derivative.',
+      explanation: { kind: 'point', version: 1, target: 'step', label: 'Which product?' },
+    }),
+  )
+  await user.type(screen.getByLabelText('Your reasoning'), 'private guess')
+  await ask('Where?')
+  expect(await screen.findByText('Which product?')).toBeVisible()
+  expect(teach.mock.calls[0]![0].focus).not.toContain('private guess')
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.type(composer, 'What about x?')
+  await click('Adjust this')
+  await click('Keep draft')
+  expect(composer).toHaveValue('What about x?')
+  await click('Dismiss')
+  await waitFor(() => expect(screen.getByLabelText('Your reasoning')).toHaveFocus())
+  await click('Include my work')
+  expect(composer).toHaveValue('What about x?\n\nMy work: private guess')
+  expect(screen.getByLabelText('Your reasoning')).toHaveValue('private guess')
+  expect(teach).toHaveBeenCalledTimes(1)
+})
+
+test('text-only feedback and a rejected visual have recoverable keyboard paths', async () => {
+  const data = newSubject('one', 'Calculus')
+  mainThread(data).entries = [localEntry(starter(true)[0])]
+  const { user, click, teach, ask } = enter(data)
+  await click('Calculus')
+  teach
+    .mockResolvedValueOnce('A factor is a multiplier.')
+    .mockResolvedValueOnce(JSON.stringify({ text: 'Same term.', tool: { kind: 'script' } }))
+  await ask('What is a factor?')
+  await screen.findByText('A factor is a multiplier.')
+  screen.getByRole('button', { name: 'Try another way' }).focus()
+  await user.keyboard('{Enter}')
+  const input = screen.getByLabelText('Ask the teacher')
+  await waitFor(() => expect(input).toHaveFocus())
+  expect((input as HTMLTextAreaElement).value).toContain('Try another way')
+  await user.keyboard('{Enter}')
+  expect(await screen.findByText(/Couldn’t show that example/)).toBeVisible()
+  expect(screen.getByText('Same term.')).toBeVisible()
+  expect(teach).toHaveBeenCalledTimes(2)
+  expect(screen.getByText('Step 1 of 3')).toBeVisible()
+})
+
+test('choose a different initial value with the keyboard without changing the original equation', async () => {
+  const data = newSubject('one', 'Calculus')
+  mainThread(data).entries = [localEntry(starter(true)[1])]
+  const { click, teach, ask } = enter(data)
+  await click('Calculus')
+  teach.mockResolvedValueOnce(
+    JSON.stringify({
+      text: 'Look at both slopes.',
+      explanation: { version: 1, kind: 'compare', initial: 5, label: 'Above or below?' },
+    }),
+  )
+  await ask('What happens if I start higher?')
+  const control = await screen.findByRole('slider', { name: 'Explore initial value' })
+  expect(control).toHaveValue('5')
+  expect(screen.getByLabelText('Initial y(0)')).toHaveValue(1)
+  await click('Dismiss')
+  await waitFor(() => expect(screen.getByLabelText('Initial y(0)')).toHaveFocus())
+})
+
+test('the learner can share only the example response without replacing a quiz selection', async () => {
+  const data = newSubject('one', 'Calculus')
+  mainThread(data).entries = [localEntry(starter(true)[2])]
+  const { user, click, teach, ask } = enter(data)
+  await click('Calculus')
+  teach.mockResolvedValueOnce(
+    JSON.stringify({
+      text: 'Compare their signs.',
+      explanation: {
+        version: 1,
+        kind: 'demonstrate',
+        label: 'A simpler case',
+        tool: {
+          kind: 'quiz',
+          title: 'What sign gives decay?',
+          choices: ['Negative', 'Positive'],
+          answer: 'Negative',
+          why: 'The exponential shrinks.',
+        },
+      },
+    }),
+  )
+  const original = screen.getByLabelText('1 ± 2i')
+  await user.click(original)
+  await ask('Why?')
+  await user.click(await screen.findByLabelText('Negative'))
+  expect(original).toBeChecked()
+  await click('Include example answer')
+  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('My example answer: Negative')
+  expect(teach).toHaveBeenCalledTimes(1)
+})
+
+test('Blueprint offers the explanation from compact chat and returns to the composer for refinement', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private measure: ResizeObserverCallback) {}
+      observe() {
+        this.measure([{ contentRect: { width: 520 } } as ResizeObserverEntry], {} as ResizeObserver)
+      }
+      disconnect() {}
+    },
+  )
+  try {
+    const data = newSubject('one', 'Probability')
+    mainThread(data).entries = [localEntry(starter(false)[0])]
+    const { click, teach, ask } = enter(data)
+    await click('Probability')
+    teach.mockResolvedValueOnce(
+      JSON.stringify({
+        text: 'Look at the widths.',
+        explanation: { version: 1, kind: 'compare', sample: 25, label: 'Compare the curves' },
+      }),
+    )
+    await ask('Why narrower?')
+    expect(await screen.findByText('Look at the widths.')).toBeVisible()
+    expect(screen.getByLabelText('Ask the teacher')).toBeVisible()
+    await click('View explanation')
+    const block = screen.getByRole('region', { name: 'Teacher explanation' })
+    expect(block).toHaveFocus()
+    expect(block.querySelector('.drawing-sheet .illustration .redraw')).toBeVisible()
+    await click('Adjust this')
+    expect(screen.getByLabelText('Ask the teacher')).toHaveFocus()
+    expect(teach).toHaveBeenCalledOnce()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a diagram reference opens the named node even on the second sheet', async () => {
+  const data = newSubject('one', 'Probability')
+  mainThread(data).entries = [localEntry(starter(false)[4])]
+  const { click, teach, ask } = enter(data)
+  await click('Probability')
+  teach.mockResolvedValueOnce(
+    JSON.stringify({
+      text: 'Check the decision rule.',
+      explanation: { version: 1, kind: 'point', target: 5, label: 'Which probability matters?' },
+    }),
+  )
+  await ask('What is the last step?')
+  await screen.findByText('Compare the p-value with α')
+  await click('Previous')
+  expect(screen.queryByText('Compare the p-value with α')).toBeNull()
+  await click('View explanation')
+  expect(screen.getByText('Compare the p-value with α').closest('li')).toHaveFocus()
+  await click('Redraw')
+  expect(teach).toHaveBeenCalledOnce()
+})
+
+test('a saved pointer shows the original prompt after moving on, without marking the new step', async () => {
+  const data = newSubject('one', 'Calculus')
+  mainThread(data).entries = [localEntry(starter(true)[0])]
+  const { click, teach, ask } = enter(data)
+  await click('Calculus')
+  teach.mockResolvedValueOnce(
+    JSON.stringify({
+      text: 'Look for a product.',
+      explanation: { version: 1, kind: 'point', target: 'step', label: 'Start here.' },
+    }),
+  )
+  await ask('Which rule?')
+  await screen.findByText('Start here.')
+  await click('Reveal step')
+  await click('Next')
+  await click('Show again')
+  expect(screen.getByText('What factor turns the left side into a product derivative?')).toBeVisible()
+  expect(screen.getByText('Step 2 of 3')).toBeVisible()
+  expect(teach).toHaveBeenCalledOnce()
+})
+
+test('Guided Enter checks just this step and keeps the composer, retry and exercise intact', async () => {
+  const data = newSubject('one', 'Calculus')
+  mainThread(data).entries = [localEntry(starter(true)[0])]
+  const { user, click, teach, saved } = enter(data)
+  await click('Calculus')
+  const draft = screen.getByLabelText('Ask the teacher')
+  await user.type(draft, 'unsent question')
+  const field = screen.getByLabelText('Your reasoning')
+  await user.type(field, 'factor{Shift>}{Enter}{/Shift}exp(-2t){Enter}')
+  expect(teach).not.toHaveBeenCalled()
+  expect(screen.getByRole('dialog', { name: 'Start guided practice?' })).toBeVisible()
+  teach
+    .mockResolvedValueOnce(JSON.stringify({ text: 'Check the sign.', tool: starter(true)[2] }))
+    .mockResolvedValueOnce('Now apply the product rule.')
+  await click('Send this step')
+  await screen.findByLabelText('Step feedback')
+  expect(screen.getByLabelText('Step feedback')).toHaveTextContent('Check the sign.')
+  expect(teach.mock.calls[0]![0].check).toContain('factor\nexp(-2t)')
+  expect(JSON.stringify(teach.mock.calls[0])).not.toMatch(/unsent question|Integrate both sides|We need/)
+  expect(field).toHaveValue('factor\nexp(-2t)')
+  expect(field).toHaveFocus()
+  expect(draft).toHaveValue('unsent question')
+  expect(screen.getByText('Step 1 of 3')).toBeVisible()
+  await user.clear(field)
+  await user.type(field, 'exp(2t){Enter}')
+  await waitFor(() => expect(screen.getByLabelText('Step feedback')).toHaveTextContent('Now apply'))
+  expect(teach).toHaveBeenCalledTimes(2)
+  await waitFor(() => expect(mainThread(saved()).draft).toBe('unsent question'))
+})
+
+test('the example can submit its own answer without the private main answer', async () => {
+  const data = newSubject('one', 'Calculus')
+  mainThread(data).entries = [localEntry(starter(true)[0])]
+  const { user, click, teach, ask } = enter(data)
+  await click('Calculus')
+  teach
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        text: 'Try a smaller case.',
+        explanation: {
+          version: 1,
+          kind: 'demonstrate',
+          label: 'Notice the units',
+          tool: starter(false)[1],
+        },
+      }),
+    )
+    .mockResolvedValueOnce('Check the denominator.')
+  await user.type(screen.getByLabelText('Your reasoning'), 'private original')
+  await ask('Why?')
+  await user.type(await screen.findByLabelText('Example reasoning'), '3/36{Enter}')
+  await click('Send this step')
+  expect(await screen.findByLabelText('Step feedback')).toHaveTextContent('Check the denominator.')
+  expect(teach.mock.calls[1]![0].check).toContain('3/36')
+  expect(teach.mock.calls[1]![0].focus).toContain('standard error')
+  expect(JSON.stringify(teach.mock.calls[1])).not.toMatch(
+    /private original|product derivative|critical value/,
+  )
+  expect(screen.getByLabelText('Your reasoning')).toHaveValue('private original')
+})
+
+test('independent checks and quiet exploration work offline without revealing the solution', async () => {
+  const data = newSubject('one', 'Probability')
+  mainThread(data).entries = [localEntry(starter(false)[2])]
+  const { user, click, teach } = enter(data)
+  await click('Probability')
+  const mode = screen.getByLabelText('Practice mode')
+  await user.selectOptions(mode, 'Independent')
+  const input = screen.getByLabelText('Your reasoning')
+  await user.type(input, '1/3{Enter}')
+  expect(screen.getByLabelText('Step feedback')).toHaveTextContent(/Try again/)
+  expect(input).not.toHaveAttribute('readonly')
+  await user.clear(input)
+  await user.type(input, '6/2{Enter}')
+  expect(screen.getByLabelText('Step feedback')).toHaveTextContent(/Matches/)
+  await user.selectOptions(mode, 'Explore')
+  await user.type(input, '0{Enter}')
+  expect(screen.queryByLabelText('Step feedback')).toBeNull()
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test('a linked canvas responds locally and only shares the visible slider setting', async () => {
+  const data = newSubject('one', 'Calculus')
+  const { user, click, teach, ask } = enter(data)
+  await click('Calculus')
+  await user.click(screen.getByText('More'))
+  await user.selectOptions(screen.getByLabelText('Open a local activity'), 'impulse')
+  const slider = screen.getByRole('slider', { name: 'Pulse width' })
+  expect(screen.getByText('Area = 1')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Halve width' }))
+  expect(slider).toHaveValue('0.5')
+  expect(screen.getByText('Height = 2')).toBeVisible()
+  expect(teach).not.toHaveBeenCalled()
+  teach.mockResolvedValueOnce('Look at the area.')
+  await user.type(screen.getByLabelText('Your reasoning'), 'my private idea')
+  await ask('What stays fixed?')
+  await waitFor(() => expect(teach).toHaveBeenCalledOnce())
+  expect(JSON.parse(teach.mock.calls[0]![0].focus).value).toBe(0.5)
+  expect(teach.mock.calls[0]![0].focus).not.toMatch(/my private idea|why|check"/)
+})
+
+test('a scratch copy sends only its current setting and cannot redirect the main activity', async () => {
+  const data = newSubject('one', 'Calculus')
+  const thread = mainThread(data)
+  thread.entries = [localEntry(starter(true)[0]), localEntry(starter(true)[1])]
+  thread.draft = 'keep this private'
+  const { click, user, teach, saved } = enter(data)
+  await click('Calculus')
+  await click('Artifacts')
+  await click(/Which initial values/)
+  const field = screen.getByLabelText('Initial y(0)')
+  await user.clear(field)
+  await user.type(field, '5')
+  expect(teach).not.toHaveBeenCalled()
+  await click('Discuss this view')
+  teach.mockResolvedValueOnce(
+    JSON.stringify({ text: 'Look at the sign of the slope.', tool: starter(false)[2] }),
+  )
+  await click('Send this view')
+  await waitFor(() => expect(screen.getByLabelText('Step feedback')).toHaveTextContent('sign of the slope'))
+  expect(JSON.parse(teach.mock.calls[0]![0].focus)).toMatchObject({
+    submission: 'review',
+    parameters: [-2, 6, 5],
+  })
+  expect(JSON.stringify(teach.mock.calls[0])).not.toMatch(/private|product derivative/)
+  await click('Close')
+  await click('Learn')
+  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('keep this private')
+  expect(screen.getByText('Step 1 of 3')).toBeVisible()
+  await waitFor(() => expect(mainThread(saved()).current).toBe(0))
+})
+
+test('editing during a guided check suppresses stale feedback and preserves a newer question', async () => {
+  const data = newSubject('one', 'Calculus')
+  mainThread(data).entries = [localEntry(starter(true)[0])]
+  const { user, click, teach } = enter(data)
+  let finish!: (s: string) => void
+  teach.mockImplementationOnce(
+    () =>
+      new Promise((r) => {
+        finish = r
+      }),
+  )
+  await click('Calculus')
+  const field = screen.getByLabelText('Your reasoning')
+  await user.type(field, 'exp(-2t){Enter}')
+  await click('Send this step')
+  await waitFor(() => expect(teach).toHaveBeenCalledOnce())
+  await user.clear(field)
+  await user.type(field, 'exp(2t){Enter}')
+  await user.type(screen.getByLabelText('Ask the teacher'), 'new question')
+  finish(
+    JSON.stringify({
+      text: 'Old sign hint',
+      explanation: { kind: 'point', version: 1, target: 'step', label: 'Earlier prompt' },
+    }),
+  )
+  await screen.findByText('Old sign hint')
+  expect(screen.queryByLabelText('Step feedback')).toBeNull()
+  expect(screen.queryByText('Earlier prompt')).toBeNull()
+  expect(field).toHaveValue('exp(2t)')
+  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('new question')
+  expect(teach).toHaveBeenCalledOnce()
+})
+
+test('a teacher can invite the next step without exposing its solution, never automatically advance', async () => {
+  const data = newSubject('one', 'Calculus')
+  mainThread(data).entries = [localEntry(starter(true)[0])]
+  const { user, click, teach } = enter(data)
+  await click('Calculus')
+  teach.mockResolvedValueOnce(JSON.stringify({ text: 'Good choice. Now apply the rule.', move: 'continue' }))
+  await user.type(screen.getByLabelText('Your reasoning'), 'exp(2t){Enter}')
+  await click('Send this step')
+  await screen.findByLabelText('Step feedback')
+  await click('Next step')
+  expect(screen.getByText('Step 2 of 3')).toBeVisible()
+  expect(screen.getByLabelText('Your reasoning')).toHaveFocus()
+  await click('Back')
+  expect(screen.getByLabelText('Your reasoning')).toHaveValue('exp(2t)')
+  expect(screen.queryByText(/Choose/)).toBeNull()
+})
+
+test('selecting a diagram step is local until the learner shares that specific view', async () => {
+  const data = newSubject('one', 'Probability')
+  mainThread(data).entries = [localEntry(starter(false)[4])]
+  const { click, teach } = enter(data)
+  await click('Probability')
+  await click('Check assumptions')
+  expect(teach).not.toHaveBeenCalled()
+  await click('Discuss this view')
+  await click('Cancel')
+  expect(teach).not.toHaveBeenCalled()
+  await click('Discuss this view')
+  teach.mockResolvedValueOnce('Check independence.')
+  await click('Send this view')
+  await waitFor(() => expect(teach).toHaveBeenCalledOnce())
+  expect(JSON.parse(teach.mock.calls[0]![0].focus).selectedNode).toBe(2)
+  expect(teach.mock.calls[0]![0].check).toContain('Check assumptions')
+})
+
+test('stopping guided feedback preserves the answer and a retry cannot receive a stale hint', async () => {
+  const data = newSubject('one', 'Probability')
+  mainThread(data).entries = [localEntry(starter(false)[2])]
+  const { click, teach, user, cancel } = enter(data)
+  let finish!: (s: string) => void
+  teach
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          finish = r
+        }),
+    )
+    .mockResolvedValueOnce('New hint')
+  await click('Probability')
+  const field = screen.getByLabelText('Your reasoning')
+  await user.type(field, '4{Enter}')
+  await click('Send this step')
+  await waitFor(() => expect(teach).toHaveBeenCalledOnce())
+  await click('Stop check')
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(field).toHaveValue('4')
+  await click('Send step')
+  await waitFor(() => expect(screen.getByLabelText('Step feedback')).toHaveTextContent('New hint'))
+  finish('Stale hint')
+  await waitFor(() => expect(screen.getByLabelText('Step feedback')).toHaveTextContent('New hint'))
+  expect(screen.queryByText('Stale hint')).toBeNull()
+})

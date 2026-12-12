@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { canvas, answerCheck } from './canvas'
 import { id } from './activity'
 
 const title = z.string().trim().min(1).max(300)
@@ -20,9 +21,10 @@ const plot = z
     if (family === 'binomial') return Number.isInteger(a) && a >= 1 && a <= 100 && b >= 0 && b <= 1
     return a >= 0.01 && a <= 100
   })
-const pair = z.strictObject({ ask: prose, why: prose })
+const pair = z.strictObject({ ask: prose, why: prose, check: answerCheck.optional() })
 export const activity = z.discriminatedUnion('kind', [
   plot,
+  canvas,
   z.strictObject({
     kind: z.literal('ode'),
     title,
@@ -122,6 +124,8 @@ export const locatedPassage = passage.extend({
 })
 export type LocatedPassage = z.infer<typeof locatedPassage>
 const work = z.strictObject({
+  node: z.int().min(1).max(10).optional(),
+  value: z.number().min(-10000).max(10000).optional(),
   index: z.int().min(0).max(30),
   input: z.string().max(2000),
   shown: z.boolean(),
@@ -188,10 +192,70 @@ export const recall = z.strictObject({
   key: z.string().regex(/^(?:activity-\d+-\d+|source-[A-Za-z0-9_-]{1,64})$/),
   reason: title,
 })
-export type TeacherReply = { text: string; tool?: Activity; plan?: Proposal; recall?: z.infer<typeof recall> }
+const annotation = { version: z.literal(1), label: title }
+const sampleSize = z.int().min(1).max(10000)
+const target = z.union([
+  z.enum(['step', 'a', 'b', 'initial', 'cutoff', 'sample', 'tail', 'control']),
+  z.int().min(1).max(10),
+])
+export const explanation = z.union([
+  z.strictObject({ ...annotation, kind: z.literal('point'), target }),
+  z.strictObject({
+    ...annotation,
+    kind: z.literal('demonstrate'),
+    tool: activity.refine((t) => t.kind !== 'path'),
+  }),
+  z.strictObject({ ...annotation, kind: z.literal('compare'), sample: sampleSize }),
+  z.strictObject({ ...annotation, kind: z.literal('compare'), initial: parameter }),
+])
+export type Explanation = z.infer<typeof explanation>
+const savedHelp = z
+  .strictObject({
+    at: z.int().min(0).max(499),
+    focus: z.string().max(12000),
+    pointedText: prose.optional(),
+    action: explanation,
+    sourceIds: z.array(id).max(importLimits.files).optional(),
+    // Only comparisons need the original values for independent replay.
+    base: z
+      .union([
+        z.strictObject({
+          kind: z.literal('normal'),
+          mean: parameter,
+          sd: parameter.min(0.01),
+          sample: sampleSize,
+        }),
+        z.strictObject({
+          kind: z.literal('ode'),
+          a: parameter.min(-5).max(5),
+          b: parameter,
+          initial: parameter,
+        }),
+      ])
+      .optional(),
+    variation: z.number().optional(),
+  })
+  .refine(({ action, base, variation }) => {
+    if (action.kind !== 'compare') return !base && variation === undefined
+    return 'sample' in action
+      ? base?.kind === 'normal' && sampleSize.safeParse(variation ?? action.sample).success
+      : base?.kind === 'ode' && parameter.safeParse(variation ?? action.initial).success
+  })
+export type SavedHelp = z.infer<typeof savedHelp>
+export type TeacherReply = {
+  move?: 'continue' | 'retry'
+  text: string
+  tool?: Activity
+  plan?: Proposal
+  recall?: z.infer<typeof recall>
+  explanation?: Explanation
+  visualUnavailable?: true
+}
 const entry = z
   .strictObject({
     question: z.string().max(4000),
+    help: savedHelp.optional(),
+    visualUnavailable: z.literal(true).optional(),
     sentWork: z.string().max(500).optional(),
     text: z.string().max(16000),
     tool: activity.optional(),
@@ -199,6 +263,7 @@ const entry = z
     refs: z.array(reference).max(8),
     origin: z.enum(['local', 'agent', 'folder']),
     library: z.boolean().optional(),
+    sourceIds: z.array(id).max(importLimits.files).optional(),
     folderKey: z
       .string()
       .regex(/^[0-9a-f]{64}$/)
@@ -208,9 +273,17 @@ const entry = z
     recall: recall.optional(),
     model: z.enum(teacherModels).optional(),
   })
-  .refine(({ tool, work }) => {
+  .refine(({ tool: main, work, help, plan }) => {
+    if (help && (main || plan)) return false
+    const tool = help?.action.kind === 'demonstrate' ? help.action.tool : main
     if (tool?.kind === 'cards' && !tool.cards[work.index]) return false
     if (tool?.kind === 'steps' && !tool.steps[work.index]) return false
+    if (work.node !== undefined && (tool?.kind !== 'diagram' || !tool.nodes[work.node - 1])) return false
+    if (
+      work.value !== undefined &&
+      (tool?.kind !== 'canvas' || work.value < tool.control.min || work.value > tool.control.max)
+    )
+      return false
     if (!work.params) return true
     const [a, b, x] = work.params
     if (tool?.kind === 'plot') return plot.safeParse({ ...tool, a, b, x }).success
@@ -222,11 +295,18 @@ const thread = z
     id,
     name: title,
     entries: z.array(entry).max(500),
+    activeHelp: z.int().min(0).max(499).optional(),
     current: z.int().min(0).max(499),
     draft: z.string().max(4000),
     nextDraft: z.string().max(4000).optional(),
   })
-  .refine((t) => !!t.entries[t.current])
+  .refine(
+    (t) =>
+      !!t.entries[t.current] &&
+      !t.entries[t.current]?.help &&
+      (t.activeHelp === undefined || t.entries[t.activeHelp]?.help?.at === t.current) &&
+      t.entries.every((e, i) => !e.help || (e.help.at < i && !!t.entries[e.help.at]?.tool)),
+  )
 export const subject = z
   .strictObject({
     version: z.literal(1),
@@ -252,6 +332,7 @@ export type StudyThread = Subject['threads'][number]
 export type Install = 'local' | 'managed'
 export type Connection = 'missing' | 'incompatible' | 'signedOut' | 'quota' | 'ready'
 export type Share = {
+  check?: string
   thread: string
   entryCount: number
   id: string

@@ -1,45 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useId, type ReactNode } from 'react'
 import { ArrowRight, ChevronLeft, RotateCcw } from 'lucide-react'
-import katex from 'katex'
-import 'katex/dist/katex.min.css'
-import { navigateWork, plotValues, trajectory } from '../app'
+import { MathText } from './MathText'
+export { MathText } from './MathText'
+import { CanvasView } from './CanvasView'
+import { useCheckpoint } from './Practice'
+import { checkpoint, navigateWork, plotValues, trajectory } from '../app'
 import { Illustration } from './Illustration'
 import { SequenceFigure } from './ArtifactFigures'
 import { blankWork, type Activity, type Work } from '../contracts'
-
-function Equation({ source }: { source: string }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  useEffect(() => {
-    const el = ref.current!
-    try {
-      katex.render(source, el, {
-        trust: false,
-        strict: 'error',
-        maxSize: 10,
-        maxExpand: 300,
-        throwOnError: true,
-      })
-    } catch {
-      el.textContent = source
-    }
-  }, [source])
-  return <span className="formula" ref={ref} />
-}
-export function MathText({ children }: { children: string }) {
-  return (
-    <span className="math-copy">
-      {children
-        .split(/(\$\$?[^$]{1,1500}\$\$?)/g)
-        .map((s, i) => (i % 2 ? <Equation key={i} source={s.replace(/^\$+|\$+$/g, '')} /> : s))}
-    </span>
-  )
-}
 
 type Change = (patch: Partial<Work>) => void
 type Plot = Extract<Activity, { kind: 'plot' }>
 type Field = Extract<Activity, { kind: 'ode' }>
 const fmt = (x: number) => +x.toPrecision(5)
-function NumberField({
+export function NumberField({
+  highlight,
+  primary,
   name,
   value,
   set,
@@ -47,6 +23,8 @@ function NumberField({
   max,
   step = 0.1,
 }: {
+  primary?: boolean
+  highlight?: boolean
   name: string
   value: number
   set: (n: number) => void
@@ -57,9 +35,10 @@ function NumberField({
   const [text, edit] = useState(String(value))
   useEffect(() => edit(String(value)), [value])
   return (
-    <label>
+    <label className={highlight ? 'teacher-point' : undefined}>
       {name}
       <input
+        data-practice-field={primary || undefined}
         type="number"
         step={step}
         min={min}
@@ -76,9 +55,9 @@ function NumberField({
   )
 }
 
-type FigureProps<T> = { tool: T; work: Work; change: Change; identity: string }
+type FigureProps<T> = { point?: string | number; tool: T; work: Work; change: Change; identity: string }
 
-function Plotter({ tool, work, change, identity }: FigureProps<Plot>) {
+function Plotter({ tool, work, change, identity, point }: FigureProps<Plot>) {
   const { family } = tool
   const { a, b, x, points, area, min, max, discrete, tail, sample, spread } = plotValues(tool, work)
   const left = tail === 'left'
@@ -108,6 +87,7 @@ function Plotter({ tool, work, change, identity }: FigureProps<Plot>) {
       <div className="study-line">
         <p className="study-stat">{label}</p>
         <select
+          className={point === 'tail' ? 'teacher-point' : undefined}
           aria-label="Shaded tail"
           value={tail}
           onChange={(e) => change({ tail: e.target.value as 'left' | 'right' })}
@@ -177,6 +157,7 @@ function Plotter({ tool, work, change, identity }: FigureProps<Plot>) {
       </label>
       <div className="math-fields" key={family}>
         <NumberField
+          highlight={point === 'a'}
           name={normal ? 'Mean μ' : binomial ? 'Trials n' : 'Rate λ'}
           value={a}
           min={normal ? -1000 : binomial ? 1 : 0.01}
@@ -186,6 +167,7 @@ function Plotter({ tool, work, change, identity }: FigureProps<Plot>) {
         />
         {(normal || binomial) && (
           <NumberField
+            highlight={point === 'b'}
             name={normal ? 'Std. dev. σ' : 'Chance p'}
             value={b}
             min={normal ? 0.01 : 0}
@@ -196,6 +178,8 @@ function Plotter({ tool, work, change, identity }: FigureProps<Plot>) {
         )}
         {normal && (
           <NumberField
+            primary
+            highlight={point === 'sample'}
             name="Sample n"
             value={sample}
             min={1}
@@ -205,6 +189,7 @@ function Plotter({ tool, work, change, identity }: FigureProps<Plot>) {
           />
         )}
         <NumberField
+          highlight={point === 'cutoff'}
           name="Cutoff x"
           value={x}
           min={-10000}
@@ -219,7 +204,7 @@ function Plotter({ tool, work, change, identity }: FigureProps<Plot>) {
   )
 }
 
-function SlopeField({ tool, work, change, identity }: FigureProps<Field>) {
+function SlopeField({ tool, work, change, identity, point }: FigureProps<Field>) {
   const [a, b, y0] = (work.params ?? [tool.a, tool.b, tool.initial]) as [number, number, number]
   const end = Math.min(5, 3 / Math.max(0.001, Math.abs(a)))
   const y1 = trajectory(a, b, y0, end)
@@ -282,6 +267,7 @@ function SlopeField({ tool, work, change, identity }: FigureProps<Field>) {
       </div>
       <div className="math-fields">
         <NumberField
+          highlight={point === 'a'}
           name="Coefficient a"
           value={a}
           min={-5}
@@ -289,6 +275,7 @@ function SlopeField({ tool, work, change, identity }: FigureProps<Field>) {
           set={(v) => change({ params: [v, b, y0] })}
         />
         <NumberField
+          highlight={point === 'b'}
           name="Constant b"
           value={b}
           min={-1000}
@@ -296,6 +283,8 @@ function SlopeField({ tool, work, change, identity }: FigureProps<Field>) {
           set={(v) => change({ params: [a, v, y0] })}
         />
         <NumberField
+          primary
+          highlight={point === 'initial'}
           name="Initial y(0)"
           value={y0}
           min={-1000}
@@ -317,17 +306,36 @@ export function MathBench({
   work,
   change,
   ask,
+  point,
+  diagramVisit,
+  explanation,
+  temporary,
+  review,
 }: {
+  review?: boolean
+  point?: string | number
+  diagramVisit?: number
+  explanation?: ReactNode
+  temporary?: boolean
   identity: string
   tool: Activity
   work: Work
   change: Change
   ask?: (q: string) => void
 }) {
+  const group = useId()
   const list = tool.kind === 'steps' ? tool.steps : tool.kind === 'cards' ? tool.cards : undefined
-  const item = list?.[work.index]
+  const item = tool.kind === 'canvas' ? tool.question : list?.[work.index]
   const quiz = tool.kind === 'quiz' ? tool : undefined
   const answered = work.input.trim()
+  const response = (!!item || !!quiz) && (tool.kind !== 'canvas' || !!answered)
+  const practice = useCheckpoint(
+    checkpoint(tool, work, review ? 'review' : temporary ? 'example' : 'exercise'),
+    work,
+    response,
+    !response || (!!answered && !work.shown),
+  )
+  const field = useRef<HTMLTextAreaElement>(null)
   return (
     <section className="math-tool" data-tool={tool.kind}>
       <div className="study-line">
@@ -339,15 +347,19 @@ export function MathBench({
               : list
                 ? (tool.kind === 'steps' ? 'Step ' : 'Card ') + (work.index + 1) + ' of ' + list.length
                 : tool.kind === 'quiz'
-                  ? 'Practice · self-check'
+                  ? 'Practice'
                   : tool.kind === 'path'
                     ? 'Suggested path'
-                    : 'Diagram'}
+                    : tool.kind === 'canvas'
+                      ? 'Interactive model'
+                      : 'Diagram'}
         </small>
         <button
           onClick={() =>
             change({
               ...blankWork,
+              value: undefined,
+              node: undefined,
               params: undefined,
               tail: undefined,
               sample: undefined,
@@ -358,14 +370,35 @@ export function MathBench({
           <RotateCcw /> Reset
         </button>
       </div>
-      <h2>
+      <h2
+        tabIndex={point === 'step' && !item ? -1 : undefined}
+        className={point === 'step' && !item ? 'teacher-point' : undefined}
+      >
         <MathText>{tool.title}</MathText>
       </h2>
-      {tool.kind === 'plot' && <Plotter identity={identity} tool={tool} work={work} change={change} />}
-      {tool.kind === 'ode' && <SlopeField identity={identity} tool={tool} work={work} change={change} />}
+      {!item && !quiz && point === undefined && explanation}
+      {tool.kind === 'canvas' && (
+        <CanvasView
+          identity={identity}
+          tool={tool}
+          value={work.value ?? tool.control.start}
+          highlight={point === 'control'}
+          change={(value) => change({ value })}
+        />
+      )}
+      {tool.kind === 'plot' && (
+        <Plotter identity={identity} tool={tool} work={work} change={change} point={point} />
+      )}
+      {tool.kind === 'ode' && (
+        <SlopeField identity={identity} tool={tool} work={work} change={change} point={point} />
+      )}
       {tool.kind === 'diagram' && (
         <SequenceFigure
+          key={diagramVisit}
+          selected={work.node}
+          select={(node) => change({ node })}
           id={identity}
+          highlight={typeof point === 'number' ? point : undefined}
           title={tool.title}
           steps={tool.nodes.map((node, i) => (
             <MathText key={i}>{node}</MathText>
@@ -382,10 +415,22 @@ export function MathBench({
         </>
       )}
       {item && (
-        <p>
+        <p
+          tabIndex={point === 'step' ? -1 : undefined}
+          className={point === 'step' ? 'teacher-point' : undefined}
+        >
           <MathText>{item.ask}</MathText>
         </p>
       )}
+      {point !== undefined && explanation}
+      {tool.kind === 'diagram' && (
+        <small>
+          {work.node
+            ? 'Selected for discussion · Step ' + work.node
+            : 'Select a step to discuss it with your teacher.'}
+        </small>
+      )}
+      {!item && !quiz && tool.kind !== 'path' && practice.controls}
       {(item || quiz) && (
         <>
           {quiz?.choices ? (
@@ -393,7 +438,8 @@ export function MathBench({
               <label className="math-option" key={i}>
                 <input
                   type="radio"
-                  name="choice"
+                  name={group}
+                  onKeyDown={practice.onKeyDown}
                   disabled={work.shown}
                   checked={work.input === choice}
                   onChange={() => change({ input: choice })}
@@ -403,14 +449,20 @@ export function MathBench({
             ))
           ) : (
             <textarea
-              aria-label="Your reasoning"
-              placeholder="Try it first, or reveal when ready…"
+              ref={field}
+              aria-keyshortcuts={practice.mode === 'Explore' ? undefined : 'Enter Shift+Enter'}
+              onKeyDown={practice.onKeyDown}
+              aria-label={temporary ? 'Example reasoning' : 'Your reasoning'}
+              placeholder={
+                practice.mode === 'Explore' ? 'Work privately…' : 'Your answer · Shift+Enter for a new line'
+              }
               maxLength={2000}
               value={work.input}
               readOnly={work.shown}
               onChange={(e) => change({ input: e.target.value })}
             />
           )}
+          {!work.shown && practice.controls}
           {work.shown && (
             <div className="math-answer" role="status">
               {quiz && (
@@ -435,12 +487,32 @@ export function MathBench({
                 <ChevronLeft /> Back
               </button>
             )}
+            {!work.shown && practice.advance && list && work.index + 1 < list.length && (
+              <button
+                className="primary"
+                onClick={() => {
+                  change(navigateWork(work, work.index + 1))
+                  field.current?.focus()
+                }}
+              >
+                Next step <ArrowRight />
+              </button>
+            )}
             {!work.shown ? (
-              <button className="primary" onClick={() => change({ shown: true })}>
+              <button
+                className={practice.mode === 'Explore' ? 'primary' : 'outline'}
+                onClick={() => change({ shown: true })}
+              >
                 {quiz ? 'Compare answer' : tool.kind === 'cards' ? 'Flip card' : 'Reveal step'}
               </button>
             ) : list && work.index + 1 < list.length ? (
-              <button className="primary" onClick={() => change(navigateWork(work, work.index + 1))}>
+              <button
+                className="primary"
+                onClick={() => {
+                  change(navigateWork(work, work.index + 1))
+                  field.current?.focus()
+                }}
+              >
                 Next <ArrowRight />
               </button>
             ) : (
@@ -470,7 +542,12 @@ export function MathBench({
               Ask about my reasoning
             </button>
           )}
-          <small>Self-check only. Asking and revealing leave your progress unchanged.</small>
+          {point === undefined && explanation}
+          <small>
+            {practice.mode === 'Explore'
+              ? 'Explore privately. Reveal when ready.'
+              : 'Practice only. Asking and revealing leave your progress unchanged.'}
+          </small>
         </>
       )}
     </section>
