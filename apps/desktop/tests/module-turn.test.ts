@@ -320,3 +320,71 @@ test('checking an answer never swaps the activity, but a question asked in the t
   const swapped = mod(asked.data, 'steps-1')
   expect(swapped.kind === 'activity' && swapped.tool).toEqual(plot)
 })
+
+// A synthetic Beat for the fold tests (no real course content).
+const beatOf = (stages: number) =>
+  activity.parse({
+    kind: 'beat',
+    version: 1,
+    title: 'Rates that depend on the amount',
+    archetype: 'intuition',
+    stages: Array.from({ length: stages }, (_, i) => ({
+      id: 's' + (i + 1),
+      label: 'Stage ' + (i + 1),
+      blocks: [{ kind: 'formula', id: 'f' + i, title: 'Form', latex: 'y = 2^t' }],
+    })),
+  })
+const why = {
+  title: 'Why we split the variables',
+  steps: [
+    { how: 'Move every $y$ to one side: $dy/y = 2\\,dt$.', why: 'Each side can then be integrated on its own.' },
+    { how: 'Integrate both sides.', why: 'Equal differentials have antiderivatives that differ by a constant.' },
+  ],
+}
+const openOnDesk = (d: Subject) => d.workspace!.modules.filter((m) => m.open && !m.minimized)
+
+test('a new Beat carries its own explanation: a walkthrough and a sheet sent with it become its stages, and nothing opens beside it', () => {
+  const data = desk()
+  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(2), walkthrough: why, reference: sheet }), share(data), clock())
+  expect(out.workspaceResult!.spawned).toHaveLength(1)
+  const tile = mod(out.data, out.workspaceResult!.spawned[0]!)
+  if (tile.kind !== 'activity' || tile.tool.kind !== 'beat') throw new Error('expected a Beat tile')
+  const stages = tile.tool.stages
+  expect(stages).toHaveLength(4)
+  expect(stages[0]!.label).toBe('Why we split the variables')
+  const opening = stages[0]!.blocks.map((b) => (b.kind === 'note' ? b.text : ''))
+  expect(opening[0]).toContain('Move every $y$ to one side')
+  expect(opening[0]).toContain('Why: Each side can then be integrated on its own.')
+  expect(stages.at(-1)!.label).toBe('Formulas')
+  expect(stages.at(-1)!.blocks.map((b) => (b.kind === 'note' ? b.text : ''))).toEqual(['Mean of D.', 'SD of D.'])
+  // The lesson's record holds the same Beat the learner sees, and no side card appeared.
+  const entry = mainThread(out.data).entries.at(-1)!
+  expect(entry.tool).toEqual(tile.tool)
+  expect(openOnDesk(out.data).filter((m) => m.kind === 'walkthrough' || m.id.startsWith('ref-') && m.id !== 'ref-1')).toEqual([])
+})
+
+test('when a Beat has no room for more stages, the walkthrough waits in History instead of opening beside it', () => {
+  const data = desk()
+  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(5), walkthrough: why }), share(data), clock())
+  const walk = out.data.workspace!.modules.find((m) => m.kind === 'walkthrough')!
+  expect(walk.open).toBe(false)
+  const tile = mod(out.data, out.workspaceResult!.spawned.find((id) => id.startsWith('act-'))!)
+  expect(tile.open && !tile.minimized).toBe(true)
+})
+
+test('a walkthrough asked for in the middle of a Beat still opens beside it as help', () => {
+  const data = addModule(desk(), createActivityModule('beat-1', beatOf(2), 5, [], 'agent', 'sampling', 1, { role: 'primary' }))
+  const out = finishTurn(data, data, reply('Here is how.', { walkthrough: why }), share(data, { moduleId: 'beat-1' }), clock())
+  const walk = out.data.workspace!.modules.find((m) => m.kind === 'walkthrough')!
+  expect(walk.open && !walk.minimized).toBe(true)
+})
+
+test('a card that waits in History keeps the sharing condition of the library files it came from', () => {
+  const base = desk()
+  const landed = { ...localEntry(beatOf(5)), library: true, sourceIds: ['f1'] }
+  const data = changeMain(base, { entries: [...mainThread(base).entries, landed] })
+  const out = applyWorkspaceTurn(data, reply('Start here.', { tool: beatOf(5), walkthrough: why }), share(data), clock())
+  const walk = out.data.workspace!.modules.find((m) => m.kind === 'walkthrough')!
+  expect(walk).toMatchObject({ open: false, library: true, sourceIds: ['f1'] })
+  expect(out.spawned).toHaveLength(1)
+})

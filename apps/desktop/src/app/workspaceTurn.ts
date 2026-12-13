@@ -41,6 +41,8 @@ export function applyWorkspaceTurn(
   const entry = thread.entries[landed]
   const topicId = entry?.topicId
   const spawned: string[] = []
+  // Cards created closed (in History): tagged like any other, but they never arrive on the desk.
+  const waiting: string[] = []
   const saved: SavedChange[] = []
   let next = data
   let updatedModuleId: string | undefined
@@ -62,6 +64,11 @@ export function applyWorkspaceTurn(
     }
   }
 
+  // A new primary Beat holds its own teaching (see foldIntoBeat). Anything sent with it that
+  // did not fit inside waits closed in History rather than opening beside it.
+  const toolSpawns = !share.check && !!reply.tool && (!reply.plan || !entry?.plan || data.journey?.accepted === landed)
+  const beside = toolSpawns && reply.tool?.kind === 'beat' ? { open: false } : {}
+
   // 2. Reference sheet tile (or standalone insight promoted onto the workspace so info never hides).
   const refSheet =
     reply.reference ??
@@ -75,8 +82,9 @@ export function applyWorkspaceTurn(
       : undefined)
   if (refSheet) {
     const id = `ref-${landed}-${clock.now}`
-    next = addModule(next, createReferenceModule(id, refSheet, clock.now, share.refs, 'agent', topicId))
+    next = addModule(next, { ...createReferenceModule(id, refSheet, clock.now, share.refs, 'agent', topicId), ...beside })
     spawned.push(id)
+    if ('open' in beside) waiting.push(id)
   }
 
   // 3. Registered PDF / file document tile (strictly limited to subject.sources).
@@ -91,7 +99,7 @@ export function applyWorkspaceTurn(
 
   // 4. Interactive activity tile (added alongside existing tiles, never closing them).
   // A checkpoint may give feedback, a walkthrough, or an example, never spawn a replacement tool.
-  if (!share.check && reply.tool && (!reply.plan || !entry?.plan || data.journey?.accepted === landed)) {
+  if (toolSpawns && reply.tool) {
     const id = `act-${landed}-${clock.now}`
     const role = reply.tool.kind === 'beat' ? ('primary' as const) : undefined
     next = addModule(
@@ -104,11 +112,12 @@ export function applyWorkspaceTurn(
   // 5. Walkthrough tile (independent of step navigation on other tiles).
   if (reply.walkthrough) {
     const id = `walk-${landed}-${clock.now}`
-    next = addModule(
-      next,
-      createWalkthroughModule(id, reply.walkthrough, clock.now, share.refs, 'agent', topicId, landed),
-    )
+    next = addModule(next, {
+      ...createWalkthroughModule(id, reply.walkthrough, clock.now, share.refs, 'agent', topicId, landed),
+      ...beside,
+    })
     spawned.push(id)
+    if ('open' in beside) waiting.push(id)
   }
 
   // 6. Visual demonstration or comparison tile (independent of step navigation on other tiles).
@@ -177,6 +186,9 @@ export function applyWorkspaceTurn(
       ),
     }))
   }
+
+  // Only cards that open on the desk count as arrivals from here on.
+  const arrived = spawned.filter((id) => !waiting.includes(id))
 
   // 7. Anchored in-module reply (for module-scoped questions, point explanations, or explicit anchors).
   // Only truly unkeyed Beat checkpoints can be settled by teacher "move":"continue" (keyed truth stays local).
@@ -253,9 +265,9 @@ export function applyWorkspaceTurn(
   }
   // 7b. When the teacher spawns a new module, attach its message directly inside that module
   // so replies live as part of the module rather than floating on top of other cards.
-  const introduced = spawned.length > 0 && !anchorModuleId && !!reply.text.trim()
+  const introduced = arrived.length > 0 && !anchorModuleId && !!reply.text.trim()
   if (introduced) {
-    next = setModuleIntro(next, spawned[0]!, {
+    next = setModuleIntro(next, arrived[0]!, {
       text: reply.text.slice(0, 4000),
       ...(reply.spoiler ? { spoiler: reply.spoiler.slice(0, 4000) } : {}),
     })
@@ -268,9 +280,9 @@ export function applyWorkspaceTurn(
   }
   // Whatever the teacher changed, pointed at or added is shown at once: opened, restored
   // from the tray and brought to the front, with the newest addition on top.
-  for (const id of new Set([updatedModuleId, anchored?.moduleId, ...spawned])) {
+  for (const id of new Set([updatedModuleId, anchored?.moduleId, ...arrived])) {
     if (id) next = openModule(next, id)
   }
 
-  return { data: next, spawned, updatedModuleId, anchored, saved }
+  return { data: next, spawned: arrived, updatedModuleId, anchored, saved }
 }

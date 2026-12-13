@@ -13,7 +13,7 @@ import {
   type StepAt,
   stepAt,
 } from './memory'
-import { beatBlockHelp, beatTaskKey, isBeatComplete } from './beat'
+import { beatBlockHelp, beatTaskKey, foldIntoBeat, isBeatComplete } from './beat'
 import { holdBackSpoilers } from './spoilers'
 import { ensureWorkspace } from './workspace'
 import { applyWorkspaceTurn, type WorkspaceTurnResult } from './workspaceTurn'
@@ -51,6 +51,18 @@ function withLastEntry(data: Subject, patch: Partial<Subject['threads'][number][
 // Everything the app does with one teacher reply, against the step that was
 // sent, not wherever the learner is now: hold back answers, append the reply,
 // record evidence, then apply what the teacher saved.
+function foldReplyIntoBeat(reply: TeacherReply): TeacherReply {
+  if (reply.tool?.kind !== 'beat' || !(reply.walkthrough || reply.reference)) return reply
+  const folded = foldIntoBeat(reply.tool, { walkthrough: reply.walkthrough, reference: reply.reference })
+  const { walkthrough, reference, ...rest } = reply
+  return {
+    ...rest,
+    tool: folded.tool,
+    ...(walkthrough && !folded.walkthrough ? { walkthrough } : {}),
+    ...(reference && !folded.reference ? { reference } : {}),
+  }
+}
+
 export function finishTurn(
   sent: Subject,
   live: Subject,
@@ -101,7 +113,10 @@ export function finishTurn(
     spoilerBoard,
     checkpointStep,
   )
-  const held = { ...checked, reply: share.check && reply.tool ? { ...checked.reply, tool: reply.tool } : checked.reply }
+  const kept = { ...checked, reply: share.check && reply.tool ? { ...checked.reply, tool: reply.tool } : checked.reply }
+  // A new Beat holds its own teaching: a walkthrough or sheet sent with it becomes part of it,
+  // so the thread entry and the tile carry the same Beat and nothing explanatory opens beside it.
+  const held = share.check ? kept : { ...kept, reply: foldReplyIntoBeat(kept.reply) }
   let data = finishLesson(sent, live, held.reply, share)
   const saved: SavedChange[] = []
 
@@ -162,7 +177,7 @@ export function finishTurn(
   const entry = mainThread(data).entries.at(-1)
   const visual = entry?.help?.action.kind ?? held.reply.explanation?.kind
   if (boardAt && (visual === 'demonstrate' || visual === 'compare')) data = noteHelp(data, boardAt, 'visual')
-  if (boardAt && held.reply.walkthrough) data = noteHelp(data, boardAt, 'walkthrough')
+  if (boardAt && kept.reply.walkthrough) data = noteHelp(data, boardAt, 'walkthrough')
 
   if (reply.park && boardAt) {
     const parked = parkStep(data, boardAt, reply.park, clock)

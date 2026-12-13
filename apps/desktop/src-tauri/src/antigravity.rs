@@ -114,6 +114,9 @@ mod tests {
                 assert!(prompt.contains("visibleWork.submission"));
                 assert!(prompt.contains(r#""move":"retry""#));
                 assert!(prompt.contains("keep the open exercise"));
+                // A Beat holds its own explanation; nothing explanatory is sent beside it.
+                assert!(prompt.contains("Never pair a Beat with a walkthrough or reference"));
+                assert!(!prompt.contains("beside \"tool\""));
             }
         }
         // Parking needs a next exercise and a date, which only the lesson lane has.

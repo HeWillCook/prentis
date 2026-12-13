@@ -677,3 +677,6 @@
     background: color-mix(in srgb, var(--violet) 10%, var(--canvas));
   }
 }
+
+/* Folded walkthrough steps and sheet sections keep their line breaks (a move, then its reason). */
+.beat-visual.kind-note .canvas-block.note p { white-space: pre-line; }

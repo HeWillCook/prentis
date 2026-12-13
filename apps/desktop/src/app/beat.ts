@@ -1,4 +1,4 @@
-import type { Beat, BeatBlock, BeatWork, EvidenceRecord } from '../contracts'
+import { beat as beatSchema, type Beat, type BeatBlock, type BeatWork, type EvidenceRecord, type ReferenceSheet, type Walkthrough } from '../contracts'
 
 // Compact, collision-free key guaranteed <= 16 chars (well within beatWork's 64-char schema cap).
 export function beatBlockKey(stageIdx: number, blockIdx: number): string {
@@ -88,4 +88,67 @@ export function beatSummary(tool: Beat, bw: BeatWork): string {
     `${cleanCount} clean, ${assistedCount} with help, ${revealedCount} revealed.`,
     ...(slips.length ? [`Slips/traps seen: ${[...new Set(slips)].join(', ')}.`] : []),
   ].join(' ')
+}
+
+const NOTE_MAX = 1200
+const STAGE_BLOCKS = 8
+const MAX_STAGES = 5
+
+function notesFor(parts: string[][]): BeatBlock[] | undefined {
+  const blocks: BeatBlock[] = []
+  for (const part of parts) {
+    const joined = part.join('\n')
+    if (joined.length <= NOTE_MAX) blocks.push({ kind: 'note', text: joined })
+    else if (part.every((p) => p.length <= NOTE_MAX)) blocks.push(...part.map((text) => ({ kind: 'note' as const, text })))
+    else return undefined
+  }
+  return blocks.length && blocks.length <= STAGE_BLOCKS ? blocks : undefined
+}
+
+function stageId(tool: Beat, base: string): string {
+  const taken = new Set(tool.stages.map((s) => s.id))
+  let n = 1
+  while (taken.has(n === 1 ? base : base + n)) n++
+  return n === 1 ? base : base + n
+}
+
+const stageLabel = (text: string) => (text.length > 160 ? text.slice(0, 159).trimEnd() + '…' : text)
+
+/**
+ * A new Beat holds its own teaching. A walkthrough sent with it becomes its opening
+ * stage (each move with its reason in view) and a reference sheet its closing stage,
+ * so nothing that explains the Beat opens beside it. Whatever does not fit the Beat's
+ * limits is reported back unfolded.
+ */
+export function foldIntoBeat(
+  tool: Beat,
+  extra: { walkthrough?: Walkthrough; reference?: ReferenceSheet },
+): { tool: Beat; walkthrough: boolean; reference: boolean } {
+  let next = tool
+  const fits = (candidate: Beat) => candidate.stages.length <= MAX_STAGES && beatSchema.safeParse(candidate).success
+  let walkthrough = false
+  let reference = false
+  if (extra.walkthrough) {
+    const blocks = notesFor(extra.walkthrough.steps.map((s) => [s.how, 'Why: ' + s.why]))
+    const candidate = blocks && {
+      ...next,
+      stages: [{ id: stageId(next, 'why'), label: stageLabel(extra.walkthrough.title), blocks }, ...next.stages],
+    }
+    if (candidate && fits(candidate)) {
+      next = candidate
+      walkthrough = true
+    }
+  }
+  if (extra.reference) {
+    const blocks = notesFor(extra.reference.sections.map((s) => (s.heading ? [s.heading, s.body] : [s.body])))
+    const candidate = blocks && {
+      ...next,
+      stages: [...next.stages, { id: stageId(next, 'sheet'), label: stageLabel(extra.reference.title), blocks }],
+    }
+    if (candidate && fits(candidate)) {
+      next = candidate
+      reference = true
+    }
+  }
+  return { tool: next, walkthrough, reference }
 }
