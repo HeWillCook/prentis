@@ -94,11 +94,13 @@ export function chooseEntryEdge(card: RectLike, stage: RectLike): EntryEdge {
   return cy <= 0.54 ? 'top' : 'right'
 }
 
+type Point = { left: number; top: number }
+
 type Options = {
-  // Optional inner body element (preserved for call-site clarity).
-  content?: HTMLElement | null
   // The single teacher sprite actor that leaves from and returns to its resting perch.
   home?: HTMLElement | null
+  // Where the sprite's box rests at Home (viewport px), when its wrapper is moving there.
+  origin?: Point
   // The desk stage container defining off-screen boundaries.
   stage?: HTMLElement | null
   // The narrow stacked layout glides the card in softly with no sprite flight.
@@ -116,7 +118,7 @@ const BUBBLE_PAD_Y = 11
 const DEADLINE_SLACK = 500
 const at3d = (x: number, y: number, scale = 1) => `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) scale(${scale})`
 
-export function assemble(card: HTMLElement, { home, stage, fly = true, onFinish }: Options = {}): () => void {
+export function assemble(card: HTMLElement, { home, origin, stage, fly = true, onFinish }: Options = {}): () => void {
   const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   if (document.hidden || !card.animate) {
     onFinish?.()
@@ -240,11 +242,14 @@ export function assemble(card: HTMLElement, { home, stage, fly = true, onFinish 
     // note slot, and becomes the real note before the sprite glides back to its Home dock.
     if (home && typeof home.animate === 'function') {
       home.dataset.performing = 'true'
-      const homeRect = home.getBoundingClientRect()
-      const size = homeRect.width || 38
-      const fromX = homeRect.left - stageRect.left
-      const fromY = homeRect.top - stageRect.top
+      const live = home.getBoundingClientRect()
+      const size = live.width || 38
+      const base = origin ?? live
+      const fromX = base.left - stageRect.left
+      const fromY = base.top - stageRect.top
       const shift = (x: number, y: number) => `translate3d(${Math.round(x - fromX)}px, ${Math.round(y - fromY)}px, 0)`
+      // The flight starts wherever the sprite is now (its socket, if it was just thinking on a module).
+      const startAt = shift(live.left - stageRect.left, live.top - stageRect.top)
 
       // Resting grab point on the card's leading rim (the edge facing the desk).
       let grabEndX: number
@@ -293,7 +298,7 @@ export function assemble(card: HTMLElement, { home, stage, fly = true, onFinish 
 
         const carrying = home.animate(
           [
-            { transform: 'translate3d(0px, 0px, 0)', offset: 0, easing: FETCH_EASE },
+            { transform: startAt, offset: 0, easing: FETCH_EASE },
             { transform: shift(grabStartX, grabStartY), offset: at(fetch), easing: PULL_EASE },
             { transform: shift(grabEndX, grabEndY), offset: at(fetch + pull) },
             { transform: shift(grabEndX, grabEndY), offset: 1 },
@@ -409,7 +414,7 @@ export function assemble(card: HTMLElement, { home, stage, fly = true, onFinish 
           home.animate(
             [
               {
-                transform: 'translate3d(0px, 0px, 0)',
+                transform: startAt,
                 offset: 0,
                 easing: FETCH_EASE,
               },
@@ -469,6 +474,7 @@ export function glideToTarget(
   home?: HTMLElement | null,
   fly = true,
   onFinish?: () => void,
+  homeAt?: Point,
 ): () => void {
   const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   if (document.hidden || !target.animate) {
@@ -565,10 +571,12 @@ export function glideToTarget(
 
     if (home && typeof home.animate === 'function') {
       home.dataset.performing = 'true'
-      const homeRect = home.getBoundingClientRect()
-      const size = homeRect.width || 38
-      const fromX = homeRect.left - origin.left
-      const fromY = homeRect.top - origin.top
+      const live = home.getBoundingClientRect()
+      const size = live.width || 38
+      const base = homeAt ?? live
+      const fromX = base.left - origin.left
+      const fromY = base.top - origin.top
+      const startAt = `translate3d(${Math.round(live.left - base.left)}px, ${Math.round(live.top - base.top)}px, 0)`
       const perchX = Math.max(8, box.left - origin.left - size * 0.45)
       const perchY = Math.max(8, box.top - origin.top - (noteEl ? size * 0.4 : 4))
       const perch = `translate3d(${Math.round(perchX - fromX)}px, ${Math.round(perchY - fromY)}px, 0)`
@@ -577,7 +585,7 @@ export function glideToTarget(
       runs.push(
         home.animate(
           [
-            { transform: 'translate3d(0px, 0px, 0)', offset: 0, easing: SMOOTH_EASE },
+            { transform: startAt, offset: 0, easing: SMOOTH_EASE },
             { transform: perch, offset: approach / total },
             { transform: perch, offset: leave / total, easing: SMOOTH_EASE },
             { transform: 'translate3d(0px, 0px, 0)', offset: 1 },

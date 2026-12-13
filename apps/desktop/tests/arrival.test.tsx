@@ -123,6 +123,57 @@ test('advancing a step in one tile never closes or alters a reference tile besid
   expect(document.querySelector('.teacher-notice-card')).toBeNull()
 })
 
+test('a long opening message stays with its module and never shows on the teacher at Home', async () => {
+  const data = changeMain(newSubject('one', 'Diff Eq'), { entries: [localEntry(starter(true)[0])] })
+  const long = 'Keep these beside the problem. '.repeat(50).trim()
+  const { user, build } = open(data, {
+    text: long,
+    reference: {
+      title: 'Laplace transform formulas',
+      sections: [{ id: 's1', heading: 'Basics', body: '$\\mathcal{L}\\{1\\}=1/s$' }],
+    },
+  })
+  await user.click(await screen.findByRole('button', { name: 'Diff Eq' }))
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Give me Laplace formulas{Enter}')
+  await screen.findByText('Laplace transform formulas')
+  await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
+  expect(document.querySelector('.module-intro-note')).toHaveTextContent(long.slice(0, 120))
+  expect(document.querySelector('.teacher-notice-card')).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: 'Close Laplace transform formulas' }))
+  expect(document.querySelector('.teacher-notice-card')).toBeNull()
+  expect(screen.queryByText(long, { exact: false })).toBeNull()
+})
+
+test('an in-module answer glides to its own new note, after the turn ends, not to the opening message', async () => {
+  const data = changeMain(newSubject('one', 'Diff Eq'), { entries: [localEntry(starter(true)[0])] })
+  const glide = vi.spyOn(motion, 'glideToTarget').mockReturnValue(() => {})
+  const { user, build, teach } = open(data, {
+    text: 'Here are the formulas.',
+    reference: {
+      title: 'Laplace transform formulas',
+      sections: [{ id: 's1', heading: 'Basics', body: 'L{1} = 1/s' }],
+    },
+  })
+  await user.click(await screen.findByRole('button', { name: 'Diff Eq' }))
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Give me Laplace formulas{Enter}')
+  await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
+
+  teach.mockImplementationOnce(async () => JSON.stringify({ text: 'Check the sign of a.' }))
+  await user.click(screen.getByRole('button', { name: 'Ask about Laplace transform formulas' }))
+  await user.type(screen.getByLabelText('Question for Laplace transform formulas'), 'Why minus?{Enter}')
+  await screen.findByText('Check the sign of a.')
+  await waitFor(() => expect(glide).toHaveBeenCalledTimes(1))
+
+  const [, target, , , , homeAt] = glide.mock.calls[0]!
+  expect(target.matches('[data-note-id]')).toBe(true)
+  expect(target).toHaveTextContent('Check the sign of a.')
+  expect(target.closest('.module-intro-note')).toBeNull()
+  // The glide is measured against Home, where the sprite settles once the module turn is over.
+  expect(homeAt).toBeDefined()
+  expect(document.querySelector('.teacher-presence')?.getAttribute('data-teacher-phase')).not.toBe('thinking')
+})
+
 test('a plan applied with Undo builds nothing', async () => {
   const base = changeMain(newSubject('one', 'Science'), { entries: [localEntry(starter(true)[0])] })
   const data: Subject = {
@@ -178,7 +229,7 @@ test('a demonstration spawns as its own tile beside the problem', async () => {
   await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
   const [card, options] = build.mock.calls[0]!
   expect(card.getAttribute('aria-label')).toBe('Slope field view')
-  expect(options?.content).toBe(card.querySelector('.tile-body'))
+  expect(options?.home?.classList.contains('teacher-sprite')).toBe(true)
   expect(announced()).toHaveTextContent('New drawing: Slope field view')
 })
 

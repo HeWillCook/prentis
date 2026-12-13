@@ -1,5 +1,5 @@
 /* A single open drafting canvas extending edge-to-edge, with the reply bubble floating above it. */
-:root[data-theme] .guide-workspace .guide-panes.whiteboard {
+:root[data-theme] .guide-workspace .whiteboard {
  position:relative; display:block; overflow:hidden;
  --desk-grid-minor:color-mix(in srgb,var(--accent) 13%,transparent);
  --desk-grid-major:color-mix(in srgb,var(--accent) 24%,transparent);
@@ -136,8 +136,10 @@
  :root[data-theme] .guide-workspace .whiteboard fieldset>.math-tool>.board-content{display:block}
  .board-figure:not(:empty){margin-bottom:18px}
 }
+/* Outrank the plain sheet background studio-drafting.css gives .guide-panes, for the grid only. */
+:root[data-theme] .guide-workspace .guide-panes.whiteboard{background:var(--desk-surface)}
 @media(max-width:899px){
- :root[data-theme] .guide-workspace .guide-panes.whiteboard .study-compose{max-width:740px}
+ :root[data-theme] .guide-workspace .whiteboard .study-compose{max-width:740px}
 }
 @media(max-width:600px){
  :root[data-theme] .guide-workspace .whiteboard .study-compose .question-form{display:block;padding:4px 9px;border-radius:10px}
@@ -923,7 +925,9 @@
   transition:transform .42s cubic-bezier(.22,1,.36,1);
   will-change:transform;
 }
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.tracking-drag{
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.tracking-drag,
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.phase-performing{
+  /* A gesture animates the sprite itself from where it was; the wrapper settles Home instantly underneath. */
   transition:none;
 }
 :root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.drag-passthrough,

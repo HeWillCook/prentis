@@ -204,6 +204,9 @@ export function detectEdgeSnapZone(
   rawBottom: number,
   vw: number,
   vh: number,
+  // Where the card started the drag. A card already resting past a wall (short desks, low frames)
+  // only counts what the learner pushes beyond that, so a sideways push never reads as a corner.
+  start?: { left: number; top: number; right: number; bottom: number },
 ): WindowSnapPreset | null {
   // Match clampFrame's resting walls (PAD_X = 0.018, PAD_TOP = 0.02, composer wall = vh - 86).
   const leftWall = Math.max(8, Math.round(0.018 * vw))
@@ -211,10 +214,10 @@ export function detectEdgeSnapZone(
   const topWall = Math.max(8, Math.round(0.02 * vh))
   const bottomWall = Math.max(topWall + 120, vh - 86)
 
-  const overLeft = leftWall - rawLeft
-  const overRight = rawRight - rightWall
-  const overTop = topWall - rawTop
-  const overBottom = rawBottom - bottomWall
+  const overLeft = Math.min(leftWall, start?.left ?? leftWall) - rawLeft
+  const overRight = rawRight - Math.max(rightWall, start?.right ?? rightWall)
+  const overTop = Math.min(topWall, start?.top ?? topWall) - rawTop
+  const overBottom = rawBottom - Math.max(bottomWall, start?.bottom ?? bottomWall)
 
   const pushLeft = overLeft >= SNAP_PUSH_PX
   const pushRight = overRight >= SNAP_PUSH_PX

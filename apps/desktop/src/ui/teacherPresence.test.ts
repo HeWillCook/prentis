@@ -147,3 +147,27 @@ test('edge snapping ignores touching the wall and triggers only after pushing pa
     ),
   ).toBe('bottom-right')
 })
+
+test('a card already resting past the bottom wall on a short desk snaps only by what the learner pushes', () => {
+  const vw = 1280
+  const vh = 600
+  const leftWall = Math.round(0.018 * vw)
+  const bottomWall = vh - 86 // 514
+  // A left-half card whose bottom already rests 20px past the bottom wall.
+  const start = { left: leftWall, top: 12, right: leftWall + 600, bottom: bottomWall + 20 }
+
+  // A small downward drag is not a push past the desk edge.
+  expect(detectEdgeSnapZone(leftWall, 17, leftWall + 600, bottomWall + 25, vw, vh, start)).toBeNull()
+  // A sideways push to the left reads as left, not bottom-left.
+  expect(
+    detectEdgeSnapZone(leftWall - SNAP_PUSH_PX, 12, leftWall - SNAP_PUSH_PX + 600, bottomWall + 20, vw, vh, start),
+  ).toBe('left')
+  // Without the starting position, that same resting overshoot used to read as a corner.
+  expect(
+    detectEdgeSnapZone(leftWall - SNAP_PUSH_PX, 12, leftWall - SNAP_PUSH_PX + 600, bottomWall + 20, vw, vh),
+  ).toBe('bottom-left')
+  // Pushing further down past where it rested still snaps the bottom.
+  expect(detectEdgeSnapZone(leftWall, 40, leftWall + 600, bottomWall + 20 + SNAP_PUSH_PX, vw, vh, start)).toBe(
+    'bottom',
+  )
+})

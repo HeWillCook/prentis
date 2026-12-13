@@ -1208,12 +1208,13 @@ export function StudyRoom({
                 activeRecall && activeRecall.key.startsWith('source-')
                   ? data.sources.find((s) => s.id === activeRecall.key.slice(7))
                   : undefined
-              const statusOwnedByModule =
+              const statusShownInModule =
                 !!ws.status &&
                 ws.modules.some(
-                  (m) => m.intro?.text === ws.status || m.notes.some((n) => n.text === ws.status),
+                  (m) => m.open && !m.minimized && m.intro && !m.intro.dismissed && m.intro.text === ws.status,
                 )
-              const showGlobalStatusText = !!ws.status && !statusOwnedByModule
+              const showGlobalStatusText = !!ws.status && !statusShownInModule
+              // A reply left on a module has no Home status, so nothing (not even this offer) re-attaches to the sprite.
               const showAnotherWay =
                 !busy &&
                 showGlobalStatusText &&

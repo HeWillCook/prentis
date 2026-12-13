@@ -18,6 +18,7 @@ import {
   reduceTeacherPresence,
   resolveTeacherLayout,
   type PixelRect,
+  type TeacherBehavior,
 } from './teacherPresence'
 import { TeacherStatusBubble } from './TeacherStatus'
 
@@ -182,6 +183,7 @@ export function TiledWorkspace({
 
   const activeBuilds = useRef<Map<string, () => void>>(new Map())
   const activeGlide = useRef<(() => void) | undefined>(undefined)
+  const playedPulse = useRef<string | undefined>(undefined)
 
   const cancelTransientGestures = () => {
     for (const finish of activeBuilds.current.values()) finish()
@@ -190,25 +192,32 @@ export function TiledWorkspace({
     activeGlide.current = undefined
   }
 
-  // Play the single teacher sprite's module-building reveal once per newly arrived card.
-  useLayoutEffect(() => {
-    if (!arrivals.length) return
+  // Gestures run only once the turn is over, from wherever the sprite is now. The sprite's
+  // wrapper jumps to Home underneath (no transition while performing), so a gesture's
+  // transforms are measured against Home, never against a module socket that is about to move.
+  const beginGesture = (behavior: TeacherBehavior) => {
+    cancelTransientGestures()
+    const seq = ++gestureSeq.current
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
+    dispatchPresence({ type: 'TURN_END' })
+    dispatchPresence({ type: 'PERFORM_START', behavior, seq, dragging: !!liveDrag, reducedMotion })
+    const stage = stageRef.current
+    const home = resolveTeacherLayout(INITIAL_TEACHER_PRESENCE, size, new Map(), freeMode)
+    const box = stage?.getBoundingClientRect()
+    const origin = box ? { left: box.left + home.x, top: box.top + home.y } : undefined
+    return { seq, origin }
+  }
+
+  // Play the single teacher sprite's module pull-in once per newly arrived card.
+  useLayoutEffect(() => {
+    if (!arrivals.length || teacherBusy) return
     for (const id of arrivals) {
       const el = tileEls.current.get(id)
       if (!el) continue
-      activeBuilds.current.get(id)?.()
-      const seq = ++gestureSeq.current
-      dispatchPresence({
-        type: 'PERFORM_START',
-        behavior: { kind: 'assemble', moduleId: id },
-        seq,
-        dragging: !!liveDrag,
-        reducedMotion,
-      })
+      const { seq, origin } = beginGesture({ kind: 'assemble', moduleId: id })
       const finish = assemble(el, {
-        content: el.querySelector<HTMLElement>('.tile-body'),
         home: spriteOrbRef.current,
+        origin,
         stage: stageRef.current,
         fly: freeMode && !liveDrag,
         onFinish: () => {
@@ -219,40 +228,34 @@ export function TiledWorkspace({
       activeBuilds.current.set(id, finish)
       onArrivalConsumed(id)
     }
-  }, [arrivals.join(','), visibleIdsKey, freeMode])
+  }, [arrivals.join(','), visibleIdsKey, freeMode, teacherBusy])
 
-  // Glide the single teacher sprite to an anchored target when a note or in-place update arrives.
+  // Glide the single teacher sprite to the note a reply just anchored (or visit an updated module).
   useLayoutEffect(() => {
-    if (!pulse || !stageRef.current) return
+    if (!pulse || !stageRef.current || teacherBusy || playedPulse.current === pulse.key) return
     const tile = tileEls.current.get(pulse.moduleId)
     if (!tile) return
+    playedPulse.current = pulse.key
+    const esc = (value: string) => CSS.escape?.(value) ?? value
     const target =
+      tile.querySelector<HTMLElement>(`[data-note-id="${esc(pulse.key)}"]`) ??
       (pulse.target !== undefined
         ? tile.querySelector<HTMLElement>(
-            `[data-anchor-target="${CSS.escape?.(String(pulse.target)) ?? String(pulse.target)}"], [data-anchor-id="${CSS.escape?.(String(pulse.target)) ?? String(pulse.target)}"]`,
+            `[data-anchor-target="${esc(String(pulse.target))}"], [data-anchor-id="${esc(String(pulse.target))}"]`,
           )
         : null) ??
-      tile.querySelector<HTMLElement>('[data-teacher-beacon]') ??
       tile.querySelector<HTMLElement>('.tile-header') ??
       tile
-    activeGlide.current?.()
-    const seq = ++gestureSeq.current
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
-    dispatchPresence({
-      type: 'PERFORM_START',
-      behavior: { kind: 'point', moduleId: pulse.moduleId, target: pulse.target, key: pulse.key },
-      seq,
-      dragging: !!liveDrag,
-      reducedMotion,
+    const { seq, origin } = beginGesture({
+      kind: 'point',
+      moduleId: pulse.moduleId,
+      target: pulse.target,
+      key: pulse.key,
     })
-    activeGlide.current = glideToTarget(
-      stageRef.current,
-      target,
-      spriteOrbRef.current,
-      freeMode && !liveDrag,
-      () => dispatchPresence({ type: 'PERFORM_FINISH', seq }),
-    )
-  }, [pulse?.key])
+    activeGlide.current = glideToTarget(stageRef.current, target, spriteOrbRef.current, freeMode && !liveDrag, () => {
+      dispatchPresence({ type: 'PERFORM_FINISH', seq })
+    }, origin)
+  }, [pulse?.key, teacherBusy])
 
   useEffect(() => () => cancelTransientGestures(), [])
 
@@ -294,7 +297,12 @@ export function TiledWorkspace({
         w: startFrame.w,
         h: startFrame.h,
       })
-      latestSnap = detectEdgeSnapZone(rawLeft, rawTop, rawRight, rawBottom, vw, vh)
+      latestSnap = detectEdgeSnapZone(rawLeft, rawTop, rawRight, rawBottom, vw, vh, {
+        left: startPx.left,
+        top: startPx.top,
+        right: startPx.left + startPx.width,
+        bottom: startPx.top + startPx.height,
+      })
       setLiveDrag({ kind: 'move', moduleId: mod.id, frame: latestFrame, snap: latestSnap })
     }
     const onUp = () => {
