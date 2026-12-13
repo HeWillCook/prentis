@@ -363,6 +363,8 @@ const moduleBase = {
   role: z.enum(['primary', 'detour', 'saved-detour']).optional(),
   originModuleId: id.optional(),
   originLabel: title.optional(),
+  // A fresh copy opened from a saved item. It is practice: it never records evidence or moves the path.
+  savedId: id.optional(),
   frame: moduleFrame.optional(),
   intro: moduleIntro.optional(),
   title,
@@ -390,6 +392,26 @@ export const workspaceModule = z.discriminatedUnion('kind', [
   }),
 ])
 export type WorkspaceModule = z.infer<typeof workspaceModule>
+// A learner-saved definition. It keeps what the item is, never the work done in it,
+// so reopening starts a fresh copy. The learner owns the name; teacher replies cannot change it.
+const savedBase = {
+  id,
+  name: title,
+  savedAt: z.int().nonnegative(),
+  from: id.optional(),
+  topicId: id.optional(),
+  origin: z.enum(['local', 'agent', 'folder']),
+  refs: z.array(reference).max(8),
+  library: z.boolean().optional(),
+  sourceIds: z.array(id).max(importLimits.files).optional(),
+}
+export const savedArtifact = z.discriminatedUnion('kind', [
+  z.strictObject({ ...savedBase, kind: z.literal('activity'), tool: activity }),
+  z.strictObject({ ...savedBase, kind: z.literal('walkthrough'), walkthrough }),
+  z.strictObject({ ...savedBase, kind: z.literal('reference'), sections: z.array(referenceSection).min(1).max(24) }),
+])
+export type SavedArtifact = z.infer<typeof savedArtifact>
+export const savedLimit = 150
 export const workspace = z
   .strictObject({
     modules: z.array(workspaceModule).max(80),
@@ -528,10 +550,12 @@ export const subject = z
     struggles: z.array(struggle).max(40).optional(),
     parked: z.array(parked).max(30).optional(),
     workspace: workspace.optional(),
+    saved: z.array(savedArtifact).max(savedLimit).optional(),
   })
   .refine(
     (s) =>
       s.threads.some((t) => t.id === s.active) &&
+      new Set((s.saved ?? []).map((i) => i.id)).size === (s.saved ?? []).length &&
       new Set(s.threads.map((t) => t.id)).size === s.threads.length &&
       new Set(s.sources.map((t) => t.id)).size === s.sources.length,
   )

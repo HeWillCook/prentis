@@ -113,6 +113,8 @@ function isWideKind(mod: WorkspaceModule): boolean {
 }
 
 function isPrimaryBeat(mod: WorkspaceModule): boolean {
+  // A reopened saved copy is practice beside the lesson, never the lesson itself.
+  if (mod.savedId) return false
   return (
     mod.role === 'primary' ||
     (mod.kind === 'activity' && mod.tool.kind === 'beat' && mod.role !== 'detour' && mod.role !== 'saved-detour')
@@ -337,7 +339,7 @@ export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspac
   }
 }
 
-function hasLearnerState(m: WorkspaceModule) {
+export function hasLearnerState(m: WorkspaceModule) {
   if (m.notes.length) return true
   if (m.kind === 'activity') return JSON.stringify(m.work) !== JSON.stringify(blankWork)
   return m.kind === 'walkthrough' && m.part > 0

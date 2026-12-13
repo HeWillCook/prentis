@@ -1,0 +1,100 @@
+import { expect, test } from 'vitest'
+import {
+  addModule,
+  commands,
+  createActivityModule,
+  findMentions,
+  minimizeModule,
+  newSubject,
+  openSaved,
+  parseSlash,
+  quickItems,
+  saveModule,
+  searchQuick,
+  searchWithPage,
+} from '../src/app'
+import { activity, type Subject } from '../src/contracts'
+
+const tool = (title: string) =>
+  activity.parse({ kind: 'steps', title, steps: [{ ask: 'Try it.', why: 'Because.' }] })
+
+function sample(): Subject {
+  let data = newSubject('calc', 'Calculus')
+  data = {
+    ...data,
+    sources: [
+      { id: 'mid', name: 'Midterm 2 practice.pdf', disk: { path: 'Midterm 2 practice.pdf', size: 1, stamp: '1' } },
+      { id: 'notes', name: 'Lecture notes week 3.pdf', disk: { path: 'Lecture notes week 3.pdf', size: 1, stamp: '1' } },
+    ],
+  }
+  data = addModule(data, createActivityModule('chain', tool('Chain rule'), 1))
+  data = addModule(data, createActivityModule('logistic', tool('Logistic growth'), 2))
+  data = saveModule(data, 'logistic', 3).data
+  data = minimizeModule(data, 'chain')
+  return data
+}
+
+test('slash parsing never turns a typo into a message', () => {
+  expect(parseSlash('/open midterm')).toMatchObject({ kind: 'command', command: { id: 'open' }, arg: 'midterm' })
+  expect(parseSlash('/SAVE  My sheet ')).toMatchObject({ kind: 'command', command: { id: 'save' }, arg: 'My sheet' })
+  expect(parseSlash('/hlep')).toEqual({ kind: 'unknown', name: 'hlep' })
+  expect(parseSlash('//etc/hosts is a path')).toEqual({ kind: 'escaped', text: '/etc/hosts is a path' })
+  expect(parseSlash('what does /open do?')).toEqual({ kind: 'none' })
+  expect(parseSlash('/')).toEqual({ kind: 'partial', name: '' })
+  expect(parseSlash('/op')).toEqual({ kind: 'partial', name: 'op' })
+})
+
+test('every command has a unique slash name and states whether it uses the teacher', () => {
+  const names = commands.map((c) => c.slash)
+  expect(new Set(names).size).toBe(names.length)
+  for (const c of commands) expect(['local', 'teacher', 'compose']).toContain(c.uses)
+  expect(commands.filter((c) => c.uses === 'teacher').map((c) => c.id).sort()).toEqual(['next', 'similar'])
+})
+
+test('quick open lists uploads, saved items and cards on the desk, without duplicates', () => {
+  let data = sample()
+  data = openSaved(data, data.saved![0]!.id, 5)!.data
+  const items = quickItems(data)
+  expect(items.filter((i) => i.kind === 'upload').map((i) => i.label)).toEqual([
+    'Midterm 2 practice.pdf',
+    'Lecture notes week 3.pdf',
+  ])
+  expect(items.filter((i) => i.label.startsWith('Logistic growth'))).toHaveLength(1)
+  expect(items.find((i) => i.label.startsWith('Logistic growth'))?.kind).toBe('saved')
+  expect(items.find((i) => i.label === 'Chain rule')).toMatchObject({ kind: 'desk', detail: expect.stringContaining('Minimized') })
+})
+
+test('closed cards stay out of quick open; they live in History', () => {
+  const data = sample()
+  const closed = {
+    ...data,
+    workspace: { ...data.workspace!, modules: data.workspace!.modules.map((m) => (m.id === 'chain' ? { ...m, open: false } : m)) },
+  }
+  expect(quickItems(closed).some((i) => i.label === 'Chain rule')).toBe(false)
+})
+
+test('search tolerates loose typing and ranks name starts first', () => {
+  const items = quickItems(sample())
+  expect(searchQuick(items, 'mid')[0]!.label).toBe('Midterm 2 practice.pdf')
+  expect(searchQuick(items, 'lgst')[0]!.label.startsWith('Logistic growth')).toBe(true)
+  expect(searchQuick(items, 'week 3')[0]!.label).toBe('Lecture notes week 3.pdf')
+  expect(searchQuick(items, 'zzz')).toEqual([])
+  expect(searchQuick(items, '').length).toBe(items.length)
+})
+
+test('a trailing page number opens an upload at that page', () => {
+  const items = quickItems(sample())
+  expect(searchWithPage(items, 'midterm 42')).toMatchObject({ page: 42, results: [{ label: 'Midterm 2 practice.pdf' }] })
+  expect(searchWithPage(items, 'midterm p.7')).toMatchObject({ page: 7, results: [{ label: 'Midterm 2 practice.pdf' }] })
+  const week = searchWithPage(items, 'week 3')
+  expect(week.page).toBeUndefined()
+  expect(week.results[0]!.label).toBe('Lecture notes week 3.pdf')
+})
+
+test('mentions are found only where the visible @name is still in the message', () => {
+  const items = quickItems(sample())
+  const mid = items.find((i) => i.label === 'Midterm 2 practice.pdf')!
+  const saved = items.find((i) => i.kind === 'saved')!
+  expect(findMentions('Explain question 4 in @Midterm 2 practice.pdf please', [mid, saved])).toEqual([mid])
+  expect(findMentions('Explain question 4 please', [mid, saved])).toEqual([])
+})

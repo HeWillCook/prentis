@@ -876,7 +876,10 @@ test('a comparison adapts to local changes, switches format and can be dismissed
   await click('Close Hold the mean fixed')
   expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
   await click('Notebook')
-  const row = (await screen.findByText('Hold the mean fixed')).closest('.module-history-row') as HTMLElement
+  // History lists both the closed card and its explanation; reopen the card.
+  const row = (await screen.findAllByText('Hold the mean fixed'))
+    .map((el) => el.closest('.module-history-row'))
+    .find(Boolean) as HTMLElement
   await user.click(within(row).getByRole('button', { name: /Open/ }))
   expect(within(document.querySelector('[aria-label="Hold the mean fixed"]') as HTMLElement).getByLabelText('Sample n')).toHaveValue(64)
   expect(teach).toHaveBeenCalledTimes(2)

@@ -1,0 +1,40 @@
+---
+status: accepted
+---
+
+# Explicit saving, quick open and local commands
+
+Since [ADR 11](0011-composable-beats-and-symbolic-checking.md), each teacher turn produces a Beat and minimizes the previous one into the tray. The Notebook collected every Beat automatically, and **Pin to desk** and **Keep on desk** were two more ways of keeping things. Learners had no single place to find "the sheet from Tuesday". They had to prompt the teacher to bring back a file or an old artifact, which took a full model turn for something the app could do itself.
+
+## Decision
+
+**Saving is an explicit learner act.** ⌘S, `/save` or **Save** in History copies the focused card's definition into `subject.saved` (at most 150 items) under a name the learner confirms. The copy keeps the tool, walkthrough or reference sections, the topic, and the privacy fields (`refs`, `library`, `sourceIds`). It never keeps work, answers, hints or revealed steps. Teacher replies cannot create, rename or remove saved items: `applyModuleUpdate` only changes the card's `title`, never the saved name. Uploads are not saved again; they are always reachable.
+
+**Names are distinguishable, not unique.** A suggested name is the title and a kind label, such as "Logistic growth · repair beat" or "Trig identities · reference sheet". Only when that name is already taken does it add the topic, then the learner's day ("Dec 13"), then a number. Storage keys on IDs, so the learner can rename freely. Renaming also retitles that item's practice copies, so a reopened card shows the name the learner searches for. The lesson card it was saved from keeps its own title.
+
+**Reopening a saved item gives a practice copy.** Reopening opens a fresh card with `savedId`. If a copy or the original is already on the desk, reopening focuses it; a closed copy with no work in it is brought back rather than duplicated. A practice copy is never the primary Beat: it does not minimize the lesson in progress. It records no evidence, never advances the path, and help asked from it (a walkthrough, demonstration or park) never lands on the lesson's board. Side examples follow the same rule ([ADR 11](0011-composable-beats-and-symbolic-checking.md)). The glossary rule that trying again does not undo having seen a solution still applies to the original attempt.
+
+**The Notebook shows Saved by default; everything else is History.** The Saved view lists saved items and any page the learner wrote a note on, since a note is also an explicit act. History keeps every explanation, activity and closed card, as before, so nothing becomes unrecoverable. When nothing is saved yet, the Notebook opens on History. The earlier automatic `curated` view is gone.
+
+**One list of commands backs ⌘K, ⌘O and `/`.** `app/palette.ts` lists each command with its slash name, shortcut and what it costs:
+
+| Cost | Meaning | Commands |
+| --- | --- | --- |
+| `local` | Changes the desk or the saved list; sends nothing to the teacher and records no evidence | `/open` ⌘O, `/save` ⌘S, `/rename`, `/notebook`, `/minimize`, `/close`, `/back`, `/help` ⌘K |
+| `teacher` | Sends exactly the same request as the matching Beat button | `/next`, `/similar` |
+| `compose` | Only puts text in the message box | `/topic` |
+
+No command sets progress or marks work done. A message that starts with `/` is intercepted at the top of `submit`, before steering, so a command typed during a reply never steers or cancels it; `/back`, `/next` and `/similar` wait until the reply finishes. Escape closes the panel or the suggestion list without interrupting a reply. An unknown or unavailable command is never sent; the note under the message box says why. Start with `//` to send a message that begins with a slash.
+
+**Quick open covers the current subject only.** It lists cards on the desk (including the tray), saved items and uploads, each once. Closed cards stay in History. Search is loose word matching on name, kind and topic. "midterm p.7", "midterm page 7" and "midterm :7" open an upload at that page. A bare trailing number counts as a page only when the full text matches no name, so "week 3" still finds "Lecture notes week 3.pdf". Opening is local and makes no teacher request.
+
+**@mentions are visible text.** Choosing an item after `@`, or pressing Shift+Enter in quick open, inserts `@Name` into the message. On send, each mention still present in the text (at most three) is opened on the desk locally, and the first becomes the message's target card through the existing `targetModuleId` path. The teacher receives the same focus that asking inside that card would send, gated by `canShareModule`. Deleting the text removes the mention. This changes no protocol or native host code.
+
+## Consequences
+
+- Common retrieval (reopening a file, a formula sheet or an earlier Beat) takes zero model turns and works offline.
+- A saved item can outlive the card it came from: the workspace evicts old closed cards at 80, but `subject.saved` is separate.
+- The Notebook no longer surfaces Beats automatically. Learners who never press ⌘S see History, which still holds everything.
+- `/hint` and `/fresh` are not commands yet. Beat hints and fresh variants live inside `BeatView` state, and a second path could bypass help recording. They need a shared function in `app/beat.ts` first.
+- ⌘K, ⌘O and ⌘S (Control on Windows and Linux; macOS keeps Control+K and Control+O for text editing) are taken from the web view's defaults while a subject is open. They do nothing when another dialog is open. Card commands (save, rename, minimize, close) apply only in Learn, where the card is visible.
+- Slash commands work in the main message box only, not in the question bar inside a card.

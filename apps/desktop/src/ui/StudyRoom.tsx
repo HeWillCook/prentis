@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { BeatView } from './BeatView'
 import { ComposerDock } from './ComposerDock'
+import { CommandPalette, SaveDialog } from './CommandPalette'
 import { FileViewer } from './FileViewer'
 import { MethodGuide } from './MethodGuide'
 import { ModuleTile } from './ModuleTile'
@@ -72,6 +73,22 @@ import {
   addModule,
   describeModuleFocus,
   canShareModule,
+  beatSummary,
+  isBeatComplete,
+  isPracticeCopy,
+  saveModule,
+  savedFor,
+  openSaved,
+  renameSaved,
+  removeSaved,
+  suggestSavedName,
+  parseSlash,
+  quickItems,
+  searchWithPage,
+  findMentions,
+  type Command,
+  type CommandId,
+  type QuickItem,
 } from '../app'
 import {
   blankWork,
@@ -174,6 +191,8 @@ export function StudyRoom({
   const view = useWorkbenchView({ inLesson: visible && page === 'Learn', guided: !!entry.tool })
   const { narrow, setDrawing, reveal } = view
   const [book,showBook]=useState(false)
+  const [palette, showPalette] = useState<'all' | 'open'>()
+  const [naming, nameCard] = useState<{ moduleId: string; savedId?: string; suggested: string }>()
   const [history,showHistory]=useState(false)
   const [maximizedId, setMaximizedId] = useState<string>()
   // What the learner just asked for must be on screen, so a different maximized tile steps aside.
@@ -266,6 +285,8 @@ export function StudyRoom({
   const [stage, setStage] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
+  // What a local command just did. It sits with the teacher's bubble and clears on the next command or message.
+  const [notice, setNotice] = useState('')
   const [sessionStart, resetContext] = useState(mainThread(initial.data).entries.length)
   const [unavailable, setUnavailable] = useState(0)
   const [profile, setProfile] = useState<LearnerProfile>()
@@ -385,6 +406,199 @@ export function StudyRoom({
     setDrawing(false)
     focusDraft.current = true
   }
+  // Quick open, saving and slash commands. Everything here except nextBeat and similarBeat is local:
+  // it changes the desk or the saved list and sends nothing to the teacher.
+  type BeatModule = Extract<WorkspaceModule, { kind: 'activity' }>
+  function focusedCard() {
+    const lws = ensureWorkspace(journal.data)
+    return lws.modules.find((m) => m.id === lws.focused && m.open && !m.minimized)
+  }
+  function completedBeat(): BeatModule | undefined {
+    const lws = ensureWorkspace(journal.data)
+    const beats = lws.modules.filter(
+      (m): m is BeatModule =>
+        m.kind === 'activity' && m.tool.kind === 'beat' && m.open && !m.minimized && !isPracticeCopy(m),
+    )
+    const beat = beats.find((m) => m.id === lws.focused) ?? beats.at(-1)
+    return beat?.tool.kind === 'beat' && isBeatComplete(beat.tool, beat.work.beat ?? { stage: 0 }) ? beat : undefined
+  }
+  function nextBeat(summary: string) {
+    void submit('send', undefined, `${summary} Give me the next adaptive Beat.`, 'next')
+  }
+  function similarBeat(summary: string) {
+    void submit('send', undefined, `${summary} Give me another fresh Beat on this exact skill.`, 'next')
+  }
+  function changeTopic() {
+    ask('Let’s switch topics to ')
+  }
+  function unavailableCommand(id: CommandId): string | undefined {
+    const card = page === 'Learn' ? focusedCard() : undefined
+    const needsCard = page === 'Learn' ? 'Click a card on the desk first.' : 'Go to Learn to use the cards on your desk.'
+    switch (id) {
+      case 'save':
+        if (!card) return needsCard
+        if (card.kind === 'document') return 'Uploads are always in quick open (⌘O).'
+        return undefined
+      case 'rename':
+        if (!card) return needsCard
+        return savedFor(journal.data, card) ? undefined : 'Save this card first (⌘S).'
+      case 'minimize':
+      case 'close':
+        return card ? undefined : needsCard
+      case 'back':
+        if (!thread.returnTo) return 'You are already at your work.'
+        return busy ? 'Wait for the current reply to finish.' : undefined
+      case 'next':
+      case 'similar':
+        if (busy || otherTeacher || full) return 'Wait for the current reply to finish.'
+        return completedBeat() ? undefined : 'Finish the Beat on your desk first.'
+      case 'topic':
+        return locked ? 'Wait for the current reply to finish.' : undefined
+      default:
+        return undefined
+    }
+  }
+  // Opens a file, saved item or desk card locally and returns the card it landed on.
+  function openQuickItem(item: QuickItem, page?: number) {
+    const live = journal.data
+    let result: { data: Subject; moduleId: string } | undefined
+    if (item.kind === 'upload') {
+      const source = live.sources.find((s) => s.id === item.sourceId)
+      const card = ensureWorkspace(live).modules.find((m) => m.kind === 'document' && m.sourceId === item.sourceId)
+      const at = Math.max(1, Math.min(2000, page ?? (card?.kind === 'document' ? card.page : 1)))
+      if (source) result = openDocumentSource(live, source, at, Date.now())
+    } else if (item.moduleId) {
+      result = { data: openModule(live, item.moduleId), moduleId: item.moduleId }
+    } else if (item.savedId) {
+      result = openSaved(live, item.savedId, Date.now())
+    }
+    if (!result) return undefined
+    edit(result.data)
+    return result.moduleId
+  }
+  function pickQuick(item: QuickItem, page?: number) {
+    const id = openQuickItem(item, page)
+    if (!id) {
+      fail('That item is no longer available.')
+      return
+    }
+    showTiles([id])
+    go('Learn')
+    showActivity()
+  }
+  function mentionItem(item: QuickItem) {
+    const text = '@' + item.label + ' '
+    const combined = draft + (draft && !/\s$/.test(draft) ? ' ' : '') + text
+    if (combined.length > 4000) {
+      fail('Shorten your question before mentioning another item.')
+      return
+    }
+    compose(combined)
+    go('Learn')
+    focusDraft.current = true
+    input.current?.focus()
+  }
+  function say(text: string) {
+    fail('')
+    setNotice(text)
+  }
+  function finishSave(moduleId: string, name: string) {
+    const result = saveModule(journal.data, moduleId, Date.now(), name, localDay())
+    if (result.status === 'saved') {
+      edit(result.data)
+      say('Saved “' + result.item.name + '”. Find it with ⌘O.')
+    } else if (result.status === 'exists') say('Already saved as “' + result.item.name + '”.')
+    else if (result.status === 'full') fail('You have 150 saved items. Remove one in Notebook to save another.')
+    else if (result.status === 'upload') say('Uploads are always in quick open (⌘O).')
+  }
+  function saveFocused(name = '') {
+    const blocked = unavailableCommand('save')
+    if (blocked) {
+      say(blocked)
+      return
+    }
+    const card = focusedCard()!
+    const existing = savedFor(journal.data, card)
+    if (existing) {
+      say('Already saved as “' + existing.name + '”. Type /rename to change the name.')
+      return
+    }
+    if (name.trim()) finishSave(card.id, name)
+    else nameCard({ moduleId: card.id, suggested: suggestSavedName(journal.data, card, localDay()) })
+  }
+  function runCommand(command: Command, arg: string) {
+    const blocked = unavailableCommand(command.id)
+    setNotice('')
+    if (blocked) {
+      fail(blocked)
+      return
+    }
+    fail('')
+    const card = focusedCard()
+    switch (command.id) {
+      case 'open': {
+        if (!arg) {
+          showPalette('open')
+          return
+        }
+        const found = searchWithPage(quickItems(journal.data), arg)
+        const top = found.results[0]
+        if (!top) fail('Nothing matches “' + arg + '”. Press ⌘O to browse.')
+        else pickQuick(top, top.kind === 'upload' ? found.page : undefined)
+        return
+      }
+      case 'commands':
+        showPalette('all')
+        return
+      case 'save':
+        saveFocused(arg)
+        return
+      case 'rename': {
+        const saved = savedFor(journal.data, card!)!
+        if (!arg) nameCard({ moduleId: card!.id, savedId: saved.id, suggested: saved.name })
+        else {
+          edit(renameSaved(journal.data, saved.id, arg))
+          say('Renamed to “' + arg.trim() + '”.')
+        }
+        return
+      }
+      case 'notebook':
+        showBook(true)
+        return
+      case 'minimize':
+        if (maximizedId === card!.id) setMaximizedId(undefined)
+        edit(minimizeModule(journal.data, card!.id))
+        return
+      case 'close':
+        if (maximizedId === card!.id) setMaximizedId(undefined)
+        edit(closeModule(journal.data, card!.id))
+        return
+      case 'back':
+        restoring.current = thread.returnTo?.scroll ?? 0
+        edit(returnToWork(journal.data))
+        showHistory(false)
+        go('Learn')
+        return
+      case 'next':
+      case 'similar': {
+        const beat = completedBeat()!
+        if (beat.tool.kind !== 'beat') return
+        const summary = beatSummary(beat.tool, beat.work.beat ?? { stage: 0 })
+        if (command.id === 'next') nextBeat(summary)
+        else similarBeat(summary)
+        return
+      }
+      case 'topic':
+        changeTopic()
+        return
+    }
+  }
+  const latest = useRef({ runCommand })
+  latest.current = { runCommand }
+  // The dock clears the box before running a command; run it against the next render so a teacher
+  // command never keeps the stale "/next" as a draft.
+  const runAfterClear = (command: Command, arg: string) =>
+    window.setTimeout(() => latest.current.runCommand(command, arg))
   const currentRequest = useRef(false)
   const lastLocal = useRef('')
   const [checking, checkStep] = useState<Checkpoint>()
@@ -419,6 +633,23 @@ export function StudyRoom({
     request?: 'next' | 'recall',
     targetModuleId?: string,
   ) {
+    setNotice('')
+    // A message that starts with / runs a command and never reaches the teacher, even mid-reply.
+    let typed = draft
+    if (!checkpoint && !directQuestion && (mode === 'send' || mode === 'steer')) {
+      const slash = parseSlash(draft)
+      // The note under the message box already says why a blocked or unknown command did nothing.
+      if (slash.kind === 'command') {
+        if (unavailableCommand(slash.command.id)) return
+        compose('')
+        // Run against the next render, so a teacher command sees the cleared box rather than "/next".
+        const { command } = slash
+        window.setTimeout(() => latest.current.runCommand(command, slash.arg))
+        return
+      }
+      if (slash.kind === 'partial' || slash.kind === 'unknown') return
+      if (slash.kind === 'escaped') typed = slash.text
+    }
     const steering = mode === 'steer'
     if (
       otherTeacher ||
@@ -426,14 +657,14 @@ export function StudyRoom({
       thread.entries.length >= 500
     )
       return
-    if (!checkpoint && !directQuestion && (mode === 'start' ? !canStart : !draft.trim())) return
+    if (!checkpoint && !directQuestion && (mode === 'start' ? !canStart : !typed.trim())) return
     const question =
       directQuestion ??
       (steering
-        ? steerQuestion(thread.draft, draft)
+        ? steerQuestion(thread.draft, typed)
         : mode === 'start'
           ? firstLessonRequest
-          : draft)
+          : typed)
     if (question.length > 4000) {
       fail('Shorten your direction to fit the 4,000 character message limit.')
       return
@@ -442,6 +673,11 @@ export function StudyRoom({
       const keepDraft =
         directQuestion && (thread.nextDraft?.trim() || thread.draft.trim()) ? (thread.nextDraft ?? thread.draft) : undefined
       update({ draft: question, nextDraft: keepDraft })
+    }
+    if (!checkpoint && !directQuestion && mode === 'send' && !targetModuleId) {
+      const mentioned = findMentions(question, quickItems(journal.data))
+      const opened = mentioned.map((item) => openQuickItem(item)).filter((id): id is string => !!id)
+      if (opened.length) targetModuleId = opened[0]
     }
     const rawSnapshot = journal.data
     const snapshot: Subject = rawSnapshot.workspace
@@ -674,6 +910,22 @@ export function StudyRoom({
     window.addEventListener('keydown', interrupt)
     return () => window.removeEventListener('keydown', interrupt)
   }, [busy, stage, visible, narrow, showChat])
+  // ⌘K commands, ⌘O open, ⌘S save. Local only: none of these sends anything to the teacher.
+  useEffect(() => {
+    if (!visible) return
+    const keys = (e: KeyboardEvent) => {
+      const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+      if (!(e.metaKey || (!mac && e.ctrlKey)) || e.altKey || e.shiftKey || e.isComposing) return
+      const key = e.key.toLowerCase()
+      if (key !== 'k' && key !== 'o' && key !== 's') return
+      e.preventDefault()
+      if (document.querySelector('dialog[open]')) return
+      if (key === 's') saveFocused()
+      else showPalette(key === 'k' ? 'all' : 'open')
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  })
   if (!visible) return null
   const provider = providerName(model)
   const scope = JSON.stringify([data.id, thread.id, install, model, data.sources.map((s) => s.id), refs])
@@ -1513,7 +1765,8 @@ export function StudyRoom({
                           visual: data.pendingHelp.visual,
                         }
                       : undefined
-                  const isDetourLike = mod.role === 'detour' || mod.role === 'saved-detour'
+                  // Side examples and reopened saved copies are practice: no evidence, no path moves.
+                  const isDetourLike = isPracticeCopy(mod)
                   body = (
                     <fieldset disabled={locked}>
                       <PrivateCopy value={!shareable}>
@@ -1622,23 +1875,9 @@ export function StudyRoom({
                               mod.id,
                             )
                           }}
-                          onNextBeat={(summary) => {
-                            void submit(
-                              'send',
-                              undefined,
-                              `${summary} Give me the next adaptive Beat.`,
-                              'next',
-                            )
-                          }}
-                          onPracticeSimilar={(summary) => {
-                            void submit(
-                              'send',
-                              undefined,
-                              `${summary} Give me another fresh Beat on this exact skill.`,
-                              'next',
-                            )
-                          }}
-                          onChangeTopic={() => ask('Let’s switch topics to ')}
+                          onNextBeat={nextBeat}
+                          onPracticeSimilar={similarBeat}
+                          onChangeTopic={changeTopic}
                         />
                       </PrivateCopy>
                     </fieldset>
@@ -1866,7 +2105,7 @@ export function StudyRoom({
                       mod.role === 'detour'
                         ? () => {
                             edit(keepDetourOnDesk(journal.data, mod.id))
-                            notify('Kept example on desk (also available in Notebook).')
+                            say('Kept example on desk. Press ⌘S to save it for later.')
                           }
                         : undefined
                     }
@@ -1905,6 +2144,10 @@ export function StudyRoom({
                 openModel={setup}
                 submit={(mode) => void submit(mode)}
                 stop={stop}
+                items={quickItems(data)}
+                runCommand={runAfterClear}
+                notice={notice}
+                unavailableCommand={unavailableCommand}
               />
             </div>
           </section>
@@ -1943,6 +2186,10 @@ export function StudyRoom({
                   openModel={setup}
                   submit={(mode) => void submit(mode)}
                   stop={stop}
+                  items={quickItems(data)}
+                  runCommand={runAfterClear}
+                notice={notice}
+                  unavailableCommand={unavailableCommand}
                 />
               </div>
             {(note||standaloneWalkthrough)&&showBench&&<div className="study-board" ref={panel} tabIndex={-1}>
@@ -1976,9 +2223,37 @@ export function StudyRoom({
         )}
       </div>
       {profileView && <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />}
+      {palette && (
+        <CommandPalette
+          data={data}
+          scope={palette}
+          unavailable={unavailableCommand}
+          close={() => showPalette(undefined)}
+          run={(command) => runCommand(command, '')}
+          pick={pickQuick}
+          mention={mentionItem}
+        />
+      )}
+      {naming && (
+        <SaveDialog
+          title={naming.savedId ? 'Rename saved item' : 'Save to Notebook'}
+          suggested={naming.suggested}
+          close={() => nameCard(undefined)}
+          save={(name) => {
+            if (naming.savedId) {
+              edit(renameSaved(journal.data, naming.savedId, name))
+              say('Renamed to “' + name.trim() + '”.')
+            } else finishSave(naming.moduleId, name)
+          }}
+        />
+      )}
       {book&&<Notebook data={data} busy={busy} close={()=>showBook(false)}
        onOpenModule={(id)=>{edit(openModule(journal.data,id));go('Learn');showHistory(false)}}
        onDeleteModule={(id)=>{if(maximizedId===id)setMaximizedId(undefined);edit(deleteModule(journal.data,id))}}
+       onOpenSaved={(id)=>{const opened=openSaved(journal.data,id,Date.now());if(!opened)return;edit(opened.data);showTiles([opened.moduleId]);go('Learn');showHistory(false)}}
+       onRenameSaved={(id,name)=>edit(renameSaved(journal.data,id,name))}
+       onRemoveSaved={(id)=>edit(removeSaved(journal.data,id))}
+       onSaveModule={(id)=>{const mod=ensureWorkspace(journal.data).modules.find(m=>m.id===id);if(mod)nameCard({moduleId:id,suggested:suggestSavedName(journal.data,mod,localDay())})}}
        write={(ti,i,annotation)=>edit({threads:journal.data.threads.map((t,j)=>j!==ti?t:{...t,entries:t.entries.map((e,k)=>k===i?{...e,annotation}:e)})})}
        open={(ti,i)=>{
         const changed=continueBoard(journal.data,ti,i,panel.current?.scrollTop??0)

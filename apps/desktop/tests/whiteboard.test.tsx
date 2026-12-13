@@ -296,7 +296,7 @@ test('2D vector field block renders trajectories and sketch nudges colliding lab
  expect(Math.abs(ys[0]!-ys[1]!)).toBeGreaterThanOrEqual(16)
 })
 
-test('notebook groups curated study ideas by topic and lets learners toggle all activities',async()=>{
+test('notebook keeps only what the learner saved or annotated, with everything else in History',async()=>{
  const user=userEvent.setup()
  const plainQuiz=activity.parse({kind:'quiz',title:'Quick drill',choices:['A','B'],answer:'A',why:'Because A.'})
  let data=changeMain(newSubject('one','ODE'),{
@@ -313,11 +313,17 @@ test('notebook groups curated study ideas by topic and lets learners toggle all 
  await user.click(await screen.findByRole('button',{name:'ODE'}))
  await user.click(screen.getByRole('button',{name:'Notebook'}))
  const book=screen.getByRole('dialog',{name:'Notebook'})
+ // Nothing is saved yet, so History opens: every explanation and activity stays recoverable, grouped by topic.
+ expect(within(book).getByRole('button',{name:'History'})).toHaveAttribute('aria-pressed','true')
  expect(within(book).getByRole('heading',{name:'Dirac delta'})).toBeVisible()
  expect(within(book).getByText('Impulse as area')).toBeVisible()
- expect(within(book).queryByText('Quick drill')).toBeNull()
- await user.click(within(book).getByRole('button',{name:/All activities/}))
  expect(within(book).getByText('Quick drill')).toBeVisible()
+ // Writing a note is an explicit act, so the page joins Saved.
+ await user.click(within(book).getAllByRole('button',{name:/Add a note/})[0]!)
+ await user.type(within(book).getByLabelText('Personal note'),'Area under the force')
+ await user.click(within(book).getByRole('button',{name:/^Saved/}))
+ expect(within(book).getByText('Impulse as area')).toBeVisible()
+ expect(within(book).queryByText('Quick drill')).toBeNull()
 })
 
 test('a nested canvas demonstration on a text exercise promotes beside the walkthrough and syncs with its steps',async()=>{

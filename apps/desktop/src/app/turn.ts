@@ -74,7 +74,8 @@ export function finishTurn(
   const at: StepAt | undefined = targetModule?.kind === 'activity' ? stepAt(sent, targetModule) : stepAt(sent)
   // A park or a demonstration asked from a tile with no step of its own (a demo
   // or compare tile) still belongs to the board, as it did before tiles.
-  const boardAt = at ?? stepAt(sent)
+  // A reopened saved copy is practice: help asked there never lands on the lesson's board.
+  const boardAt = targetModule?.savedId ? at : (at ?? stepAt(sent))
   const atEntry = boardAt ? original.entries[boardAt.board] : undefined
   const spoilerBoard =
     targetModule?.kind === 'activity'
