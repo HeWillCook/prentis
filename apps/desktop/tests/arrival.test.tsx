@@ -18,7 +18,8 @@ afterEach(() => vi.restoreAllMocks())
 
 function open(data: Subject, reply: object) {
   const user = userEvent.setup()
-  const build = vi.spyOn(motion, 'assemble').mockReturnValue(() => {})
+  const cancelBuild = vi.fn()
+  const build = vi.spyOn(motion, 'assemble').mockReturnValue(cancelBuild)
   const teach = vi.fn<StudioPort['teach']>(async () => JSON.stringify(reply))
   const port: StudioPort = {
     list: async () => [data],
@@ -35,20 +36,22 @@ function open(data: Subject, reply: object) {
     cancel: async () => {},
   }
   render(<Shell mode="local" studio={port} />)
-  return { user, build, teach }
+  return { user, build, cancelBuild, teach }
 }
 
 const announced = () => document.querySelector('.arrival-announce')!
 
 test('the teacher builds a new board once, announces its title and leaves focus in the composer', async () => {
   const data = changeMain(newSubject('one', 'Science'), { entries: [localEntry(starter(true)[0])] })
-  const { user, build } = open(data, { text: 'Move the tip.', tool: drawing })
+  const { user, build, cancelBuild } = open(data, { text: 'Move the tip.', tool: drawing })
   await user.click(await screen.findByRole('button', { name: 'Science' }))
   expect(build).not.toHaveBeenCalled()
   const input = screen.getByLabelText('Ask the teacher')
   await user.type(input, 'Show me shadows{Enter}')
   await screen.findByRole('img', { name: /Moving shadow/ })
   await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
+  // Switching to the arriving board must not cancel its own choreography.
+  expect(cancelBuild).not.toHaveBeenCalled()
   const [card, options] = build.mock.calls[0]!
   expect(card).toBe(document.querySelector('[data-spatial-card="problem"]'))
   expect(card).toHaveTextContent('Where does the shadow end?')
@@ -61,6 +64,7 @@ test('the teacher builds a new board once, announces its title and leaves focus 
   // Notebook, or reopening the subject never replays the build.
   await user.type(screen.getByLabelText('Hour'), '{ArrowRight}')
   await user.click(screen.getByRole('button', { name: 'Progress' }))
+  expect(cancelBuild).toHaveBeenCalledTimes(1)
   expect(document.querySelector('[data-spatial-card="problem"]')).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Learn' }))
   await screen.findByRole('img', { name: /Moving shadow/ })

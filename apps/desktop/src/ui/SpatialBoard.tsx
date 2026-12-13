@@ -151,9 +151,17 @@ export function SpatialBoard({
 
   const freeMode = vw >= 920
 
-  // The teacher builds the arriving card once. Consuming the arrival must not cut
-  // the performance short, so only a board change or unmount finishes it early.
+  // The teacher builds the arriving card once. Running the board-change cleanup
+  // in useLayoutEffect *before* the arrival effect ensures switching to a newly
+  // arrived board cancels any prior build without cutting the new one short.
   const building = useRef<() => void>(undefined)
+  useLayoutEffect(
+    () => () => {
+      building.current?.()
+      building.current = undefined
+    },
+    [boardKey],
+  )
   useLayoutEffect(() => {
     if (!arrival) return
     const card = arrival.card === 'problem' ? problemRef.current : responseRef.current
@@ -167,7 +175,6 @@ export function SpatialBoard({
     })
     arrived?.(arrival.key)
   }, [arrival?.key])
-  useEffect(() => () => building.current?.(), [boardKey])
   const hasResponse = !!response
   const teacherOpen = hasTeacherContent && !collapsed
   const pad = 32

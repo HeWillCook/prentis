@@ -17,7 +17,7 @@
 
 ## Tasks
 
-- [ ] **1. Host stages.**
+- [x] **1. Host stages.**
   - Add `antigravity/phase.rs`: a pure classifier that takes CLI events and returns the next phase, moving only forward. It recognizes:
     - Writing, on the first `agent_response` `text_delta`;
     - Designing a drawing, for tool kind `canvas`, `plot`, `ode` or `diagram`, or a `demonstrate`/`compare` explanation;
@@ -32,11 +32,11 @@
     - phases never go backwards;
     - no delta text reaches the callback.
   - Add an ADR note to 0003.
-- [ ] **2. Status line.**
+- [x] **2. Status line.**
   - `TeacherStatus` shows elapsed time only from 5 s.
   - The phase text is the only live region, so the counter is never announced.
   - Tests use fake timers.
-- [ ] **3. Assembly motion.** Add `ui/assembly.ts`, exporting `assemble(card, { from, sprite, reduced })`, which returns `finish`. It:
+- [x] **3. Assembly motion.** Add `ui/assembly.ts`, exporting `assemble(card, { from, sprite, reduced })`, which returns `finish`. It:
   - finds the pieces;
   - flies a builder sprite, lays an outline sheet and places the pieces with a spark at each;
   - returns the sprite to its spot;
@@ -49,7 +49,7 @@
   - `finish` restores every style and removes the overlays;
   - the reduced-motion and no-`animate` paths;
   - the deadline.
-- [ ] **4. Arrivals.**
+- [x] **4. Arrivals.**
   - When `finishTurn` lands a new tool, explanation or walkthrough, `StudyRoom` records an arrival key: a thread and entry for a board, or a thread and help index for a side card. The record lives in memory only.
   - `SpatialBoard` takes an `arrival` prop for the problem or response card. It plays `assemble` once, when the arriving card is on screen, then calls `consumed`.
   - One polite announcement carries the validated title.
@@ -58,21 +58,21 @@
     - it doesn't play on reopen, Undo or the Notebook;
     - a reply that kept the learner's place plays when that board opens;
     - focus stays in the composer.
-- [ ] **5. Resume.**
+- [x] **5. Resume.**
   - Check what a reopened Learn board sends as `visibleWork`, then fix the gap.
   - Add a prompt sentence: resume at `learner.at` and keep the open exercise.
   - Add a regression test.
-- [ ] **6. Measurements, live, at most 15 calls.**
+- [x] **6. Measurements, live, at most 15 calls.**
   - Time to first delta and total time on turns 2 to 4, comparing the full prompt with a short reminder.
   - The six memory cases sent as turns 4 to 9 with the reminder only.
   - One library-mode turn.
 
   Record the results in `docs/trials/teacher-connection.md`.
-- [ ] **7. Instructions once per conversation, only if task 6 supports it.**
+- [ ] **7. Instructions once per conversation, only if task 6 supports it.** *(Skipped per spec gate: latency did not shorten; see `docs/trials/teacher-connection.md`.)*
   - Change `turn_instructions` so that only the first turn of a process gets the full prompt; later turns get a reminder.
   - The full prompt returns on the next turn after a malformed result, after 10 turns, or when the renderer reports it rejected the last reply (a `refresh` flag on `Share`).
   - Replace `teaching_actions_are_available_on_every_turn` with the two guarantees in the spec.
-- [ ] **8. Review and docs.**
+- [x] **8. Review and docs.** *(ADR 0009 and automated checks done; native macOS WebKit experience review remains open for the desktop window.)*
   - Experience review at 1300 × 860 and 690 × 710, including reduced motion.
   - Write ADR 0009 on interim events and the reveal.
   - Run `pnpm check` and report what ran, what was simulated and what is unverified.
