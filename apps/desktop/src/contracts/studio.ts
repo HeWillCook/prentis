@@ -271,10 +271,133 @@ export const walkthrough=z.strictObject({
 })
 export type Walkthrough=z.infer<typeof walkthrough>
 export const insight = z.strictObject({title,body:prose})
+export const referenceSection = z.strictObject({
+  id: id.optional(),
+  heading: title.optional(),
+  body: z.string().trim().min(1).max(4000),
+})
+export type ReferenceSection = z.infer<typeof referenceSection>
+export const referenceSheet = z
+  .strictObject({
+    title,
+    sections: z.array(referenceSection).min(1).max(24),
+  })
+  .refine((r) => JSON.stringify(r.sections).length <= 16000)
+export type ReferenceSheet = z.infer<typeof referenceSheet>
+export const documentRef = z
+  .strictObject({
+    sourceId: id.optional(),
+    file: z.union([z.string().trim().min(1).max(280), z.int().min(0).max(importLimits.files - 1)]).optional(),
+    page: z.int().min(1).max(2000).optional(),
+    title: title.optional(),
+  })
+  .refine((d) => d.sourceId !== undefined || d.file !== undefined)
+export type DocumentRef = z.infer<typeof documentRef>
+export const anchorTarget = z.union([
+  z.enum(['step', 'a', 'b', 'initial', 'cutoff', 'sample', 'tail', 'control']),
+  z.int().min(1).max(24),
+  id,
+])
+export type AnchorTarget = z.infer<typeof anchorTarget>
+export const moduleAnchor = z.strictObject({
+  moduleId: id.optional(),
+  target: anchorTarget.optional(),
+  mark: z.int().min(1).max(48).optional(),
+  label: title.optional(),
+})
+export type ModuleAnchor = z.infer<typeof moduleAnchor>
+export const moduleUpdate = z
+  .strictObject({
+    moduleId: id,
+    title: title.optional(),
+    tool: activity.optional(),
+    walkthrough: walkthrough.optional(),
+    sections: z.array(referenceSection).min(1).max(24).optional(),
+    appendSections: z.array(referenceSection).min(1).max(12).optional(),
+    page: z.int().min(1).max(2000).optional(),
+  })
+  .refine(
+    (u) =>
+      u.title !== undefined ||
+      u.tool !== undefined ||
+      u.walkthrough !== undefined ||
+      u.sections !== undefined ||
+      u.appendSections !== undefined ||
+      u.page !== undefined,
+  )
+export type ModuleUpdate = z.infer<typeof moduleUpdate>
+export const moduleNote = z.strictObject({
+  id,
+  question: z.string().max(4000).optional(),
+  text: z.string().max(16000),
+  spoiler: z.string().max(16000).optional(),
+  target: anchorTarget.optional(),
+  mark: z.int().min(1).max(48).optional(),
+  label: title.optional(),
+  move: z.enum(['continue', 'retry', 'park']).optional(),
+  parkId: id.optional(),
+  createdAt: z.int().nonnegative(),
+  dismissed: z.boolean().optional(),
+})
+export type ModuleNote = z.infer<typeof moduleNote>
+const moduleBase = {
+  id,
+  open: z.boolean(),
+  title,
+  topicId: id.optional(),
+  createdAt: z.int().nonnegative(),
+  origin: z.enum(['local', 'agent', 'folder']),
+  refs: z.array(reference).max(8),
+  library: z.boolean().optional(),
+  sourceIds: z.array(id).max(importLimits.files).optional(),
+  notes: z.array(moduleNote).max(16),
+  entryIndex: z.int().min(0).max(499).optional(),
+}
+export const workspaceModule = z.discriminatedUnion('kind', [
+  z.strictObject({ ...moduleBase, kind: z.literal('activity'), tool: activity, work }),
+  z.strictObject({ ...moduleBase, kind: z.literal('walkthrough'), walkthrough, part: z.int().min(0).max(5) }),
+  z.strictObject({ ...moduleBase, kind: z.literal('reference'), sections: z.array(referenceSection).min(1).max(24) }),
+  z.strictObject({
+    ...moduleBase,
+    kind: z.literal('document'),
+    sourceId: id,
+    page: z.int().min(1).max(2000),
+    zoom: z.number().min(0.5).max(3),
+  }),
+])
+export type WorkspaceModule = z.infer<typeof workspaceModule>
+export type TileNode =
+  | { kind: 'leaf'; moduleId: string }
+  | { kind: 'split'; direction: 'row' | 'column'; ratio: number; first: TileNode; second: TileNode }
+export const tileNode: z.ZodType<TileNode> = z.lazy(() =>
+  z.union([
+    z.strictObject({ kind: z.literal('leaf'), moduleId: id }),
+    z.strictObject({
+      kind: z.literal('split'),
+      direction: z.enum(['row', 'column']),
+      ratio: z.number().min(0.15).max(0.85),
+      first: tileNode,
+      second: tileNode,
+    }),
+  ]),
+)
+export const workspace = z
+  .strictObject({
+    modules: z.array(workspaceModule).max(80),
+    layout: tileNode.optional(),
+    focused: id.optional(),
+    status: z.string().max(1000).optional(),
+  })
+  .refine((w) => new Set(w.modules.map((m) => m.id)).size === w.modules.length)
+export type Workspace = z.infer<typeof workspace>
 export type CanvasLayout = 'center' | 'split' | 'visual-focus'
 export type TeacherReply = {
   walkthrough?:Walkthrough
   insight?: z.infer<typeof insight>
+  reference?: ReferenceSheet
+  document?: DocumentRef
+  updateModule?: ModuleUpdate
+  anchor?: ModuleAnchor
   move?: 'continue' | 'retry' | 'park'
   overview?: OverviewPatch
   struggle?: StrugglePatch
@@ -388,6 +511,7 @@ export const subject = z
     overview: overview.optional(),
     struggles: z.array(struggle).max(40).optional(),
     parked: z.array(parked).max(30).optional(),
+    workspace: workspace.optional(),
   })
   .refine(
     (s) =>
