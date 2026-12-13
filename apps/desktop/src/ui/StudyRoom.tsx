@@ -166,6 +166,7 @@ export function StudyRoom({
   const [history,showHistory]=useState(false)
   const [maximizedId, setMaximizedId] = useState<string>()
   const [tileArrivals, setTileArrivals] = useState<string[]>([])
+  const [replyLanded, setReplyLanded] = useState(false)
   const [pulse, setPulse] = useState<PulseTarget>()
   const [askOpenId, setAskOpenId] = useState<string | null>(null)
   const [askDrafts, setAskDrafts] = useState<Record<string, string>>({})
@@ -464,6 +465,7 @@ export function StudyRoom({
     if (mode !== 'preview' && !checkpoint && !targetModuleId) input.current?.focus({ preventScroll: true })
     preview(undefined)
     setBusy(true)
+    setReplyLanded(false)
     setStage(mode === 'preview' ? 'Preparing preview' : steering ? 'Redirecting' : 'Preparing message')
     fail('')
     announceArrival('')
@@ -527,6 +529,8 @@ export function StudyRoom({
       const liveWithWs = journal.data.workspace ? journal.data : { ...journal.data, workspace: ensureWorkspace(journal.data) }
       const turn = finishTurn(snapshot, liveWithWs, reply, share, localClock())
       edit(turn.data)
+      // The reply is on the desk: the teacher may perform now, even while a profile note is still saving.
+      setReplyLanded(true)
       const landed = mainThread(turn.data).entries.length - 1
       const items: { label: string; undo?: () => void }[] = turn.saved
         .filter((change) => change.kind !== 'module')
@@ -1208,11 +1212,10 @@ export function StudyRoom({
                 activeRecall && activeRecall.key.startsWith('source-')
                   ? data.sources.find((s) => s.id === activeRecall.key.slice(7))
                   : undefined
+              // Desks saved before replies stopped setting status may still hold a module's message there.
               const statusShownInModule =
                 !!ws.status &&
-                ws.modules.some(
-                  (m) => m.open && !m.minimized && m.intro && !m.intro.dismissed && m.intro.text === ws.status,
-                )
+                ws.modules.some((m) => m.intro?.text === ws.status || m.notes.some((n) => n.text === ws.status))
               const showGlobalStatusText = !!ws.status && !statusShownInModule
               // A reply left on a module has no Home status, so nothing (not even this offer) re-attaches to the sprite.
               const showAnotherWay =
@@ -1339,7 +1342,7 @@ export function StudyRoom({
               arrivals={tileArrivals}
               onArrivalConsumed={(id) => setTileArrivals((waiting) => waiting.filter((k) => k !== id))}
               pulse={pulse}
-              teacherBusy={busy}
+              teacherBusy={busy && !replyLanded}
               busyModuleId={busyModuleId}
               teacherStage={stage}
               teacherBubble={teacherBubble}
