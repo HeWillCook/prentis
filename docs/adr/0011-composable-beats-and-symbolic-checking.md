@@ -10,9 +10,13 @@ Using a bring-your-own-subscription (BYOS) reasoning model behind a local agent 
 
 **Bounded Composable Beats (`activity.kind = "beat"`).** Instead of chatting through one step at a time or pre-building a rigid multi-lesson syllabus, the teacher compiles one self-contained **Beat** (roughly 3–8 minutes of local work) composed of 1–5 stages and safe, declarative blocks:
 
-- **Structure & math blocks:** `formula` (color-coded equation anatomy with optional live parameter readout), `table` (structured lookup or live regime grid), `derivation` (annotated worked lines with clickable rule tags), and `note`.
+- **Structure & math blocks:** `formula` (color-coded equation anatomy with optional live parameter readout), `table` (structured lookup or live regime grid), `derivation` (annotated worked lines; each line's one-sentence reason shows beside it without a click), `phase-line` (see below), and `note`.
 - **Visual blocks:** the existing safe `canvas` blocks (`curve`, `field`, `sketch`, `pulse`, `bars`, `value`) bound to an optional shared `control` slider across stages.
 - **Zero-latency interaction blocks:** paper-first `checkpoint` (final answer upfront + expandable intermediate milestones, pre-authored 3-tier hints, concept traps, analogous walkthrough, and optional fresh-numbers variants), `classify` (method recognition), `spot-error` (tap-the-broken-line debugging), and `predict` (commit before visual reveal).
+
+**Phase lines are computed, not drawn by the model (added 2026-12-13).** A `phase-line` block names an autonomous equation $y' = f(y)$ as a plain expression (`"f":"y*(y-2)"`) and lists its equilibria. The local symbolic engine checks that $f$ is zero at each listed point and keeps one sign between them across a window that extends past the outer points. It then draws the arrows and labels each equilibrium stable, unstable or semi-stable from those signs. A phase line that does not match its equation is held back with a note rather than drawn wrong. The check samples the line, so an even-multiplicity equilibrium that was not listed, or one far outside the window, can go unnoticed.
+
+**Beat shape (added 2026-12-13).** The prompt asks the teacher to teach before asking: recognise when the method applies, a worked example with a reason on every line, how to check the answer, traps and variations with one takeaway each, then varied exam-style practice. Each stage opens with a short note on what it is for, and any graph, phase line, table or formula that a prompt refers to must be on screen in that stage or earlier. This is prompt guidance only; the app does not enforce it.
 
 Every Beat must contain at least one non-note block (interactive, visual, or structured); prose-only Beats are rejected by schema validation. Model output remains strictly untrusted declarative data—no generated code or HTML.
 

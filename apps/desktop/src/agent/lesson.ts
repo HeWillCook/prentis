@@ -355,7 +355,7 @@ function normalizeBeatBlock(
       ...(trimCap(b.explanation, 800) ? { explanation: trimCap(b.explanation, 800) } : {}),
     }
   }
-  if (b.kind === 'table' || b.kind === 'derivation') {
+  if (b.kind === 'table' || b.kind === 'derivation' || b.kind === 'phase-line') {
     return { ...b, id: bid }
   }
   return raw
@@ -625,6 +625,9 @@ export function shareFocus(tool: Activity | undefined, work: Work) {
             title: b.title,
             lines: b.lines.slice(0, compact ? 4 : 8).map((l) => l.expr.slice(0, 120)),
           }
+        }
+        if (b.kind === 'phase-line') {
+          return { kind: 'phase-line', id: b.id, equation: b.equation.slice(0, 200), points: b.points }
         }
         if (b.kind === 'classify') {
           return {

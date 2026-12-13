@@ -576,6 +576,11 @@ function renameVars(node: Ast, map: Map<string, string>): Ast {
   return node
 }
 
+/** Evaluate a parsed expression at the given variable values; undefined when it is not a finite real number. */
+export function evaluateAst(node: Ast, env: Record<string, number>): number | undefined {
+  return evalAst(node, env)
+}
+
 function evalAst(node: Ast, env: Record<string, number>): number | undefined {
   let value: number
   if (node.kind === 'num') return node.value

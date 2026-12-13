@@ -173,6 +173,19 @@ export const checkpointBlock = z.strictObject({
 })
 export type CheckpointBlock = z.infer<typeof checkpointBlock>
 
+// The phase line for an autonomous equation y' = f(y). The teacher names f and its
+// equilibria; the app checks them and draws the arrows itself (teaching-tools/phaseLine).
+export const phaseLineBlock = z.strictObject({
+  kind: z.literal('phase-line'),
+  id: id.optional(),
+  title: title.optional(),
+  equation: z.string().trim().min(1).max(300),
+  f: z.string().trim().min(1).max(300),
+  variable: z.string().trim().regex(/^[a-zA-Z]$/).optional(),
+  points: z.array(z.number().min(-1e4).max(1e4)).max(6),
+  caption: z.string().trim().min(1).max(600).optional(),
+})
+
 export const beatBlock = z.union([
   canvasBlock,
   formulaBlock,
@@ -182,6 +195,7 @@ export const beatBlock = z.union([
   spotErrorBlock,
   predictBlock,
   checkpointBlock,
+  phaseLineBlock,
 ])
 export type BeatBlock = z.infer<typeof beatBlock>
 

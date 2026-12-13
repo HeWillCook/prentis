@@ -331,11 +331,6 @@
   border: 1px solid var(--line);
   background: var(--canvas);
   color: var(--accent);
-  cursor: pointer;
-}
-
-.beat-rule-tag.active {
-  border-color: var(--accent);
 }
 
 .beat-deriv-why {
@@ -680,3 +675,42 @@
 
 /* Folded walkthrough steps and sheet sections keep their line breaks (a move, then its reason). */
 .beat-visual.kind-note .canvas-block.note p { white-space: pre-line; }
+
+/* Phase line: read top (largest value) to bottom, arrows between equilibria on one rail. */
+.beat-phase-eq { font-size: 0.92rem; }
+.beat-phase-caption { margin: 4px 0 8px; font-size: 0.9rem; color: var(--muted); }
+.beat-phase {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+}
+.beat-phase li {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 0.92rem;
+}
+.beat-phase-mark {
+  justify-self: center;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  line-height: 1;
+}
+.beat-phase-run .beat-phase-mark {
+  font-size: 1.15rem;
+  background: linear-gradient(var(--line), var(--line)) center / 2px 100% no-repeat;
+}
+.beat-phase-point .beat-phase-mark { font-size: 0.95rem; }
+.beat-phase-point { font-weight: 600; }
+.beat-phase-unavailable {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-left: 2px solid var(--line);
+  font-size: 0.9rem;
+  color: var(--muted);
+}

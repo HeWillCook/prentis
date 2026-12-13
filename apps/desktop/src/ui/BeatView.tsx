@@ -39,6 +39,7 @@ import {
   calculate,
   checkBeatCheckpoint,
   checkBeatMilestone,
+  analyzePhaseLine,
   type LocalCheckResult,
 } from '../teaching-tools'
 import { CanvasBlockView } from './CanvasView'
@@ -170,7 +171,6 @@ export function BeatView({
   const sliderValue = tool.control ? (work.value ?? tool.control.start) : 0
 
   const [activeFormulaPart, setActiveFormulaPart] = useState<Record<string, number>>({})
-  const [openDerivationLine, setOpenDerivationLine] = useState<Record<string, number | null>>({})
   const [milestoneFeedback, setMilestoneFeedback] = useState<Record<string, LocalCheckResult | undefined>>({})
   const [openMilestonesLocal, setOpenMilestonesLocal] = useState<Record<string, boolean>>({})
   const checkpointFields = useRef<Map<string, HTMLTextAreaElement>>(new Map())
@@ -719,6 +719,72 @@ export function BeatView({
     )
   }
 
+  const renderPhaseLine = (block: Extract<BeatBlock, { kind: 'phase-line' }>, key: string, pointed: boolean) => {
+    const v = block.variable ?? 'y'
+    const analysis = analyzePhaseLine({ f: block.f, variable: v, points: block.points })
+    const num = (n: number) => String(+n.toPrecision(4))
+    const rows: { kind: string; text: string }[] = []
+    if (analysis.ok) {
+      const { points, intervals } = analysis
+      // Top of the line (largest value) first, the way a phase line is read.
+      for (let i = intervals.length - 1; i >= 0; i--) {
+        const below = points[i - 1]
+        const above = points[i]
+        const range =
+          below && above
+            ? `$${num(below.at)} < ${v} < ${num(above.at)}$`
+            : above
+              ? `$${v} < ${num(above.at)}$`
+              : below
+                ? `$${v} > ${num(below.at)}$`
+                : `every $${v}$`
+        const up = intervals[i]!.sign > 0
+        rows.push({ kind: up ? 'up' : 'down', text: `${range}: $${v}' ${up ? '>' : '<'} 0$, so $${v}$ ${up ? 'rises' : 'falls'}` })
+        if (below) rows.push({ kind: below.kind, text: `$${v} = ${num(below.at)}$ · ${below.kind}` })
+      }
+    }
+    const marks: Record<string, string> = { up: '↑', down: '↓', stable: '●', unstable: '○', 'semi-stable': '◐' }
+    return (
+      <div key={key} className={'beat-block beat-phase-line' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
+        <div className="beat-block-head">
+          <span className="beat-block-tag">
+            <MathText>{block.title ?? 'Phase line'}</MathText>
+          </span>
+          <span className="beat-phase-eq">
+            <MathText>{block.equation.includes('$') ? block.equation : `$${block.equation}$`}</MathText>
+          </span>
+        </div>
+        {block.caption && (
+          <p className="beat-phase-caption">
+            <MathText>{block.caption}</MathText>
+          </p>
+        )}
+        {analysis.ok ? (
+          <ol className="beat-phase" aria-label={`Phase line, largest ${v} first`}>
+            {rows.map((row, i) => (
+              <li
+                key={i}
+                data-kind={row.kind}
+                className={row.kind === 'up' || row.kind === 'down' ? 'beat-phase-run' : 'beat-phase-point'}
+              >
+                <span className="beat-phase-mark" aria-hidden="true">
+                  {marks[row.kind]}
+                </span>
+                <span>
+                  <MathText>{row.text}</MathText>
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="beat-phase-unavailable">
+            This phase line doesn’t match its equation, so it isn’t drawn. Ask to have it redrawn.
+          </p>
+        )}
+      </div>
+    )
+  }
+
   const renderBlock = (block: BeatBlock, idx: number) => {
     const key = beatBlockKey(stageIdx, idx)
     const pointed = point === idx + 1 || ('id' in block && block.id && point === block.id)
@@ -917,7 +983,6 @@ export function BeatView({
     }
 
     if (block.kind === 'derivation') {
-      const openIdx = openDerivationLine[key]
       return (
         <div key={key} className={'beat-block beat-derivation' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
           <div className="beat-block-head">
@@ -935,7 +1000,6 @@ export function BeatView({
           </div>
           <ol className="beat-deriv-lines">
             {block.lines.map((line, li) => {
-              const isOpen = openIdx === li
               return (
                 <li key={li}>
                   <div className="beat-deriv-row">
@@ -943,14 +1007,9 @@ export function BeatView({
                     <div className="beat-deriv-expr">
                       <MathText>{line.expr.includes('$') ? line.expr : `$${line.expr}$`}</MathText>
                     </div>
-                    <button
-                      type="button"
-                      className={'beat-rule-tag' + (isOpen ? ' active' : '')}
-                      aria-expanded={isOpen}
-                      onClick={() => setOpenDerivationLine((prev) => ({ ...prev, [key]: isOpen ? null : li }))}
-                    >
+                    <span className="beat-rule-tag">
                       <MathText>{line.rule}</MathText>
-                    </button>
+                    </span>
                     <button
                       type="button"
                       className="beat-mini-btn"
@@ -960,7 +1019,7 @@ export function BeatView({
                       <HelpCircle aria-hidden="true" />
                     </button>
                   </div>
-                  {isOpen && line.why && (
+                  {line.why && (
                     <p className="beat-deriv-why">
                       <MathText>{line.why}</MathText>
                     </p>
@@ -1280,6 +1339,7 @@ export function BeatView({
     }
 
     if (block.kind === 'checkpoint') return renderCheckpoint(block, key, idx)
+    if (block.kind === 'phase-line') return renderPhaseLine(block, key, !!pointed)
     return null
   }
 

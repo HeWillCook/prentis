@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, test, vi } from 'vitest'
 import { addModule, createActivityModule, newSubject } from '../src/app'
 import { activity, blankWork, subject, type StudioPort, type Subject, type Work } from '../src/contracts'
 import { BeatView } from '../src/ui/BeatView'
@@ -357,5 +357,44 @@ describe('Beat text', () => {
     view.rerender(<BeatView {...props} work={work} />)
     expect(work.beat?.stage).toBe(0)
     expect(stage(1).getAttribute('aria-label')).toBe('Stage 1: Worked example (completed)')
+  })
+})
+
+describe('Beat explanations', () => {
+  const renderBeat = (blocks: unknown[]) => {
+    const tool = activity.parse({ kind: 'beat', version: 1, title: 'Equilibria', archetype: 'intuition', stages: [{ id: 's1', label: 'Look', blocks }] })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    const work: Work = { ...blankWork, beat: { stage: 0 } }
+    return render(
+      <BeatView
+        identity="b"
+        tool={tool}
+        work={work}
+        change={() => {}}
+        ask={() => {}}
+        onPinReference={() => {}}
+        onEvidence={() => {}}
+        onEscalate={() => {}}
+      />,
+    )
+  }
+
+  test('each derivation line shows its reason without a click', () => {
+    const view = renderBeat([{ kind: 'derivation', id: 'd1', lines: [{ expr: 'dy/y = 2\\,dt', rule: 'Separate', why: 'Each side integrates on its own.' }] }])
+    expect(view.container.querySelector('.beat-deriv-why')?.textContent).toContain('Each side integrates on its own.')
+  })
+
+  test('a phase line draws its arrows and names each equilibrium from the equation', () => {
+    const view = renderBeat([{ kind: 'phase-line', id: 'pl1', equation: "y' = y(y-2)", f: 'y*(y-2)', points: [0, 2] }])
+    const items = [...view.container.querySelectorAll('.beat-phase li')].map((li) => li.getAttribute('data-kind'))
+    // Top of the line (largest y) first.
+    expect(items).toEqual(['up', 'unstable', 'down', 'stable', 'up'])
+    expect(view.container.querySelector('.beat-phase')?.textContent).toMatch(/unstable/)
+  })
+
+  test('a phase line that contradicts its equation is held back with a note, never drawn wrong', () => {
+    const view = renderBeat([{ kind: 'phase-line', id: 'pl1', equation: "y' = y(y-2)", f: 'y*(y-2)', points: [0, 1] }])
+    expect(view.container.querySelector('.beat-phase')).toBeNull()
+    expect(view.container.querySelector('.beat-phase-unavailable')).not.toBeNull()
   })
 })
