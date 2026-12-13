@@ -711,6 +711,15 @@
 }
 :root[data-theme] .guide-panes.planning .study-compose .chat-scope{margin-top:8px;font-size:.78rem}
 
+/* The teacher builds a new module: a builder copy of the sprite, the sheet's outline and a spark per piece. */
+.assembly-outline{position:absolute;left:0;top:0;z-index:7;overflow:visible;pointer-events:none}
+.assembly-outline rect{fill:none;stroke:color-mix(in srgb,var(--ochre) 85%,var(--ink));stroke-width:1.5;stroke-linecap:round}
+.teacher-sprite.builder-sprite{position:absolute;left:0;top:0;margin:0;z-index:8;pointer-events:none;animation:none;opacity:1}
+.assembly-spark{
+  position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:999px;z-index:8;pointer-events:none;
+  background:radial-gradient(circle,color-mix(in srgb,var(--ochre) 90%,white) 0 25%,color-mix(in srgb,var(--ochre) 40%,transparent) 45%,transparent 70%);
+}
+
 @media (prefers-reduced-motion: reduce){
   .teacher-sprite.alive,.teacher-sprite.thinking,.teacher-bubble{animation:none}
 }
