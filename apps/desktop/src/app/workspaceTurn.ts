@@ -143,9 +143,11 @@ export function applyWorkspaceTurn(
         originLabel,
       }),
       title,
+      ...beside,
     }
     next = addModule(next, mod)
     spawned.push(id)
+    if ('open' in beside) waiting.push(id)
   } else if (reply.explanation?.kind === 'compare') {
     const ws = ensureWorkspace(next)
     const sourceMod =
@@ -265,10 +267,16 @@ export function applyWorkspaceTurn(
   }
   // 7b. When the teacher spawns a new module, attach its message directly inside that module
   // so replies live as part of the module rather than floating on top of other cards.
-  const introduced = arrived.length > 0 && !anchorModuleId && !!reply.text.trim()
+  // Anything sent with a new Beat that waits in History is named on the Beat, so it is never lost.
+  const waitingTitles = waiting
+    .map((id) => ensureWorkspace(next).modules.find((m) => m.id === id)?.title)
+    .filter((t): t is string => !!t)
+  const pointer = waitingTitles.length ? ` “${waitingTitles.join('”, “')}” came with this and is waiting in History.` : ''
+  const introText = (reply.text.trim() + pointer).trim()
+  const introduced = arrived.length > 0 && !anchorModuleId && !!introText
   if (introduced) {
     next = setModuleIntro(next, arrived[0]!, {
-      text: reply.text.slice(0, 4000),
+      text: introText.slice(0, 4000),
       ...(reply.spoiler ? { spoiler: reply.spoiler.slice(0, 4000) } : {}),
     })
   }

@@ -68,3 +68,40 @@ test('a teacher reply with a phase line in its Beat survives the reply parser', 
   const block = reply.tool?.kind === 'beat' ? reply.tool.stages[0]!.blocks[0] : undefined
   expect(block).toMatchObject({ kind: 'phase-line', points: [0, 2] })
 })
+
+test('equilibria written as rounded decimals are snapped to the true roots', () => {
+  const third = analyzePhaseLine({ f: '3*y-1', variable: 'y', points: [0.333] })
+  if (!third.ok) throw new Error(third.reason)
+  expect(third.points[0]!.at).toBeCloseTo(1 / 3, 9)
+  expect(third.points[0]!.kind).toBe('unstable')
+  const roots = analyzePhaseLine({ f: 'y^2-2', variable: 'y', points: [-1.414, 1.414] })
+  if (!roots.ok) throw new Error(roots.reason)
+  expect(roots.points.map((p) => p.kind)).toEqual(['stable', 'unstable'])
+  expect(roots.points[1]!.at).toBeCloseTo(Math.SQRT2, 9)
+  // A point that is merely near something is still refused.
+  expect(analyzePhaseLine({ f: 'y*(y-2)', variable: 'y', points: [0, 1.9] })).toEqual({ ok: false, reason: 'not-equilibrium' })
+})
+
+test('a phase line reads its variable from the equation when none is named', () => {
+  const out = analyzePhaseLine({ f: 'x*(1-x)', points: [0, 1] })
+  if (!out.ok) throw new Error(out.reason)
+  expect(out.variable).toBe('x')
+  expect(out.points.map((p) => p.kind)).toEqual(['unstable', 'stable'])
+})
+
+test('the teacher is told when a phase line it sent was held back', async () => {
+  const { shareFocus } = await import('../src/agent')
+  const { focusChecks } = await import('../src/app')
+  const { blankWork } = await import('../src/contracts')
+  const make = (points: number[]) =>
+    activity.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Equilibria',
+      archetype: 'intuition',
+      stages: [{ id: 's1', label: 'Read', blocks: [{ kind: 'phase-line', equation: "y' = y(y-2)", f: 'y*(y-2)', points }] }],
+    })
+  const work = { ...blankWork, beat: { stage: 0 } }
+  expect(JSON.stringify(shareFocus(make([0, 1]), work, focusChecks))).toContain('notDrawn')
+  expect(JSON.stringify(shareFocus(make([0, 2]), work, focusChecks))).not.toContain('notDrawn')
+})

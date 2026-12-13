@@ -673,9 +673,6 @@
   }
 }
 
-/* Folded walkthrough steps and sheet sections keep their line breaks (a move, then its reason). */
-.beat-visual.kind-note .canvas-block.note p { white-space: pre-line; }
-
 /* Phase line: read top (largest value) to bottom, arrows between equilibria on one rail. */
 .beat-phase-eq { font-size: 0.92rem; }
 .beat-phase-caption { margin: 4px 0 8px; font-size: 0.9rem; color: var(--muted); }

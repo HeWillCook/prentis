@@ -1,3 +1,5 @@
+import { analyzePhaseLine } from '../teaching-tools'
+import type { FocusChecks } from '../agent'
 import { beat as beatSchema, type Beat, type BeatBlock, type BeatWork, type EvidenceRecord, type ReferenceSheet, type Walkthrough } from '../contracts'
 
 // Compact, collision-free key guaranteed <= 16 chars (well within beatWork's 64-char schema cap).
@@ -128,27 +130,38 @@ export function foldIntoBeat(
   const fits = (candidate: Beat) => candidate.stages.length <= MAX_STAGES && beatSchema.safeParse(candidate).success
   let walkthrough = false
   let reference = false
-  if (extra.walkthrough) {
+  // Its own stage first; with no stage left, the top of the first stage (or the end of the last).
+  const place = (blocks: BeatBlock[], label: string, base: string, atStart: boolean): Beat | undefined => {
+    const own = { id: stageId(next, base), label: stageLabel(label), blocks }
+    const asStage = { ...next, stages: atStart ? [own, ...next.stages] : [...next.stages, own] }
+    if (fits(asStage)) return asStage
+    const i = atStart ? 0 : next.stages.length - 1
+    const host = next.stages[i]!
+    const merged = { ...host, blocks: atStart ? [...blocks, ...host.blocks] : [...host.blocks, ...blocks] }
+    const inStage = { ...next, stages: next.stages.map((s, j) => (j === i ? merged : s)) }
+    return merged.blocks.length <= STAGE_BLOCKS && fits(inStage) ? inStage : undefined
+  }
+  // A step held back as a spoiler stays out of sight in its own card; folding it would show it.
+  if (extra.walkthrough && !extra.walkthrough.steps.some((s) => s.held)) {
     const blocks = notesFor(extra.walkthrough.steps.map((s) => [s.how, 'Why: ' + s.why]))
-    const candidate = blocks && {
-      ...next,
-      stages: [{ id: stageId(next, 'why'), label: stageLabel(extra.walkthrough.title), blocks }, ...next.stages],
-    }
-    if (candidate && fits(candidate)) {
-      next = candidate
+    const placed = blocks && place(blocks, extra.walkthrough.title, 'why', true)
+    if (placed) {
+      next = placed
       walkthrough = true
     }
   }
   if (extra.reference) {
     const blocks = notesFor(extra.reference.sections.map((s) => (s.heading ? [s.heading, s.body] : [s.body])))
-    const candidate = blocks && {
-      ...next,
-      stages: [...next.stages, { id: stageId(next, 'sheet'), label: stageLabel(extra.reference.title), blocks }],
-    }
-    if (candidate && fits(candidate)) {
-      next = candidate
+    const placed = blocks && place(blocks, extra.reference.title, 'sheet', false)
+    if (placed) {
+      next = placed
       reference = true
     }
   }
   return { tool: next, walkthrough, reference }
+}
+
+/** What the teacher is told about the learner's view needs the local math engine for phase lines. */
+export const focusChecks: FocusChecks = {
+  phaseLineDrawn: (b) => analyzePhaseLine({ f: b.f, variable: b.variable, points: b.points }).ok,
 }

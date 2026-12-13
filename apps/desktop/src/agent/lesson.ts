@@ -16,6 +16,7 @@ import {
   moduleAnchor,
   type TeacherReply,
   type Activity,
+  type BeatBlock,
   type Work,
 } from '../contracts'
 
@@ -547,7 +548,10 @@ export function parseLesson(raw: string, reportInvalidTool = false): TeacherRepl
   return reply
 }
 
-export function shareFocus(tool: Activity | undefined, work: Work) {
+// Checks the agent layer cannot run itself (they need the local math engine); the app passes them in.
+export type FocusChecks = { phaseLineDrawn?: (block: Extract<BeatBlock, { kind: 'phase-line' }>) => boolean }
+
+export function shareFocus(tool: Activity | undefined, work: Work, checks: FocusChecks = {}) {
   if (!tool) return undefined
   const { kind, title } = tool
   if (kind === 'steps' || kind === 'cards') {
@@ -627,7 +631,14 @@ export function shareFocus(tool: Activity | undefined, work: Work) {
           }
         }
         if (b.kind === 'phase-line') {
-          return { kind: 'phase-line', id: b.id, equation: b.equation.slice(0, 200), points: b.points }
+          const drawn = checks.phaseLineDrawn?.(b)
+          return {
+            kind: 'phase-line',
+            id: b.id,
+            equation: b.equation.slice(0, 200),
+            points: b.points,
+            ...(drawn === false ? { notDrawn: 'Its points do not match f, so the learner sees no phase line. Redraw it.' } : {}),
+          }
         }
         if (b.kind === 'classify') {
           return {

@@ -13,6 +13,7 @@ import {
   describeModuleFocus,
   finishTurn,
   focusModule,
+  foldIntoBeat,
   holdBackSpoilers,
   lessonContext,
   localEntry,
@@ -322,7 +323,7 @@ test('checking an answer never swaps the activity, but a question asked in the t
 })
 
 // A synthetic Beat for the fold tests (no real course content).
-const beatOf = (stages: number) =>
+const beatOf = (stages: number, blocksPerStage = 1) =>
   activity.parse({
     kind: 'beat',
     version: 1,
@@ -331,7 +332,7 @@ const beatOf = (stages: number) =>
     stages: Array.from({ length: stages }, (_, i) => ({
       id: 's' + (i + 1),
       label: 'Stage ' + (i + 1),
-      blocks: [{ kind: 'formula', id: 'f' + i, title: 'Form', latex: 'y = 2^t' }],
+      blocks: Array.from({ length: blocksPerStage }, (_, j) => ({ kind: 'formula', id: `f${i}-${j}`, title: 'Form', latex: 'y = 2^t' })),
     })),
   })
 const why = {
@@ -363,13 +364,47 @@ test('a new Beat carries its own explanation: a walkthrough and a sheet sent wit
   expect(openOnDesk(out.data).filter((m) => m.kind === 'walkthrough' || m.id.startsWith('ref-') && m.id !== 'ref-1')).toEqual([])
 })
 
-test('when a Beat has no room for more stages, the walkthrough waits in History instead of opening beside it', () => {
+test('a Beat with no room for another stage takes the walkthrough at the top of its first stage', () => {
   const data = desk()
   const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(5), walkthrough: why }), share(data), clock())
+  expect(out.data.workspace!.modules.some((m) => m.kind === 'walkthrough')).toBe(false)
+  const tile = mod(out.data, out.workspaceResult!.spawned[0]!)
+  if (tile.kind !== 'activity' || tile.tool.kind !== 'beat') throw new Error('expected a Beat tile')
+  expect(tile.tool.stages).toHaveLength(5)
+  expect(tile.tool.stages[0]!.blocks.map((b) => b.kind)).toEqual(['note', 'note', 'formula'])
+})
+
+test('a walkthrough that cannot fit waits in History, and the Beat says where it went', () => {
+  const data = desk()
+  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(5, 8), walkthrough: why }), share(data), clock())
   const walk = out.data.workspace!.modules.find((m) => m.kind === 'walkthrough')!
   expect(walk.open).toBe(false)
-  const tile = mod(out.data, out.workspaceResult!.spawned.find((id) => id.startsWith('act-'))!)
+  expect(out.workspaceResult!.spawned).toHaveLength(1)
+  const tile = mod(out.data, out.workspaceResult!.spawned[0]!)
   expect(tile.open && !tile.minimized).toBe(true)
+  expect(tile.intro?.text).toContain('Why we split the variables')
+  expect(tile.intro?.text).toContain('History')
+})
+
+test('a walkthrough holding back an answer is never unfolded into the Beat', () => {
+  const data = desk()
+  const held = { ...why, steps: [{ ...why.steps[0]!, held: true as const }, why.steps[1]!] }
+  const out = applyWorkspaceTurn(data, reply('Start here.', { tool: beatOf(2), walkthrough: held }), share(data), clock())
+  // Straight to the workspace (no fold): it waits closed, still holding the step back.
+  const walk = out.data.workspace!.modules.find((m) => m.kind === 'walkthrough')!
+  expect(walk.open).toBe(false)
+  const beat = beatOf(2)
+  if (beat.kind !== 'beat') throw new Error('expected a beat')
+  expect(foldIntoBeat(beat, { walkthrough: held }).walkthrough).toBe(false)
+})
+
+test('a demonstration sent with a new Beat waits in History instead of opening beside it', () => {
+  const data = desk()
+  const demo = { version: 1, kind: 'demonstrate', label: 'Doubling', tool: twoStep }
+  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(2), explanation: demo }), share(data), clock())
+  expect(out.workspaceResult!.spawned).toHaveLength(1)
+  const side = out.data.workspace!.modules.find((m) => m.id.startsWith('demo-'))
+  expect(side?.open ?? false).toBe(false)
 })
 
 test('a walkthrough asked for in the middle of a Beat still opens beside it as help', () => {

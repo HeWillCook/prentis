@@ -1,8 +1,8 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, test, vi } from 'vitest'
-import { addModule, createActivityModule, newSubject } from '../src/app'
-import { activity, blankWork, subject, type StudioPort, type Subject, type Work } from '../src/contracts'
+import { addModule, createActivityModule, foldIntoBeat, newSubject } from '../src/app'
+import { activity, blankWork, subject, type Beat, type StudioPort, type Subject, type Work } from '../src/contracts'
 import { BeatView } from '../src/ui/BeatView'
 import { StudyRoom } from '../src/ui/StudyRoom'
 
@@ -378,6 +378,21 @@ describe('Beat explanations', () => {
       />,
     )
   }
+
+  test('a sheet folded into a Beat renders its Markdown and display math, not raw markup', () => {
+    const tool = foldIntoBeat(
+      activity.parse({ kind: 'beat', version: 1, title: 'T', archetype: 'intuition', stages: [{ id: 's1', label: 'Look', blocks: [{ kind: 'formula', id: 'f', latex: 'y' }] }] }) as Beat,
+      { reference: { title: 'Cheat sheet', sections: [{ heading: 'Rules', body: '**Separate** first.\n\n- one\n- two\n\n$$\\int y\\,dy$$' }] } },
+    ).tool
+    const view = render(
+      <BeatView identity="b" tool={tool} work={{ ...blankWork, beat: { stage: 1 } }} change={() => {}} ask={() => {}} onPinReference={() => {}} onEvidence={() => {}} onEscalate={() => {}} />,
+    )
+    const note = view.container.querySelector('.beat-visual.kind-note')!
+    expect(note.querySelector('strong')?.textContent).toBe('Separate')
+    expect(note.querySelectorAll('[role="listitem"]')).toHaveLength(2)
+    expect(note.querySelector('.formula')).not.toBeNull()
+    expect(note.textContent).not.toMatch(/\*\*|\$\$/)
+  })
 
   test('each derivation line shows its reason without a click', () => {
     const view = renderBeat([{ kind: 'derivation', id: 'd1', lines: [{ expr: 'dy/y = 2\\,dt', rule: 'Separate', why: 'Each side integrates on its own.' }] }])

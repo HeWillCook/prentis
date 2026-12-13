@@ -19,6 +19,7 @@ import {
   type WorkspaceModule,
 } from '../contracts'
 import { shareFocus } from '../agent'
+import { focusChecks } from './beat'
 import { activeExplanation, targets } from './explanation'
 
 const activeThread = (data: Subject) => data.threads.find((t) => t.id === data.active)!
@@ -851,7 +852,7 @@ export function describeOpenModules(data: Subject) {
 
 export function describeModuleFocus(mod: WorkspaceModule, data: Subject): Record<string, unknown> {
   if (mod.kind === 'activity') {
-    const base = shareFocus(mod.tool, mod.work) ?? {}
+    const base = shareFocus(mod.tool, mod.work, focusChecks) ?? {}
     return {
       ...base,
       moduleId: mod.id,

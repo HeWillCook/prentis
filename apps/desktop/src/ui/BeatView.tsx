@@ -720,8 +720,8 @@ export function BeatView({
   }
 
   const renderPhaseLine = (block: Extract<BeatBlock, { kind: 'phase-line' }>, key: string, pointed: boolean) => {
-    const v = block.variable ?? 'y'
-    const analysis = analyzePhaseLine({ f: block.f, variable: v, points: block.points })
+    const analysis = analyzePhaseLine({ f: block.f, variable: block.variable, points: block.points })
+    const v = analysis.ok ? analysis.variable : (block.variable ?? 'y')
     const num = (n: number) => String(+n.toPrecision(4))
     const rows: { kind: string; text: string }[] = []
     if (analysis.ok) {
