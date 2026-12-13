@@ -29,7 +29,7 @@ type Focus = {
 }
 
 function keepActivity(update: ModuleUpdate): ModuleUpdate {
-  const { tool: _tool, walkthrough: _walkthrough, ...rest } = update
+  const { tool: _tool, walkthrough: _walkthrough, blocks: _blocks, ...rest } = update
   return rest
 }
 

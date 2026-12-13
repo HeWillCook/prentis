@@ -242,7 +242,7 @@ test('every JSON reply, canvas, and beat example in lesson.txt passes the live p
 test('the lesson prompt documents memory fields',()=>{
  for(const field of ['"overview"','"struggle"','"profile"','"park"','"pathStep"','hintLevel','"recall"','"learner"'])
   expect(lessonPrompt).toContain(field)
- expect(lessonPrompt.length).toBeLessThan(26500)
+ expect(lessonPrompt.length).toBeLessThan(29000)
 })
 
 test('walkthrough steps synchronize the canvas slider and spotlight mark while preserving manual control',async()=>{
@@ -697,6 +697,11 @@ function onPathSubject():Subject{
   {id:'sampling',topic:'Sampling',task:'Means',minutes:20},{id:'intervals',topic:'Intervals',task:'CIs',minutes:20}],
   next:'sampling',reason:'Start with sampling.',accepted:0,archived:[]}}
 }
+async function openHistory(){
+ const toggle=screen.queryByRole('button',{name:'Hide workbench'})
+ if(toggle)await userEvent.setup().click(toggle)
+}
+
 function room(initial:Subject,extra:Partial<StudioPort>={}){
  const user=userEvent.setup()
  let data=initial
@@ -714,6 +719,8 @@ test('an overview reply shows a chip and Undo removes the field',async()=>{
  await click('Stats')
  teach.mockResolvedValueOnce(JSON.stringify({text:'Noted the final.',overview:{kind:'exam',title:'Final',dates:[{label:'Final',date:'2026-12-18'}]}}))
  await ask('My final is on the 18th')
+ // The bubble stays empty after a turn; saved changes and their Undo are in History.
+ await openHistory()
  expect(await screen.findByText('Saved to overview')).toBeVisible()
  await waitFor(()=>expect(saved().overview?.title).toBe('Final'))
  await click('Undo')
@@ -728,6 +735,7 @@ test('Path updated Undo keeps the reply visible',async()=>{
  teach.mockResolvedValueOnce(JSON.stringify({text:'Intervals first; they are quicker points.',tool:starter(true)[1],
   plan:{outcome:'Pass the final',reason:'Quicker points.',next:1,steps:[{topic:'Intervals',task:'CIs',minutes:20},{topic:'Sampling',task:'Means',minutes:20}]}}))
  await ask('What should I do first?')
+ await openHistory()
  expect(await screen.findByText('Path updated')).toBeVisible()
  await waitFor(()=>expect(saved().journey?.next).toBe('intervals'))
  await click('Undo')
@@ -745,6 +753,7 @@ test('Stay on this returns to the parked board with zero teach calls',async()=>{
  await ask('I keep missing this')
  await waitFor(()=>expect(saved().parked).toHaveLength(1))
  expect(mainThread(saved()).current).toBe(1)
+ await openHistory()
  await click('Stay on this')
  await waitFor(()=>expect(saved().parked).toEqual([]))
  expect(mainThread(saved()).current).toBe(0)
@@ -800,6 +809,7 @@ test('a profile reply saves through the port; a rejected note shows no chip; a f
  await click('Stats')
  teach.mockResolvedValueOnce(JSON.stringify({text:'I will start with a worked example.',profile:{add:[{text:'Likes a worked example first',kind:'said'}]}}))
  await ask('Show me an example before I try')
+ await openHistory()
  expect(await screen.findByText('Saved to your profile')).toBeVisible()
  expect(saveProfile).toHaveBeenCalledOnce()
  expect(saveProfile.mock.calls[0]![0].notes.map(n=>n.text)).toEqual(['Likes a worked example first'])
@@ -824,6 +834,7 @@ test('a profile patch applies to the stored profile, keeping notes saved since t
  stored={version:1,notes:[{id:'elsewhere',text:'Prefers diagrams first',kind:'said',updated:1}]}
  teach.mockResolvedValueOnce(JSON.stringify({text:'Noted.',profile:{add:[{text:'Likes short sessions',kind:'said'}]}}))
  await ask('Short sessions please')
+ await openHistory()
  expect(await screen.findByText('Saved to your profile')).toBeVisible()
  expect(stored.notes.map(n=>n.text)).toEqual(['Prefers diagrams first','Likes short sessions'])
 })

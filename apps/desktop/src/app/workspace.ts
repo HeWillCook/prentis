@@ -1,8 +1,11 @@
 import {
+  activity,
   blankWork,
   workMatchesTool,
   type Activity,
   type AnchorTarget,
+  type BeatBlock,
+  type BeatWork,
   type DocumentRef,
   type ModuleFrame,
   type ModuleIntro,
@@ -19,7 +22,7 @@ import {
   type WorkspaceModule,
 } from '../contracts'
 import { shareFocus } from '../agent'
-import { focusChecks } from './beat'
+import { beatBlockKey, focusChecks } from './beat'
 import { activeExplanation, targets } from './explanation'
 
 const activeThread = (data: Subject) => data.threads.find((t) => t.id === data.active)!
@@ -472,6 +475,45 @@ export function revealModuleNoteSpoiler(data: Subject, moduleId: string, noteId:
   }))
 }
 
+/**
+ * Replace single blocks of a Beat in place. Every named stage and block must exist, or nothing
+ * changes. Keys are positional, so the learner's progress on a replaced block (and its
+ * milestones) is cleared and every other block keeps its own.
+ */
+function editBeatBlocks(
+  tool: Activity,
+  work: Work,
+  edits: NonNullable<ModuleUpdate['blocks']>,
+): { tool: Activity; work: Work } | undefined {
+  if (tool.kind !== 'beat') return undefined
+  let stages = tool.stages
+  const replaced: string[] = []
+  for (const e of edits) {
+    const s = stages.findIndex((st) => st.id === e.stage)
+    const stage = stages[s]
+    if (!stage) return undefined
+    const b = typeof e.block === 'number' ? e.block - 1 : stage.blocks.findIndex((bl) => 'id' in bl && bl.id === e.block)
+    const old = stage.blocks[b]
+    if (!old) return undefined
+    // The same kind of block keeps its id, so the teacher can keep naming it.
+    const keepId = old.kind === e.with.kind && 'id' in old && old.id && !('id' in e.with && e.with.id) ? { id: old.id } : {}
+    const block = { ...e.with, ...keepId } as BeatBlock
+    stages = stages.map((st, i) => (i === s ? { ...st, blocks: st.blocks.map((bl, j) => (j === b ? block : bl)) } : st))
+    replaced.push(beatBlockKey(s, b))
+  }
+  const parsed = activity.safeParse({ ...tool, stages })
+  if (!parsed.success) return undefined
+  const bw = work.beat
+  if (!bw) return { tool: parsed.data, work }
+  const clears = (k: string) => replaced.some((r) => k === r || k.startsWith(r + ':'))
+  const cleaned: Record<string, unknown> = { ...bw }
+  for (const [field, value] of Object.entries(bw)) {
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      cleaned[field] = Object.fromEntries(Object.entries(value).filter(([k]) => !clears(k)))
+  }
+  return { tool: parsed.data, work: { ...work, beat: cleaned as BeatWork } }
+}
+
 export function applyModuleUpdate(
   data: Subject,
   patch: ModuleUpdate,
@@ -505,6 +547,10 @@ export function applyModuleUpdate(
             ? clampWorkForTool(patch.tool, before.work)
             : blankWork
       next = { ...before, title: patch.title ?? patch.tool.title, tool: patch.tool, work }
+    } else if (patch.blocks) {
+      const edited = editBeatBlocks(before.tool, before.work, patch.blocks)
+      if (!edited) return { data, updated: false }
+      next = { ...before, title, tool: edited.tool, work: edited.work }
     } else if (title !== before.title) {
       next = { ...before, title }
     }

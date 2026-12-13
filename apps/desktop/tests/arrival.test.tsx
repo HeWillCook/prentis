@@ -55,7 +55,7 @@ test('the teacher builds a new tile once alongside existing tiles, announces its
   const [card, options] = build.mock.calls[0]!
   expect(card.getAttribute('data-tile-kind')).toBe('activity')
   expect(card).toHaveTextContent('Where does the shadow end?')
-  expect(options?.home?.classList.contains('teacher-sprite')).toBe(true)
+  expect(options?.stage?.classList.contains('desk-stage')).toBe(true)
   expect(announced()).toHaveTextContent('New drawing: Where does the shadow end?')
   expect(announced()).toHaveAttribute('aria-live', 'polite')
   expect(input).toHaveFocus()
@@ -168,16 +168,14 @@ test('an in-module answer glides to its own new note, after the turn ends, not t
   await screen.findByText('Check the sign of a.')
   await waitFor(() => expect(glide).toHaveBeenCalledTimes(1))
 
-  const [, target, , , , homeAt] = glide.mock.calls[0]!
+  const [target] = glide.mock.calls[0]!
   expect(target.matches('[data-note-id]')).toBe(true)
   expect(target).toHaveTextContent('Check the sign of a.')
   expect(target.closest('.module-intro-note')).toBeNull()
-  // The glide is measured against Home, where the sprite settles once the module turn is over.
-  expect(homeAt).toBeDefined()
   expect(document.querySelector('.teacher-presence')?.getAttribute('data-teacher-phase')).not.toBe('thinking')
 })
 
-test('two new modules in one reply: the sprite carries the one with the opening message, and neither is cancelled', async () => {
+test('two new modules in one reply both settle in, and the opening message is already on its module', async () => {
   const data = changeMain(newSubject('one', 'Science'), { entries: [localEntry(starter(true)[0])] })
   const { user, build, cancelBuild } = open(data, {
     text: 'Here is the table and a sketch.',
@@ -188,10 +186,10 @@ test('two new modules in one reply: the sprite carries the one with the opening 
   await user.type(screen.getByLabelText('Ask the teacher'), 'Show me shadows{Enter}')
   await waitFor(() => expect(build).toHaveBeenCalledTimes(2))
   expect(cancelBuild).not.toHaveBeenCalled()
-  const carried = build.mock.calls.filter(([, options]) => options?.home)
-  expect(carried).toHaveLength(1)
-  expect(carried[0]![0]).toHaveTextContent('Shadow table')
-  expect(carried[0]![0].querySelector('.module-intro-note')).toHaveTextContent('Here is the table and a sketch.')
+  const withNote = build.mock.calls.filter(([card]) => card.querySelector('.module-intro-note'))
+  expect(withNote).toHaveLength(1)
+  expect(withNote[0]![0]).toHaveTextContent('Shadow table')
+  expect(withNote[0]![0].querySelector('.module-intro-note')).toHaveTextContent('Here is the table and a sketch.')
 })
 
 test('a note that lands with a new module stays put while the pull-in plays: no cancel, no retype', async () => {
@@ -284,6 +282,9 @@ test('a plan applied with Undo builds nothing', async () => {
   await screen.findByRole('img', { name: /Moving shadow/ })
   expect(build).not.toHaveBeenCalled()
   await waitFor(() => expect(saved().journey?.steps).toHaveLength(2))
+  // Path updated · Undo lives in History; the teacher bubble stays empty after the turn.
+  const history = screen.queryByRole('button', { name: 'Hide workbench' })
+  if (history) await user.click(history)
   await user.click(screen.getByRole('button', { name: 'Undo' }))
   await waitFor(() => expect(saved().journey?.steps).toHaveLength(1))
   expect(build).not.toHaveBeenCalled()
@@ -311,7 +312,7 @@ test('a demonstration spawns as its own tile beside the problem', async () => {
   await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
   const [card, options] = build.mock.calls[0]!
   expect(card.getAttribute('aria-label')).toBe('Slope field view')
-  expect(options?.home?.classList.contains('teacher-sprite')).toBe(true)
+  expect(options?.stage?.classList.contains('desk-stage')).toBe(true)
   expect(announced()).toHaveTextContent('New drawing: Slope field view')
 })
 

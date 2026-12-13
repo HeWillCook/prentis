@@ -57,11 +57,12 @@ export function learnerBrief(
   const board = at ? mainThread(data).entries[at.board] : undefined
   const before = evidence.filter((r) => r.day < today).at(-1)?.day
   const thatDay = before ? evidence.filter((r) => r.day === before) : []
-  const recentArchetypes = mainThread(data)
-    .entries.filter((e) => e.tool?.kind === 'beat')
+  const recentBeats = mainThread(data)
+    .entries.flatMap((e) => (e.tool?.kind === 'beat' ? [e.tool] : []))
     .slice(-3)
-    .map((e) => (e.tool?.kind === 'beat' ? e.tool.archetype : ''))
-    .filter(Boolean)
+  const recentArchetypes = recentBeats.map((b) => b.archetype)
+  // The shape of each recent Beat, stage by stage, so the teacher can avoid repeating itself.
+  const recentShapes = recentBeats.map((b) => b.stages.map((st) => st.blocks.map((bl) => bl.kind).join('+')).join(' | '))
 
   const brief = {
     today,
@@ -116,11 +117,12 @@ export function learnerBrief(
           },
         }
       : {}),
-    ...(recentArchetypes.length ? { recentArchetypes } : {}),
+    ...(recentArchetypes.length ? { recentArchetypes, recentShapes } : {}),
     profile: notes,
   }
   return fit(brief, [
     ['lastDay', 'all'],
+    ['recentShapes', 'all'],
     ['recentArchetypes', 'all'],
     ['recent', 'list'],
     ['comeBack', 'all'],

@@ -2,7 +2,7 @@ import { useId } from 'react'
 import { Sketch } from './Sketch'
 import { Sparkles } from 'lucide-react'
 import type { Canvas, Formula } from '../contracts'
-import { calculate, pulse } from '../teaching-tools'
+import { analyzePortrait, calculate, familyStarts, portraitPath, pulse } from '../teaching-tools'
 import { Illustration } from './Illustration'
 import { MathText } from './MathText'
 
@@ -194,129 +194,205 @@ function Curve({ identity, value, block }: Drawing & { block: Extract<Block, { k
   )
 }
 
+const minus = (n: number) => fmt(n).replace(/^-/, '−')
+const sentence = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+
 function Field({ identity, value, block }: Drawing & { block: Extract<Block, { kind: 'field' }> }) {
-  const arrowId = useId()
+  const slopeId = useId()
   const val = (v: number | Formula) => (typeof v === 'number' ? v : calculate(v, value))
   const a = val(block.a), b = val(block.b), c = val(block.c), d = val(block.d)
-  const x0 = block.start ? val(block.start[0]) : 0.85
-  const y0 = block.start ? val(block.start[1]) : 0.55
-  if ([a, b, c, d, x0, y0].some((n) => n === undefined)) {
+  const x0 = block.start ? val(block.start[0]) : undefined
+  const y0 = block.start ? val(block.start[1]) : undefined
+  if ([a, b, c, d].some((n) => n === undefined) || (block.start && (x0 === undefined || y0 === undefined))) {
     return <p role="status">The phase portrait is undefined here. Try another setting.</p>
   }
-  const [xmin, xmax] = block.x ?? [-2, 2]
-  const [ymin, ymax] = block.y ?? [-2, 2]
-  const px = (x: number) => 56 + (414 * (x - xmin)) / (xmax - xmin)
-  const py = (y: number) => 192 - (168 * (y - ymin)) / (ymax - ymin)
+  const A = a!, B = b!, C = c!, D = d!
+  const bounds = { x: block.x ?? ([-2, 2] as [number, number]), y: block.y ?? ([-2, 2] as [number, number]) }
+  const [xmin, xmax] = bounds.x
+  const [ymin, ymax] = bounds.y
+  // One unit is the same length on both axes, so angles and eigenvector slopes look true.
+  const scale = 300 / Math.max(xmax - xmin, ymax - ymin)
+  const W = (xmax - xmin) * scale, H = (ymax - ymin) * scale
+  const left = 50 + (300 - W) / 2, top = 16 + (300 - H) / 2
+  const px = (x: number) => left + (x - xmin) * scale
+  const py = (y: number) => top + H - (y - ymin) * scale
   const inside = (x: number, y: number) => x >= xmin && x <= xmax && y >= ymin && y <= ymax
-  const A = a!, B = b!, C = c!, D = d!, SX = x0!, SY = y0!
-  const tr = A + D
-  const det = A * D - B * C
-  const disc = tr * tr - 4 * det
-  const kind =
-    Math.abs(det) < 1e-6
-      ? 'Degenerate'
-      : det < 0
-        ? 'Saddle (unstable)'
-        : disc < -1e-6
-          ? Math.abs(tr) < 1e-6
-            ? 'Center'
-            : tr < 0
-              ? 'Stable spiral'
-              : 'Unstable spiral'
-          : tr < 0
-            ? 'Stable node'
-            : 'Unstable node'
+  const portrait = analyzePortrait(A, B, C, D)
+  const { eigen, kind } = portrait
+  const turning = kind.includes('spiral') || kind === 'center'
 
-  // Integrate forward and backward with small bounded RK4 steps.
-  function integrate(dir: 1 | -1) {
-    const pts: [number, number][] = [[SX, SY]]
-    let x = SX, y = SY
-    const h = 0.035 * dir
-    for (let step = 0; step < 180; step++) {
-      const k1x = A * x + B * y, k1y = C * x + D * y
-      const k2x = A * (x + (h * k1x) / 2) + B * (y + (h * k1y) / 2)
-      const k2y = C * (x + (h * k1x) / 2) + D * (y + (h * k1y) / 2)
-      const k3x = A * (x + (h * k2x) / 2) + B * (y + (h * k2y) / 2)
-      const k3y = C * (x + (h * k2x) / 2) + D * (y + (h * k2y) / 2)
-      const k4x = A * (x + h * k3x) + B * (y + h * k3y)
-      const k4y = C * (x + h * k3x) + D * (y + h * k3y)
-      x += (h * (k1x + 2 * k2x + 2 * k3x + k4x)) / 6
-      y += (h * (k1y + 2 * k2y + 2 * k3y + k4y)) / 6
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !inside(x, y)) break
-      pts.push([x, y])
-      if (Math.hypot(x, y) < 0.03) break
+  const line = (pts: [number, number][]) => pts.map(([x, y], i) => (i ? 'L' : 'M') + px(x).toFixed(1) + ' ' + py(y).toFixed(1)).join('')
+  // An arrowhead partway along a path, pointing the way time runs.
+  function timeArrow(pts: [number, number][], at: number, key: string, color: string) {
+    if (pts.length < 3) return null
+    // Place by length along the drawn curve, so arrows don't bunch where the flow slows down.
+    const screen = pts.map(([x, y]) => [px(x), py(y)] as const)
+    let total = 0
+    for (let k = 1; k < screen.length; k++) total += Math.hypot(screen[k]![0] - screen[k - 1]![0], screen[k]![1] - screen[k - 1]![1])
+    if (total < 12) return null
+    let i = 0, run = 0
+    while (i < screen.length - 2) {
+      const step = Math.hypot(screen[i + 1]![0] - screen[i]![0], screen[i + 1]![1] - screen[i]![1])
+      if (run + step > total * at) break
+      run += step
+      i++
     }
-    return pts
+    const [x1, y1] = screen[i]!
+    let j = i + 1
+    while (j < screen.length - 1 && Math.hypot(screen[j]![0] - x1, screen[j]![1] - y1) < 3) j++
+    const [x2, y2] = screen[j]!
+    const n = Math.hypot(x2 - x1, y2 - y1)
+    if (n < 0.5) return null
+    const ux = (x2 - x1) / n, uy = (y2 - y1) / n
+    const tip = [x1 + ux * 5, y1 + uy * 5]
+    const base = [x1 - ux * 4, y1 - uy * 4]
+    const d = `M${tip[0]!.toFixed(1)} ${tip[1]!.toFixed(1)}L${(base[0]! - uy * 4).toFixed(1)} ${(base[1]! + ux * 4).toFixed(1)}L${(base[0]! + uy * 4).toFixed(1)} ${(base[1]! - ux * 4).toFixed(1)}Z`
+    return <path key={key} data-time-arrow="" d={d} fill={color} />
   }
-  const back = integrate(-1).reverse()
-  const fwd = integrate(1)
-  const orbit = [...back.slice(0, -1), ...fwd]
-  const path = orbit.map(([x, y], i) => (i ? 'L' : 'M') + px(x).toFixed(1) + ' ' + py(y).toFixed(1)).join('')
 
-  const arrows = []
-  for (let ix = 0; ix < 11; ix++) {
-    for (let iy = 0; iy < 7; iy++) {
-      const x = xmin + ((xmax - xmin) * (ix + 0.5)) / 11
-      const y = ymin + ((ymax - ymin) * (iy + 0.5)) / 7
-      const vx = A * x + B * y
-      const vy = C * x + D * y
-      const sx = (vx * 414) / (xmax - xmin)
-      const sy = (-vy * 168) / (ymax - ymin)
-      const mag = Math.hypot(sx, sy)
-      if (mag < 1e-6) continue
-      const len = 11
-      const dx = (sx / mag) * len
-      const dy = (sy / mag) * len
-      const cx = px(x), cy = py(y)
-      arrows.push(
-        <line
-          key={ix + ':' + iy}
-          x1={cx - dx * 0.45}
-          y1={cy - dy * 0.45}
-          x2={cx + dx * 0.55}
-          y2={cy + dy * 0.55}
-          stroke="var(--muted)"
-          strokeWidth="1.5"
-          opacity=".75"
-          markerEnd={'url(#' + arrowId + ')'}
-        />,
-      )
+  function orbit(start: [number, number]) {
+    const { back, forward } = portraitPath(A, B, C, D, start, bounds)
+    // A closed orbit is already complete going forward.
+    return kind === 'center' ? forward : [...back.reverse().slice(0, -1), ...forward]
+  }
+  const half = Math.min(xmax - xmin, ymax - ymin) / 2
+  const cx = (xmin + xmax) / 2, cy = (ymin + ymax) / 2
+  // A center gets nested closed orbits that fit the window; everything else gets starts spread around it.
+  const closed = (pts: [number, number][], from: [number, number]) =>
+    pts.length > 20 && Math.hypot(pts.at(-1)![0] - from[0], pts.at(-1)![1] - from[1]) < half * 0.05
+  const seeds: [number, number][] =
+    kind === 'center'
+      ? (() => {
+          // Use the axis whose largest closed orbit still fits, then nest smaller ones evenly inside it.
+          const fits = (axis: 0 | 1) =>
+            [0.95, 0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25].find((r) => {
+              const p: [number, number] = axis ? [cx, cy + r * half] : [cx + r * half, cy]
+              return closed(portraitPath(A, B, C, D, p, bounds).forward, p)
+            }) ?? 0
+          const axis = fits(1) > fits(0) ? 1 : 0
+          const r = fits(axis) || 0.5
+          return [1, 0.72, 0.46, 0.22].map((f) => (axis ? [cx, cy + f * r * half] : [cx + f * r * half, cy]) as [number, number])
+        })()
+      : familyStarts(bounds, turning ? 4 : 12)
+  const family = seeds.map(orbit).filter((p) => p.length > 2)
+
+  const eigenLines =
+    // Straight-line solutions pass through the origin, so draw them only when it is inside the window.
+    eigen.real && kind !== 'degenerate' && !kind.includes('star') && xmin < 0 && xmax > 0 && ymin < 0 && ymax > 0
+      ? eigen.vectors.map(({ value: lambda, v }) => {
+          // Reach the window edge in both directions along the eigenvector.
+          const reach = Math.min(
+            ...[0, 1].map((k) => {
+              const dir = v[k]!, lo = k ? ymin : xmin, hi = k ? ymax : xmax
+              return Math.abs(dir) < 1e-9 ? Infinity : Math.min(Math.abs(hi / dir), Math.abs(lo / dir))
+            }),
+          )
+          const end: [number, number] = [v[0] * reach, v[1] * reach]
+          const pts: [number, number][] = [[-end[0], -end[1]], [0, 0], end]
+          // Several points per arm so the arrowhead finds a direction; arrows run toward the origin when λ < 0.
+          const arm = (sx: 1 | -1): [number, number][] =>
+            Array.from({ length: 9 }, (_, k) => {
+              const t = lambda < 0 ? 0.95 - k * 0.11 : 0.07 + k * 0.11
+              return [sx * end[0] * t, sx * end[1] * t] as [number, number]
+            })
+          // Label the upper arm, nudged off the line, away from the curves along it.
+          const s = v[1] > 1e-9 || (Math.abs(v[1]) <= 1e-9 && v[0] > 0) ? 1 : -1
+          const ux = s * v[0], uy = -s * v[1]
+          const [nx, ny] = -ux <= 0 ? [uy, -ux] : [-uy, ux]
+          const lx = Math.min(left + W - 30, Math.max(left + 30, px(s * end[0] * 0.72) + nx * 14))
+          const ly = Math.min(top + H - 6, Math.max(top + 14, py(s * end[1] * 0.72) + ny * 14 + 4))
+          const label = 'λ = ' + minus(lambda)
+          return {
+            label,
+            line: (
+              <g key={label} data-eigenline-path="">
+                <path d={line(pts)} fill="none" stroke="var(--clay)" strokeWidth="2" strokeDasharray="7 5" />
+                {timeArrow(arm(1), 0.5, 'a', 'var(--clay)')}
+                {timeArrow(arm(-1), 0.5, 'b', 'var(--clay)')}
+              </g>
+            ),
+            text: (
+              <text key={label} data-eigenline="" x={lx} y={ly} textAnchor="middle" className="eigen-label">
+                {label}
+              </text>
+            ),
+          }
+        })
+      : []
+
+  const slopes = []
+  for (let ix = 0; ix < 13; ix++) {
+    for (let iy = 0; iy < 13; iy++) {
+      const x = xmin + ((xmax - xmin) * (ix + 0.5)) / 13
+      const y = ymin + ((ymax - ymin) * (iy + 0.5)) / 13
+      const vx = A * x + B * y, vy = -(C * x + D * y)
+      const mag = Math.hypot(vx, vy)
+      if (mag < 1e-9) continue
+      const dx = (vx / mag) * 6, dy = (vy / mag) * 6
+      slopes.push(`M${(px(x) - dx).toFixed(1)} ${(py(y) - dy).toFixed(1)}l${(2 * dx).toFixed(1)} ${(2 * dy).toFixed(1)}`)
     }
   }
+
+  const start: [number, number] | undefined = block.start ? [x0!, y0!] : undefined
+  const chosen = start && inside(...start) ? orbit(start) : undefined
+  const values = eigen.real
+    ? 'λ = ' + (Math.abs(eigen.values[0] - eigen.values[1]) < 1e-9 ? minus(eigen.values[0]) + ' (repeated)' : eigen.values.map(minus).join(', '))
+    : 'λ = ' + minus(eigen.alpha) + ' ± ' + (Math.abs(eigen.beta - 1) < 1e-9 ? '' : fmt(eigen.beta)) + 'i'
+  const summary = [sentence(kind), values, turning ? 'turns ' + portrait.rotation : '', 'tr ' + fmt(portrait.trace) + ', det ' + fmt(portrait.det)].filter(Boolean)
   return (
     <>
       <div className="canvas-values">
-        <strong>{kind}</strong>
-        <span>tr = {fmt(tr)}</span>
-        <span>det = {fmt(det)}</span>
+        <strong>{sentence(kind)}</strong>
+        <span>{values}</span>
+        {turning && <span>{portrait.rotation}</span>}
+        <span>tr = {fmt(portrait.trace)}</span>
+        <span>det = {fmt(portrait.det)}</span>
       </div>
-      <div className="drawing-sheet math-graph">
-        <Illustration
-          identity={identity}
-          label={block.label + ' · ' + kind + ' · tr ' + fmt(tr) + ', det ' + fmt(det)}
-          viewBox="0 0 500 222"
-        >
+      <div className="drawing-sheet math-graph phase-portrait">
+        <Illustration identity={identity} label={block.label + ' · ' + summary.join(' · ')} viewBox="0 0 380 360">
           <defs>
-            <marker id={arrowId} markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto">
-              <path d="M0 0L5 2.5 0 5Z" fill="var(--muted)" />
-            </marker>
+            <clipPath id={slopeId}>
+              <rect x={left} y={top} width={W} height={H} />
+            </clipPath>
           </defs>
-          <path d="M56 24V192H470" stroke="var(--guide)" fill="none" />
-          {xmin < 0 && xmax > 0 && <path d={`M${px(0)} 24V192`} stroke="var(--guide)" />}
-          {ymin < 0 && ymax > 0 && <path d={`M56 ${py(0)}H470`} stroke="var(--guide)" />}
-          {arrows}
-          <g data-wash="">
-            {path && <path d={path} fill="none" stroke="var(--mint)" strokeWidth="2.8" />}
-            {inside(0, 0) && <circle cx={px(0)} cy={py(0)} r="5" fill="var(--ochre)" stroke="var(--canvas)" strokeWidth="1.5" />}
-            {inside(SX, SY) && <circle cx={px(SX)} cy={py(SY)} r="6" fill="var(--clay)" stroke="var(--canvas)" strokeWidth="2" />}
+          <rect x={left} y={top} width={W} height={H} fill="none" stroke="var(--guide)" />
+          {xmin < 0 && xmax > 0 && <path d={`M${px(0)} ${top}V${top + H}`} stroke="var(--guide)" />}
+          {ymin < 0 && ymax > 0 && <path d={`M${left} ${py(0)}H${left + W}`} stroke="var(--guide)" />}
+          <path d={slopes.join('')} stroke="var(--muted)" strokeWidth="1" opacity=".35" fill="none" />
+          <g clipPath={`url(#${slopeId})`}>
+            {family.map((pts, i) => (
+              <g key={i} data-trajectory="">
+                <path d={line(pts)} fill="none" stroke="var(--ink, currentColor)" strokeWidth="1.3" opacity=".55" />
+                {timeArrow(pts, kind === 'center' ? 0.25 : 0.45, 'a', 'var(--ink, currentColor)')}
+                {kind === 'center' && timeArrow(pts, 0.75, 'b', 'var(--ink, currentColor)')}
+              </g>
+            ))}
+            {eigenLines.map((e) => e.line)}
           </g>
-          <text x="50" y="30" textAnchor="end">{fmt(ymax)}</text>
-          <text x="50" y="192" textAnchor="end">{fmt(ymin)}</text>
-          <text x="56" y="212">{fmt(xmin)}</text>
-          <text x="470" y="212" textAnchor="end">{fmt(xmax)}</text>
-          <text x="263" y="212" textAnchor="middle">x</text>
+          {eigenLines.map((e) => e.text)}
+          <g data-wash="">
+            {chosen && (
+              <g data-trajectory="" data-chosen="">
+                <path d={line(chosen)} fill="none" stroke="var(--mint)" strokeWidth="2.8" />
+                {timeArrow(chosen, 0.55, 'a', 'var(--mint)')}
+              </g>
+            )}
+            {inside(0, 0) && <circle cx={px(0)} cy={py(0)} r="4.5" fill="var(--ochre)" stroke="var(--canvas)" strokeWidth="1.5" />}
+            {chosen && <circle cx={px(start![0])} cy={py(start![1])} r="5.5" fill="var(--mint)" stroke="var(--canvas)" strokeWidth="2" />}
+          </g>
+          <text x={left - 6} y={top + 10} textAnchor="end">{fmt(ymax)}</text>
+          <text x={left - 6} y={top + H} textAnchor="end">{fmt(ymin)}</text>
+          <text x={left} y={top + H + 18}>{fmt(xmin)}</text>
+          <text x={left + W} y={top + H + 18} textAnchor="end">{fmt(xmax)}</text>
+          <text x={left + W / 2} y={top + H + 18} textAnchor="middle">x</text>
+          <text x={left - 6} y={top + H / 2} textAnchor="end">y</text>
         </Illustration>
-        <small><MathText>{block.label}</MathText></small>
+        <small>
+          <MathText>{block.label}</MathText>
+          {' · Arrows point the way time runs'}
+          {eigenLines.length > 0 && ' · Dashed lines are the straight-line solutions along each eigenvector'}
+          {chosen && ' · Green is the solution from your starting point'}
+        </small>
       </div>
     </>
   )

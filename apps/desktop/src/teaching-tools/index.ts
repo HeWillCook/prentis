@@ -8,3 +8,4 @@ export { localCheck, evaluateKey, checkBeatCheckpoint, checkBeatMilestone, type 
 export { checkSymbolic, checkProperty, parseMath, type SymbolicResult, type SymbolicSlipKind, type SymbolicTrap } from './symbolic'
 export * from './spoilers'
 export { analyzePhaseLine, type PhaseLineAnalysis, type PhasePointKind } from './phaseLine'
+export { analyzePortrait, portraitPath, familyStarts, type Portrait, type PortraitKind } from './phasePortrait'

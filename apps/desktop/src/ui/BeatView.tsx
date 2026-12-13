@@ -45,6 +45,8 @@ import {
 import { CanvasBlockView } from './CanvasView'
 import { MathEntry, formatMath } from './MathEntry'
 import { MathText } from './MathText'
+import { AnnotatedEquation } from './AnnotatedEquation'
+import { ExplainBlock } from './ExplainBlock'
 import './beat.css'
 
 export type BeatEvidenceEvent = {
@@ -170,7 +172,9 @@ export function BeatView({
   const stage = tool.stages[stageIdx]!
   const sliderValue = tool.control ? (work.value ?? tool.control.start) : 0
 
-  const [activeFormulaPart, setActiveFormulaPart] = useState<Record<string, number>>({})
+  // The block a guided explanation is currently talking about (1-based, in the current stage).
+  const [spot, setSpot] = useState<{ stage: number; target: number }>()
+  const spotted = (idx: number) => spot?.stage === stageIdx && spot.target === idx + 1
   const [milestoneFeedback, setMilestoneFeedback] = useState<Record<string, LocalCheckResult | undefined>>({})
   const [openMilestonesLocal, setOpenMilestonesLocal] = useState<Record<string, boolean>>({})
   const checkpointFields = useRef<Map<string, HTMLTextAreaElement>>(new Map())
@@ -369,7 +373,7 @@ export function BeatView({
       queueMicrotask(() => solutionRefs.current.get(key)?.focus())
     }
 
-    const pointed = point === idx + 1 || point === block.id || point === 'step'
+    const pointed = point === idx + 1 || point === block.id || point === 'step' || spotted(idx)
     const shouldEscalate =
       !status &&
       ((missInfo?.unrecognized ?? 0) >= 2 || (!hasKey && !!missInfo?.count) || missInfo?.lastKind === 'abstain')
@@ -787,7 +791,7 @@ export function BeatView({
 
   const renderBlock = (block: BeatBlock, idx: number) => {
     const key = beatBlockKey(stageIdx, idx)
-    const pointed = point === idx + 1 || ('id' in block && block.id && point === block.id)
+    const pointed = point === idx + 1 || ('id' in block && block.id && point === block.id) || spotted(idx)
 
     if (
       block.kind === 'sketch' ||
@@ -819,7 +823,6 @@ export function BeatView({
     }
 
     if (block.kind === 'formula') {
-      const selPart = activeFormulaPart[key]
       const readoutVal = block.readout ? calculate(block.readout.formula, sliderValue) : undefined
       const pinFormula = () => {
         const bodyParts = [
@@ -852,7 +855,12 @@ export function BeatView({
             </div>
           </div>
           <div className="beat-formula-hero">
-            <MathText>{`$$${block.latex}$$`}</MathText>
+            <AnnotatedEquation
+              latex={block.latex}
+              parts={block.parts ?? []}
+              label={block.title ?? 'Key formula'}
+              onAsk={(p) => ask(`About term ${p.symbol} (${p.label}): `)}
+            />
           </div>
           {block.caption && (
             <p className="beat-formula-caption">
@@ -865,49 +873,6 @@ export function BeatView({
                 <MathText>{block.readout.label}</MathText>
               </span>
               <strong>{fmt(readoutVal)}</strong>
-            </div>
-          )}
-          {block.parts && block.parts.length > 0 && (
-            <div className="beat-formula-parts">
-              <div className="beat-part-pills" role="group" aria-label="Equation terms">
-                {block.parts.map((p, pi) => (
-                  <button
-                    key={pi}
-                    type="button"
-                    aria-label={`${p.symbol} — ${p.label}`}
-                    aria-pressed={selPart === pi}
-                    className={'beat-part-pill pigment-' + (p.color ?? 'mint') + (selPart === pi ? ' active' : '')}
-                    onClick={() => setActiveFormulaPart((prev) => ({ ...prev, [key]: selPart === pi ? -1 : pi }))}
-                  >
-                    <MathText>{`$${p.symbol}$`}</MathText>
-                    <MathText>{p.label}</MathText>
-                  </button>
-                ))}
-              </div>
-              {selPart !== undefined && selPart >= 0 && block.parts[selPart] && (
-                <div className="beat-part-detail" role="region" aria-label={`Details for ${block.parts[selPart]!.label}`}>
-                  <div>
-                    <p>
-                      <strong>
-                        <MathText>{`$${block.parts[selPart]!.symbol}$`}</MathText> · {block.parts[selPart]!.label}:
-                      </strong>{' '}
-                      <MathText>{block.parts[selPart]!.role}</MathText>
-                    </p>
-                    {block.parts[selPart]!.note && (
-                      <small>
-                        <MathText>{block.parts[selPart]!.note!}</MathText>
-                      </small>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="beat-mini-btn"
-                    onClick={() => ask(`About term ${block.parts![selPart]!.symbol} (${block.parts![selPart]!.label}): `)}
-                  >
-                    <MessageSquare aria-hidden="true" /> Ask about this term
-                  </button>
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -1340,6 +1305,29 @@ export function BeatView({
 
     if (block.kind === 'checkpoint') return renderCheckpoint(block, key, idx)
     if (block.kind === 'phase-line') return renderPhaseLine(block, key, !!pointed)
+    if (block.kind === 'explain') {
+      const taps: Record<number, string> = {}
+      for (const [k, v] of Object.entries(bw.taps ?? {})) if (k.startsWith(key + ':')) taps[Number(k.slice(key.length + 1))] = v
+      return (
+        <ExplainBlock
+          key={key}
+          block={block}
+          reached={bw.explained?.[key] ?? 0}
+          taps={taps}
+          pointed={!!pointed}
+          onReach={(step) => updateBeat({ explained: { ...(bw.explained ?? {}), [key]: step } })}
+          onTap={(step, choice) => updateBeat({ taps: { ...(bw.taps ?? {}), [`${key}:${step}`]: choice } })}
+          onFocusStep={(step) => {
+            setSpot(step.target ? { stage: stageIdx, target: step.target } : undefined)
+            const c = tool.control
+            if (c && step.at !== undefined && step.at !== sliderValue) {
+              change({ value: Math.min(c.max, Math.max(c.min, step.at)) })
+            }
+          }}
+          ask={ask}
+        />
+      )
+    }
     return null
   }
 

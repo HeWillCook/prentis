@@ -204,6 +204,10 @@ export function StudyRoom({
   const [busyModuleId, setBusyModuleId] = useState<string | null>(null)
   const [tileUndo, setTileUndo] = useState<Record<string, { label: string; undo: () => void }>>({})
   const [arrivalNote, announceArrival] = useState('')
+  // Saved changes are named for assistive technology; their Undo lives in History.
+  const [changeNote, announceChanges] = useState('')
+  const sayChanges = (items: { label: string }[]) =>
+    announceChanges(items.length ? items.map((c) => c.label).join('. ') + '. Undo is in History.' : '')
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   const active = activeExplanation(thread)
   const method=currentMethod(thread)
@@ -282,6 +286,8 @@ export function StudyRoom({
   const library = rawFiles.length > 0
   const [stage, setStage] = useState('')
   const [busy, setBusy] = useState(false)
+  // When the current request started, so its elapsed time survives the status being drawn again.
+  const [busySince, setBusySince] = useState(0)
   const [error, fail] = useState('')
   // What a local command just did. It sits with the teacher's bubble and clears on the next command or message.
   const [notice, setNotice] = useState('')
@@ -691,10 +697,12 @@ export function StudyRoom({
     setBusyModuleId(targetModuleId ?? null)
     if (!checkpoint && !targetModuleId) input.current?.focus({ preventScroll: true })
     setBusy(true)
+    setBusySince(Date.now())
     setReplyLanded(false)
     setStage(steering ? 'Redirecting' : 'Preparing message')
     fail('')
     announceArrival('')
+    announceChanges('')
     let started = false
     try {
       if (steering) await port.cancel()
@@ -761,6 +769,7 @@ export function StudyRoom({
           undo: change.undo && (() => edit(change.undo!(journal.data))),
         }))
       setChips({ entry: landed, items })
+      sayChanges(items)
       const modChange = turn.saved.find((c) => c.kind === 'module')
       if (turn.workspaceResult?.updatedModuleId && modChange?.undo) {
         const modId = turn.workspaceResult.updatedModuleId
@@ -844,7 +853,10 @@ export function StudyRoom({
             items.push({ label: 'Couldn’t save to your profile' })
           }
         }
-        if (id === generation.current) setChips({ entry: landed, items: [...items] })
+        if (id === generation.current) {
+          setChips({ entry: landed, items: [...items] })
+          sayChanges(items)
+        }
       }
       const shown = turn.reply
       // A new or changed tile is what the learner asked to see, so the desk comes back into view.
@@ -1114,7 +1126,15 @@ export function StudyRoom({
                               </button>
                             )}
                             {e.parkId && data.parked?.some((p) => p.id === e.parkId) && (
-                              <button className="suggestion" disabled={locked} onClick={() => edit(unpark(journal.data, e.parkId!))}>
+                              <button
+                                className="suggestion"
+                                disabled={locked}
+                                onClick={() => {
+                                  // Staying on the parked step brings its board back into view.
+                                  edit(unpark(journal.data, e.parkId!))
+                                  changePane(true)
+                                }}
+                              >
                                 Stay on this
                               </button>
                             )}
@@ -1232,7 +1252,7 @@ export function StudyRoom({
                   {busy && (
                     <article>
                       {(sending || checking) && <p className="learner"><MathText>{checking?.check ?? thread.draft}</MathText></p>}
-                      <TeacherStatus stage={stage} />
+                      <TeacherStatus stage={stage} since={busySince} />
                     </article>
                   )}
                   {unavailable > 0 && (
@@ -1330,6 +1350,7 @@ export function StudyRoom({
         )}
       </div>
       <p className="arrival-announce" aria-live="polite">{arrivalNote}</p>
+      <p className="arrival-announce" aria-live="polite">{changeNote}</p>
       <div className="workspace guide-workspace">
         <SubjectNav data={data} page={page} go={go} disabled={locked}>{page==="Learn"&&showBench&&(                <div className="board-tools">
                   {!narrow&&<button className="history-switch" aria-label="Hide workbench" title="View lesson conversation" onClick={()=>changePane(false)}><PanelRight/>History</button>}
@@ -1412,16 +1433,6 @@ export function StudyRoom({
             )}
             {(() => {
               const lastEntry = thread.entries.at(-1)
-              const activeParkId =
-                lastEntry?.parkId && data.parked?.some((p) => p.id === lastEntry.parkId)
-                  ? lastEntry.parkId
-                  : undefined
-              const activeRecall = lastEntry?.recall
-              const recalledItem = activeRecall ? items.get(activeRecall.key) : undefined
-              const recalledFile =
-                activeRecall && activeRecall.key.startsWith('source-')
-                  ? data.sources.find((s) => s.id === activeRecall.key.slice(7))
-                  : undefined
               // Desks saved before replies stopped setting status may still hold a module's message there
               // (status is stored cut to 1000 characters).
               const statusShownInModule =
@@ -1431,27 +1442,11 @@ export function StudyRoom({
                     m.intro?.text.slice(0, 1000) === ws.status ||
                     m.notes.some((n) => n.text.slice(0, 1000) === ws.status),
                 )
+              // After a turn the bubble stays empty unless the reply has nowhere else to be (no card took it).
+              // Saved changes with Undo, Stay on this, recalls and Try another way live in History.
               const showGlobalStatusText = !!ws.status && !statusShownInModule
-              // A reply left on a module has no Home status, so nothing (not even this offer) re-attaches to the sprite.
-              const showAnotherWay =
-                !busy &&
-                showGlobalStatusText &&
-                lastEntry?.origin === 'agent' &&
-                !lastEntry.tool &&
-                !lastEntry.help &&
-                !lastEntry.plan &&
-                !lastEntry.requestedMethod &&
-                !lastEntry.visualUnavailable
               const hasBubbleContent =
-                unavailable > 0 ||
-                !!error ||
-                !!offer ||
-                showGlobalStatusText ||
-                !!lastEntry?.visualUnavailable ||
-                !!activeParkId ||
-                showAnotherWay ||
-                !!(activeRecall && (recalledItem || recalledFile)) ||
-                !!(chips && chips.items.length > 0)
+                unavailable > 0 || !!error || !!offer || showGlobalStatusText || !!lastEntry?.visualUnavailable
               const teacherBubble = hasBubbleContent ? (
                 <div className="roaming-status-body">
                   {unavailable > 0 && (
@@ -1485,67 +1480,6 @@ export function StudyRoom({
                       )}
                     </>
                   )}
-                  {(activeParkId || showAnotherWay || (activeRecall && (recalledItem || recalledFile))) && (
-                    <div className="roaming-status-actions">
-                      {activeRecall && (recalledItem || recalledFile) && (
-                        <button
-                          type="button"
-                          className="suggestion"
-                          disabled={locked}
-                          onClick={() =>
-                            recalledItem
-                              ? open(recalledItem)
-                              : materials({ id: recalledFile!.id, page: 0 })
-                          }
-                        >
-                          Revisit {recalledItem ? recalledItem.entry.tool!.title : recalledFile!.name}
-                        </button>
-                      )}
-                      {showAnotherWay && (
-                        <button
-                          type="button"
-                          className="suggestion"
-                          disabled={locked}
-                          onClick={() => ask(anotherWay)}
-                        >
-                          Try another way
-                        </button>
-                      )}
-                      {activeParkId && (
-                        <button
-                          type="button"
-                          className="suggestion"
-                          disabled={locked}
-                          onClick={() => edit(unpark(journal.data, activeParkId))}
-                        >
-                          Stay on this
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {chips && chips.items.length > 0 && (
-                    <div className="workspace-status-chips">
-                      {chips.items.map((chip, c) => (
-                        <span className="saved-chip" key={c} role="status">
-                          <span>{chip.label}</span>
-                          {chip.undo && (
-                            <>
-                              {' · '}
-                              <button
-                                disabled={locked}
-                                onClick={() => {
-                                  chip.undo!()
-                                  setChips({ ...chips, items: chips.items.filter((_, k) => k !== c) })
-                                }}
-                              >
-                                Undo
-                              </button>
-                            </>
-                          )}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
               ) : undefined
 
@@ -1560,8 +1494,9 @@ export function StudyRoom({
               teacherBusy={busy && !replyLanded}
               busyModuleId={busyModuleId}
               teacherStage={stage}
+              teacherSince={busySince}
               teacherBubble={teacherBubble}
-              teacherAutoOpenKey={[showGlobalStatusText ? (ws.status ?? '') : '', error, offer?.text ?? '', chips?.entry ?? '', unavailable].join('|')}
+              teacherAutoOpenKey={[showGlobalStatusText ? (ws.status ?? '') : '', error, offer?.text ?? '', unavailable].join('|')}
               onRestore={(id) => edit(restoreModule(journal.data, id))}
               onCloseMinimized={(id) => edit(closeModule(journal.data, id))}
               emptyState={

@@ -591,24 +591,6 @@
 /* Announces a finished module once; read by assistive technology, never shown. */
 .arrival-announce{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
-/* Brief target highlight spark & carried message pill during module pull-in. */
-.assembly-spark{
-  position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:999px;z-index:8;pointer-events:none;
-  background:radial-gradient(circle,color-mix(in srgb,var(--ochre) 90%,white) 0 25%,color-mix(in srgb,var(--ochre) 40%,transparent) 45%,transparent 70%);
-}
-.teacher-carried-bubble{
-  position:absolute;left:0;top:0;z-index:20;pointer-events:none;
-  /* Padding + border match BUBBLE_PAD_X/Y in assembly.ts; type matches .module-note so the hand-off lines up. */
-  margin:0;padding:10px 13px;border-radius:12px;
-  font-size:.88rem;line-height:1.45;
-  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
-  background:color-mix(in srgb,var(--ochre) 14%,var(--canvas));
-  border:1px solid color-mix(in srgb,var(--ochre) 56%,var(--line));
-  box-shadow:0 12px 30px rgba(0,0,0,.3);
-  animation:none;
-}
-.teacher-carried-bubble::before{display:none}
-.teacher-carried-bubble p{margin:0}
 
 @media (prefers-reduced-motion: reduce){
   .teacher-sprite.alive,.teacher-sprite.thinking,.teacher-bubble{animation:none}

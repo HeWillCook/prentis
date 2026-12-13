@@ -190,8 +190,9 @@ describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
     )
 
     // Stage 1: Formula anatomy term click & Pin to desk (zero LLM calls)
-    await user.click(screen.getByRole('button', { name: /c — Damping/i }))
-    expect(screen.getByText(/Opposes velocity/i)).toBeInTheDocument()
+    // The term in the equation itself explains what it is (no chip row).
+    await user.click(document.querySelector<HTMLElement>('.eq-math [data-part="0"]')!)
+    expect(document.querySelector('.eq-tip')?.textContent).toMatch(/Opposes velocity/i)
 
     const pinButtons = screen.getAllByRole('button', { name: /Pin to desk/i })
     await user.click(pinButtons[0]!)
@@ -411,5 +412,72 @@ describe('Beat explanations', () => {
     const view = renderBeat([{ kind: 'phase-line', id: 'pl1', equation: "y' = y(y-2)", f: 'y*(y-2)', points: [0, 1] }])
     expect(view.container.querySelector('.beat-phase')).toBeNull()
     expect(view.container.querySelector('.beat-phase-unavailable')).not.toBeNull()
+  })
+})
+
+describe('Guided explanation', () => {
+  test('unfolds one idea at a time, waits for a quick tap, and moves the slider and spotlight with it', async () => {
+    const tool = activity.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Doubling',
+      archetype: 'intuition',
+      control: { label: 'Time', min: 0, max: 4, start: 0, step: 1 },
+      stages: [
+        {
+          id: 's1',
+          label: 'Why it doubles',
+          blocks: [
+            {
+              kind: 'explain',
+              id: 'x1',
+              steps: [
+                { say: 'Each hour the population **doubles**, so growth feeds on itself.', at: 1 },
+                { say: 'Look at the curve at $t=3$.', at: 3, target: 2, ask: { prompt: 'How many at $t=3$?', choices: ['6', '8'], answer: '8', why: '$2^3 = 8$.' } },
+                { say: 'That is exponential growth.' },
+              ],
+            },
+            { kind: 'curve', label: 'Population', x: [0, 4], y: [0, 16], formula: [2, 'x', '^'] },
+          ],
+        },
+      ],
+    })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    let work: Work = { ...blankWork, beat: { stage: 0 } }
+    const props = {
+      identity: 'b',
+      tool,
+      change: (next: Partial<Work>) => {
+        work = { ...work, ...next }
+      },
+      ask: () => {},
+      onPinReference: () => {},
+      onEvidence: vi.fn(),
+      onEscalate: () => {},
+    }
+    const view = render(<BeatView {...props} work={work} />)
+    const user = userEvent.setup()
+    const steps = () => view.container.querySelectorAll('.beat-explain-steps li')
+    expect(steps()).toHaveLength(1)
+    expect(view.container.querySelector('.beat-explain-say strong')?.textContent).toBe('doubles')
+    expect(work.value).toBe(1)
+
+    await user.click(view.container.querySelector<HTMLElement>('.beat-explain-next')!)
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(steps()).toHaveLength(2)
+    expect(work.value).toBe(3)
+    // The curve the step talks about is spotlit.
+    expect(view.container.querySelectorAll('.beat-block')[1]!.classList.contains('teacher-point')).toBe(true)
+    // The next idea waits for an answer; a wrong tap shows why and still moves on, with no evidence.
+    expect(view.container.querySelector<HTMLButtonElement>('.beat-explain-next')!.disabled).toBe(true)
+    await user.click([...view.container.querySelectorAll<HTMLElement>('.beat-explain-choice')].find((b) => b.textContent === '6')!)
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(view.container.querySelector('.beat-explain-why')?.textContent).toContain('Not quite.')
+    expect(props.onEvidence).not.toHaveBeenCalled()
+    await user.click(view.container.querySelector<HTMLElement>('.beat-explain-next')!)
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(steps()).toHaveLength(3)
+    expect(view.container.querySelector('.beat-explain-done')).not.toBeNull()
+    expect(work.beat).toMatchObject({ explained: { '0:0': 2 }, taps: { '0:0:1': '6' } })
   })
 })

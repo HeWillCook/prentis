@@ -46,6 +46,7 @@ export function TiledWorkspace({
   teacherBusy,
   busyModuleId,
   teacherStage,
+  teacherSince,
   teacherBubble,
   teacherAutoOpenKey,
   onRestore,
@@ -62,6 +63,7 @@ export function TiledWorkspace({
   teacherBusy: boolean
   busyModuleId?: string | null
   teacherStage: string
+  teacherSince?: number
   teacherBubble?: ReactNode
   teacherAutoOpenKey?: string
   onRestore: (moduleId: string) => void
@@ -180,8 +182,7 @@ export function TiledWorkspace({
     return { seq, origin }
   }
 
-  // Play the module pull-in once per newly arrived card. There is one sprite, so it carries the
-  // arrival with an opening message (or the first); any others glide in on their own.
+  // Settle each newly arrived card into its slot once. Its opening note is simply there.
   useLayoutEffect(() => {
     if (!arrivals.length || teacherBusy) return
     const ready = arrivals.flatMap((id) => {
@@ -191,16 +192,13 @@ export function TiledWorkspace({
     if (!ready.length) return
     // A stacked desk can be taller than the window: bring the newest card into view.
     ready.at(-1)!.el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-    const carrier = ready.find((a) => a.el.querySelector('.module-intro-note')) ?? ready[0]!
-    const { seq, origin } = beginGesture({ kind: 'assemble', moduleId: carrier.id })
+    const carrier = ready[0]!
+    const { seq } = beginGesture({ kind: 'assemble', moduleId: carrier.id })
     for (const { id, el } of ready) {
       const carries = id === carrier.id
       let settled = false
       const finish = assemble(el, {
-        home: carries ? spriteOrbRef.current : null,
-        origin,
         stage: stageRef.current,
-        fly: freeMode,
         onFinish: () => {
           settled = true
           activeBuilds.current.delete(id)
@@ -210,13 +208,12 @@ export function TiledWorkspace({
       if (!settled) activeBuilds.current.set(id, finish)
       onArrivalConsumed(id)
     }
-  }, [arrivals.join(','), visibleIdsKey, freeMode, teacherBusy])
+  }, [arrivals.join(','), visibleIdsKey, teacherBusy])
 
-  // Glide the single teacher sprite to the note a reply just anchored (or visit an updated module).
+  // Show the note a reply just anchored (or the module it updated) with a brief glow.
   useLayoutEffect(() => {
     if (!pulse || !stageRef.current || teacherBusy || playedPulse.current === pulse.key) return
-    // The sprite is busy pulling a module in (usually from this same reply): the note is already on
-    // the desk, so leave it there rather than cancel the pull-in or blank and retype the note afterwards.
+    // A card from this same reply is still settling in: its note is already there, so leave it be.
     if (activeBuilds.current.size > 0) {
       playedPulse.current = pulse.key
       return
@@ -235,15 +232,15 @@ export function TiledWorkspace({
         : null) ??
       tile.querySelector<HTMLElement>('.tile-header') ??
       tile
-    const { seq, origin } = beginGesture({
+    const { seq } = beginGesture({
       kind: 'point',
       moduleId: pulse.moduleId,
       target: pulse.target,
       key: pulse.key,
     })
-    activeGlide.current = glideToTarget(stageRef.current, target, spriteOrbRef.current, freeMode, () => {
+    activeGlide.current = glideToTarget(target, () => {
       dispatchPresence({ type: 'PERFORM_FINISH', seq })
-    }, origin)
+    })
   }, [pulse?.key, teacherBusy])
 
   useEffect(() => () => cancelTransientGestures(), [])
@@ -307,7 +304,7 @@ export function TiledWorkspace({
           className="teacher-presence-bubble teacher-status-card"
           style={freeMode ? { maxWidth: teacherLayout.bubbleMaxWidth + 'px' } : undefined}
         >
-          <TeacherStatusBubble stage={teacherStage || 'Thinking'} />
+          <TeacherStatusBubble stage={teacherStage || 'Thinking'} since={teacherSince || undefined} />
         </div>
       ) : showGlobalNotice ? (
         <div

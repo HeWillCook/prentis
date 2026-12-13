@@ -143,8 +143,13 @@ export function foldIntoBeat(
   }
   // A step held back as a spoiler stays out of sight in its own card; folding it would show it.
   if (extra.walkthrough && !extra.walkthrough.steps.some((s) => s.held)) {
-    const blocks = notesFor(extra.walkthrough.steps.map((s) => [s.how, 'Why: ' + s.why]))
-    const placed = blocks && place(blocks, extra.walkthrough.title, 'why', true)
+    // One guided explanation: each move with its reason, revealed a step at a time.
+    const explain: BeatBlock = {
+      kind: 'explain',
+      title: extra.walkthrough.title,
+      steps: extra.walkthrough.steps.map((s) => ({ say: `${s.how}\n\n**Why:** ${s.why}` })),
+    }
+    const placed = place([explain], extra.walkthrough.title, 'why', true)
     if (placed) {
       next = placed
       walkthrough = true

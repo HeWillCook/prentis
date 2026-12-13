@@ -93,6 +93,8 @@
 .math-copy { white-space:pre-wrap; min-width:0; }
 .formula { display:inline-block; vertical-align:middle; max-width:100%; overflow-x:auto; padding:2px 0; }
 .math-graph text { fill:var(--muted); font-size:12px; }
+.drawing-sheet.math-graph.phase-portrait .plate > svg { max-width: min(100%, 400px); margin-inline: auto; }
+.math-graph text.eigen-label { fill:var(--clay); font-weight:600; stroke:var(--canvas); stroke-width:4px; paint-order:stroke; stroke-linejoin:round; }
 .math-tool input[type=range] { width:100%; margin:10px 0; }
 .math-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(98px,1fr)); gap:12px; margin:14px 0; }
 .math-option { display:flex; gap:10px; align-items:baseline; margin:10px 0; border:1px solid var(--guide); padding:12px; border-radius:10px; cursor:pointer; }

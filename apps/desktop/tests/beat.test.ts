@@ -281,6 +281,9 @@ describe('composable beats, symbolic checking, and workspace roles', () => {
     const turn = finishTurn(data, data, reply, share, { now: 100, day: '2026-12-13', id: () => 'e1' })
     const brief = JSON.parse(learnerBrief(turn.data, undefined, 100, '2026-12-13', 'lesson'))
     expect(brief.recentArchetypes).toEqual(['intuition'])
+    // The stage-by-stage block kinds of each recent Beat, so the next one can differ.
+    const kinds = parsedBeat.kind === 'beat' ? parsedBeat.stages.map((st) => st.blocks.map((b) => b.kind).join('+')).join(' | ') : ''
+    expect(brief.recentShapes).toEqual([kinds])
   })
 
   it('rejects duplicate block IDs and pulse without control, clamps oversized pins, bounds shareFocus, and isolates per-block evidence', () => {

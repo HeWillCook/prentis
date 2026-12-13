@@ -173,6 +173,34 @@ export const checkpointBlock = z.strictObject({
 })
 export type CheckpointBlock = z.infer<typeof checkpointBlock>
 
+// A guided explanation: one idea at a time, each a few sentences of real explanation, optionally
+// moving the shared slider, spotlighting a block in the same stage, and asking a quick tap question
+// before the next idea. Taps are a check on understanding, never evidence.
+export const explainBlock = z.strictObject({
+  kind: z.literal('explain'),
+  id: id.optional(),
+  title: title.optional(),
+  steps: z
+    .array(
+      z.strictObject({
+        say: z.string().trim().min(1).max(2000),
+        at: z.number().min(-10000).max(10000).optional(),
+        target: z.int().min(1).max(8).optional(),
+        ask: z
+          .strictObject({
+            prompt: z.string().trim().min(1).max(400),
+            choices: z.array(shortLabel).min(2).max(4),
+            answer: shortLabel,
+            why: z.string().trim().min(1).max(600),
+          })
+          .refine((a) => a.choices.includes(a.answer))
+          .optional(),
+      }),
+    )
+    .min(1)
+    .max(8),
+})
+
 // The phase line for an autonomous equation y' = f(y). The teacher names f and its
 // equilibria; the app checks them and draws the arrows itself (teaching-tools/phaseLine).
 export const phaseLineBlock = z.strictObject({
@@ -196,6 +224,7 @@ export const beatBlock = z.union([
   predictBlock,
   checkpointBlock,
   phaseLineBlock,
+  explainBlock,
 ])
 export type BeatBlock = z.infer<typeof beatBlock>
 
@@ -275,5 +304,8 @@ export const beatWork = z.strictObject({
   predictions: z.record(z.string().max(64), z.string().max(160)).optional(),
   spotted: z.record(z.string().max(64), z.int().min(1).max(8)).optional(),
   variantIndex: z.record(z.string().max(64), z.int().min(0).max(4)).optional(),
+  // How far through each guided explanation the learner is, and the tap they chose at a step.
+  explained: z.record(z.string().max(64), z.int().min(0).max(8)).optional(),
+  taps: z.record(z.string().max(64), z.string().max(160)).optional(),
 })
 export type BeatWork = z.infer<typeof beatWork>

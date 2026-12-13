@@ -37,7 +37,7 @@ fn lesson_instructions(library: bool, continuing: bool) -> String {
     let policy = match (library, continuing) {
         (false, _) => "Do not call external tools, read files or browse. Only approved excerpts or visible work are provided.",
         (true, false) => include_str!("library.txt"),
-        (true, true) => "Check Library/Index.md and consult relevant current files as needed. Only group uploads when organizeUploads is true. Write Out/Next.json and repeat the JSON as your final response. No commands, browsing or external tools.",
+        (true, true) => "Check Library/Index.md and consult relevant current files as needed, but skip this for a small change to a module already on screen. Only group uploads when organizeUploads is true. Write Out/Next.json and repeat the JSON as your final response. No commands, browsing or external tools.",
     };
     include_str!("lesson.txt").replace("{file_policy}", policy)
 }
@@ -102,7 +102,7 @@ mod tests {
         for library in [false, true] {
             for continuing in [false, true] {
                 let prompt = lesson_instructions(library, continuing);
-                for kind in ["beat", "formula", "classify", "spot-error", "checkpoint", "point", "compare", "demonstrate", "canvas", "pulse", "curve", "bars", "sketch", "ring", "quad", "field"] {
+                for kind in ["beat", "formula", "classify", "spot-error", "checkpoint", "point", "compare", "demonstrate", "canvas", "pulse", "curve", "bars", "sketch", "ring", "quad", "field", "explain", "phase-line"] {
                     assert!(prompt.contains(&format!(r#""kind":"{kind}""#)));
                 }
                 assert!(prompt.contains(r#""walkthrough""#));
@@ -117,6 +117,10 @@ mod tests {
                 // A Beat holds its own explanation; nothing explanatory is sent beside it.
                 assert!(prompt.contains("Never pair a Beat with a walkthrough or reference"));
                 assert!(!prompt.contains("beside \"tool\""));
+                // A small fix to something on screen need not reread the Library.
+                assert_eq!(prompt.contains("skip this for a small change"), library && continuing);
+                // Small Beat fixes send only the changed blocks.
+                assert!(prompt.contains(r#""blocks":[{"stage""#));
             }
         }
         // Parking needs a next exercise and a date, which only the lesson lane has.
@@ -467,6 +471,14 @@ impl Harness {
         }
         let message =
             json!({"event":"user","message":{"content":format!("{instructions}{payload}")}});
+        if cfg!(debug_assertions) {
+            eprintln!(
+                "[teacher-timing] turn: library {library}, fast {fast}, continuing {}, instructions {} B, learner data {} B",
+                self.process.is_some(),
+                instructions.len(),
+                payload.to_string().len()
+            );
+        }
         if self.process.is_none() {
             self.process = Some(Conversation::start(self.command()?.args([
                 "--input-format",

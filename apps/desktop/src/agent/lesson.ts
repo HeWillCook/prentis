@@ -356,7 +356,7 @@ function normalizeBeatBlock(
       ...(trimCap(b.explanation, 800) ? { explanation: trimCap(b.explanation, 800) } : {}),
     }
   }
-  if (b.kind === 'table' || b.kind === 'derivation' || b.kind === 'phase-line') {
+  if (b.kind === 'table' || b.kind === 'derivation' || b.kind === 'phase-line' || b.kind === 'explain') {
     return { ...b, id: bid }
   }
   return raw
@@ -489,6 +489,15 @@ function normalizeModuleUpdate(raw: unknown) {
   return {
     ...u,
     ...(u.tool !== undefined ? { tool: normalizeTool(u.tool) } : {}),
+    ...(Array.isArray(u.blocks)
+      ? {
+          blocks: u.blocks.slice(0, 4).map((b) =>
+            b && typeof b === 'object' && !Array.isArray(b)
+              ? { ...(b as Record<string, unknown>), with: normalizeBeatBlock((b as Record<string, unknown>).with, new Set()) }
+              : b,
+          ),
+        }
+      : {}),
   }
 }
 
@@ -630,6 +639,20 @@ export function shareFocus(tool: Activity | undefined, work: Work, checks: Focus
             lines: b.lines.slice(0, compact ? 4 : 8).map((l) => l.expr.slice(0, 120)),
           }
         }
+        if (b.kind === 'explain') {
+          // Only the step the learner is on: what they are reading now, not the whole script.
+          const at = Math.min(bw?.explained?.[key] ?? 0, b.steps.length - 1)
+          const step = b.steps[at]!
+          return {
+            kind: 'explain',
+            id: b.id,
+            title: b.title,
+            step: at + 1,
+            of: b.steps.length,
+            say: step.say.slice(0, compact ? 300 : 800),
+            ...(step.ask ? { ask: step.ask.prompt.slice(0, 200), tapped: bw?.taps?.[`${key}:${at}`] } : {}),
+          }
+        }
         if (b.kind === 'phase-line') {
           const drawn = checks.phaseLineDrawn?.(b)
           return {
@@ -699,6 +722,7 @@ export function shareFocus(tool: Activity | undefined, work: Work, checks: Focus
       stage: stageIdx + 1,
       totalStages: tool.stages.length,
       stageLabel: stage.label,
+      stageId: stage.id,
       ...(tool.control ? { control: tool.control, value: work.value ?? tool.control.start } : {}),
       blocks: summarizeBlocks(compact),
       ...(bw?.completed ? { beatProgress: bw.completed } : {}),
@@ -714,6 +738,7 @@ export function shareFocus(tool: Activity | undefined, work: Work, checks: Focus
       stage: stageIdx + 1,
       totalStages: tool.stages.length,
       stageLabel: stage.label,
+      stageId: stage.id,
     }
   }
   if (kind === 'diagram') return { ...tool, selectedNode: work.node }

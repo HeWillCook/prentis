@@ -21,14 +21,14 @@ Each record carries the task, the day and the help that came before it: hint lev
 
 **Path changes apply with Undo.** This replaces "ask before replacing the learning path".
 - Finishing an exercise's last step moves the path to the next step that isn't independent or parked. No model call is made.
-- A teacher plan while learning applies at once, with **Path updated · Undo**.
+- A teacher plan while learning applies at once, with **Path updated · Undo** on that reply in History (amended 2026-12-13: the teacher's bubble on the desk stays empty after a turn, and the change is announced to assistive technology).
 - A new exercise can name its path step.
 - The first plan during calibration still waits for **Start this step**, which is the one deliberate step of onboarding.
 
 **Parking.** When the app reports `stuck`, and the deadline makes other material worth more, the teacher may park the step:
 - it gives one sentence of reason and a return date;
 - the step appears under **Come back to**;
-- **Stay on this** undoes the park without a request.
+- **Stay on this**, on that reply in History, undoes the park without a request and brings its board back.
 
 `stuck` means three misses since the last success, with at least two kinds of help.
 
@@ -55,7 +55,7 @@ The teacher can resume, adapt and move on with a reason the learner can see and 
 
 Local keys decide independence. A wrong teacher-authored key now misjudges both feedback and the record, and nothing but the learner's attention catches it. Unkeyed reasoning never reaches "Independent".
 
-Automatic path movement can surprise the learner. Undo, and the bubble that names every saved change, are the mitigation.
+Automatic path movement can surprise the learner. Undo, and History naming every saved change on the reply that made it, are the mitigation. Since the desk bubble no longer shows them, a learner who never opens History may not notice a change; the screen-reader announcement covers assistive technology only.
 
 Spoiler holds are numeric and textual. They can miss an answer phrased in words. They can also hold an innocent number that happens to equal a later key, which is why **Show anyway** is always available.
 

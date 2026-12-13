@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { canvas, answerCheck } from './canvas'
-import { beat, beatWork } from './beat'
+import { beat, beatBlock, beatWork } from './beat'
 import { id } from './activity'
 import {
   evidenceRecord,
@@ -318,9 +318,17 @@ export const moduleUpdate = z
     sections: z.array(referenceSection).min(1).max(24).optional(),
     appendSections: z.array(referenceSection).min(1).max(12).optional(),
     page: z.int().min(1).max(2000).optional(),
+    // Replace single Beat blocks in place, named by stage id and block id (or 1-based position).
+    // Far quicker than resending the whole Beat for a small change.
+    blocks: z
+      .array(z.strictObject({ stage: id, block: z.union([id, z.int().min(1).max(8)]), with: beatBlock }))
+      .min(1)
+      .max(4)
+      .optional(),
   })
   .refine(
     (u) =>
+      u.blocks !== undefined ||
       u.title !== undefined ||
       u.tool !== undefined ||
       u.walkthrough !== undefined ||
