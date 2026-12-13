@@ -369,18 +369,18 @@ export function MathBench({
     }
     prevStep.current = work.index
   }, [tool.kind, work.index])
-  // A help button that disappears (the last hint, Show step) hands keyboard focus to what replaced it.
   // No hint on a step the learner has already got right.
   const canHint = !work.shown && !practice.advance && !!hint && hint.level < 3 && practice.mode === 'Guided' && !temporary && !review
-  const showRef = useRef<HTMLButtonElement>(null)
   const advanceRef = useRef<HTMLButtonElement>(null)
+  // A help button that disappears keeps keyboard focus nearby: after Show step on the button that
+  // advances, after the last hint on the answer, never on Show step, where another Enter would reveal it.
   const helpShape = useRef({ canHint, shown: work.shown })
   useEffect(() => {
     const was = helpShape.current
     helpShape.current = { canHint, shown: work.shown }
     if (was.canHint === canHint && was.shown === work.shown) return
     if (document.activeElement && document.activeElement !== document.body) return
-    ;(work.shown || practice.advance ? advanceRef : showRef).current?.focus()
+    ;(work.shown || practice.advance ? advanceRef.current : field.current)?.focus()
   }, [canHint, work.shown, practice.advance])
   const hideExercise = !!walking && !separateWalkthrough
   return (
@@ -624,7 +624,6 @@ export function MathBench({
             )}
             {!work.shown && (
               <button
-                ref={showRef}
                 className={practice.mode === 'Explore' ? 'primary' : 'text-link'}
                 onClick={() => change({ shown: true })}
               >

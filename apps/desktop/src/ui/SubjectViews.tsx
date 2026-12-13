@@ -17,7 +17,7 @@ import {
   Route,
   Upload,
 } from 'lucide-react'
-import { guidance, mainThread, pathLevels, subjectHistory, type PathLevel, type SavedItem } from '../app'
+import { guidance, mainThread, overviewOf, pathLevels, subjectHistory, type PathLevel, type SavedItem } from '../app'
 import { Overview } from './Overview'
 import { useMaterialSearch } from './useMaterialSearch'
 import {
@@ -407,7 +407,7 @@ export function SubjectViews({
             <div className="course-intro">
               <DraftingPrint />
               <h1>{data.name}</h1>
-              {(data.goal || !data.overview) && (
+              {(data.goal || !overviewOf(data)) && (
                 <p>
                   <MathText>{data.goal || 'Set a goal with your teacher.'}</MathText>
                 </p>

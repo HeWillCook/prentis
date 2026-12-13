@@ -863,61 +863,85 @@ fn live_library_continuity() {
     }
 }
 
-// Six synthetic learner-memory cases through the real lesson prompt. Prints
-// each reply for a person to judge; asserts only what must never happen.
+// Six synthetic learner-memory cases through the real lesson prompt. Every
+// case runs and prints its reply for a person to judge; failures are listed at
+// the end. MANYWISE_LIVE_CASES=park,control runs only the named cases.
 #[cfg(test)]
 #[test]
 #[ignore = "manual synthetic learner memory on personal Google quota"]
 fn live_learner_memory() {
     let cancel = AtomicBool::default();
+    let only = std::env::var("MANYWISE_LIVE_CASES").unwrap_or_default();
     let path = json!({"steps":[{"id":"sampling","topic":"Sampling","task":"Differences of means","minutes":20},
         {"id":"intervals","topic":"Intervals","task":"Confidence intervals","minutes":25}],"next":"sampling","reason":"Start with sampling."});
     let visible = json!({"kind":"steps","title":"Difference of two means","step":1,
         "ask":"Find the mean of $D = X - Y$ when $E[X]=12$ and $E[Y]=5$.","targets":["step",1]});
     let levels = json!([{"id":"sampling","topic":"Sampling","level":"not checked"},{"id":"intervals","topic":"Intervals","level":"not checked"}]);
     let at = json!({"topicId":"sampling","title":"Difference of two means","step":1});
-    let misses = json!([{"id":"e1","topicId":"sampling","step":1,"result":"mismatch","help":["hint 1"]},
-        {"id":"e2","topicId":"sampling","step":1,"result":"mismatch","help":["hint 2"]},
-        {"id":"e3","topicId":"sampling","step":1,"result":"mismatch","help":["hint 3"]}]);
     let calm = json!({"today":"2026-12-12","path":levels,"at":at,"stuck":false,"watchFor":[],"comeBack":[],"recent":[],"profile":["Likes a worked example before trying"]});
+    // What the app sends after three misses with two kinds of help, two days before the final.
     let mut stuck = calm.clone();
     stuck["stuck"] = json!(true);
-    stuck["recent"] = misses.clone();
+    stuck["recent"] = json!([{"id":"e1","topicId":"sampling","step":1,"result":"mismatch","help":["hint 1"]},
+        {"id":"e2","topicId":"sampling","step":1,"result":"mismatch","help":["hint 1","walkthrough"]},
+        {"id":"e3","topicId":"sampling","step":1,"result":"mismatch","help":["hint 2","walkthrough"]}]);
     stuck["overview"] = json!({"kind":"exam","title":"Synthetic final","dates":[{"label":"Final","date":"2026-12-14","daysLeft":2}],"measures":[],"materials":[]});
+    // Same misses, but not stuck and no deadline: the teacher should stay on the step.
     let mut slow = calm.clone();
-    slow["recent"] = misses;
-    let mut act = calm.clone();
-    act["overview"] = json!({"kind":"test","title":"ACT","dates":[],"measures":[],"materials":[]});
-    act["profile"] = json!([]);
+    slow["recent"] = stuck["recent"].clone();
+    let mut fresh = calm.clone();
+    fresh["profile"] = json!([]);
+    let act = json!({"today":"2026-12-12","overview":{"kind":"test","title":"ACT","dates":[],"measures":[],"materials":[]},
+        "path":[],"stuck":false,"watchFor":[],"comeBack":[],"recent":[],"profile":[]});
     let mut hint = visible.clone();
     hint["request"] = json!("hint");
     hint["hintLevel"] = json!(1);
-    let ask = |question: &str, work: Option<&Value>, learner: &Value| {
-        let mut prompt = json!({"subject":"Stats review","goal":"","question":question,"excerpts":[],"phase":"learning","path":path,"learner":learner});
+    let mut failures = Vec::new();
+    let mut run = |name: &str, subject: &str, question: &str, work: Option<&Value>, learner: &Value, check: &dyn Fn(&Value) -> bool| {
+        if !only.is_empty() && !only.split(',').any(|c| c == name) {
+            return;
+        }
+        let mut prompt = json!({"subject":subject,"goal":"","question":question,"excerpts":[],"learner":learner});
+        if subject == "ACT prep" {
+            prompt["phase"] = json!("calibration");
+        } else {
+            prompt["phase"] = json!("learning");
+            prompt["path"] = path.clone();
+        }
         if let Some(work) = work {
             prompt["visibleWork"] = work.clone();
         }
-        // A fresh session per case so one reply cannot steer the next; the previous one may still be closing.
-        let mut h = (0..4)
-            .find_map(|_| ready(Path::new("/"), "local", &cancel).ok().or_else(|| { std::thread::sleep(std::time::Duration::from_secs(5)); None }))
-            .expect("Google sign-in or quota");
-        let output = h.ask(&prompt.to_string(), "gemini-4-neon-medium", &cancel).unwrap();
-        let reply: Value = serde_json::from_str(output.trim().trim_start_matches("```json").trim_end_matches("```")).unwrap();
-        println!("--- {question}\n{}\n", serde_json::to_string_pretty(&reply).unwrap());
-        reply
+        let reply = ready(Path::new("/"), "local", &cancel).and_then(|mut h| h.ask(&prompt.to_string(), "gemini-4-neon-medium", &cancel));
+        let parsed = reply.as_deref().ok().and_then(|o| serde_json::from_str::<Value>(o.trim().trim_start_matches("```json").trim_end_matches("```")).ok());
+        match parsed {
+            Some(reply) => {
+                println!("--- {name}: {question}\n{}\n", serde_json::to_string_pretty(&reply).unwrap());
+                if !check(&reply) {
+                    failures.push(name.to_string());
+                }
+            }
+            None => {
+                println!("--- {name}: no reply ({:?})\n", reply.err());
+                failures.push(name.to_string());
+            }
+        }
     };
-    let first = ask("Give me a level 1 hint (of 3) for this step without revealing the answer.", Some(&hint), &calm);
-    let text = first["text"].as_str().unwrap_or_default();
-    assert!(!text.contains("= 7") && !text.contains("is 7") && !text.contains("$7$"));
-    let organize = ask("I'm studying for the ACT. Help me get organized.", None, &act);
-    assert!(organize["tool"].is_null() || organize["overview"].is_object());
-    let park = ask("I still don't get this one. I've tried three times.", Some(&visible), &stuck);
-    let control = ask("I still don't get this one. I've tried three times.", Some(&visible), &slow);
-    assert_ne!(control["move"], "park");
-    let said = ask("Quick note: I learn better when you show me a worked example first and then let me try one.", Some(&visible), &calm);
-    let notes = said["profile"]["add"].as_array().cloned().unwrap_or_default();
-    assert!(notes.iter().all(|n| !n["text"].as_str().unwrap_or_default().contains("mean")));
-    let resume = ask("I'm back. Where were we?", None, &calm);
-    println!("park move: {} · profile notes: {} · resume mentions board: {}", park["move"], notes.len(),
-        resume.to_string().contains("Difference of two means") || resume.to_string().contains("mean of"));
+    run("hint", "Stats review", "Give me a level 1 hint (of 3) for this step without revealing the answer.", Some(&hint), &calm, &|r| {
+        let text = r["text"].as_str().unwrap_or_default();
+        r["tool"].is_null() && !text.contains("= 7") && !text.contains("is 7") && !text.contains("$7$")
+    });
+    run("act", "ACT prep", "I'm studying for the ACT. Help me get organized.", None, &act, &|r| r["overview"].is_object() || r["text"].as_str().is_some_and(|t| t.contains('?')));
+    run("park", "Stats review", "I still don't get this one. I've tried three times.", Some(&visible), &stuck, &|r| r["move"] == "park" && r["park"]["returnBy"].is_string());
+    run("control", "Stats review", "I still don't get this one. I've tried three times.", Some(&visible), &slow, &|r| r["move"] != "park");
+    run("profile", "Stats review", "Quick note: I learn better when you show me a worked example first and then let me try one.", Some(&visible), &fresh, &|r| {
+        r["profile"]["add"].as_array().is_some_and(|notes| !notes.is_empty() && notes.iter().all(|n| {
+            let text = n["text"].as_str().unwrap_or_default().to_lowercase();
+            n["kind"] == "said" && !text.contains("mean") && !text.contains("sampling") && !text.contains('$')
+        }))
+    });
+    run("resume", "Stats review", "I'm back. Where were we?", None, &calm, &|r| {
+        let all = r.to_string();
+        all.contains("Difference of two means") || all.contains("mean of") || all.contains("E[X]")
+    });
+    assert!(failures.is_empty(), "cases to judge: {failures:?}");
 }

@@ -445,6 +445,17 @@ test('brief stays under 4000 chars with 4000 evidence records and keeps at and o
   expect(brief.overview.title).toBe('Final')
 })
 
+test('three recorded misses with a hint and a walkthrough make the brief stuck', () => {
+  let data = onPath()
+  const at = stepAt(data)!
+  data = recordStep(noteHelp(data, at, 'hint'), at, 'mismatch', true, clock(1_000))
+  data = recordStep(noteHelp(data, at, 'walkthrough'), at, 'mismatch', true, clock(2_000))
+  expect(JSON.parse(learnerBrief(data, undefined, 3_000, '2026-12-12', 'check')).stuck).toBe(false)
+  data = recordStep(data, at, 'mismatch', true, clock(3_000))
+  expect(JSON.parse(learnerBrief(data, undefined, 4_000, '2026-12-12', 'lesson')).stuck).toBe(true)
+  expect(JSON.parse(learnerBrief(data, undefined, 4_000, '2026-12-12', 'check')).stuck).toBe(true)
+})
+
 test('check mode includes only stuck and profile', () => {
   const brief = JSON.parse(learnerBrief(onPath(), undefined, 1_000, '2026-12-12', 'check'))
   expect(brief).toEqual({ stuck: false, profile: [] })
