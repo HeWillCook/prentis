@@ -19,7 +19,6 @@ type Props = {
   sending: boolean
   hasCurrentRequest: boolean
   full: boolean
-  reviewOpen: boolean
   canStart: boolean
   otherTeacher?: string
   hasAnswer: boolean
@@ -49,7 +48,6 @@ export function ComposerDock({
   sending,
   hasCurrentRequest,
   full,
-  reviewOpen,
   canStart,
   otherTeacher,
   hasAnswer,
@@ -145,7 +143,7 @@ export function ComposerDock({
             <button
               className={'primary' + (canStart ? '' : ' send-pill')}
               aria-label={canStart ? undefined : 'Send'}
-              disabled={!!otherTeacher || (!canStart && !draft.trim()) || full || reviewOpen}
+              disabled={!!otherTeacher || (!canStart && !draft.trim()) || full}
               onClick={() => submit(canStart ? 'start' : 'send')}
             >
               {canStart ? 'Plan my first lesson' : showBench ? null : 'Send'} <ArrowUp />

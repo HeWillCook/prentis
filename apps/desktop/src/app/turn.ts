@@ -1,4 +1,4 @@
-import type { EvidenceRecord, ProfilePatch, Share, Subject, TeacherReply } from '../contracts'
+import type { EvidenceRecord, ModuleUpdate, ProfilePatch, Share, Subject, TeacherReply } from '../contracts'
 import { acceptPlan, changeMain, finishLesson, guidance, mainThread, revertPath } from './guidance'
 import {
   advancePath,
@@ -10,12 +10,18 @@ import {
   type Clock,
   type SavedChange,
   type StepAt,
+  stepAt,
 } from './memory'
 import { holdBackSpoilers } from './spoilers'
 import { ensureWorkspace } from './workspace'
 import { applyWorkspaceTurn, type WorkspaceTurnResult } from './workspaceTurn'
 
-type Focus = { submission?: string; keyMatches?: boolean; request?: string; moduleId?: string }
+type Focus = { submission?: string; keyMatches?: boolean; answered?: boolean; request?: string; moduleId?: string }
+
+function keepActivity(update: ModuleUpdate): ModuleUpdate {
+  const { tool: _tool, walkthrough: _walkthrough, ...rest } = update
+  return rest
+}
 
 function readFocus(share: Share): Focus {
   try {
@@ -50,13 +56,16 @@ export function finishTurn(
 } {
   const original = mainThread(sent)
   const board = original.entries[original.current]
-  const at: StepAt | undefined = board?.tool
-    ? { thread: original.id, board: original.current, step: board.work.index }
-    : undefined
   const focus = readFocus(share)
   const targetModule = focus.moduleId
     ? ensureWorkspace(sent).modules.find((m) => m.id === focus.moduleId)
     : undefined
+  // Help and evidence belong to the activity the learner asked from; one with no entry has none.
+  const at: StepAt | undefined = targetModule?.kind === 'activity' ? stepAt(sent, targetModule) : stepAt(sent)
+  // A park or a demonstration asked from a tile with no step of its own (a demo
+  // or compare tile) still belongs to the board, as it did before tiles.
+  const boardAt = at ?? stepAt(sent)
+  const atEntry = boardAt ? original.entries[boardAt.board] : undefined
   const spoilerBoard =
     targetModule?.kind === 'activity'
       ? { tool: targetModule.tool, work: targetModule.work }
@@ -72,8 +81,12 @@ export function finishTurn(
         : at?.step
       : undefined
   // A checkpoint never replaces the board, so its feedback is checked against the open board.
+  // Checking an answer also never swaps the activity being checked; a question asked in a tile may.
+  const answerCheck = !!share.check && focus.submission === 'exercise' && !!reply.updateModule
   const checked = holdBackSpoilers(
-    share.check ? { ...reply, tool: undefined } : reply,
+    share.check
+      ? { ...reply, tool: undefined, ...(answerCheck ? { updateModule: keepActivity(reply.updateModule!) } : {}) }
+      : reply,
     spoilerBoard,
     checkpointStep,
   )
@@ -84,7 +97,7 @@ export function finishTurn(
   if (share.check && at) {
     if (focus.request === 'hint') data = noteHelp(data, at, 'hint')
     else if (focus.request === 'walkthrough') data = noteHelp(data, at, 'walkthrough')
-    else if (focus.submission === 'exercise') {
+    else if (focus.submission === 'exercise' && focus.answered !== false) {
       // A local key match is recorded when it happens; only a miss or the
       // teacher's judgement of an unkeyed step arrives here.
       const result: EvidenceRecord['result'] | undefined =
@@ -99,14 +112,14 @@ export function finishTurn(
 
   const entry = mainThread(data).entries.at(-1)
   const visual = entry?.help?.action.kind
-  if (at && (visual === 'demonstrate' || visual === 'compare')) data = noteHelp(data, at, 'visual')
+  if (boardAt && (visual === 'demonstrate' || visual === 'compare')) data = noteHelp(data, boardAt, 'visual')
 
-  if (reply.park && at) {
-    const parked = parkStep(data, at, reply.park, clock)
+  if (reply.park && boardAt) {
+    const parked = parkStep(data, boardAt, reply.park, clock)
     data = withLastEntry(parked.data, { parkId: parked.parkId })
-    const topicId = board?.topicId
+    const topicId = atEntry?.topicId
     if (topicId && data.journey?.next === topicId) data = advancePath(data, clock.now)
-    const topic = guidance(sent).steps.find((s) => s.id === topicId)?.topic ?? board!.tool!.title
+    const topic = guidance(sent).steps.find((s) => s.id === topicId)?.topic ?? atEntry!.tool!.title
     saved.push({ kind: 'park', label: 'Come back to: ' + topic })
   }
 

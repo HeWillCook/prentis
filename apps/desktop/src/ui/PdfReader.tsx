@@ -52,6 +52,9 @@ export function PdfReader({ id, store }: { id: string; store?: StudyStore }) {
   useEffect(() => {
     let cancelled = false
     let loaded: PDFDocumentProxy | undefined
+    setPdf(undefined)
+    setPage(1)
+    setError(false)
     async function read() {
       const source = await store?.readPdf?.(id)
       if (!source || source.length > 16000000) throw Error()
@@ -72,6 +75,7 @@ export function PdfReader({ id, store }: { id: string; store?: StudyStore }) {
     let cancelled = false
     let stop: (() => void) | undefined
     setText('')
+    setError(false)
     void pdf
       .getPage(page)
       .then(async (item) => {

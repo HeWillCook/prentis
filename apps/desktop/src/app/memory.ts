@@ -6,6 +6,7 @@ import type {
   ParkRequest,
   StrugglePatch,
   Subject,
+  WorkspaceModule,
 } from '../contracts'
 import { changeMain, guidance, mainThread } from './guidance'
 
@@ -21,8 +22,13 @@ const maxEvidence = 4000
 const maxActiveStruggles = 12
 const noHelp = { hint: 0, walkthrough: false, visual: false }
 
-export function stepAt(data: Subject): StepAt | undefined {
+// The step a learner is on: the main board's, or the given activity tile's own entry and step.
+export function stepAt(data: Subject, module?: WorkspaceModule): StepAt | undefined {
   const thread = mainThread(data)
+  if (module) {
+    if (module.kind !== 'activity' || module.entryIndex === undefined || !thread.entries[module.entryIndex]?.tool) return
+    return { thread: thread.id, board: module.entryIndex, step: module.work.index }
+  }
   const board = thread.entries[thread.current]
   if (!board?.tool) return
   return { thread: thread.id, board: thread.current, step: board.work.index }

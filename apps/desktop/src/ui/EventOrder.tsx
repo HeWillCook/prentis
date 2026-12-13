@@ -13,11 +13,13 @@ type Props = {
 }
 
 export function EventOrder({ order, editing, worker, cursor, move }: Props) {
+  const reads = order.flatMap((event, index) => (event === 'read' ? [index] : []))
+  const number = (event: TraceEvent, index: number) => (order.filter(e => e === event).length > 1 ? ' ' + (order.slice(0, index + 1).filter(e => e === event).length) : '')
   return <ol className="export-order">
     {order.map((event, index) => {
       const sender = actor(event) === 'Notifier'
-      const name = worker ? eventLabels[event] : exportNames[event] + (event === 'read' ? ' ' + (index === order.indexOf('read') ? 1 : 2) : '')
-      return <li key={name} data-done={cursor !== undefined && cursor > index}>
+      const name = worker ? eventLabels[event] + number(event, index) : exportNames[event] + (event === 'read' ? ' ' + (reads.indexOf(index) + 1) : '')
+      return <li key={index + ':' + event} data-done={cursor !== undefined && cursor > index}>
         <span className={'key mini ' + (cursor === index ? 'hot' : cursor !== undefined && cursor > index ? 'past' : '')}>{index + 1}</span>
         <strong className={sender ? 'editor' : 'panel'}>{worker ? actor(event) : sender ? 'Editor' : 'Panel'}</strong>
         <span>{name}</span>

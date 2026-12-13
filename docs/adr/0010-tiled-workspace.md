@@ -34,4 +34,6 @@ Meanwhile, infinite 2D panning and zooming added spatial overhead without improv
 
 - Learners can keep a formula sheet, a PDF, a walkthrough, and a multi-step problem side by side for an entire study session without losing any tile when advancing steps.
 - `Subject` gains an optional `workspace` field (schema `version: 1` preserved); older subjects migrate lazily on open without losing thread history or evidence.
+- Free per-module frames are the only layout state. The earlier split-tree `layout` is no longer produced or reconciled; the schema still accepts it from older subjects and it is dropped on the next save.
+- A module update comes with Undo that restores just what the update changed. Whatever a reply adds, updates or points at is opened, restored from the tray and brought to the front, and a different maximized module steps aside, so the learner never has to look for what they asked for.
 - Spoiler holds, local-key independence rules ([ADR 8](0008-learner-memory.md)), and subject-file sandboxing ([ADR 4](0004-subject-folders.md)) remain unchanged and apply per module.

@@ -96,16 +96,20 @@ export function Studio({
   const [working, setWorking] = useState<typeof current>()
   const [notice, notify] = useState<{ id: string; status: string }>()
   const saves = useRef(new Map<string, () => Promise<number | null>>()).current
+  const [closeFailed, failClose] = useState(false)
+  async function saveThenClose(target: StudyStore) {
+    try {
+      const results = await Promise.all([...saves.values()].map((save) => save()))
+      if (results.every(Boolean)) await target.finishClose()
+      else failClose(true)
+    } catch {
+      failClose(true)
+    }
+  }
   useEffect(() => {
     if (!store) return
     void store
-      .watchClose(() => {
-        void Promise.all([...saves.values()].map((save) => save()))
-          .then(async (results) => {
-            if (results.every(Boolean)) await store.finishClose()
-          })
-          .catch(() => fail('Couldn’t save before closing.'))
-      })
+      .watchClose(() => void saveThenClose(store))
       .catch(() => fail('Couldn’t monitor window closing.'))
   }, [store, saves])
   const [error, fail] = useState('')
@@ -149,6 +153,18 @@ export function Studio({
   }
   return (
     <DrawingSession>
+      {closeFailed && store && (
+        <div className="save-error" role="alert">
+          Couldn’t save before closing. Retry the save, or close without saving to lose unsaved changes.
+          <button
+            className="outline"
+            onClick={() => void saveThenClose(store)}
+          >
+            Retry save
+          </button>
+          <button onClick={() => void store.finishClose()}>Close without saving</button>
+        </div>
+      )}
       {[current, working !== current ? working : undefined].map(
         (room) =>
           room && (

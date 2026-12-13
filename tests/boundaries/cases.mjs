@@ -8,5 +8,11 @@ export const cases = [
   ['framework', { 'agent/index.ts': 'import("react")' }, ['external']],
   ['node', { 'contracts/index.ts': 'export * from "node:fs"' }, ['external']],
   ['browser', { 'workbench/index.ts': 'window.alert(document.title)' }, ['global']],
-  ['clock', { 'agent/index.ts': 'Date.now(); Math.random()' }, ['global']],
+  ['clock', { 'agent/index.ts': 'Date.now()' }, ['global']],
+  ['random', { 'agent/index.ts': 'Math.random()' }, ['global']],
+  ['random by key', { 'agent/index.ts': "Math['random']()" }, ['global']],
+  ['random by destructure', { 'agent/index.ts': 'const { random } = Math' }, ['global']],
+  ['math is allowed', { 'agent/index.ts': 'Math.floor(1); Math["max"](1, 2)' }, []],
+  ['shorthand global', { 'agent/index.ts': 'export const x = { Date }' }, ['global']],
+  ['locale clock', { 'agent/index.ts': 'new Intl.DateTimeFormat().format()' }, ['global']],
 ]

@@ -6,6 +6,7 @@ import {
   applyStruggles,
   changeMain,
   checkpoint,
+  finishLesson,
   finishTurn,
   guidance,
   learnerBrief,
@@ -154,9 +155,9 @@ test('finishing the board\'s last step advances journey.next past independent an
 })
 
 test('overviewOf migrates a deadline-only subject', () => {
-  expect(overviewOf(newSubject('a', 'ISYE 3770', '', '2026-12-17'))).toEqual({
+  expect(overviewOf(newSubject('a', 'STAT 100', '', '2026-12-17'))).toEqual({
     kind: 'exam',
-    title: 'ISYE 3770',
+    title: 'STAT 100',
     dates: [{ label: 'Deadline', date: '2026-12-17' }],
     measures: [],
     materials: [],
@@ -387,12 +388,12 @@ test('a calibration-phase plan still waits for Start', () => {
 
 test('memory fields are not copied into the conversation entry', () => {
   const sent = onPath()
-  const reply = { text: 'Noted.', overview: { title: 'ISYE final' }, profile: { add: [{ text: 'Likes examples first', kind: 'said' as const }] } }
+  const reply = { text: 'Noted.', overview: { title: 'STAT final' }, profile: { add: [{ text: 'Likes examples first', kind: 'said' as const }] } }
   const { data, saved, profile } = finishTurn(sent, sent, reply, questionShare(sent), clock())
   const entry = mainThread(data).entries.at(-1)!
   expect(entry).not.toHaveProperty('overview')
   expect(entry).not.toHaveProperty('profile')
-  expect(data.overview?.title).toBe('ISYE final')
+  expect(data.overview?.title).toBe('STAT final')
   expect(saved.map((s) => s.kind)).toEqual(['overview'])
   expect(profile?.add).toHaveLength(1)
   expect(subject.safeParse(data).success).toBe(true)
@@ -469,8 +470,8 @@ test('a note naming the topic, containing $x$ or 3.4641 is rejected', () => {
   expect(acceptProfileText('Answered 3.4641 quickly', data)).toBe(false)
   expect(acceptProfileText('Got 16 right', data)).toBe(false)
   expect(acceptProfileText('Uses \\frac a lot', data)).toBe(false)
-  const withOverview = applyOverview(data, { title: 'ISYE final' }).data
-  expect(acceptProfileText('Nervous before the isye final', withOverview)).toBe(false)
+  const withOverview = applyOverview(data, { title: 'STAT final' }).data
+  expect(acceptProfileText('Nervous before the stat final', withOverview)).toBe(false)
 })
 
 test('a said note is kept over an older observed note at the 24 limit', () => {
@@ -529,7 +530,7 @@ test('a park reply with a new exercise moves the board even after misses', () =>
   expect(mainThread(data).current).toBe(mainThread(data).entries.length - 1)
 })
 
-test('Next exercise after a miss and a reveal moves the board to the new exercise', () => {
+test('Next exercise after a miss moves the board to the new exercise', () => {
   const sent = missTimes(onPath(), 1)
   const share = { ...lessonContext(sent, 1, [], 'next'), refs: [], id: sent.id, install: 'local' as const, model: 'gemini-4-neon-medium' as const, revision: 1 }
   const { data } = finishTurn(sent, sent, { text: 'Here is another.', tool: twoStep }, share, clock(2000))
@@ -586,4 +587,40 @@ test('reopening a Learn board sends the open exercise as visible work alongside 
     title: 'Difference of two sample means',
     step: 1,
   })
+})
+
+test('finishLesson rejects a reply built against a stale subject, thread, path or full thread', () => {
+  const sent = onPath()
+  const share = questionShare(sent)
+  const reply = { text: 'Ok.' }
+  const reject = (live: Subject, from = sent) => expect(() => finishLesson(from, live, reply, share)).toThrow('Stale reply')
+  reject({ ...sent, id: 'other' })
+  reject({ ...sent, active: 'elsewhere', threads: sent.threads.map((t) => ({ ...t, id: 'elsewhere' })) })
+  reject({ ...sent, journey: { ...sent.journey!, steps: [...sent.journey!.steps] } })
+  const thread = mainThread(sent)
+  const full = changeMain(sent, { entries: Array.from({ length: 500 }, () => thread.entries[0]!), current: 0 })
+  reject(full, full)
+  // Moving along the same path is not stale.
+  expect(() => finishLesson(sent, { ...sent, journey: { ...sent.journey!, next: 'intervals' } }, reply, share)).not.toThrow()
+})
+
+test('a plain question never records an attempt or help, whatever move the teacher offers', () => {
+  const sent = onPath()
+  for (const move of ['retry', 'continue'] as const) {
+    for (const request of [undefined, 'next', 'recall'] as const) {
+      const share = { ...lessonContext(sent, 1, [], request), refs: [], id: sent.id, install: 'local' as const, model: 'gemini-4-neon-medium' as const, revision: 1 }
+      const { data } = finishTurn(sent, sent, { text: 'A factor divides evenly.', move }, share, clock())
+      expect(data.evidence ?? []).toEqual([])
+      expect(data.pendingHelp).toBeUndefined()
+    }
+  }
+})
+
+// Pins today's behaviour: the teacher's resolve flips an active struggle with no evidence check.
+// If resolution should need an unaided match, change applyStruggles and this test together.
+test('today a teacher resolve marks an active struggle resolved even while the latest evidence is a miss (pinned, undecided rule)', () => {
+  const data = { ...withMemory(), evidence: [evidence, { ...evidence, id: 'e2', at: 2, result: 'mismatch' as const }] }
+  const result = applyStruggles(data, { resolve: ['s1'] }, clock())
+  expect(result.data.struggles?.[0]?.status).toBe('resolved')
+  expect(result.saved?.kind).toBe('struggle')
 })

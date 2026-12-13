@@ -367,7 +367,7 @@ export function MathBench({
   const prevStep = useRef(work.index)
   useEffect(() => {
     if (tool.kind === 'steps' && work.index > prevStep.current) {
-      activeStepRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+      activeStepRef.current?.scrollIntoView?.({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     }
     prevStep.current = work.index
   }, [tool.kind, work.index])

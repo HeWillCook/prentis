@@ -51,7 +51,7 @@ test('replacing a source invalidates the old teacher note and preserves other fo
   expect(next.map((s) => s.id)).toEqual(['b', 'c'])
   expect(registerFiles(next, [next[1]!.disk!], () => 'new')).toEqual(next)
 })
-test('a large legacy library and late-page citations still fit a small subject save', () => {
+test('a large legacy library and late-page citations are accepted by the subject schema', () => {
   const data = newSubject('s', 'Course')
   const sources = Array.from({ length: 350 }, (_, i) => ({
     id: 'doc-' + i,

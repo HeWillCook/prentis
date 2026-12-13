@@ -25,11 +25,15 @@ fn request_flush(app: &tauri::AppHandle) -> bool {
     guard.requested
 }
 
-fn authorize(window: &WebviewWindow) -> Result<(), &'static str> {
-    if window.label() != "main" || cfg!(feature = "ephemeral") {
+fn permitted(label: &str) -> Result<(), &'static str> {
+    if label != "main" || cfg!(feature = "ephemeral") {
         return Err("Unavailable");
     }
     Ok(())
+}
+
+fn authorize(window: &WebviewWindow) -> Result<(), &'static str> {
+    permitted(window.label())
 }
 
 #[tauri::command]
@@ -237,13 +241,28 @@ async fn subject_folder(
     }
     database(window, Operation::Folder(id, action, path)).await
 }
+fn stage_chunk(
+    staged: &mut Option<std::fs::File>,
+    offset: u64,
+    bytes: &[u8],
+    limit: u64,
+) -> std::io::Result<()> {
+    use std::io::{Error, Seek, Write};
+    if offset == 0 {
+        *staged = Some(tempfile::tempfile()?)
+    }
+    let file = staged.as_mut().ok_or_else(|| Error::other("no upload"))?;
+    if file.stream_position()? != offset || offset + bytes.len() as u64 > limit {
+        return Err(Error::other("bad chunk"));
+    }
+    file.write_all(bytes)
+}
 #[tauri::command]
 async fn stage_original(
     window: WebviewWindow,
     offset: u64,
     encoded: String,
 ) -> Result<(), &'static str> {
-    use std::io::{Seek, Write};
     authorize(&window)?;
     let err = "Could not copy upload.";
     if encoded.len() > 5_592_408 {
@@ -257,14 +276,7 @@ async fn stage_original(
         }
         let state = owner.state::<Session>();
         let mut staged = state.original.lock().unwrap();
-        if offset == 0 {
-            *staged = Some(tempfile::tempfile().map_err(|_| err)?)
-        }
-        let file = staged.as_mut().ok_or(err)?;
-        if file.stream_position().map_err(|_| err)? != offset {
-            return Err(err);
-        }
-        file.write_all(&bytes).map_err(|_| err)
+        stage_chunk(&mut staged, offset, &bytes, folders::MAX_UPLOAD).map_err(|_| err)
     })
     .await
     .map_err(|_| err)?
@@ -286,7 +298,7 @@ async fn save_original(
         .unwrap()
         .take()
         .ok_or(err)?;
-    if file.stream_position().map_err(|_| err)? != size {
+    if size > folders::MAX_UPLOAD || file.stream_position().map_err(|_| err)? != size {
         return Err(err);
     }
     file.rewind().map_err(|_| err)?;
@@ -384,10 +396,17 @@ struct Session {
 }
 impl Session {
     fn cancel(&self) {
-        self.filing.lock().unwrap().take();
-        self.preview.lock().unwrap().take();
         if let Some(flag) = self.pending.lock().unwrap().as_ref() {
             flag.store(true, Ordering::SeqCst)
+        }
+        self.filing.lock().unwrap().take();
+        self.preview.lock().unwrap().take();
+    }
+    // The turn's job drops its harness (and the CLI it owns) before it leaves pending.
+    fn wait_idle(&self, limit: std::time::Duration) {
+        let start = std::time::Instant::now();
+        while self.pending.lock().unwrap().is_some() && start.elapsed() < limit {
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
 }
@@ -407,18 +426,32 @@ async fn with_harness(
         .path()
         .app_local_data_dir()
         .map_err(|_| "Unavailable")?;
-    let session = window.state::<Session>();
     let cancel = Arc::new(AtomicBool::new(false));
     {
+        let session = window.state::<Session>();
         let mut pending = session.pending.lock().unwrap();
         if pending.is_some() {
             return Err("Wait for the previous request to stop.");
         }
         *pending = Some(cancel.clone());
     }
-    let result = tauri::async_runtime::spawn_blocking(move || job(&dir, &cancel)).await;
-    session.pending.lock().unwrap().take();
+    let owner = window.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let _idle = Idle(owner);
+        job(&dir, &cancel)
+    })
+    .await;
     result.map_err(|_| "Antigravity stopped")?
+}
+
+// Leaves the pending slot only once the job and everything it owned are gone.
+struct Idle(WebviewWindow);
+impl Drop for Idle {
+    fn drop(&mut self) {
+        if let Ok(mut pending) = self.0.state::<Session>().pending.lock() {
+            pending.take();
+        }
+    }
 }
 
 #[tauri::command]
@@ -427,15 +460,12 @@ async fn setup_harness(
     install: String,
     action: String,
 ) -> Result<String, &'static str> {
-    if matches!(action.as_str(), "install" | "login") {
-        window
-            .state::<Session>()
-            .conversations
-            .lock()
-            .unwrap()
-            .clear();
-    }
+    authorize(&window)?;
+    let owner = window.clone();
     with_harness(window, move |dir, cancel| {
+        if matches!(action.as_str(), "install" | "login") {
+            owner.state::<Session>().conversations.lock().unwrap().clear();
+        }
         antigravity::setup(&dir.join("harness"), &install, &action, cancel).map(String::from)
     })
     .await
@@ -546,13 +576,17 @@ async fn teach_lesson(
                         scope.after_notes(&library);
                     }
                 }
-                if filing && value["groups"].is_array() && !cancel.load(Ordering::SeqCst) {
-                    *session.filing.lock().unwrap() = Some(FilingTicket {
-                        id: subject.to_owned(),
-                        revision,
-                        groups: value["groups"].clone(),
-                        sources: checked["data"]["sources"].clone(),
-                    });
+                if filing && value["groups"].is_array() {
+                    store_ticket(
+                        &session.filing,
+                        cancel,
+                        FilingTicket {
+                            id: subject.to_owned(),
+                            revision,
+                            groups: value["groups"].clone(),
+                            sources: checked["data"]["sources"].clone(),
+                        },
+                    )?;
                 }
             }
         }
@@ -567,6 +601,20 @@ async fn teach_lesson(
         Ok(reply)
     })
     .await
+}
+
+// A stop that lands after the last check must still discard the plan it raced.
+fn store_ticket(
+    slot: &Mutex<Option<FilingTicket>>,
+    cancel: &AtomicBool,
+    ticket: FilingTicket,
+) -> Result<(), &'static str> {
+    *slot.lock().unwrap() = Some(ticket);
+    if cancel.load(Ordering::SeqCst) {
+        slot.lock().unwrap().take();
+        return Err("Discarded an outdated reply.");
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -623,6 +671,7 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::Exit) {
                 let session = app.state::<Session>();
                 session.cancel();
+                session.wait_idle(std::time::Duration::from_secs(2));
                 session.conversations.lock().unwrap().clear();
                 if let Ok(mut cache) = session.cache.lock() {
                     *cache = folders::Cache::default();
@@ -675,6 +724,65 @@ mod tests {
         std::fs::create_dir(&app).unwrap();
         crate::storage::open(&new_file).unwrap();
         assert_eq!(super::study_file(&app).unwrap(), new_file);
+    }
+
+    fn ticket() -> super::FilingTicket {
+        super::FilingTicket {
+            id: "s".into(),
+            revision: 1,
+            groups: json!([]),
+            sources: json!([]),
+        }
+    }
+
+    #[test]
+    fn a_stop_after_the_last_check_never_leaves_a_filing_ticket() {
+        use std::sync::{atomic::AtomicBool, Mutex};
+        let slot = Mutex::new(None);
+        assert!(super::store_ticket(&slot, &AtomicBool::new(true), ticket()).is_err());
+        assert!(slot.lock().unwrap().is_none());
+        assert!(super::store_ticket(&slot, &AtomicBool::new(false), ticket()).is_ok());
+        assert!(slot.lock().unwrap().is_some());
+    }
+
+    #[test]
+    fn staged_uploads_stop_at_the_cap() {
+        let mut staged = None;
+        assert!(super::stage_chunk(&mut staged, 0, b"abcd", 6).is_ok());
+        assert!(super::stage_chunk(&mut staged, 4, b"abc", 6).is_err());
+        assert!(super::stage_chunk(&mut staged, 4, b"ab", 6).is_ok());
+        assert!(super::stage_chunk(&mut staged, 6, b"a", 6).is_err());
+    }
+
+    #[test]
+    fn quitting_waits_for_the_running_turn_to_let_go() {
+        use std::{sync::Arc, time::Duration};
+        let session = Arc::new(super::Session::default());
+        *session.pending.lock().unwrap() = Some(Default::default());
+        let owner = session.clone();
+        let job = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            owner.pending.lock().unwrap().take();
+        });
+        session.wait_idle(Duration::from_secs(2));
+        assert!(session.pending.lock().unwrap().is_none());
+        job.join().unwrap();
+        *session.pending.lock().unwrap() = Some(Default::default());
+        session.wait_idle(Duration::from_millis(50));
+        assert!(session.pending.lock().unwrap().is_some());
+    }
+
+    #[cfg(feature = "ephemeral")]
+    #[test]
+    fn ephemeral_build_authorizes_no_window() {
+        assert!(super::permitted("main").is_err());
+    }
+
+    #[cfg(not(feature = "ephemeral"))]
+    #[test]
+    fn only_the_main_window_is_authorized() {
+        assert!(super::permitted("main").is_ok());
+        assert!(super::permitted("other").is_err());
     }
 
     #[test]

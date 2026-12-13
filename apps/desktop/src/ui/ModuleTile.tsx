@@ -54,6 +54,7 @@ export function ModuleTile({
   resizing,
   busy,
   locked,
+  askDisabled,
   undoChip,
   body,
   sectionTargetedNoteIds,
@@ -84,6 +85,7 @@ export function ModuleTile({
   resizing: boolean
   busy: boolean
   locked: boolean
+  askDisabled: boolean
   undoChip?: { label: string; undo: () => void }
   body: ReactNode
   sectionTargetedNoteIds?: Set<string>
@@ -109,10 +111,16 @@ export function ModuleTile({
   const [snapMenuOpen, setSnapMenuOpen] = useState(false)
   const askInputRef = useRef<HTMLInputElement>(null)
   const snapMenuRef = useRef<HTMLDivElement>(null)
+  const snapTriggerRef = useRef<HTMLButtonElement>(null)
+  const askTriggerRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (askOpen) askInputRef.current?.focus()
   }, [askOpen])
+
+  useEffect(() => {
+    if (snapMenuOpen) snapMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+  }, [snapMenuOpen])
 
   useEffect(() => {
     if (!snapMenuOpen) return
@@ -121,14 +129,18 @@ export function ModuleTile({
         setSnapMenuOpen(false)
       }
     }
+    // Capture and mark the Escape handled so closing the menu never also stops a running reply.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSnapMenuOpen(false)
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      setSnapMenuOpen(false)
+      snapTriggerRef.current?.focus()
     }
     window.addEventListener('pointerdown', onDown, true)
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     return () => {
       window.removeEventListener('pointerdown', onDown, true)
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
     }
   }, [snapMenuOpen])
 
@@ -139,7 +151,7 @@ export function ModuleTile({
 
   const submitAsk = () => {
     const q = askDraft.trim()
-    if (!q || locked) return
+    if (!q || locked || askDisabled) return
     onAskSubmit(q)
   }
 
@@ -166,6 +178,7 @@ export function ModuleTile({
         (busy ? ' busy-host' : '')
       }
       onPointerDownCapture={onFocus}
+      onFocusCapture={onFocus}
       aria-label={mod.title}
     >
       <header
@@ -195,6 +208,7 @@ export function ModuleTile({
           )}
           <button
             type="button"
+            ref={askTriggerRef}
             className={askOpen ? 'tile-ctrl ctrl-ask active' : 'tile-ctrl ctrl-ask'}
             aria-label={'Ask about ' + mod.title}
             aria-expanded={askOpen}
@@ -206,6 +220,7 @@ export function ModuleTile({
           <div className="tile-snap-wrap" ref={snapMenuRef}>
             <button
               type="button"
+              ref={snapTriggerRef}
               className={snapMenuOpen ? 'tile-ctrl ctrl-snap active' : 'tile-ctrl ctrl-snap'}
               aria-label={'Snap ' + mod.title}
               aria-expanded={snapMenuOpen}
@@ -216,7 +231,19 @@ export function ModuleTile({
               <LayoutGrid aria-hidden="true" />
             </button>
             {snapMenuOpen && (
-              <div className="tile-snap-popover" role="menu" aria-label={'Snap positions for ' + mod.title}>
+              <div
+                className="tile-snap-popover"
+                role="menu"
+                aria-label={'Snap positions for ' + mod.title}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+                  e.preventDefault()
+                  const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+                  const at = items.indexOf(document.activeElement as HTMLElement)
+                  const step = e.key === 'ArrowDown' ? 1 : -1
+                  items[(at + step + items.length) % items.length]?.focus()
+                }}
+              >
                 {SNAP_PRESETS.map((item) => (
                   <button
                     key={item.preset}
@@ -224,6 +251,7 @@ export function ModuleTile({
                     role="menuitem"
                     onClick={() => {
                       setSnapMenuOpen(false)
+                      snapTriggerRef.current?.focus()
                       onSnapPreset(item.preset)
                     }}
                   >
@@ -273,7 +301,8 @@ export function ModuleTile({
             ref={askInputRef}
             type="text"
             value={askDraft}
-            disabled={locked}
+            maxLength={4000}
+            disabled={locked || askDisabled}
             aria-label={'Question for ' + mod.title}
             placeholder="Ask about or update this module…"
             onChange={(e) => onAskDraftChange(e.target.value)}
@@ -282,7 +311,9 @@ export function ModuleTile({
                 e.preventDefault()
                 submitAsk()
               } else if (e.key === 'Escape') {
+                e.preventDefault()
                 onToggleAsk()
+                askTriggerRef.current?.focus()
               }
             }}
           />
@@ -290,7 +321,7 @@ export function ModuleTile({
             type="button"
             className="icon primary"
             aria-label="Send module question"
-            disabled={locked || !askDraft.trim()}
+            disabled={locked || askDisabled || !askDraft.trim()}
             onClick={submitAsk}
           >
             <Send />

@@ -2,10 +2,11 @@
 // shortcut plus an optimistic concurrency token. A fresh Mac needs neither.
 use super::*;
 
+const MAX_STUDY: u64 = 48_000_000;
 const CONFLICT: &str =
     "Study.json changed. Reopen the subject with Open folder to load the disk version.";
 fn read(project: &File) -> Result<(Value, String)> {
-    let text = contents(regular(project, "Study.json")?.ok_or(IO)?, 48_000_000)?;
+    let text = contents(regular(project, "Study.json")?.ok_or(IO)?, MAX_STUDY)?;
     let data: Value =
         serde_json::from_str(&text).map_err(|_| "Check Study.json. It isn't valid JSON.")?;
     if data.to_string().len() > MAX_EDIT as usize {
@@ -48,6 +49,9 @@ pub fn commit(db: &Connection, id: &str, data: &Value, unlinked: String) -> Resu
         }
     }
     let text = pretty(data)?;
+    if text.len() as u64 > MAX_STUDY {
+        return Err("Study.json is too large.");
+    }
     publish(&folder.project, "Study.json", text.as_bytes(), exists)?;
     Ok(locator(&digest(text.as_bytes())))
 }
@@ -75,6 +79,7 @@ pub fn inspect_project(path: &Path) -> Result<(PathBuf, Value, String)> {
     {
         path.pop();
     }
+    covered(&path)?;
     let (_, project) = open_project_dir(&root(&path)?)
         .map_err(|_| "Choose a folder containing a Prentis subject.")?;
     let (data, hash) = read(&project)?;

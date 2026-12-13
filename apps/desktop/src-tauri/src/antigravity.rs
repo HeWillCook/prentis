@@ -21,6 +21,16 @@ const FAILED: &str =
     "Antigravity could not finish. Check sign-in, quota and connection, then retry.";
 const UNSUPPORTED: &str =
     "Use the signed Antigravity CLI 1.5.30. Install the managed version in Setup.";
+const PROFILE: &str = include_str!("agy.sb");
+// The roots agy.sb denies. A course folder must live under one, so the sandbox covers it.
+pub const DENIED_ROOTS: [&str; 6] = [
+    "/Users",
+    "/Volumes",
+    "/private/tmp",
+    "/private/var/folders",
+    "/private/var/tmp",
+    "/opt",
+];
 const SETTINGS: &str = r#"{"agentMode":"","useG1Credits":false,"toolPermission":"strict","disableSlashCommands":true,"historySize":0,"permissions":{"deny":["command(*)","read_file(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]}}"#;
 
 fn lesson_instructions(library: bool, continuing: bool) -> String {
@@ -122,6 +132,30 @@ mod tests {
         assert!(
             reply(br#"{"event":"result","result":{"status":"SUCCESS","response":"text"}}"#).is_ok()
         );
+    }
+    #[test]
+    fn only_a_finished_status_run_can_mean_signed_out() {
+        let idle = AtomicBool::default();
+        let quick = Duration::from_secs(1);
+        let signed = b"x (Google OAuth).".to_vec();
+        assert_eq!(login_state(Ok(signed.clone()), quick, &idle), Ok(Some(signed)));
+        assert_eq!(login_state(Ok(b"other".to_vec()), quick, &idle), Ok(None));
+        assert_eq!(login_state(Err(FAILED), quick, &idle), Ok(None));
+        assert_eq!(login_state(Err(FAILED), Duration::from_secs(12), &idle), Err(FAILED));
+        assert_eq!(login_state(Ok(vec![]), quick, &AtomicBool::new(true)), Err("Cancelled"));
+    }
+    #[test]
+    fn sandbox_profile_denies_exactly_the_roots_a_folder_may_live_under() {
+        let mut found: Vec<&str> = PROFILE
+            .split("(subpath \"")
+            .skip(1)
+            .filter_map(|part| part.split('"').next())
+            .filter(|path| path.starts_with('/'))
+            .collect();
+        found.sort();
+        let mut roots = DENIED_ROOTS.to_vec();
+        roots.sort();
+        assert_eq!(found, roots);
     }
     #[test]
     fn runner_bounds_wait_and_discards_cancelled_output() {
@@ -316,7 +350,7 @@ impl Harness {
         cmd.current_dir(&work)
             .env("HOME", &self.home)
             .env("TMPDIR", &work)
-            .args(["-p", include_str!("agy.sb")])
+            .args(["-p", PROFILE])
             .arg(&self.bin);
         Ok(cmd)
     }
@@ -329,13 +363,16 @@ impl Harness {
         login_cmd.args(["login", "--status"]);
         let mut usage_cmd = self.command()?;
         usage_cmd.args(["usage", "--json"]);
-        let (version, status, bytes) = std::thread::scope(|s| {
+        let (version, (status, took), bytes) = std::thread::scope(|s| {
             let v = s.spawn(|| run(&mut version_cmd, None, cancel, 10));
-            let l = s.spawn(|| run(&mut login_cmd, None, cancel, 12));
+            let l = s.spawn(|| {
+                let began = Instant::now();
+                (run(&mut login_cmd, None, cancel, 12), began.elapsed())
+            });
             let u = s.spawn(|| run(&mut usage_cmd, None, cancel, 25));
             (
                 v.join().unwrap_or(Err(FAILED)),
-                l.join().unwrap_or(Err(FAILED)),
+                l.join().unwrap_or((Err(FAILED), Duration::ZERO)),
                 u.join().unwrap_or(Err(FAILED)),
             )
         });
@@ -343,15 +380,9 @@ impl Harness {
         if String::from_utf8_lossy(&version).trim() != "1.5.30" {
             return Err(UNSUPPORTED);
         }
-        let Ok(status) = status else {
+        let Some(status) = login_state(status, took, cancel)? else {
             return Ok("signedOut");
         };
-        if !String::from_utf8_lossy(&status)
-            .trim()
-            .ends_with("(Google OAuth).")
-        {
-            return Ok("signedOut");
-        }
         self.account = Sha256::digest(&status).into();
         let data = serde_json::from_slice(&bytes?).map_err(|_| FAILED)?;
         if has_quota(&data) {
@@ -476,6 +507,18 @@ impl Harness {
             }
         }
         Ok(result)
+    }
+}
+
+// The CLI exits non-zero when signed out, so only a cancel or a timeout is a failure here.
+fn login_state(status: Result<Vec<u8>>, took: Duration, cancel: &AtomicBool) -> Result<Option<Vec<u8>>> {
+    if cancel.load(Ordering::SeqCst) {
+        return Err("Cancelled");
+    }
+    match status {
+        Ok(text) if String::from_utf8_lossy(&text).trim().ends_with("(Google OAuth).") => Ok(Some(text)),
+        Err(_) if took >= Duration::from_secs(12) => Err(FAILED),
+        _ => Ok(None),
     }
 }
 
@@ -636,6 +679,10 @@ fn sandbox_separates_course_files_and_personal_customizations() {
         run(h.command().unwrap().arg(&allowed), None, &cancel, 5).unwrap(),
         b"synthetic"
     );
+    let shared = TempDir::new_in("/private/var/tmp").unwrap();
+    let outside = shared.path().join("sample");
+    fs::write(&outside, "synthetic").unwrap();
+    assert!(run(h.command().unwrap().arg(&outside), None, &cancel, 5).is_err());
 }
 
 #[cfg(test)]

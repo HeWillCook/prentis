@@ -3,8 +3,7 @@ import { holdBackSpoilers } from '../src/app'
 import { activity, blankWork, explanation, type TeacherReply } from '../src/contracts'
 import { answerKeys, findSpoiler } from '../src/teaching-tools'
 
-// Synthetic version of the two-sample problem where the worked example
-// reached the learner's own step 2 answer.
+// Synthetic two-sample problem where a worked example reaches the learner's own step 2 answer.
 const problem = activity.parse({
   kind: 'steps',
   title: 'Two independent normal processes',
@@ -15,7 +14,7 @@ const problem = activity.parse({
   ],
 })
 
-test('the ISYE case: a worked example reaching the step 2 answer is held', () => {
+test('the two-sample case: a worked example reaching the step 2 answer is held', () => {
   const reply: TeacherReply = {
     text: 'Start with the walkthrough.',
     tool: problem,
@@ -106,4 +105,23 @@ test('canvas coordinates in a demonstration are not mistaken for an answer', () 
   )
   expect(held).toBe(false)
   expect(reply.explanation?.kind).toBe('demonstrate')
+})
+
+test('a thousands-separated or exponent form of a hidden number is found', () => {
+  const keys = [{ step: 0, value: 12500, tolerance: 1e-9 * 12500 }]
+  expect(findSpoiler('The total is 12,500 units', keys)).toHaveLength(1)
+  expect(findSpoiler('about 1.25e4 in all', keys)).toHaveLength(1)
+  expect(findSpoiler('The total is 12,400 units', keys)).toEqual([])
+  const small = [{ step: 0, value: 1.2e-3, tolerance: 1e-12 }]
+  expect(findSpoiler('roughly 1.2e-3', small)).toHaveLength(1)
+})
+
+test('a hidden number inside a comma-joined list is still found', () => {
+  const keys = [{ step: 0, value: 100, tolerance: 1e-7 }]
+  expect(findSpoiler('Values 5,100,200 appear', keys)).toHaveLength(1)
+  expect(findSpoiler('the point (2,100)', keys)).toHaveLength(1)
+})
+
+test('a tiny key is not matched by unrelated prose numbers', () => {
+  expect(findSpoiler('about 1/3 of cases', [{ step: 0, value: 1e-7, tolerance: 1e-9 }])).toEqual([])
 })

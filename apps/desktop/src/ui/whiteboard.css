@@ -208,7 +208,7 @@
  & .canvas-view .parts{justify-content:center}
  & .canvas-view .sketch details{font-size:.8rem;text-align:center}
  & .canvas-block.teacher-point{position:relative}
- & .pointer-star{position:absolute;left:-20px;top:-12px;color:var(--ochre);background:var(--canvas);width:24px;height:24px}
+ & .pointer-star{position:absolute;left:-20px;top:-12px;color:var(--ochre);width:24px;height:24px}
  @media(max-width:1080px){
   & .study-top .model-setup span,& .study-top .folder-setup span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   & .study-top strong{max-width:24vw}
@@ -862,12 +862,6 @@
 .module-note-actions:empty{display:none}
 .note-dismiss{width:22px;height:22px;padding:0;flex:none;opacity:.65}
 .note-dismiss:hover{opacity:1}
-
-.tile-status-foot{
-  flex:0 0 auto;padding:8px 14px;border-radius:0 0 14px 14px;
-  border-top:1px solid color-mix(in srgb,var(--mod-accent) 22%,var(--line));
-  background:color-mix(in srgb,var(--nav) 52%,var(--canvas));
-}
 
 /* 8-direction free resize handles around each floating Drafting Room card */
 .tile-resize-handle{position:absolute;z-index:12;touch-action:none}

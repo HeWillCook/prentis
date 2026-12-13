@@ -34,7 +34,8 @@ export function Replay({ source, save, close }: {
   const signature = JSON.stringify([order, buffered])
   useEffect(() => {
     function escape(event: KeyboardEvent) {
-      if (event.key === 'Escape') close()
+      const field = event.target instanceof Element && event.target.closest('input, textarea, select, dialog')
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && !field) close()
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)

@@ -14,6 +14,7 @@ Waiting on a silent spinner for 15–45 seconds leaves the learner guessing whet
 - `Reading your files` (when `step_type: "tool"` invokes `read_file` or `view_file`)
 - `Writing` (first `agent_response` `text_delta`)
 - `Designing a drawing`, `Setting up practice`, or `Preparing a walkthrough` (top-level `"tool"`, `"explanation"`, or `"walkthrough"` section detected within a 64 KB scan cap)
+- `Preparing a reference` or `Opening your file` (top-level `"reference"` or `"document"` section, same scan cap)
 - `Checking` (`result` received, before final validation and spoiler checks)
 
 No delta text, file path, or tool output leaves the host. The renderer still receives only the final, rechecked reply. This refines [ADR 3](0003-antigravity-study.md) without weakening [ADR 6](0006-conversation-continuity.md): stopping a turn still discards its result, and failed turns never retry automatically.

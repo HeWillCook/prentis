@@ -47,6 +47,7 @@ export function checkpoint(tool: Activity, work: Work, location: Exclude<Checkpo
       targets: [...targets({ tool, work }).keys()],
       submission: location,
       keyMatches: local?.matches,
+      answered: response,
     }),
   }
 }

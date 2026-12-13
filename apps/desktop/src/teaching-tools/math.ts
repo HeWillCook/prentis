@@ -10,6 +10,15 @@ function normal(z: number) {
     (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
   return z < 0 ? tail : 1 - tail
 }
+// Walk the pmf from the lighter tail so the starting mass cannot underflow when p is near 1.
+function binomialMass(n: number, p: number): number[] {
+  if (p > 0.5) return binomialMass(n, 1 - p).reverse()
+  let mass = (1 - p) ** n
+  return Array.from({ length: n + 1 }, (_, k) => {
+    if (k) mass *= (((n - k + 1) / k) * p) / (1 - p)
+    return mass
+  })
+}
 export function distribution(family: Family, a: number, b: number, x: number) {
   const discrete = family === 'binomial' || family === 'poisson'
   const min = family === 'normal' ? a - 4 * b : 0
@@ -22,20 +31,19 @@ export function distribution(family: Family, a: number, b: number, x: number) {
           ? Math.ceil(a + 5 * Math.sqrt(a) + 4)
           : 6 / a
   const n = discrete ? max : 200
-  let mass = family === 'poisson' ? Math.exp(-a) : (1 - b) ** a
+  const pmf = family === 'binomial' ? binomialMass(a, b) : []
+  let mass = Math.exp(-a)
   const points = Array.from({ length: n + 1 }, (_, k) => {
     const value = discrete ? k : min + (k * (max - min)) / n
     if (family === 'poisson' && k) mass *= a / k
-    if (family === 'binomial') {
-      if (b === 1) mass = Number(k === a)
-      else if (k) mass *= (((a - k + 1) / k) * b) / (1 - b)
-    }
     const y =
       family === 'normal'
         ? Math.exp(-0.5 * ((value - a) / b) ** 2) / (b * Math.sqrt(2 * Math.PI))
         : family === 'exponential'
           ? a * Math.exp(-a * value)
-          : mass
+          : family === 'binomial'
+            ? pmf[k]!
+            : mass
     return { x: value, y }
   })
   let area =

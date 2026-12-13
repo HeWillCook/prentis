@@ -31,8 +31,9 @@ export function holdBackSpoilers(
   board: { tool: Activity; work: Work } | undefined,
   checkpointStep?: number,
 ): { reply: TeacherReply; held: boolean } {
-  const keys = reply.tool
-    ? answerKeys(reply.tool, 0)
+  const fresh = reply.tool ?? reply.updateModule?.tool
+  const keys = fresh
+    ? answerKeys(fresh, 0)
     : board && !board.work.shown
       ? answerKeys(board.tool, checkpointStep !== undefined ? checkpointStep + 1 : board.work.index)
       : []
@@ -45,13 +46,22 @@ export function holdBackSpoilers(
     out.text = text
     held = true
   }
-  if (reply.walkthrough) {
-    const steps = reply.walkthrough.steps.map((step) => {
+  const holdSteps = <T extends { steps: { how: string; why: string; held?: true }[] }>(wt: T): T => ({
+    ...wt,
+    steps: wt.steps.map((step) => {
       if (!findSpoiler(step.how + '\n' + step.why, keys).length) return step
       held = true
       return { ...step, held: true as const }
-    })
-    out.walkthrough = { ...reply.walkthrough, steps }
+    }),
+  })
+  if (reply.walkthrough) out.walkthrough = holdSteps(reply.walkthrough)
+  if (reply.insight) {
+    const body = redact(reply.insight.body, keys)
+    const title = redact(reply.insight.title, keys)
+    if (body !== undefined || title !== undefined) {
+      held = true
+      out.insight = { ...reply.insight, body: body ?? reply.insight.body, title: title ?? reply.insight.title }
+    }
   }
   if (reply.explanation?.kind === 'demonstrate' && findSpoiler(visibleText(reply.explanation.tool).join('\n'), keys).length) {
     delete out.explanation
@@ -75,8 +85,12 @@ export function holdBackSpoilers(
         held = true
         return { ...section, body: redactedBody }
       })
+    const title = reply.updateModule.title === undefined ? undefined : redact(reply.updateModule.title, keys)
+    if (title !== undefined) held = true
     out.updateModule = {
       ...reply.updateModule,
+      ...(title !== undefined ? { title } : {}),
+      ...(reply.updateModule.walkthrough ? { walkthrough: holdSteps(reply.updateModule.walkthrough) } : {}),
       ...(reply.updateModule.sections ? { sections: redactSections(reply.updateModule.sections) } : {}),
       ...(reply.updateModule.appendSections ? { appendSections: redactSections(reply.updateModule.appendSections) } : {}),
     }

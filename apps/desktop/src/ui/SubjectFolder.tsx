@@ -42,7 +42,7 @@ export function SubjectFolder({ data, folder, root, setRoot, flush, apply, addFi
       show(result)
       exclude(new Set())
     } catch (e) {
-      show(null)
+      if (action !== 'reveal') show(null)
       error(e)
       setRoot(await folder.status(data.id).catch(() => root))
     } finally {
@@ -62,7 +62,11 @@ export function SubjectFolder({ data, folder, root, setRoot, flush, apply, addFi
       await addFiles(selected)
       notify(selected.length + (selected.length === 1 ? ' file added' : ' files added'))
       exclude(new Set())
-      show(await folder.manage(data.id, 'refresh'))
+      try {
+        show(await folder.manage(data.id, 'refresh'))
+      } catch {
+        show(null)
+      }
     } catch (e) {
       error(e)
     } finally {

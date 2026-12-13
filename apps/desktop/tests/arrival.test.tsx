@@ -37,7 +37,7 @@ function open(data: Subject, reply: object, extra: Partial<StudioPort> = {}) {
     ...extra,
   }
   render(<Shell mode="local" studio={port} />)
-  return { user, build, cancelBuild, teach }
+  return { user, build, cancelBuild, teach, saved: () => data }
 }
 
 const announced = () => document.querySelector('.arrival-announce')!
@@ -120,6 +120,7 @@ test('advancing a step in one tile never closes or alters a reference tile besid
   await user.click(screen.getByRole('button', { name: /Notebook/ }))
   expect(await screen.findByText('Laplace transform formulas')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Delete Laplace transform formulas' }))
+  await user.click(screen.getByRole('button', { name: /Confirm delete/ }))
   expect(screen.queryByText('Laplace transform formulas')).toBeNull()
   expect(document.querySelector('.teacher-notice-card')).toBeNull()
 })
@@ -265,7 +266,7 @@ test('a plan applied with Undo builds nothing', async () => {
       archived: [],
     },
   }
-  const { user, build } = open(data, {
+  const { user, build, saved } = open(data, {
     text: 'Let us adjust the path.',
     plan: {
       outcome: 'Understand shadows',
@@ -282,7 +283,9 @@ test('a plan applied with Undo builds nothing', async () => {
   await user.type(screen.getByLabelText('Ask the teacher'), 'Update my plan{Enter}')
   await screen.findByRole('img', { name: /Moving shadow/ })
   expect(build).not.toHaveBeenCalled()
+  await waitFor(() => expect(saved().journey?.steps).toHaveLength(2))
   await user.click(screen.getByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(saved().journey?.steps).toHaveLength(1))
   expect(build).not.toHaveBeenCalled()
 })
 

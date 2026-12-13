@@ -11,7 +11,7 @@ test('shading and simulated trajectories agree with known solutions', () => {
   expect(trajectory(0, 2, 1, 1)).toBe(3)
 })
 test('a question at step one never shares a later reveal or an old conversation', () => {
-  const s = newSubject('math', 'MATH 2552', 'Final', '')
+  const s = newSubject('math', 'STAT 100', 'Final', '')
   const lesson = activity.parse({
     kind: 'steps',
     title: 'Solve',

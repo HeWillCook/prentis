@@ -41,6 +41,14 @@ const SNAP_LABELS: Record<WindowSnapPreset, string> = {
   full: 'Fill Desk',
 }
 
+// Fraction of the stage a frame may reach, as clampFrame enforces it, so a resize never makes clampFrame shift the opposite edge.
+const WALLS = (() => {
+  const lo = clampFrame({ x: -1, y: -1, w: 0, h: 0 })
+  const hi = clampFrame({ x: 2, y: 2, w: 0, h: 0 })
+  return { left: lo.x, top: lo.y, right: hi.x + hi.w, bottom: hi.y + hi.h }
+})()
+const DRAG_THRESHOLD = 4
+
 function frameToPixels(frame: ModuleFrame, vw: number, vh: number): PixelRect {
   const minW = Math.min(vw - 24, 300)
   const minH = Math.min(vh - 24, 210)
@@ -217,6 +225,8 @@ export function TiledWorkspace({
       return el ? [{ id, el }] : []
     })
     if (!ready.length) return
+    // A stacked desk can be taller than the window: bring the newest card into view.
+    ready.at(-1)!.el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     const carrier = ready.find((a) => a.el.querySelector('.module-intro-note')) ?? ready[0]!
     const { seq, origin } = beginGesture({ kind: 'assemble', moduleId: carrier.id })
     for (const { id, el } of ready) {
@@ -251,6 +261,7 @@ export function TiledWorkspace({
     if (!tile) return
     playedPulse.current = pulse.key
     const esc = (value: string) => CSS.escape?.(value) ?? value
+    tile.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     const target =
       tile.querySelector<HTMLElement>(`[data-note-id="${esc(pulse.key)}"]`) ??
       (pulse.target !== undefined
@@ -293,6 +304,8 @@ export function TiledWorkspace({
     const startY = e.clientY
     let latestFrame = startFrame
     let latestSnap: WindowSnapPreset | null = null
+    // A click on the header is not a drag: nothing moves or snaps until the pointer travels a few pixels.
+    let started = false
 
     setOrder((prev) => [...prev.filter((id) => id !== mod.id), mod.id])
     setLiveDrag({ kind: 'move', moduleId: mod.id, frame: startFrame, snap: null })
@@ -300,6 +313,10 @@ export function TiledWorkspace({
     const onMove = (ev: PointerEvent) => {
       const dxPx = ev.clientX - startX
       const dyPx = ev.clientY - startY
+      if (!started) {
+        if (Math.hypot(dxPx, dyPx) < DRAG_THRESHOLD) return
+        started = true
+      }
       const rawLeft = startPx.left + dxPx
       const rawTop = startPx.top + dyPx
       const rawRight = rawLeft + startPx.width
@@ -324,6 +341,7 @@ export function TiledWorkspace({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
       setLiveDrag(null)
+      if (!started) return
       if (latestSnap) onSnapPreset(mod.id, latestSnap)
       else onMoveResize(mod.id, latestFrame)
     }
@@ -355,17 +373,17 @@ export function TiledWorkspace({
       const dx = (ev.clientX - startX) / vw
       const dy = (ev.clientY - startY) / vh
       let { x, y, w, h } = startFrame
-      if (edge.includes('e')) w = Math.max(minW, Math.min(0.992 - x, startFrame.w + dx))
-      if (edge.includes('s')) h = Math.max(minH, Math.min(0.96 - y, startFrame.h + dy))
+      if (edge.includes('e')) w = Math.max(minW, Math.min(WALLS.right - x, startFrame.w + dx))
+      if (edge.includes('s')) h = Math.max(minH, Math.min(WALLS.bottom - y, startFrame.h + dy))
       if (edge.includes('w')) {
         const right = startFrame.x + startFrame.w
-        const nextX = Math.max(0.008, Math.min(right - minW, startFrame.x + dx))
+        const nextX = Math.max(WALLS.left, Math.min(right - minW, startFrame.x + dx))
         x = nextX
         w = right - nextX
       }
       if (edge.includes('n')) {
         const bottom = startFrame.y + startFrame.h
-        const nextY = Math.max(0.01, Math.min(bottom - minH, startFrame.y + dy))
+        const nextY = Math.max(WALLS.top, Math.min(bottom - minH, startFrame.y + dy))
         y = nextY
         h = bottom - nextY
       }
