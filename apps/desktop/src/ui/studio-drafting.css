@@ -73,9 +73,7 @@
   & .study-compose textarea { margin: 0 0 5px; display: block; resize: vertical; border: none; background: transparent; }
   & .study-compose .chat-scope { justify-content: center; text-align: center; color: var(--muted); }
   & .study-compose .study-line { gap: 6px; }
-  & .study-files, & .guide-options { color: var(--accent); }
-  & .guide-options[open] { background: var(--canvas); padding: 5px; border-top: 1px solid var(--line); }
-  & .guide-options small { color: var(--muted); }
+  & .study-files{ color: var(--accent); }
   & .study-room [role=alert], & .study-modal [role=alert], & .studio-home [role=alert] {
     background: var(--amber-fill); color: var(--ink); padding: 10px 14px; border-left: 3px solid var(--ochre);
   }
@@ -117,8 +115,6 @@
   & .study-modal .material-selection { top: -20px; }
   & .study-modal .review-question { background: var(--past); border: 1px solid var(--border); border-radius: 9px 9px 2px 9px; }
   & .study-modal [role=status] { padding: 8px 12px; background: var(--nav); border-left: 3px solid var(--mint); }
-  & .study-modal .source-file { border-bottom: 1px solid var(--line); padding: 6px; }
-  & .study-modal .source-file[open] { background: var(--nav); }
 
   & .study-board { background: var(--graph), var(--canvas); padding: 0; }
   & .study-board > .pane-head { padding: 6px 14px; min-height: 50px; }
@@ -163,7 +159,7 @@
     & .study-top button span {
       position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
     }
-    & .study-top :is(.model-setup,.folder-setup) { min-width: 32px; }
+    & .study-top .folder-setup { min-width: 32px; }
     & .study-top button svg { flex: none; }
     & .study-top strong svg { display: none; }
     & .study-top .interrupt, & .study-top .compact-interrupt { max-width: 40%; }

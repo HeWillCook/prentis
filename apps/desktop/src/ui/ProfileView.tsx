@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { LearnerProfile, StudioPort } from '../contracts'
 import { Modal } from './StudySetup'
 
@@ -14,11 +14,14 @@ export function ProfileView({
 }) {
   const [profile, setProfile] = useState<LearnerProfile>()
   const [error, setError] = useState('')
+  const latest = useRef<LearnerProfile | undefined>(undefined)
   useEffect(() => {
     let active = true
     void port.loadProfile?.().then(
       (loaded) => {
-        if (active) setProfile(loaded)
+        if (!active) return
+        latest.current = loaded
+        setProfile(loaded)
       },
       () => {
         if (active) setError('Couldn’t open your profile.')
@@ -28,13 +31,18 @@ export function ProfileView({
       active = false
     }
   }, [port])
-  async function save(next: LearnerProfile) {
+  async function save(change: (current: LearnerProfile) => LearnerProfile) {
+    const base = latest.current
+    if (!base) return
+    const next = change(base)
+    latest.current = next
     setError('')
     try {
       await port.saveProfile?.(next)
       setProfile(next)
       changed?.(next)
     } catch {
+      latest.current = base
       setError('Couldn’t save your profile. Your notes are unchanged.')
     }
   }
@@ -55,21 +63,28 @@ export function ProfileView({
                 maxLength={160}
                 onBlur={(e) => {
                   const text = e.target.value.trim()
-                  if (!text || text === note.text || /[$\\]/.test(text)) {
+                  if (!text || text === note.text) {
                     e.target.value = note.text
                     return
                   }
-                  void save({
-                    ...profile,
-                    notes: profile.notes.map((n) => (n === note ? { ...n, text, kind: 'said', updated: Date.now() } : n)),
-                  })
+                  if (/[$\\]/.test(text)) {
+                    e.target.value = note.text
+                    setError('Notes can’t contain $ or \\ characters.')
+                    return
+                  }
+                  void save((current) => ({
+                    ...current,
+                    notes: current.notes.map((n) =>
+                      n.id === note.id ? { ...n, text, kind: 'said', updated: Date.now() } : n,
+                    ),
+                  }))
                 }}
               />
               <small>
                 {note.kind === 'said' ? 'You said' : 'Observed'}
                 {note.basis ? ' · ' + note.basis : ''}
               </small>
-              <button onClick={() => void save({ ...profile, notes: profile.notes.filter((n) => n !== note) })}>
+              <button onClick={() => void save((current) => ({ ...current, notes: current.notes.filter((n) => n.id !== note.id) }))}>
                 Remove
               </button>
             </li>

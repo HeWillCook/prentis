@@ -38,7 +38,7 @@ export function animateFigure(svg: SVGSVGElement): () => void {
     masks.remove()
   }
   try {
-    const contours = svg.querySelectorAll<SVGGeometryElement>('.sketch :is(path, rect, circle, ellipse, polygon, polyline, line)')
+    const contours = sketches.flatMap(sketch => [...sketch.querySelectorAll<SVGGeometryElement>('path, rect, circle, ellipse, polygon, polyline, line')])
     contours.forEach((shape, i) => {
       const length = shape.getTotalLength()
       runs.push(shape.animate([

@@ -3,9 +3,9 @@ import type { Activity } from '../contracts'
 // Hidden answers a reply must not show before the learner reaches them.
 export type AnswerKey = { step: number; value?: number; tolerance: number; text?: string }
 
-function decimals(value: number) {
-  const text = String(value)
-  return text.includes('.') ? text.split('.')[1]!.length : 0
+function decimals(text: string) {
+  const [mantissa = '', exponent = '0'] = text.toLowerCase().split('e')
+  return Math.max(0, (mantissa.split('.')[1]?.length ?? 0) - Number(exponent))
 }
 
 function numericKey(step: number, value: number | undefined, tolerance?: number): AnswerKey | undefined {
@@ -36,6 +36,7 @@ export function answerKeys(tool: Activity, from: number): AnswerKey[] {
 
 type Candidate = { start: number; end: number; value: number; places?: number }
 const number = String.raw`\d+(?:\.\d+)?`
+const plain = String.raw`(?:\d{1,3}(?:,\d{3})+(?!\d)(?:\.\d+)?|\d+(?:\.\d+)?)(?:[eE][+-]?\d+)?`
 const patterns: [RegExp, (m: RegExpExecArray) => number][] = [
   [new RegExp(String.raw`\\[dt]?frac\{\s*(${number})\s*\}\{\s*(${number})\s*\}`, 'g'), (m) => +m[1]! / +m[2]!],
   [new RegExp(String.raw`\\sqrt\{\s*(${number})\s*\}`, 'g'), (m) => Math.sqrt(+m[1]!)],
@@ -51,8 +52,15 @@ function candidates(text: string): Candidate[] {
       if (Number.isFinite(value)) found.push({ start: m.index!, end: m.index! + m[0].length, value })
     }
   }
-  for (const m of text.matchAll(new RegExp(String.raw`(?<![\w.])${number}`, 'g'))) {
-    found.push({ start: m.index!, end: m.index! + m[0].length, value: +m[0], places: m[0].includes('.') ? m[0].split('.')[1]!.length : 0 })
+  for (const m of text.matchAll(new RegExp(String.raw`(?<![\w.])${plain}`, 'g'))) {
+    const raw = m[0].replaceAll(',', '')
+    found.push({ start: m.index!, end: m.index! + m[0].length, value: +raw, places: decimals(raw) })
+    // "5,100,200" may be a list rather than one number, so each group is a candidate too.
+    if (!m[0].includes(',')) continue
+    for (const part of m[0].matchAll(new RegExp(number, 'g'))) {
+      const start = m.index! + part.index!
+      found.push({ start, end: start + part[0].length, value: +part[0], places: decimals(part[0]) })
+    }
   }
   return found
 }
@@ -60,7 +68,7 @@ function candidates(text: string): Candidate[] {
 function matches(c: Candidate, key: AnswerKey) {
   const value = key.value!
   const gap = Math.abs(Math.abs(c.value) - Math.abs(value))
-  if (c.places === undefined) return gap <= Math.max(key.tolerance, 0.5 * 10 ** -decimals(value))
+  if (c.places === undefined) return gap <= Math.max(key.tolerance, 0.5 * 10 ** -decimals(String(value)))
   if (c.places === 0) return Number.isInteger(value) && gap === 0
   return gap <= Math.max(key.tolerance, 0.5 * 10 ** -c.places)
 }

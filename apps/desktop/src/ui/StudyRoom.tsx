@@ -30,7 +30,6 @@ import {
   stepAt,
   activeExplanation,
   fitsWork,
-  canShareHelp,
   canShareEntry,
   steerQuestion,
   acceptPlan,
@@ -66,6 +65,7 @@ import {
   createActivityModule,
   addModule,
   describeModuleFocus,
+  canShareModule,
 } from '../app'
 import {
   blankWork,
@@ -122,6 +122,10 @@ function fastCheck(focus?: string) {
   }
 }
 
+const walkthroughAsk =
+  'Walk me through this method before I try. Show how each step works and why, using a nearby example. Keep my current problem open.'
+const hintAsk = (level: number) => 'Give me a level ' + level + ' hint (of 3) for this step without revealing the answer.'
+
 export function StudyRoom({
   port,
   saves,
@@ -165,6 +169,9 @@ export function StudyRoom({
   const [book,showBook]=useState(false)
   const [history,showHistory]=useState(false)
   const [maximizedId, setMaximizedId] = useState<string>()
+  // What the learner just asked for must be on screen, so a different maximized tile steps aside.
+  const showTiles = (ids: (string | undefined)[]) =>
+    setMaximizedId((current) => (current && ids.some((id) => id && id !== current) ? undefined : current))
   const [tileArrivals, setTileArrivals] = useState<string[]>([])
   const [pulse, setPulse] = useState<PulseTarget>()
   const [askOpenId, setAskOpenId] = useState<string | null>(null)
@@ -176,10 +183,12 @@ export function StudyRoom({
   const active = activeExplanation(thread)
   const method=currentMethod(thread)
   const walking=!!method?.walkthrough&&!method.methodClosed
-  const revisit=retries(thread)
   const note=entry.continuation&&!entry.tool?entry.insight:undefined
   const standaloneWalkthrough=!entry.tool&&!note&&!!method?.walkthrough
   const ws = ensureWorkspace(data)
+  useEffect(() => {
+    if (maximizedId && !ws.modules.some((m) => m.id === maximizedId && m.open && !m.minimized)) setMaximizedId(undefined)
+  })
   const hasDesk = ws.modules.length > 0 && pending < 0
   const showDesk = hasDesk && !history && !note && !standaloneWalkthrough
   const hasBoard = hasDesk || (pending < 0 && (!!entry.tool || !!note || standaloneWalkthrough))
@@ -228,6 +237,7 @@ export function StudyRoom({
         ),
       )
       setTileArrivals((prev) => [...prev, modId])
+      showTiles([modId])
     }
     edit(accepted)
     go('Learn')
@@ -248,7 +258,6 @@ export function StudyRoom({
   const [error, fail] = useState('')
   const [sessionStart, resetContext] = useState(mainThread(initial.data).entries.length)
   const [unavailable, setUnavailable] = useState(0)
-  const [review, preview] = useState<{ share: Share; approved: string }>()
   const [profile, setProfile] = useState<LearnerProfile>()
   // What the last reply saved, shown once under it with Undo. Cleared by the next reply.
   const [chips, setChips] = useState<{ entry: number; items: { label: string; undo?: () => void }[] }>()
@@ -329,8 +338,8 @@ export function StudyRoom({
     setDrawing(false)
     go('Learn')
     const complete = !text.endsWith(' ')
-    if (complete && !busy && !locked && !otherTeacher && !full && !review) {
-      void submit('send', undefined, undefined, text)
+    if (complete && !busy && !locked && !otherTeacher && !full) {
+      void submit('send', undefined, text)
       return
     }
     if (draft.trim()) replace(text)
@@ -356,31 +365,6 @@ export function StudyRoom({
     reveal()
     focusHelp.current = true
   }
-  function dismissHelp() {
-    const exercise = panel.current?.querySelector<HTMLElement>('.math-tool')
-    const target =
-      exercise?.querySelector<HTMLElement>('.teacher-point input,select.teacher-point') ??
-      exercise?.querySelector<HTMLElement>(
-        ':scope > .board-content > .board-instruction > .math-entry textarea,:scope > .board-content > .board-instruction > .math-option input:enabled,:scope > .board-content > .board-figure [data-practice-field]',
-      )
-    update({ activeHelp: undefined })
-    if (target) target.focus()
-    else panel.current?.focus()
-  }
-  function editHelp(patch: Partial<Work>, variation?: number) {
-    if (!active) return
-    update({
-      entries: thread.entries.map((e) =>
-        e === active.entry
-          ? {
-              ...e,
-              work: { ...e.work, ...patch },
-              help: variation === undefined ? active.help : { ...active.help, variation },
-            }
-          : e,
-      ),
-    })
-  }
   function includeWork(text: string) {
     const combined = (draft.trim() ? draft + '\n\n' : '') + text
     if (combined.length > 4000) {
@@ -394,7 +378,7 @@ export function StudyRoom({
   const currentRequest = useRef(false)
   const lastLocal = useRef('')
   const [checking, checkStep] = useState<Checkpoint>()
-  const sending = busy && !checking && stage !== 'Preparing preview'
+  const sending = busy && !checking
   // A second draft can also survive a stop, failure or app restart.
   const draft = thread.nextDraft ?? (sending ? '' : thread.draft)
   function compose(value: string) {
@@ -410,7 +394,7 @@ export function StudyRoom({
     (draft.includes('My work: ' + entry.work.input) ||
       draft.includes('My response was “' + entry.work.input + '”'))
   const full = thread.entries.length >= (busy ? 499 : 500)
-  const locked = !!review || (busy && !sending && !checking)
+  const locked = busy && !sending && !checking
   const canStart = library && !next && pending < 0 && !hasBoard && !draft.trim() && !thread.draft
   async function release(id: number) {
     const saved = await flush()
@@ -419,8 +403,7 @@ export function StudyRoom({
     else notify('Retry save')
   }
   async function submit(
-    mode: 'preview' | 'send' | 'start' | 'steer' | 'check',
-    prepared?: { share: Share; approved: string },
+    mode: 'send' | 'start' | 'steer' | 'check',
     checkpoint?: Checkpoint,
     directQuestion?: string,
     request?: 'next' | 'recall',
@@ -430,8 +413,7 @@ export function StudyRoom({
     if (
       otherTeacher ||
       (steering ? !sending || !currentRequest.current : busy) ||
-      thread.entries.length >= 500 ||
-      (!prepared && review)
+      thread.entries.length >= 500
     )
       return
     if (!checkpoint && !directQuestion && (mode === 'start' ? !canStart : !draft.trim())) return
@@ -447,7 +429,8 @@ export function StudyRoom({
       return
     }
     if (!checkpoint && (question !== thread.draft || thread.nextDraft !== undefined)) {
-      const keepDraft = directQuestion && thread.draft.trim() ? thread.draft : undefined
+      const keepDraft =
+        directQuestion && (thread.nextDraft?.trim() || thread.draft.trim()) ? (thread.nextDraft ?? thread.draft) : undefined
       update({ draft: question, nextDraft: keepDraft })
     }
     const rawSnapshot = journal.data
@@ -455,16 +438,16 @@ export function StudyRoom({
       ? rawSnapshot
       : { ...rawSnapshot, workspace: ensureWorkspace(rawSnapshot) }
     closeOffer(true)
+    setTileUndo({})
     const id = ++generation.current
     currentRequest.current = true
     following.current = true
     working(true)
     checkStep(checkpoint)
     setBusyModuleId(targetModuleId ?? null)
-    if (mode !== 'preview' && !checkpoint && !targetModuleId) input.current?.focus({ preventScroll: true })
-    preview(undefined)
+    if (!checkpoint && !targetModuleId) input.current?.focus({ preventScroll: true })
     setBusy(true)
-    setStage(mode === 'preview' ? 'Preparing preview' : steering ? 'Redirecting' : 'Preparing message')
+    setStage(steering ? 'Redirecting' : 'Preparing message')
     fail('')
     announceArrival('')
     let started = false
@@ -486,7 +469,7 @@ export function StudyRoom({
           })()
         : undefined
       const sharedFocus = checkpoint ? (rawFocus && rawFocus.length <= 12000 ? rawFocus : checkpoint.focus) : undefined
-      const share: Share = prepared?.share ?? {
+      const share: Share = {
         id: data.id,
         revision,
         install,
@@ -497,14 +480,10 @@ export function StudyRoom({
         brief: learnerBrief(snapshot, profile, Date.now(), localDay(), fastCheck(sharedFocus) ? 'check' : 'lesson'),
       }
       if (revision !== share.revision) throw Error()
-      const approved = prepared?.approved ?? (await port.preview(share))
+      const approved = await port.preview(share)
       if (id !== generation.current) return
       const missing = share.folder ? (port.folder?.unavailable?.(data.id) ?? 0) : 0
       setUnavailable(missing)
-      if (mode === 'preview') {
-        preview({ share, approved })
-        return
-      }
       started = true
       setStage('Thinking')
       const raw = await port.teach(share, approved, (stage) => {
@@ -554,6 +533,12 @@ export function StudyRoom({
           },
         }))
       }
+      const tilesShown = [
+        ...(turn.workspaceResult?.spawned ?? []),
+        turn.workspaceResult?.updatedModuleId,
+        turn.workspaceResult?.anchored?.moduleId,
+      ].filter((m): m is string => !!m)
+      showTiles(tilesShown)
       const spawned = reply.plan ? [] : (turn.workspaceResult?.spawned ?? [])
       if (spawned.length) {
         setTileArrivals((waiting) => [...waiting.filter((k) => !spawned.includes(k)), ...spawned])
@@ -615,7 +600,11 @@ export function StudyRoom({
         if (id === generation.current) setChips({ entry: landed, items: [...items] })
       }
       const shown = turn.reply
-      if(shown.tool&&!shown.plan&&!checkpoint)showHistory(false)
+      // A new or changed tile is what the learner asked to see, so the desk comes back into view.
+      if(!shown.plan&&(shown.tool&&!checkpoint||tilesShown.length)){
+        showHistory(false)
+        if(tilesShown.length)reveal()
+      }
       if((!checkpoint||checkpoint.location==='walkthrough')&&showBench&&unchanged&&location.current.visible&&location.current.page==="Learn"){
         requestAnimationFrame(()=>log.current?.scrollIntoView?.({block:'nearest'}))
       }
@@ -642,16 +631,11 @@ export function StudyRoom({
       }
     }
   }
-  function dismissPreview() {
-    preview(undefined)
-    void port.cancel()
-    focusDraft.current = true
-  }
   function stop() {
     if (!currentRequest.current) return
     const id = ++generation.current
     currentRequest.current = false
-    void port.cancel()
+    Promise.resolve(port.cancel()).catch(() => fail('Couldn’t confirm the stop. Wait a moment before resending.'))
     setBusy(false)
     checkStep(undefined)
     void release(id)
@@ -659,11 +643,7 @@ export function StudyRoom({
       fail('Stopped checking. Your work is still here.')
       return
     }
-    fail(
-      stage === 'Preparing preview'
-        ? 'Preview cancelled.'
-        : 'Stopped. You can edit and resend your question.',
-    )
+    fail('Stopped. You can edit and resend your question.')
     if (narrow && !showChat) {
       setDrawing(false)
       focusDraft.current = true
@@ -672,7 +652,8 @@ export function StudyRoom({
   useEffect(() => {
     if (!busy || !visible) return
     const interrupt = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing && !document.querySelector('dialog[open]')) {
+      const inAskBar = e.target instanceof Element && !!e.target.closest('.tile-ask-bar')
+      if (e.key === 'Escape' && !e.defaultPrevented && !inAskBar && !e.isComposing && !document.querySelector('dialog[open]')) {
         e.preventDefault()
         stop()
       }
@@ -694,28 +675,11 @@ export function StudyRoom({
     const visible=JSON.parse(context.focus)
     delete visible.explanation
     const focus=JSON.stringify({...visible,request:'walkthrough'})
-    void submit('check',undefined,{
-      location:'walkthrough',focus,
-      check:'Walk me through this method before I try. Show how each step works and why, using a nearby example. Keep my current problem open.'
-    })
+    void submit('check',{location:'walkthrough',focus,check:walkthroughAsk})
   }
-  const here = stepAt(data)
-  const pendingHelp = data.pendingHelp
-  const hintLevel =
-    here && pendingHelp && pendingHelp.thread === here.thread && pendingHelp.board === here.board && pendingHelp.step === here.step
-      ? pendingHelp.hint
-      : 0
-  function requestHint() {
-    const context = lessonContext(journal.data, sessionStart, refs)
-    if (!context.focus || hintLevel >= 3) return
-    const visible = JSON.parse(context.focus)
-    delete visible.explanation
-    const level = hintLevel + 1
-    void submit('check', undefined, {
-      location: 'walkthrough',
-      focus: JSON.stringify({ ...visible, request: 'hint', hintLevel: level }),
-      check: 'Give me a level ' + level + ' hint (of 3) for this step without revealing the answer.',
-    })
+  const hintLevelAt = (at: ReturnType<typeof stepAt>) => {
+    const help = data.pendingHelp
+    return at && help && help.thread === at.thread && help.board === at.board && help.step === at.step ? help.hint : 0
   }
   const offer = !offerClosed && !busy && !thread.returnTo ? openingOffer(data, localDay()) : undefined
   function tryOne() {
@@ -723,15 +687,15 @@ export function StudyRoom({
     const text = 'Give me one fresh question on what I needed help with last time.'
     const context = lessonContext(journal.data, sessionStart, refs)
     if (!entry.tool || !context.focus) {
-      void submit('send', undefined, undefined, text, 'recall')
+      void submit('send', undefined, text, 'recall')
       return
     }
     const visible = JSON.parse(context.focus)
     delete visible.explanation
-    void submit('check', undefined, { location: 'walkthrough', focus: JSON.stringify({ ...visible, request: 'recall' }), check: text })
+    void submit('check', { location: 'walkthrough', focus: JSON.stringify({ ...visible, request: 'recall' }), check: text })
   }
   function nextExercise() {
-    void submit('send', undefined, undefined, 'Give me the next exercise.', 'next')
+    void submit('send', undefined, 'Give me the next exercise.', 'next')
   }
   // Seeing held material is a reveal for the step it belongs to.
   function revealAt(base: Subject, boardAt: number | undefined, index: number | undefined) {
@@ -797,25 +761,11 @@ export function StudyRoom({
       ? active.help.action.tool
       : undefined
   const syncCanvas = entry.tool?.kind === 'canvas' ? entry.tool : demoCanvas
-  const hasExercise =
-    !!entry.tool &&
-    (entry.tool.kind === 'steps' ||
-      entry.tool.kind === 'quiz' ||
-      entry.tool.kind === 'cards' ||
-      (entry.tool.kind === 'canvas' && !!entry.tool.question))
   function validWalkthroughAt(at?: number) {
     if (at === undefined || !syncCanvas) return undefined
     const { min, max } = syncCanvas.control
     return at >= min && at <= max ? at : undefined
   }
-  const activeMethodStep = walking
-    ? method.walkthrough!.steps[Math.min(method.methodPart ?? 0, method.walkthrough!.steps.length - 1)]
-    : undefined
-  const hideSyncedStops = walking && !!method?.walkthrough?.steps.some((s) => s.at !== undefined)
-  const syncedValue =
-    entry.tool?.kind === 'canvas' ? entry.work.value ?? validWalkthroughAt(activeMethodStep?.at) : entry.work.value
-  const syncedDemoValue =
-    demoCanvas && active ? active.entry.work.value ?? validWalkthroughAt(activeMethodStep?.at) : active?.entry.work.value
   function showMethod(methodPart:number,methodClosed:boolean){
     if(!method)return
     const nextStep=!methodClosed?method.walkthrough?.steps[Math.min(methodPart,(method.walkthrough?.steps.length??1)-1)]:undefined
@@ -1044,42 +994,6 @@ export function StudyRoom({
                   )}
                 </div>
   )
-  const pastEntries = thread.entries
-    .map((e, i) => ({ e, i }))
-    .filter(({ e }) => !e.continuation)
-  const teacherHistoryLog = (
-    <div className="roaming-history-list">
-      {pastEntries.map(({ e, i }) => (
-        <article key={i} className="roaming-history-item">
-          {e.question && (
-            <p className="roaming-history-q">
-              <MathText>{e.question}</MathText>
-            </p>
-          )}
-          <div className="roaming-history-a">
-            <p>
-              <MathText>{e.text}</MathText>
-            </p>
-            {e.help && (
-              <button disabled={locked} onClick={() => showHelp(i)}>
-                <BookOpen /> {thread.activeHelp === i && active ? 'View explanation' : 'Show again'}
-              </button>
-            )}
-          </div>
-        </article>
-      ))}
-      {busy && (
-        <article className="roaming-history-item">
-          {(sending || checking) && (
-            <p className="roaming-history-q">
-              <MathText>{checking?.check ?? thread.draft}</MathText>
-            </p>
-          )}
-          <TeacherStatus stage={stage} />
-        </article>
-      )}
-    </div>
-  )
   const room = (
     <main className="study-room" data-folder={folderColor(data.id)}>
       <div className="study-top">
@@ -1133,7 +1047,7 @@ export function StudyRoom({
           </button>
         )}
         {unread && <button onClick={() => go('Learn')}>Reply ready</button>}
-        <button className="book-open" disabled={!!review} onClick={() => showBook(true)}>
+        <button className="book-open" onClick={() => showBook(true)}>
           <BookOpen />Notebook
         </button>
         {thread.returnTo && (page !== 'Learn' || !showBench) && (
@@ -1202,6 +1116,7 @@ export function StudyRoom({
               const opened = openDocumentSource(journal.data, file, 1, Date.now())
               edit(opened.data)
               setTileArrivals((prev) => [...prev, opened.moduleId])
+              showTiles([opened.moduleId])
             }}
             calibrate={() => {
               stop()
@@ -1411,18 +1326,21 @@ export function StudyRoom({
                       )
                     : undefined
 
+                const shareable = canShareModule(data, mod, refs)
+                const askBlocked = busy || !!otherTeacher || full
+                // An unshareable module is named only: its content never leaves the app.
+                const moduleFocus = (extra?: object) =>
+                  JSON.stringify({
+                    ...(shareable
+                      ? describeModuleFocus(mod, journal.data)
+                      : { moduleId: mod.id, moduleKind: mod.kind, title: mod.title }),
+                    ...extra,
+                  })
                 const askInsideModule = (q: string) => {
+                  if (askBlocked) return
                   setAskDrafts((d) => ({ ...d, [mod.id]: '' }))
                   setAskOpenId(null)
-                  const focus = JSON.stringify(describeModuleFocus(mod, journal.data))
-                  void submit(
-                    'check',
-                    undefined,
-                    { location: 'walkthrough', focus, check: q },
-                    undefined,
-                    undefined,
-                    mod.id,
-                  )
+                  void submit('check', { location: 'walkthrough', focus: moduleFocus(), check: q }, undefined, undefined, mod.id)
                 }
 
                 let body: React.ReactNode = null
@@ -1489,7 +1407,7 @@ export function StudyRoom({
                       method={synthEntry}
                       retry={false}
                       busy={busy || !!otherTeacher || full}
-                      shareable
+                      shareable={shareable}
                       provider={provider}
                       hasExercise={false}
                       held={modHeld}
@@ -1553,6 +1471,7 @@ export function StudyRoom({
                     />
                   )
                 } else if (mod.kind === 'activity') {
+                  const modHintLevel = hintLevelAt(stepAt(data, mod))
                   const isExercise =
                     mod.tool.kind === 'steps' ||
                     mod.tool.kind === 'quiz' ||
@@ -1600,7 +1519,7 @@ export function StudyRoom({
                   })()
                   body = (
                     <fieldset disabled={locked}>
-                      <PrivateCopy value={false}>
+                      <PrivateCopy value={!shareable}>
                         <MathBench
                           spatial
                           separateWalkthrough
@@ -1627,24 +1546,15 @@ export function StudyRoom({
                                   type="button"
                                   className="suggestion"
                                   disabled={busy || !!otherTeacher || full}
-                                  onClick={() => {
-                                    const focus = JSON.stringify({
-                                      ...describeModuleFocus(mod, journal.data),
-                                      request: 'walkthrough',
-                                    })
+                                  onClick={() =>
                                     void submit(
                                       'check',
-                                      undefined,
-                                      {
-                                        location: 'walkthrough',
-                                        focus,
-                                        check: 'Walk me through this method before I try. Show how each step works and why, using a nearby example. Keep my current problem open.',
-                                      },
+                                      { location: 'walkthrough', focus: moduleFocus({ request: 'walkthrough' }), check: walkthroughAsk },
                                       undefined,
                                       undefined,
                                       mod.id,
                                     )
-                                  }}
+                                  }
                                 >
                                   Walk me through it
                                 </button>
@@ -1678,22 +1588,16 @@ export function StudyRoom({
                           hint={
                             isExercise
                               ? {
-                                  level: hintLevel,
+                                  level: modHintLevel,
                                   request: () => {
-                                    if (hintLevel >= 3) return
-                                    const level = hintLevel + 1
-                                    const focus = JSON.stringify({
-                                      ...describeModuleFocus(mod, journal.data),
-                                      request: 'hint',
-                                      hintLevel: level,
-                                    })
+                                    if (modHintLevel >= 3) return
+                                    const level = modHintLevel + 1
                                     void submit(
                                       'check',
-                                      undefined,
                                       {
                                         location: 'walkthrough',
-                                        focus,
-                                        check: 'Give me a level ' + level + ' hint (of 3) for this step without revealing the answer.',
+                                        focus: moduleFocus({ request: 'hint', hintLevel: level }),
+                                        check: hintAsk(level),
                                       },
                                       undefined,
                                       undefined,
@@ -1727,6 +1631,7 @@ export function StudyRoom({
                     resizing={resizing}
                     busy={modBusy}
                     locked={locked}
+                    askDisabled={askBlocked}
                     undoChip={tileUndo[mod.id]}
                     body={body}
                     sectionTargetedNoteIds={sectionTargetedNoteIds}
@@ -1804,7 +1709,6 @@ export function StudyRoom({
                 sending={sending}
                 hasCurrentRequest={currentRequest.current}
                 full={full}
-                reviewOpen={!!review}
                 canStart={canStart}
                 otherTeacher={otherTeacher}
                 hasAnswer={hasAnswer}
@@ -1843,8 +1747,7 @@ export function StudyRoom({
                   sending={sending}
                   hasCurrentRequest={currentRequest.current}
                   full={full}
-                  reviewOpen={!!review}
-                  canStart={canStart}
+                    canStart={canStart}
                   otherTeacher={otherTeacher}
                   hasAnswer={hasAnswer}
                   included={included}
@@ -2034,71 +1937,6 @@ export function StudyRoom({
           </div>
         </Modal>
       )}
-      {review && (
-        <Modal title="Message preview" close={dismissPreview}>
-          <p>{modelNames[review.share.model]} · Google sign-in · AI credit fallback off</p>
-          <small>
-            Your question and the context below go to Google with teaching instructions. Antigravity can
-            remember earlier turns in this subject’s session. Google may retain and review it. Avoid
-            confidential content. Sending uses your quota.
-          </small>
-          <p className="review-question">{thread.draft}</p>
-          <small>
-            Includes {data.name}
-            {data.goal ? ' and your goal' : ''}
-            {next ? ' · learning path' : ''}
-            {data.deadline ? ' · exam date' : ''}
-            {review.share.focus ? ' · visible step' : ''}
-            {active && canShareHelp(data, refs) ? ' · visible explanation' : ''}
-            {review.share.previous ? ' · up to 3 recent turns' : ''}
-            {review.share.proposal ? ' · proposed path' : ''}
-            {review.share.catalog ? ' · artifact names' : ''}
-            {review.share.brief ? ' · your learning record' : ''}
-          </small>
-          {refs.map((ref) => {
-            const f = data.sources.find((f) => f.id === ref.id)
-            return (
-              <small key={ref.id + ref.page}>
-                Excerpt · {f?.name} · {ref.label ?? 'Excerpt ' + (ref.page + 1)}
-              </small>
-            )
-          })}
-          {review.share.folder && (
-            <section className="folder-section">
-              <strong>Subject files for this question</strong>
-              <p>
-                Antigravity can consult {rawFiles.length - unavailable} subject{' '}
-                {rawFiles.length - unavailable === 1 ? 'file' : 'files'} and their teacher notes as needed. It
-                can group new uploads. It can save reference notes in Prentis/Teacher. Other drafts and saved
-                answers stay private. Google may retain shared content.
-              </p>
-              {unavailable > 0 && (
-                <p>{unavailable} missing or changed. Check Subject folder to update them.</p>
-              )}
-              <details>
-                <summary>Subject files</summary>
-                <ul>
-                  {rawFiles.map((s) => (
-                    <li key={s.id}>{s.disk?.path}</li>
-                  ))}
-                </ul>
-              </details>
-            </section>
-          )}
-          <details>
-            <summary>
-              {review.share.folder ? 'Review question and file permissions' : 'Review exact data'}
-            </summary>
-            <pre>{review.approved}</pre>
-          </details>
-          <div className="study-line">
-            <button onClick={dismissPreview}>Go back</button>
-            <button className="primary" onClick={() => void submit('send', review)}>
-              Send to Antigravity
-            </button>
-          </div>
-        </Modal>
-      )}
     </main>
   )
   return (
@@ -2109,24 +1947,26 @@ export function StudyRoom({
       stop={stop}
       send={(request) => {
         const activeMod = ws.modules.find((m) => m.id === ws.focused && m.open)
-        return submit('check', undefined, request, undefined, undefined, activeMod?.id)
+        return submit('check', request, undefined, undefined, activeMod?.id)
       }}
       recordLocal={(request, guided) => {
         if (request.location !== 'exercise' || !request.local) return
         const live = journal.data
         const current = mainThread(live)
-        const at = stepAt(live)
+        const target = ensureWorkspace(live).modules.find((m) => m.id === ws.focused && m.open)
+        const at = target?.kind === 'activity' ? stepAt(live, target) : stepAt(live)
         if (!at || current.entries.length >= 500) return
-        const board = current.entries[current.current]!
-        const { index, value, node, params, sample, tail } = board.work
+        const board = current.entries[at.board]!
+        const work = target?.kind === 'activity' ? target.work : board.work
+        const { index, value, node, params, sample, tail } = work
         const matched = request.local.matches
         // One record per distinct submitted answer, so repeated Enter isn't a new attempt.
-        const attempt = [at.thread, at.board, at.step, board.work.input.trim(), matched].join('|')
+        const attempt = [at.thread, at.board, at.step, work.input.trim(), matched].join('|')
         if (lastLocal.current === attempt) return
         const already = matched && current.entries.findLast(
           (e) =>
             e.checkIn &&
-            e.boardAt === current.current &&
+            e.boardAt === at.board &&
             e.position?.index === index &&
             !e.sentWork &&
             e.question === request.check &&
@@ -2142,7 +1982,7 @@ export function StudyRoom({
         const record: Entry = {
           checkIn: true,
           followUp: 'continue',
-          boardAt: current.current,
+          boardAt: at.board,
           position: { index, value, node, params, sample, tail },
           question: request.check,
           text: request.local.message,
@@ -2159,9 +1999,7 @@ export function StudyRoom({
           ? 'Teacher working in ' + otherTeacher
           : full
             ? 'Conversation full'
-            : review
-              ? 'Close the preview first'
-              : undefined
+            : undefined
       }
       materials={
         data.name +

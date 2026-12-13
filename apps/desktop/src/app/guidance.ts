@@ -9,6 +9,7 @@ import {
   type Share,
   type TeacherModel,
   type TeacherReply,
+  type WorkspaceModule,
 } from '../contracts'
 
 export function mainThread(data: Subject) {
@@ -27,6 +28,16 @@ export function canShareEntry(data: Subject, reply: Entry, refs: Reference[]) {
   return (
     (!reply.library || (!!sources?.length && sources.every((id) => available.has(id)))) &&
     reply.refs.every((r) => refs.some((s) => s.id === r.id && s.page === r.page))
+  )
+}
+
+// The same rule as canShareEntry for a tile: library sources still on disk and excerpts still selected.
+export function canShareModule(data: Subject, mod: WorkspaceModule, refs: Reference[]) {
+  const available = new Set(data.sources.filter((s) => s.disk).map((s) => s.id))
+  const needsSources = mod.library || mod.kind === 'document'
+  return (
+    (!needsSources || (!!mod.sourceIds?.length && mod.sourceIds.every((id) => available.has(id)))) &&
+    mod.refs.every((r) => refs.some((s) => s.id === r.id && s.page === r.page))
   )
 }
 
@@ -66,7 +77,11 @@ export function lessonContext(
       ? data.sources.slice(0, 40).map((s) => ({ id: s.id, name: s.name }))
       : undefined
   const context = targetMod
-    ? JSON.stringify(describeModuleFocus(targetMod, data))
+    ? JSON.stringify(
+        canShareModule(data, targetMod, refs)
+          ? describeModuleFocus(targetMod, data)
+          : { moduleId: targetMod.id, moduleKind: targetMod.kind, title: targetMod.title },
+      )
     : canShareEntry(data, thread.entries[thread.current]!, refs)
       ? visibleLesson(thread, canShareHelp(data, refs))
       : ''
@@ -281,7 +296,7 @@ export function finishLesson(sent: Subject, live: Subject, reply: TeacherReply, 
     // A hint or fresh-question request is help on the main step, not an attempt to check.
     const hint=focus.request==='hint'||focus.request==='recall'
     const main = focus.submission === 'exercise'||method||hint
-    const followUp=main&&!method&&!hint&&!changed?(focus.keyMatches===false?'retry':(reply.move==='park'?undefined:reply.move)??(focus.keyMatches===true?'continue':undefined)):undefined
+    const followUp=main&&!method&&!hint&&!changed&&focus.answered!==false?(focus.keyMatches===false?'retry':(reply.move==='park'?undefined:reply.move)??(focus.keyMatches===true?'continue':undefined)):undefined
     const feedback: TeacherReply = { text: reply.text, insight:reply.insight,
       walkthrough:method?reply.walkthrough:undefined,
       explanation: main ? reply.explanation : undefined,

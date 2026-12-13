@@ -9,10 +9,13 @@ import {
   createReferenceModule,
   createWalkthroughModule,
   ensureWorkspace,
+  moduleTargets,
   openDocumentSource,
+  openModule,
   resolveDocumentSource,
   setModuleIntro,
   setWorkspaceStatus,
+  withWorkspace,
 } from './workspace'
 
 export type WorkspaceTurnResult = {
@@ -43,6 +46,7 @@ export function applyWorkspaceTurn(
   let anchored: WorkspaceTurnResult['anchored']
 
   // 1. In-place module modification (preserves tile slot and unrelated state, with Undo).
+  // The teacher may change any tile the learner asks about, from the chat or from inside a tile.
   if (reply.updateModule) {
     const res = applyModuleUpdate(next, reply.updateModule)
     if (res.updated) {
@@ -70,7 +74,7 @@ export function applyWorkspaceTurn(
       : undefined)
   if (refSheet) {
     const id = `ref-${landed}-${clock.now}`
-    next = addModule(next, createReferenceModule(id, refSheet, clock.now, share.refs, 'agent', topicId), targetModuleId)
+    next = addModule(next, createReferenceModule(id, refSheet, clock.now, share.refs, 'agent', topicId))
     spawned.push(id)
   }
 
@@ -78,7 +82,7 @@ export function applyWorkspaceTurn(
   if (reply.document) {
     const source = resolveDocumentSource(next, reply.document)
     if (source) {
-      const opened = openDocumentSource(next, source, reply.document.page ?? 1, clock.now, targetModuleId)
+      const opened = openDocumentSource(next, source, reply.document.page ?? 1, clock.now)
       next = opened.data
       spawned.push(opened.moduleId)
     }
@@ -91,7 +95,6 @@ export function applyWorkspaceTurn(
     next = addModule(
       next,
       createActivityModule(id, reply.tool, clock.now, share.refs, 'agent', topicId, landed),
-      targetModuleId,
     )
     spawned.push(id)
   }
@@ -102,7 +105,6 @@ export function applyWorkspaceTurn(
     next = addModule(
       next,
       createWalkthroughModule(id, reply.walkthrough, clock.now, share.refs, 'agent', topicId, landed),
-      targetModuleId,
     )
     spawned.push(id)
   }
@@ -116,7 +118,7 @@ export function applyWorkspaceTurn(
       ...createActivityModule(id, tool, clock.now, share.refs, 'agent', topicId, landed),
       title,
     }
-    next = addModule(next, mod, targetModuleId)
+    next = addModule(next, mod)
     spawned.push(id)
   } else if (reply.explanation?.kind === 'compare') {
     const ws = ensureWorkspace(next)
@@ -137,11 +139,26 @@ export function applyWorkspaceTurn(
         next = addModule(
           next,
           createActivityModule(id, compTool, clock.now, share.refs, 'agent', topicId, landed),
-          sourceMod.id,
         )
         spawned.push(id)
       }
     }
+  }
+
+  // Tiles built from library files carry the same sharing condition as their entry,
+  // so removing those files later keeps the tile's content private.
+  if (entry?.library && spawned.length) {
+    const tagged = new Set(spawned)
+    // A reply with no recorded sources (a reference sheet alone) drew on the files present now.
+    const sourceIds = entry.sourceIds ?? next.sources.filter((s) => s.disk).map((s) => s.id)
+    next = withWorkspace(next, (w) => ({
+      ...w,
+      modules: w.modules.map((m) =>
+        tagged.has(m.id) && m.kind !== 'document'
+          ? { ...m, library: true, ...(sourceIds.length ? { sourceIds } : {}) }
+          : m,
+      ),
+    }))
   }
 
   // 7. Anchored in-module reply (for module-scoped questions, point explanations, or explicit anchors).
@@ -153,11 +170,15 @@ export function applyWorkspaceTurn(
   const anchorModuleId = reply.anchor?.moduleId ?? targetModuleId ?? focusedActivityId
   if (anchorModuleId && !(share.check && entry?.sentWork)) {
     const ws = ensureWorkspace(next)
-    if (ws.modules.some((m) => m.id === anchorModuleId)) {
+    const anchorModule = ws.modules.find((m) => m.id === anchorModuleId)
+    if (anchorModule) {
       const noteId = `note-${landed}-${clock.now}`
-      const target =
-        reply.anchor?.target ?? (reply.explanation?.kind === 'point' ? reply.explanation.target : undefined)
-      const mark = reply.anchor?.mark ?? (reply.explanation?.kind === 'point' ? reply.explanation.mark : undefined)
+      // A point explanation counts only if the board accepted it (bindHelp saved it on the entry).
+      const point = reply.explanation?.kind === 'point' && entry?.help?.action.kind === 'point' ? reply.explanation : undefined
+      const asked = reply.anchor?.target ?? point?.target
+      // A pointer that names nothing on the module is dropped, not stored.
+      const target = asked !== undefined && moduleTargets(anchorModule).includes(asked) ? asked : undefined
+      const mark = target !== undefined ? (reply.anchor?.mark ?? point?.mark) : undefined
       const label = reply.anchor?.label ?? (reply.explanation?.kind === 'point' ? reply.explanation.label : undefined)
       const note: ModuleNote = {
         id: noteId,
@@ -186,6 +207,11 @@ export function applyWorkspaceTurn(
   if (!targetModuleId) {
     // Global composer reply updates only the compact workspace status line, never another module's state.
     next = setWorkspaceStatus(next, reply.text)
+  }
+  // Whatever the teacher changed, pointed at or added is shown at once: opened, restored
+  // from the tray and brought to the front, with the newest addition on top.
+  for (const id of new Set([updatedModuleId, anchored?.moduleId, ...spawned])) {
+    if (id) next = openModule(next, id)
   }
 
   return { data: next, spawned, updatedModuleId, anchored, saved }

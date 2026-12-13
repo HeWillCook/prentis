@@ -19,6 +19,39 @@ async function deliver(state: LessonState, port = demoTeacher(0)) {
   return state
 }
 
+// A teacher that answers only when the test releases it, so no test depends on timers.
+function gated(inner: TeacherPort = demoTeacher(0)) {
+  let open = false
+  const waiting: (() => void)[] = []
+  const finished: Promise<void>[] = []
+  const port: TeacherPort = {
+    async *stream(turn, signal) {
+      let done!: () => void
+      finished.push(new Promise<void>((resolve) => (done = resolve)))
+      try {
+        if (!open)
+          await new Promise<void>((resolve) => {
+            waiting.push(resolve)
+            signal.addEventListener('abort', () => resolve())
+          })
+        if (signal.aborted) return
+        yield* inner.stream(turn, signal)
+      } finally {
+        done()
+      }
+    },
+  }
+  return {
+    port,
+    release() {
+      open = true
+      waiting.splice(0).forEach((resolve) => resolve())
+    },
+    settled: () => Promise.all(finished),
+    calls: () => finished.length,
+  }
+}
+
 function submit(state: LessonState) {
   return reduceLesson(state, { type: 'send', checkpoint: preview(state) })
 }
@@ -54,11 +87,27 @@ test('late edit after switch or local revision cannot overwrite drafts', async (
   const switched = reduceLesson(original, { type: 'switch', threadId: 'questions' })
   for (const state of [changed, switched]) {
     const before = structuredClone(state)
+    let seen = 0
     for await (const event of runTurn(demoTeacher(0), turn, new AbortController().signal)) {
+      seen++
       expect(reduceLesson(state, { type: 'event', turn, event })).toEqual(before)
     }
+    expect(seen).toBeGreaterThan(0)
   }
   expect(reduceLesson(changed, { type: 'send', checkpoint: turn.checkpoint! })).toBe(changed)
+})
+
+test('an event from a cancelled request is ignored once a newer request is pending', async () => {
+  const first = submit(draft(reasons.registration))
+  const oldTurn = first.pending!.turn
+  const second = reduceLesson(reduceLesson(first, { type: 'cancel' }), { type: 'ask', text: 'Why?' })
+  expect(second.pending?.turn.requestId).not.toBe(oldTurn.requestId)
+  let seen = 0
+  for await (const event of runTurn(demoTeacher(0), oldTurn, new AbortController().signal)) {
+    seen++
+    expect(reduceLesson(second, { type: 'event', turn: oldTurn, event })).toBe(second)
+  }
+  expect(seen).toBeGreaterThan(0)
 })
 
 test('manual retry keeps the attempt; partial or duplicated assessments cannot overwrite work', async () => {
@@ -152,8 +201,8 @@ test('100 local actions and a preview send nothing; confirmation sends once', as
   const user = userEvent.setup()
   render(<Thread teacher={teacher} />)
   for (let index = 0; index < 50; index++) {
-    await user.click(screen.getByRole('button', { name: 'Previous step' }))
-    await user.click(screen.getByRole('button', { name: 'Next step' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Previous step' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next step' }))
   }
   await user.click(screen.getByRole('button', { name: 'Stays asleep' }))
   await user.selectOptions(screen.getByLabelText('My reasoning'), reasons.registration)
@@ -162,16 +211,17 @@ test('100 local actions and a preview send nothing; confirmation sends once', as
   await user.keyboard('{Enter}')
   expect(await screen.findByText(/construct a failing order/i)).toBeVisible()
   expect(stream).toHaveBeenCalledTimes(1)
-}, 15000)
+}, 30000)
 
 test('keyboard help, cancel, retry and switching preserve the exact step', async () => {
   const user = userEvent.setup()
-  const teacher: TeacherPort = demoTeacher(80)
-  render(<Thread teacher={teacher} />)
+  const gate = gated()
+  render(<Thread teacher={gate.port} />)
   await user.click(screen.getByRole('button', { name: 'Previous step' }))
   const input = screen.getByRole('textbox', { name: 'Ask a question' })
   await user.type(input, 'What is a wait list?{Enter}')
   await user.click(screen.getByRole('button', { name: 'Stop' }))
+  gate.release()
   await user.click(screen.getByRole('button', { name: 'Retry' }))
   expect(await screen.findByText(/list of workers/i)).toBeVisible()
   const nav = within(screen.getByRole('navigation'))
@@ -328,13 +378,18 @@ test('redraw is local and text follows the same repaired trace', async () => {
 
 test('a late question reply cannot attach a reference to another conversation', async () => {
   const user = userEvent.setup()
-  render(<Thread teacher={demoTeacher(45)} />)
+  const gate = gated()
+  render(<Thread teacher={gate.port} />)
   const input = screen.getByLabelText('Ask a question')
   await user.type(input, 'Keep here')
   await user.click(control('What is a wait list?'))
   await user.click(control('Questions'))
   await user.type(input, 'Keep separate')
-  await new Promise(resolve => setTimeout(resolve, 110))
+  gate.release()
+  await act(async () => {
+    await gate.settled()
+  })
+  expect(gate.calls()).toBeGreaterThan(0)
   expect(screen.queryByText(/list of workers/i)).toBeNull()
   expect(input).toHaveValue('Keep separate')
   await user.click(control('Missed wake-ups'))

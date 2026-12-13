@@ -11,26 +11,23 @@ import {
   deleteModule,
   dismissModuleNote,
   ensureWorkspace,
-  insertTile,
-  leafIds,
   localEntry,
   minimizeModule,
   moveResizeModule,
   newSubject,
   openDocumentSource,
   openModule,
-  removeTile,
-  resizeSplit,
   resolveDocumentSource,
   restoreModule,
   revealModuleNoteSpoiler,
   snapModuleFrame,
-  snapTile,
   updateModuleDocument,
   updateModulePart,
   updateModuleWork,
 } from '../src/app'
 import { activity, blankWork, subject, type Subject } from '../src/contracts'
+
+const openIds = (d: Subject) => d.workspace!.modules.filter((m) => m.open && !m.minimized).map((m) => m.id)
 
 const twoStep = activity.parse({
   kind: 'steps',
@@ -63,43 +60,6 @@ function withPdf(): Subject {
   }
 }
 
-test('split tree auto-tiles, snaps in all 5 zones, resizes with bounds, and collapses on close', () => {
-  let tree = insertTile(undefined, 'a')
-  expect(leafIds(tree)).toEqual(['a'])
-
-  tree = insertTile(tree, 'b')
-  expect(tree).toEqual({ kind: 'split', direction: 'row', ratio: 0.5, first: { kind: 'leaf', moduleId: 'a' }, second: { kind: 'leaf', moduleId: 'b' } })
-
-  tree = insertTile(tree, 'c')
-  expect(leafIds(tree)).toEqual(['a', 'b', 'c'])
-  // Right column splits vertically while keeping 'a' stable on the left.
-  expect(tree.kind === 'split' && tree.second.kind === 'split' && tree.second.direction).toBe('column')
-
-  // Swap 'a' and 'c'
-  const swapped = snapTile(tree, 'a', 'c', 'swap')
-  expect(leafIds(swapped)).toEqual(['c', 'b', 'a'])
-
-  // Snap 'c' to the left of 'b'
-  const snapped = snapTile(tree, 'c', 'b', 'left')
-  expect(leafIds(snapped)).toEqual(['a', 'c', 'b'])
-
-  // Resize clamps cleanly to [0.22, 0.78]
-  const resized = resizeSplit(tree, [], 0.95)
-  expect(resized?.kind === 'split' && resized.ratio).toBe(0.78)
-  const resizedMin = resizeSplit(tree, [], 0.05)
-  expect(resizedMin?.kind === 'split' && resizedMin.ratio).toBe(0.22)
-
-  // Removing 'b' collapses its split cleanly
-  const afterClose = removeTile(tree, 'b')
-  expect(afterClose).toEqual({
-    kind: 'split',
-    direction: 'row',
-    ratio: 0.5,
-    first: { kind: 'leaf', moduleId: 'a' },
-    second: { kind: 'leaf', moduleId: 'c' },
-  })
-})
-
 test('advancing a step in one module never closes, hides, or changes any other module', () => {
   let data = withPdf()
   data = addModule(data, createActivityModule('prob-1', twoStep, 10))
@@ -113,7 +73,7 @@ test('advancing a step in one module never closes, hides, or changes any other m
   data = updateModuleWork(data, 'prob-1', { ...blankWork, index: 1, input: 's/(s^2+4)' })
 
   // All three tiles remain open; ref-1 and doc are completely untouched
-  expect(leafIds(data.workspace!.layout)).toEqual(['prob-1', 'ref-1', opened.moduleId])
+  expect(openIds(data)).toEqual(['prob-1', 'ref-1', opened.moduleId])
   expect(data.workspace!.modules.find((m) => m.id === 'ref-1')).toEqual(beforeRef)
   expect(data.workspace!.modules.find((m) => m.id === opened.moduleId)).toEqual(beforeDoc)
   const updatedProb = data.workspace!.modules.find((m) => m.id === 'prob-1')
@@ -126,21 +86,21 @@ test('closing a tile is non-destructive; deleting removes it permanently from hi
   data = addModule(data, createWalkthroughModule('wt-1', { title: 'Step by step', steps: [{ how: 'Do A', why: 'Because A' }, { how: 'Do B', why: 'Because B' }] }, 20))
   data = updateModulePart(data, 'wt-1', 1)
 
-  // Close wt-1: removed from layout, but state preserved in modules history
+  // Close wt-1: removed from the desk, but state preserved in modules history
   data = closeModule(data, 'wt-1')
-  expect(leafIds(data.workspace!.layout)).toEqual(['ref-1'])
+  expect(openIds(data)).toEqual(['ref-1'])
   const closed = data.workspace!.modules.find((m) => m.id === 'wt-1')
   expect(closed?.open).toBe(false)
   expect(closed?.kind === 'walkthrough' && closed.part).toBe(1)
 
   // Reopen wt-1: back on desk with exact preserved part
   data = openModule(data, 'wt-1')
-  expect(leafIds(data.workspace!.layout)).toEqual(['ref-1', 'wt-1'])
+  expect(openIds(data)).toEqual(['ref-1', 'wt-1'])
   expect(data.workspace!.modules.find((m) => m.id === 'wt-1')?.open).toBe(true)
 
-  // Explicit delete: gone from layout and history
+  // Explicit delete: gone from the desk and history
   data = deleteModule(data, 'wt-1')
-  expect(leafIds(data.workspace!.layout)).toEqual(['ref-1'])
+  expect(openIds(data)).toEqual(['ref-1'])
   expect(data.workspace!.modules.find((m) => m.id === 'wt-1')).toBeUndefined()
   expect(subject.safeParse(data).success).toBe(true)
 })
@@ -175,7 +135,7 @@ test('anchored notes and in-place module updates stay scoped to their module wit
   expect(updated.updated).toBe(true)
   const modAfter = updated.data.workspace!.modules.find((m) => m.id === 'ref-1')
   expect(modAfter?.kind === 'reference' && modAfter.sections).toHaveLength(3)
-  expect(leafIds(updated.data.workspace!.layout)).toEqual(['ref-1', 'prob-1'])
+  expect(openIds(updated.data)).toEqual(['ref-1', 'prob-1'])
 
   const undone = updated.undo!(updated.data)
   const modUndone = undone.workspace!.modules.find((m) => m.id === 'ref-1')
@@ -207,7 +167,7 @@ test('legacy subjects lazily migrate their active board into a valid tiled works
   expect(ws.modules).toHaveLength(1)
   expect(ws.modules[0]!.open).toBe(true)
   expect(ws.modules[0]!.kind).toBe('activity')
-  expect(leafIds(ws.layout)).toEqual([ws.modules[0]!.id])
+  expect(ws.modules.filter((m) => m.open).map((m) => m.id)).toEqual([ws.modules[0]!.id])
   expect(subject.safeParse({ ...legacy, workspace: ws }).success).toBe(true)
 })
 
@@ -233,7 +193,7 @@ test('parseLesson accepts reference, document, updateModule, and anchor; finishT
   const clk = (now: number) => ({ now, day: '2026-12-12', id: () => `id-${++seq}` })
   const t1 = finishTurn(base, base, refReply, globalShare, clk(100))
   expect(t1.workspaceResult?.spawned).toHaveLength(2)
-  expect(leafIds(t1.data.workspace!.layout)).toHaveLength(3)
+  expect(openIds(t1.data)).toHaveLength(3)
   expect(t1.data.workspace!.status).toBe('Placed the Laplace table and opened your formula PDF.')
 
   // 2. Module-scoped question anchors its reply inside that module and updates it in place without changing global status

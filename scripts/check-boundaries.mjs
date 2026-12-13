@@ -15,7 +15,12 @@ const allowed = {
   ui: ['app', 'contracts', 'workbench', 'teaching-tools'],
   'main.tsx': ['app', 'adapters', 'ui'],
 }
-const forbiddenGlobals = new Set('window document navigator localStorage sessionStorage fetch XMLHttpRequest WebSocket indexedDB globalThis process Buffer crypto Date performance setTimeout setInterval'.split(' '))
+const forbiddenGlobals = new Set('window document navigator localStorage sessionStorage fetch XMLHttpRequest WebSocket indexedDB globalThis process Buffer crypto Date performance setTimeout setInterval clearTimeout clearInterval setImmediate queueMicrotask requestAnimationFrame structuredClone Intl Temporal'.split(' '))
+
+function readsOtherMember(parent, node) {
+  if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text !== 'random'
+  return ts.isElementAccessExpression(parent) && parent.expression === node && !(ts.isStringLiteralLike(parent.argumentExpression) && parent.argumentExpression.text === 'random')
+}
 
 function violations(files, fixture = false) {
   const issues = new Set()
@@ -55,8 +60,10 @@ function violations(files, fixture = false) {
       } else if (ts.isImportTypeNode(node)) checkImport(node.argument.literal)
       else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) checkImport(node.arguments[0])
       else if (ts.isImportEqualsDeclaration(node) || (ts.isIdentifier(node) && node.text === 'require')) report('dynamic', 'use ES imports')
-      if (portable && ts.isIdentifier(node) && forbiddenGlobals.has(node.text) && node.parent.name !== node) report('global', node.text)
-      if (portable && ts.isPropertyAccessExpression(node) && node.getText() === 'Math.random') report('global', 'Math.random')
+      if (portable && ts.isIdentifier(node)) {
+        if (forbiddenGlobals.has(node.text) && (node.parent.name !== node || ts.isShorthandPropertyAssignment(node.parent))) report('global', node.text)
+        if (node.text === 'Math' && !readsOtherMember(node.parent, node)) report('global', 'Math.random')
+      }
       ts.forEachChild(node, visit)
     }
     if (owner !== 'ui' && file !== 'main.tsx' && file.endsWith('.tsx')) report('external', 'JSX')

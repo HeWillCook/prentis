@@ -19,7 +19,9 @@ export function formatMath(raw:string){
  const value=raw.trim()
  if(!value||value.includes('$')||value.length>1000||value.includes('\n'))return value
  if(!/[\\^/□_]/.test(value)||(!value.includes('\\')&&/[a-z]{5}/i.test(value)))return value
- const latex=value.replace(/(\([^()]+\)|[\d.]+|[a-z□])\s*\/\s*(\([^()]+\)|[\d.]+|[a-z□])/gi,'\\frac{$1}{$2}')
+ if(!/[\\^□]/.test(value)&&!/\d\s*\/|\/\s*\d|\)\s*\/|\/\s*\(/.test(value)&&!/(?<![a-z_])[a-z]_[\da-z{]/i.test(value))return value
+ if(!value.includes('\\')&&/[a-z]{2}_|_[a-z]{2}/i.test(value))return value
+ const latex=value.replace(/(\([^()]+\)|(?<![\w.])[\d.]+|(?<![a-z])[a-z□](?![a-z]))\s*\/\s*(\([^()]+\)|[\d.]+(?![\w.])|(?<![a-z])[a-z□](?![a-z]))/gi,'\\frac{$1}{$2}')
   .replace(/\^(-?\d+(?:\.\d+)?|\([^()]+\))/g,'^{$1}').replaceAll('□','\\square ')
  return '$'+latex+'$'
 }

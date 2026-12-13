@@ -393,7 +393,7 @@ export function Sources({
                     ) : (
                       <button
                         className="icon"
-                        aria-label="Remove source"
+                        aria-label={'Remove ' + source.name}
                         title="Remove from subject"
                         disabled={busy}
                         onClick={() => confirm(source.id)}

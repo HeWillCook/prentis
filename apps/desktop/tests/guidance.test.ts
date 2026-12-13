@@ -29,7 +29,7 @@ const answer = JSON.stringify({
   tool: { kind: 'ode', title: 'A starting value', a: -2, b: 6, initial: 1 },
 })
 test('a name cannot decide a course, a tool, or an outcome', () => {
-  const s = newSubject('subject', 'MATH 2552')
+  const s = newSubject('subject', 'STAT 100')
   expect(s.topics).toEqual([])
   expect(s.goal).toBe('')
   expect(s.threads).toHaveLength(1)

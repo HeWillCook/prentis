@@ -49,6 +49,7 @@ export function Notebook({
 }) {
   const [query, search] = useState('')
   const [showAll, setShowAll] = useState(false)
+  const [deleting, confirmDelete] = useState('')
   const pages = notebookPages(data)
   const hasCurated = pages.some((p) => p.curated)
   const hasExtra = hasCurated && pages.some((p) => !p.curated)
@@ -122,17 +123,29 @@ export function Notebook({
                   >
                     {mod.open ? (mod.minimized ? 'Restore' : 'Focus') : 'Open'} <ArrowUpRight />
                   </button>
-                  {onDeleteModule && (
-                    <button
-                      type="button"
-                      className="icon"
-                      aria-label={'Delete ' + mod.title}
-                      title="Delete from history"
-                      onClick={() => onDeleteModule(mod.id)}
-                    >
-                      <Trash2 />
-                    </button>
-                  )}
+                  {onDeleteModule &&
+                    (deleting === mod.id ? (
+                      <button
+                        type="button"
+                        className="compact-confirm-remove"
+                        onClick={() => {
+                          onDeleteModule(mod.id)
+                          confirmDelete('')
+                        }}
+                      >
+                        Confirm delete · work and notes are removed
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="icon"
+                        aria-label={'Delete ' + mod.title}
+                        title="Delete from history"
+                        onClick={() => confirmDelete(mod.id)}
+                      >
+                        <Trash2 />
+                      </button>
+                    ))}
                 </div>
               </div>
             ))}

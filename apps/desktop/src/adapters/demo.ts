@@ -4,8 +4,9 @@ import replies from './branches.json'
 
 function explain(question: string) {
   if (/buffer|save|remember/i.test(question)) return replies.buffer
+  if (/queue/i.test(question)) return replies.queue
   if (/wait|register|list/i.test(question)) return replies.waitList
-  if (/queue|item/i.test(question)) return replies.queue
+  if (/item/i.test(question)) return replies.queue
   if (/signal|notif/i.test(question)) return replies.signal
   return replies.fallback
 }

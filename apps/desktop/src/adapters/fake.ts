@@ -6,8 +6,9 @@ export function fakeTeacher(answer: (turn: Turn) => { text: string; action?: unk
       if (signal.aborted) return
       try {
         const reply = answer(turn)
-        const split = Math.ceil(reply.text.length / 2)
-        for (const delta of [reply.text.slice(0, split), reply.text.slice(split)]) {
+        const chars = Array.from(reply.text)
+        const split = Math.ceil(chars.length / 2)
+        for (const delta of [chars.slice(0, split).join(''), chars.slice(split).join('')]) {
           if (delay) await new Promise(resolve => setTimeout(resolve, delay))
           if (signal.aborted) return
           yield { type: 'text', delta }

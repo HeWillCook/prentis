@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { test, expect, vi } from 'vitest'
 import { Shell } from '../src/ui/Shell'
@@ -30,7 +30,7 @@ function enter(initial?: Subject, folder?: StudioPort['folder'], stored?: string
   const click = async (name: string | RegExp) => user.click(await screen.findByRole('button', { name }))
   const create = async () => {
     await click('New subject')
-    await user.type(screen.getByLabelText('Subject name'), 'MATH 2552')
+    await user.type(screen.getByLabelText('Subject name'), 'STAT 100')
     expect(screen.queryByLabelText(/Exam date|Goal/)).toBeNull()
     await click('Create subject')
     await screen.findByText(/What would you like/)
@@ -151,8 +151,12 @@ test('late reply cannot replace a draft after Stop', async () => {
   await ask('Hint')
   await click('Stop')
   await user.type(screen.getByLabelText('Ask the teacher'), ' please')
-  finish('late answer')
-  await waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+  await act(async () => {
+    finish('late answer')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
   expect(screen.getByLabelText('Ask the teacher')).toHaveValue('Hint please')
   expect(screen.queryByText('late answer')).toBeNull()
 })
@@ -276,7 +280,7 @@ test('chat uses registered files even before folder status resolves and stops af
   expect(teach.mock.calls[0]![0].folder).toBe(true)
   await click(/1 file/)
   expect(screen.getByText('Notes.pdf')).toBeVisible()
-  await click('Remove source')
+  await click('Remove Notes.pdf')
   await click(/Remove from app/)
   await click('Close')
   await ask('And now?')
@@ -1265,8 +1269,11 @@ test('stopping guided feedback preserves the answer and a retry cannot receive a
   expect(field).toHaveValue('4')
   await click('Send step')
   await waitFor(() => expect(screen.getByLabelText('Step feedback')).toHaveTextContent('New hint'))
-  finish('Stale hint')
-  await waitFor(() => expect(screen.getByLabelText('Step feedback')).toHaveTextContent('New hint'))
+  await act(async () => {
+    finish('Stale hint')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  expect(screen.getByLabelText('Step feedback')).toHaveTextContent('New hint')
   expect(screen.queryByText('Stale hint')).toBeNull()
 })
 

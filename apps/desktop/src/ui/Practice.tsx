@@ -77,10 +77,12 @@ export function useCheckpoint(
   const live = result?.revision === revision && result.mode === mode ? result : undefined
   const feedback =
     live ?? (guided && saved ? { revision, mode, message: saved.message, advance: saved.advance } : undefined)
+  const message = feedback?.message
+  const pending = feedback?.pending
   const feedbackBox = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (feedback?.message) feedbackBox.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [feedback])
+    if (message) feedbackBox.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [message, pending])
   const blocked = excluded
     ? 'This activity uses material outside the current sharing selection.'
     : session?.blocked

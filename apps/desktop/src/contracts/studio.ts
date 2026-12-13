@@ -370,7 +370,9 @@ const moduleBase = {
   entryIndex: z.int().min(0).max(499).optional(),
 }
 export const workspaceModule = z.discriminatedUnion('kind', [
-  z.strictObject({ ...moduleBase, kind: z.literal('activity'), tool: activity, work }),
+  z
+    .strictObject({ ...moduleBase, kind: z.literal('activity'), tool: activity, work })
+    .refine((m) => workMatchesTool(m.tool, m.work)),
   z.strictObject({ ...moduleBase, kind: z.literal('walkthrough'), walkthrough, part: z.int().min(0).max(5) }),
   z.strictObject({ ...moduleBase, kind: z.literal('reference'), sections: z.array(referenceSection).min(1).max(24) }),
   z.strictObject({
@@ -382,25 +384,12 @@ export const workspaceModule = z.discriminatedUnion('kind', [
   }),
 ])
 export type WorkspaceModule = z.infer<typeof workspaceModule>
-export type TileNode =
-  | { kind: 'leaf'; moduleId: string }
-  | { kind: 'split'; direction: 'row' | 'column'; ratio: number; first: TileNode; second: TileNode }
-export const tileNode: z.ZodType<TileNode> = z.lazy(() =>
-  z.union([
-    z.strictObject({ kind: z.literal('leaf'), moduleId: id }),
-    z.strictObject({
-      kind: z.literal('split'),
-      direction: z.enum(['row', 'column']),
-      ratio: z.number().min(0.15).max(0.85),
-      first: tileNode,
-      second: tileNode,
-    }),
-  ]),
-)
 export const workspace = z
   .strictObject({
     modules: z.array(workspaceModule).max(80),
-    layout: tileNode.optional(),
+    // Older subjects stored a split-tree layout. Nothing reads it now and the next write drops it,
+    // so accept any stored value rather than refuse to open the subject.
+    layout: z.unknown().optional(),
     focused: id.optional(),
     status: z.string().max(1000).optional(),
   })
@@ -428,6 +417,20 @@ export type TeacherReply = {
   recall?: z.infer<typeof recall>
   explanation?: Explanation
   visualUnavailable?: true
+}
+export function workMatchesTool(tool: Activity | undefined, work: Work): boolean {
+  if (tool?.kind === 'cards' && !tool.cards[work.index]) return false
+  if (tool?.kind === 'steps' && !tool.steps[work.index]) return false
+  if (work.node !== undefined && (tool?.kind !== 'diagram' || !tool.nodes[work.node - 1])) return false
+  if (
+    work.value !== undefined &&
+    (tool?.kind !== 'canvas' || work.value < tool.control.min || work.value > tool.control.max)
+  )
+    return false
+  if (!work.params) return true
+  const [a, b, x] = work.params
+  if (tool?.kind === 'plot') return plot.safeParse({ ...tool, a, b, x }).success
+  return tool?.kind === 'ode' && activity.safeParse({ ...tool, a, b, initial: x }).success
 }
 const entry = z
   .strictObject({
@@ -469,19 +472,7 @@ const entry = z
   })
   .refine(({ tool: main, work, help, plan }) => {
     if (help && (main || plan)) return false
-    const tool = help?.action.kind === 'demonstrate' ? help.action.tool : main
-    if (tool?.kind === 'cards' && !tool.cards[work.index]) return false
-    if (tool?.kind === 'steps' && !tool.steps[work.index]) return false
-    if (work.node !== undefined && (tool?.kind !== 'diagram' || !tool.nodes[work.node - 1])) return false
-    if (
-      work.value !== undefined &&
-      (tool?.kind !== 'canvas' || work.value < tool.control.min || work.value > tool.control.max)
-    )
-      return false
-    if (!work.params) return true
-    const [a, b, x] = work.params
-    if (tool?.kind === 'plot') return plot.safeParse({ ...tool, a, b, x }).success
-    return tool?.kind === 'ode' && activity.safeParse({ ...tool, a, b, initial: x }).success
+    return workMatchesTool(help?.action.kind === 'demonstrate' ? help.action.tool : main, work)
   })
 export type Entry = z.infer<typeof entry>
 const thread = z

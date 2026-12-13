@@ -32,7 +32,7 @@ const SNAP_LABELS: Record<WindowSnapPreset, string> = {
   full: 'Fill Desk',
 }
 
-// Snap triggers when the dragged window's own edges reach the workspace sides or corners.
+// Snap triggers when the pointer itself reaches the workspace sides or corners.
 function detectEdgeSnapZone(
   rawLeft: number,
   rawTop: number,
@@ -58,6 +58,14 @@ function detectEdgeSnapZone(
   if (hitBottom) return 'bottom'
   return null
 }
+
+// Fraction of the stage a frame may reach, as clampFrame enforces it, so a resize never makes clampFrame shift the opposite edge.
+const WALLS = (() => {
+  const lo = clampFrame({ x: -1, y: -1, w: 0, h: 0 })
+  const hi = clampFrame({ x: 2, y: 2, w: 0, h: 0 })
+  return { left: lo.x, top: lo.y, right: hi.x + hi.w, bottom: hi.y + hi.h }
+})()
+const DRAG_THRESHOLD = 4
 
 function frameToPixels(frame: ModuleFrame, vw: number, vh: number) {
   const minW = Math.min(vw - 24, 300)
@@ -265,6 +273,8 @@ export function TiledWorkspace({
     for (const id of arrivals) {
       const el = tileEls.current.get(id)
       if (!el) continue
+      // A stacked desk can be taller than the window: bring the new card into view.
+      el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       activeBuilds.current.get(id)?.()
       const finish = assemble(el, {
         content: el.querySelector<HTMLElement>('.tile-body'),
@@ -290,6 +300,7 @@ export function TiledWorkspace({
     if (!pulse || !stageRef.current) return
     const tile = tileEls.current.get(pulse.moduleId)
     if (!tile) return
+    tile.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     const target =
       (pulse.target !== undefined
         ? tile.querySelector<HTMLElement>(
@@ -318,30 +329,29 @@ export function TiledWorkspace({
     const vw = Math.max(1, rect.width)
     const vh = Math.max(1, rect.height)
     const startFrame = mod.frame ?? snapPresetFrame('center')
-    const startPx = frameToPixels(startFrame, vw, vh)
     const startX = e.clientX
     const startY = e.clientY
     let latestFrame = startFrame
     let latestSnap: WindowSnapPreset | null = null
-
-    setOrder((prev) => [...prev.filter((id) => id !== mod.id), mod.id])
-    setLiveDrag({ kind: 'move', moduleId: mod.id, frame: startFrame, snap: null })
+    let started = false
 
     const onMove = (ev: PointerEvent) => {
       const dxPx = ev.clientX - startX
       const dyPx = ev.clientY - startY
-      const rawLeft = startPx.left + dxPx
-      const rawTop = startPx.top + dyPx
-      const rawRight = rawLeft + startPx.width
-      const rawBottom = rawTop + startPx.height
-
+      if (!started) {
+        if (Math.hypot(dxPx, dyPx) < DRAG_THRESHOLD) return
+        started = true
+        setOrder((prev) => [...prev.filter((id) => id !== mod.id), mod.id])
+      }
       latestFrame = clampFrame({
         x: startFrame.x + dxPx / vw,
         y: startFrame.y + dyPx / vh,
         w: startFrame.w,
         h: startFrame.h,
       })
-      latestSnap = detectEdgeSnapZone(rawLeft, rawTop, rawRight, rawBottom, vw, vh)
+      const pointerX = ev.clientX - rect.left
+      const pointerY = ev.clientY - rect.top
+      latestSnap = detectEdgeSnapZone(pointerX, pointerY, pointerX, pointerY, vw, vh)
       setLiveDrag({ kind: 'move', moduleId: mod.id, frame: latestFrame, snap: latestSnap })
     }
     const onUp = () => {
@@ -349,6 +359,7 @@ export function TiledWorkspace({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
       setLiveDrag(null)
+      if (!started) return
       if (latestSnap) onSnapPreset(mod.id, latestSnap)
       else onMoveResize(mod.id, latestFrame)
     }
@@ -378,17 +389,17 @@ export function TiledWorkspace({
       const dx = (ev.clientX - startX) / vw
       const dy = (ev.clientY - startY) / vh
       let { x, y, w, h } = startFrame
-      if (edge.includes('e')) w = Math.max(minW, Math.min(0.992 - x, startFrame.w + dx))
-      if (edge.includes('s')) h = Math.max(minH, Math.min(0.96 - y, startFrame.h + dy))
+      if (edge.includes('e')) w = Math.max(minW, Math.min(WALLS.right - x, startFrame.w + dx))
+      if (edge.includes('s')) h = Math.max(minH, Math.min(WALLS.bottom - y, startFrame.h + dy))
       if (edge.includes('w')) {
         const right = startFrame.x + startFrame.w
-        const nextX = Math.max(0.008, Math.min(right - minW, startFrame.x + dx))
+        const nextX = Math.max(WALLS.left, Math.min(right - minW, startFrame.x + dx))
         x = nextX
         w = right - nextX
       }
       if (edge.includes('n')) {
         const bottom = startFrame.y + startFrame.h
-        const nextY = Math.max(0.01, Math.min(bottom - minH, startFrame.y + dy))
+        const nextY = Math.max(WALLS.top, Math.min(bottom - minH, startFrame.y + dy))
         y = nextY
         h = bottom - nextY
       }

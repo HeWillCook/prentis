@@ -102,7 +102,7 @@ function normalizeBlock(raw: unknown, control?: { min: number; max: number }): u
   if (b.kind === 'pulse') return { kind: 'pulse', area: b.area }
   if (b.kind === 'curve') {
     let x = b.x
-    if (b.probe && control && Array.isArray(x) && x.length === 2 && typeof x[0] === 'number' && typeof x[1] === 'number') {
+    if (b.probe === true && control && Array.isArray(x) && x.length === 2 && typeof x[0] === 'number' && typeof x[1] === 'number') {
       x = [Math.min(x[0], control.min), Math.max(x[1], control.max)]
     }
     const compare =
@@ -122,7 +122,7 @@ function normalizeBlock(raw: unknown, control?: { min: number; max: number }): u
       y: b.y,
       formula: b.formula,
       ...(compare ? { compare } : {}),
-      ...(b.probe !== undefined ? { probe: Boolean(b.probe) } : {}),
+      ...(b.probe != null ? { probe: b.probe } : {}),
     }
   }
   if (b.kind === 'bars') {

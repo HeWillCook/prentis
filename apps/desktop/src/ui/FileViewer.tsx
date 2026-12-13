@@ -140,6 +140,7 @@ function PdfCanvasViewer({
     let cancelled = false
     let stop: (() => void) | undefined
     setText('')
+    setError('')
     const safePage = Math.max(1, Math.min(page, pdf.numPages))
     void pdf
       .getPage(safePage)
