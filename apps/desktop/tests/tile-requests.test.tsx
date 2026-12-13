@@ -203,15 +203,15 @@ test('a click or a jitter on a window header commits nothing', () => {
   expect(onSnapPreset).not.toHaveBeenCalled()
 })
 
-test('a drag moves the window, and snaps only when the pointer reaches an edge', () => {
+test('a drag moves the window, and snaps only when the card is pushed past a wall', () => {
   const { down, move, up, onMoveResize, onSnapPreset } = stage()
   down(100, 20)
-  act(() => move(300, 200))
+  act(() => move(300, 20))
   up()
   expect(onMoveResize).toHaveBeenCalledOnce()
   expect(onSnapPreset).not.toHaveBeenCalled()
   down(100, 20)
-  act(() => move(1275, 300))
+  act(() => move(1275, 20))
   up()
   expect(onSnapPreset).toHaveBeenCalledWith('ref', 'right')
 })

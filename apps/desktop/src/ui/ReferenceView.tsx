@@ -62,7 +62,7 @@ export function ReferenceView({
               <MathText>{section.body}</MathText>
             </div>
             {sectionNotes.map((note) => (
-              <aside key={note.id} className="module-note anchored-inline" role="note">
+              <aside key={note.id} className="module-note anchored-inline" role="note" data-note-id={note.id}>
                 <span className="module-note-badge" aria-hidden="true">
                   <Sparkles />
                 </span>

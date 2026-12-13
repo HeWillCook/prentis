@@ -194,7 +194,10 @@ test('parseLesson accepts reference, document, updateModule, and anchor; finishT
   const t1 = finishTurn(base, base, refReply, globalShare, clk(100))
   expect(t1.workspaceResult?.spawned).toHaveLength(2)
   expect(openIds(t1.data)).toHaveLength(3)
-  expect(t1.data.workspace!.status).toBe('Placed the Laplace table and opened your formula PDF.')
+  // The reply is left on the first new module as its opening message, not on the teacher at Home.
+  const spawnedIntro = t1.data.workspace!.modules.find((m) => m.id === t1.workspaceResult!.spawned[0])?.intro
+  expect(spawnedIntro?.text).toBe('Placed the Laplace table and opened your formula PDF.')
+  expect(t1.data.workspace!.status).toBeUndefined()
 
   // 2. Module-scoped question anchors its reply inside that module and updates it in place without changing global status
   const refId = t1.workspaceResult!.spawned[0]!
@@ -216,7 +219,7 @@ test('parseLesson accepts reference, document, updateModule, and anchor; finishT
   expect(t2.workspaceResult?.anchored?.moduleId).toBe(refId)
   expect(t2.workspaceResult?.anchored?.target).toBe(3)
   // Global status stayed untouched by the module-scoped Q&A
-  expect(t2.data.workspace!.status).toBe('Placed the Laplace table and opened your formula PDF.')
+  expect(t2.data.workspace!.status).toBe(t1.data.workspace!.status)
   const refMod = t2.data.workspace!.modules.find((m) => m.id === refId)
   expect(refMod?.kind === 'reference' && refMod.sections).toHaveLength(3)
   expect(refMod?.notes).toHaveLength(1)

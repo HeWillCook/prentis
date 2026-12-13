@@ -198,7 +198,8 @@ export function applyWorkspaceTurn(
   }
   // 7b. When the teacher spawns a new module, attach its message directly inside that module
   // so replies live as part of the module rather than floating on top of other cards.
-  if (spawned.length > 0 && !anchorModuleId && reply.text.trim()) {
+  const introduced = spawned.length > 0 && !anchorModuleId && !!reply.text.trim()
+  if (introduced) {
     next = setModuleIntro(next, spawned[0]!, {
       text: reply.text.slice(0, 4000),
       ...(reply.spoiler ? { spoiler: reply.spoiler.slice(0, 4000) } : {}),
@@ -206,7 +207,9 @@ export function applyWorkspaceTurn(
   }
   if (!targetModuleId) {
     // Global composer reply updates only the compact workspace status line, never another module's state.
-    next = setWorkspaceStatus(next, reply.text)
+    // Text left on a module (its opening message or an anchored note) belongs to that module alone,
+    // so it never also shows on the teacher at Home, even after the module closes.
+    next = setWorkspaceStatus(next, introduced || anchored ? undefined : reply.text)
   }
   // Whatever the teacher changed, pointed at or added is shown at once: opened, restored
   // from the tray and brought to the front, with the newest addition on top.

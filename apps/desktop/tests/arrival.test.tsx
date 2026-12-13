@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { changeMain, localEntry, newSubject, starter } from '../src/app'
@@ -16,7 +16,7 @@ const drawing = {
 
 afterEach(() => vi.restoreAllMocks())
 
-function open(data: Subject, reply: object) {
+function open(data: Subject, reply: object, extra: Partial<StudioPort> = {}) {
   const user = userEvent.setup()
   const cancelBuild = vi.fn()
   const build = vi.spyOn(motion, 'assemble').mockReturnValue(cancelBuild)
@@ -34,6 +34,7 @@ function open(data: Subject, reply: object) {
     teach,
     setup: async () => 'ready',
     cancel: async () => {},
+    ...extra,
   }
   render(<Shell mode="local" studio={port} />)
   return { user, build, cancelBuild, teach, saved: () => data }
@@ -111,14 +112,146 @@ test('advancing a step in one tile never closes or alters a reference tile besid
   expect(screen.getByText('Laplace transform formulas')).toBeVisible()
   expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
 
-  // User explicitly closes the formula tile; it stays recoverable in Notebook and can be deleted from history.
+  // User explicitly closes the formula tile; its opening message never reappears on the teacher sprite at Home.
   await user.click(screen.getByRole('button', { name: 'Close Laplace transform formulas' }))
   expect(document.querySelectorAll('.module-tile')).toHaveLength(1)
+  expect(document.querySelector('.teacher-notice-card')).toBeNull()
+  expect(screen.queryByText('Placed the Laplace transform formulas.')).toBeNull()
   await user.click(screen.getByRole('button', { name: /Notebook/ }))
   expect(await screen.findByText('Laplace transform formulas')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Delete Laplace transform formulas' }))
   await user.click(screen.getByRole('button', { name: /Confirm delete/ }))
   expect(screen.queryByText('Laplace transform formulas')).toBeNull()
+  expect(document.querySelector('.teacher-notice-card')).toBeNull()
+})
+
+test('a long opening message stays with its module and never shows on the teacher at Home', async () => {
+  const data = changeMain(newSubject('one', 'Diff Eq'), { entries: [localEntry(starter(true)[0])] })
+  const long = 'Keep these beside the problem. '.repeat(50).trim()
+  const { user, build } = open(data, {
+    text: long,
+    reference: {
+      title: 'Laplace transform formulas',
+      sections: [{ id: 's1', heading: 'Basics', body: '$\\mathcal{L}\\{1\\}=1/s$' }],
+    },
+  })
+  await user.click(await screen.findByRole('button', { name: 'Diff Eq' }))
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Give me Laplace formulas{Enter}')
+  await screen.findByText('Laplace transform formulas')
+  await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
+  expect(document.querySelector('.module-intro-note')).toHaveTextContent(long.slice(0, 120))
+  expect(document.querySelector('.teacher-notice-card')).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: 'Close Laplace transform formulas' }))
+  expect(document.querySelector('.teacher-notice-card')).toBeNull()
+  expect(screen.queryByText(long, { exact: false })).toBeNull()
+})
+
+test('an in-module answer glides to its own new note, after the turn ends, not to the opening message', async () => {
+  const data = changeMain(newSubject('one', 'Diff Eq'), { entries: [localEntry(starter(true)[0])] })
+  const glide = vi.spyOn(motion, 'glideToTarget').mockReturnValue(() => {})
+  const { user, build, teach } = open(data, {
+    text: 'Here are the formulas.',
+    reference: {
+      title: 'Laplace transform formulas',
+      sections: [{ id: 's1', heading: 'Basics', body: 'L{1} = 1/s' }],
+    },
+  })
+  await user.click(await screen.findByRole('button', { name: 'Diff Eq' }))
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Give me Laplace formulas{Enter}')
+  await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
+  act(() => build.mock.calls[0]![1]!.onFinish!())
+
+  teach.mockImplementationOnce(async () => JSON.stringify({ text: 'Check the sign of a.' }))
+  await user.click(screen.getByRole('button', { name: 'Ask about Laplace transform formulas' }))
+  await user.type(screen.getByLabelText('Question for Laplace transform formulas'), 'Why minus?{Enter}')
+  await screen.findByText('Check the sign of a.')
+  await waitFor(() => expect(glide).toHaveBeenCalledTimes(1))
+
+  const [, target, , , , homeAt] = glide.mock.calls[0]!
+  expect(target.matches('[data-note-id]')).toBe(true)
+  expect(target).toHaveTextContent('Check the sign of a.')
+  expect(target.closest('.module-intro-note')).toBeNull()
+  // The glide is measured against Home, where the sprite settles once the module turn is over.
+  expect(homeAt).toBeDefined()
+  expect(document.querySelector('.teacher-presence')?.getAttribute('data-teacher-phase')).not.toBe('thinking')
+})
+
+test('two new modules in one reply: the sprite carries the one with the opening message, and neither is cancelled', async () => {
+  const data = changeMain(newSubject('one', 'Science'), { entries: [localEntry(starter(true)[0])] })
+  const { user, build, cancelBuild } = open(data, {
+    text: 'Here is the table and a sketch.',
+    reference: { title: 'Shadow table', sections: [{ id: 's1', heading: 'Lengths', body: 'Noon is shortest.' }] },
+    tool: drawing,
+  })
+  await user.click(await screen.findByRole('button', { name: 'Science' }))
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Show me shadows{Enter}')
+  await waitFor(() => expect(build).toHaveBeenCalledTimes(2))
+  expect(cancelBuild).not.toHaveBeenCalled()
+  const carried = build.mock.calls.filter(([, options]) => options?.home)
+  expect(carried).toHaveLength(1)
+  expect(carried[0]![0]).toHaveTextContent('Shadow table')
+  expect(carried[0]![0].querySelector('.module-intro-note')).toHaveTextContent('Here is the table and a sketch.')
+})
+
+test('a note that lands with a new module stays put while the pull-in plays: no cancel, no retype', async () => {
+  const data = changeMain(newSubject('one', 'Diff Eq'), { entries: [localEntry(starter(true)[0])] })
+  const glide = vi.spyOn(motion, 'glideToTarget').mockReturnValue(() => {})
+  const { user, build, cancelBuild, teach } = open(data, {
+    text: 'Here are the formulas.',
+    reference: { title: 'Laplace transform formulas', sections: [{ id: 's1', heading: 'Basics', body: 'L{1} = 1/s' }] },
+  })
+  await user.click(await screen.findByRole('button', { name: 'Diff Eq' }))
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Give me Laplace formulas{Enter}')
+  await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
+  act(() => build.mock.calls[0]![1]!.onFinish!())
+
+  // An in-module question whose reply both anchors a note and adds a new module.
+  teach.mockImplementationOnce(async () =>
+    JSON.stringify({
+      text: 'Compare with this table.',
+      reference: { title: 'Inverse transforms', sections: [{ id: 's1', heading: 'Pairs', body: '1/s to 1' }] },
+    }),
+  )
+  await user.click(screen.getByRole('button', { name: 'Ask about Laplace transform formulas' }))
+  await user.type(screen.getByLabelText('Question for Laplace transform formulas'), 'And back?{Enter}')
+  await waitFor(() => expect(build).toHaveBeenCalledTimes(2))
+  expect(cancelBuild).not.toHaveBeenCalled()
+  expect(await screen.findByText('Compare with this table.')).toBeVisible()
+  // Settling the pull-in (a key, a click, or its end) never sets off a late glide that would retype the note.
+  act(() => build.mock.calls[1]![1]!.onFinish!())
+  expect(glide).not.toHaveBeenCalled()
+})
+
+test('the pull-in starts as soon as the reply lands, not after a profile note finishes saving', async () => {
+  const data = changeMain(newSubject('one', 'Science'), { entries: [localEntry(starter(true)[0])] })
+  let release: () => void = () => {}
+  let loads = 0
+  const { user, build } = open(
+    data,
+    {
+      text: 'Placed the shadow sketch.',
+      tool: drawing,
+      profile: { add: [{ text: 'Likes drawings first', kind: 'said' }] },
+    },
+    {
+      loadProfile: () => {
+        loads += 1
+        if (loads === 1) return Promise.resolve({ version: 1 as const, notes: [] })
+        return new Promise((resolve) => {
+          release = () => resolve({ version: 1 as const, notes: [] })
+        })
+      },
+      saveProfile: async () => {},
+    },
+  )
+  await user.click(await screen.findByRole('button', { name: 'Science' }))
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Show me shadows{Enter}')
+  await screen.findByRole('img', { name: /Moving shadow/ })
+  // The profile load is still pending, yet the new card is already being pulled in.
+  await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
+  expect(loads).toBeGreaterThanOrEqual(2)
+  act(() => release())
 })
 
 test('a plan applied with Undo builds nothing', async () => {
@@ -178,7 +311,7 @@ test('a demonstration spawns as its own tile beside the problem', async () => {
   await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
   const [card, options] = build.mock.calls[0]!
   expect(card.getAttribute('aria-label')).toBe('Slope field view')
-  expect(options?.content).toBe(card.querySelector('.tile-body'))
+  expect(options?.home?.classList.contains('teacher-sprite')).toBe(true)
   expect(announced()).toHaveTextContent('New drawing: Slope field view')
 })
 
