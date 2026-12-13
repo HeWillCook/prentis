@@ -157,7 +157,7 @@ export function ModuleTile({
       data-tile-kind={mod.kind}
       data-tile-busy={busy ? 'true' : undefined}
       className={
-        'spatial-card module-tile kind-' +
+        'module-tile kind-' +
         mod.kind +
         (focused ? ' focused front' : '') +
         (maximized ? ' maximized' : '') +

@@ -111,13 +111,16 @@ test('advancing a step in one tile never closes or alters a reference tile besid
   expect(screen.getByText('Laplace transform formulas')).toBeVisible()
   expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
 
-  // User explicitly closes the formula tile; it stays recoverable in Notebook and can be deleted from history.
+  // User explicitly closes the formula tile; its opening message never reappears on the teacher sprite at Home.
   await user.click(screen.getByRole('button', { name: 'Close Laplace transform formulas' }))
   expect(document.querySelectorAll('.module-tile')).toHaveLength(1)
+  expect(document.querySelector('.teacher-notice-card')).toBeNull()
+  expect(screen.queryByText('Placed the Laplace transform formulas.')).toBeNull()
   await user.click(screen.getByRole('button', { name: /Notebook/ }))
   expect(await screen.findByText('Laplace transform formulas')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Delete Laplace transform formulas' }))
   expect(screen.queryByText('Laplace transform formulas')).toBeNull()
+  expect(document.querySelector('.teacher-notice-card')).toBeNull()
 })
 
 test('a plan applied with Undo builds nothing', async () => {

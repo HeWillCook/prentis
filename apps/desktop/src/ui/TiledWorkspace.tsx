@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -11,7 +12,14 @@ import { clampFrame, snapPresetFrame, type WindowSnapPreset } from '../app'
 import type { ModuleFrame, WorkspaceModule } from '../contracts'
 import { assemble, glideToTarget } from './assembly'
 import { moduleKindIcon, type ResizeEdge } from './ModuleTile'
-import { TeacherStatus } from './TeacherStatus'
+import {
+  INITIAL_TEACHER_PRESENCE,
+  detectEdgeSnapZone,
+  reduceTeacherPresence,
+  resolveTeacherLayout,
+  type PixelRect,
+} from './teacherPresence'
+import { TeacherStatusBubble } from './TeacherStatus'
 
 export type PulseTarget = {
   moduleId: string
@@ -32,34 +40,7 @@ const SNAP_LABELS: Record<WindowSnapPreset, string> = {
   full: 'Fill Desk',
 }
 
-// Snap triggers when the dragged window's own edges reach the workspace sides or corners.
-function detectEdgeSnapZone(
-  rawLeft: number,
-  rawTop: number,
-  rawRight: number,
-  rawBottom: number,
-  vw: number,
-  vh: number,
-): WindowSnapPreset | null {
-  const edge = 20
-  const bottomWall = vh - 86
-  const hitLeft = rawLeft <= edge
-  const hitRight = rawRight >= vw - edge
-  const hitTop = rawTop <= edge
-  const hitBottom = rawBottom >= bottomWall
-
-  if (hitLeft && hitTop) return 'top-left'
-  if (hitRight && hitTop) return 'top-right'
-  if (hitLeft && hitBottom) return 'bottom-left'
-  if (hitRight && hitBottom) return 'bottom-right'
-  if (hitLeft) return 'left'
-  if (hitRight) return 'right'
-  if (hitTop) return 'top'
-  if (hitBottom) return 'bottom'
-  return null
-}
-
-function frameToPixels(frame: ModuleFrame, vw: number, vh: number) {
+function frameToPixels(frame: ModuleFrame, vw: number, vh: number): PixelRect {
   const minW = Math.min(vw - 24, 300)
   const minH = Math.min(vh - 24, 210)
   const width = Math.max(minW, Math.round(frame.w * vw))
@@ -67,13 +48,6 @@ function frameToPixels(frame: ModuleFrame, vw: number, vh: number) {
   const left = Math.max(8, Math.min(vw - width - 8, Math.round(frame.x * vw)))
   const top = Math.max(8, Math.min(vh - height - 8, Math.round(frame.y * vh)))
   return { left, top, width, height }
-}
-
-type BeaconAnchor = {
-  hostModuleId: string
-  offsetX: number
-  offsetY: number
-  label: string
 }
 
 export function TiledWorkspace({
@@ -124,8 +98,9 @@ export function TiledWorkspace({
   ) => ReactNode
 }) {
   const stageRef = useRef<HTMLDivElement>(null)
-  const teacherRef = useRef<HTMLDivElement>(null)
+  const spriteOrbRef = useRef<HTMLSpanElement>(null)
   const tileEls = useRef<Map<string, HTMLElement>>(new Map())
+  const gestureSeq = useRef(0)
 
   const [size, setSize] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
@@ -138,8 +113,8 @@ export function TiledWorkspace({
     frame: ModuleFrame
     snap: WindowSnapPreset | null
   } | null>(null)
-  const [teacherCollapsed, setTeacherCollapsed] = useState(false)
-  const [beaconAnchor, setBeaconAnchor] = useState<BeaconAnchor | null>(null)
+  const [noticeDismissed, setNoticeDismissed] = useState(false)
+  const [presence, dispatchPresence] = useReducer(reduceTeacherPresence, INITIAL_TEACHER_PRESENCE)
 
   useLayoutEffect(() => {
     const el = stageRef.current
@@ -161,6 +136,8 @@ export function TiledWorkspace({
   const visibleModules = modules.filter((m) => m.open && !m.minimized)
   const minimizedModules = modules.filter((m) => m.open && m.minimized)
   const visibleIdsKey = visibleModules.map((m) => m.id).join(',')
+  const freeMode = size.w >= 900
+  const moduleMap = new Map(visibleModules.map((m) => [m.id, m]))
 
   // Keep stacking order in sync with visible modules and promote focused module to front.
   useEffect(() => {
@@ -177,115 +154,74 @@ export function TiledWorkspace({
     })
   }, [visibleIdsKey, focusedId])
 
-  // Auto-open the floating status dialog when a new global notice or thinking state starts.
+  // Show a new global notice at Home without moving the sprite.
   useEffect(() => {
-    if (teacherBusy || teacherAutoOpenKey) setTeacherCollapsed(false)
-  }, [teacherBusy, teacherAutoOpenKey])
+    if (teacherAutoOpenKey) setNoticeDismissed(false)
+  }, [teacherAutoOpenKey])
 
-  const freeMode = size.w >= 900
-  const moduleMap = new Map(visibleModules.map((m) => [m.id, m]))
-  const focusedMod = (focusedId ? moduleMap.get(focusedId) : undefined) ?? visibleModules[0]
-  const busyHostMod = teacherBusy && busyModuleId ? moduleMap.get(busyModuleId) : undefined
-  const activeStepSig = focusedMod
-    ? [
-        focusedMod.id,
-        focusedMod.kind === 'activity' ? focusedMod.work.index : focusedMod.kind === 'walkthrough' ? focusedMod.part : 0,
-        focusedMod.notes.filter((n) => !n.dismissed).length,
-        focusedMod.intro && !focusedMod.intro.dismissed ? 'i' : '',
-        focusedMod.frame ? `${focusedMod.frame.x},${focusedMod.frame.y},${focusedMod.frame.w},${focusedMod.frame.h}` : '',
-        pulse?.key ?? '',
-      ].join(':')
-    : ''
-
-  // Measure the next action item or teacher note inside the focused module ONLY when settled (never mid-drag).
-  useLayoutEffect(() => {
-    if (!freeMode || liveDrag || !focusedMod) {
-      if (!focusedMod) setBeaconAnchor(null)
-      return
-    }
-    const card = tileEls.current.get(focusedMod.id)
-    if (!card) return
-    const cardRect = card.getBoundingClientRect()
-    if (cardRect.width <= 0 || cardRect.height <= 0) return
-
-    const pointed = card.querySelector<HTMLElement>('.teacher-point')
-    const activeNote = card.querySelector<HTMLElement>('[data-teacher-beacon]')
-    const actionItem = card.querySelector<HTMLElement>('.active-step-prompt, .math-entry, .canvas-control')
-
-    if (pointed) {
-      const r = pointed.getBoundingClientRect()
-      const offsetY = Math.max(46, Math.min(cardRect.height - 44, Math.round(r.top - cardRect.top - 4)))
-      setBeaconAnchor({
-        hostModuleId: focusedMod.id,
-        offsetX: -16,
-        offsetY,
-        label: 'Teacher is highlighting this step',
+  // Drive the teacher presence state machine from turn status & module visibility.
+  useEffect(() => {
+    if (teacherBusy) {
+      const scope = busyModuleId ? { moduleId: busyModuleId } : 'global'
+      dispatchPresence({
+        type: 'TURN_START',
+        scope,
+        stage: teacherStage || 'Thinking',
+        moduleVisible: !busyModuleId || moduleMap.has(busyModuleId),
       })
-      return
+    } else {
+      dispatchPresence({ type: 'TURN_END' })
     }
-    if (activeNote) {
-      const r = activeNote.getBoundingClientRect()
-      const offsetY = Math.max(46, Math.min(cardRect.height - 44, Math.round(r.top - cardRect.top - 8)))
-      setBeaconAnchor({
-        hostModuleId: focusedMod.id,
-        offsetX: -16,
-        offsetY,
-        label: 'Teacher note in this module',
-      })
-      return
-    }
-    if (actionItem) {
-      const r = actionItem.getBoundingClientRect()
-      const offsetY = Math.max(46, Math.min(cardRect.height - 44, Math.round(r.top - cardRect.top - 4)))
-      setBeaconAnchor({
-        hostModuleId: focusedMod.id,
-        offsetX: -16,
-        offsetY,
-        label: 'Your next step',
-      })
-      return
-    }
-    setBeaconAnchor({
-      hostModuleId: focusedMod.id,
-      offsetX: cardRect.width - 20,
-      offsetY: -16,
-      label: 'Teacher ready',
-    })
-  }, [freeMode, !!liveDrag, activeStepSig, size.w, size.h, maximizedId])
+  }, [teacherBusy, busyModuleId, visibleIdsKey])
 
-  const getTeacherSprite = () =>
-    teacherRef.current?.querySelector<HTMLElement>('.teacher-sprite.alive') ??
-    teacherRef.current?.querySelector<HTMLElement>('.teacher-sprite') ??
-    null
+  useEffect(() => {
+    if (teacherBusy) {
+      dispatchPresence({ type: 'TURN_STAGE', stage: teacherStage || 'Thinking' })
+    }
+  }, [teacherBusy, teacherStage])
 
-  // Play the teacher sprite's module-building reveal once per newly arrived card.
   const activeBuilds = useRef<Map<string, () => void>>(new Map())
+  const activeGlide = useRef<(() => void) | undefined>(undefined)
+
+  const cancelTransientGestures = () => {
+    for (const finish of activeBuilds.current.values()) finish()
+    activeBuilds.current.clear()
+    activeGlide.current?.()
+    activeGlide.current = undefined
+  }
+
+  // Play the single teacher sprite's module-building reveal once per newly arrived card.
   useLayoutEffect(() => {
     if (!arrivals.length) return
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
     for (const id of arrivals) {
       const el = tileEls.current.get(id)
       if (!el) continue
       activeBuilds.current.get(id)?.()
+      const seq = ++gestureSeq.current
+      dispatchPresence({
+        type: 'PERFORM_START',
+        behavior: { kind: 'assemble', moduleId: id },
+        seq,
+        dragging: !!liveDrag,
+        reducedMotion,
+      })
       const finish = assemble(el, {
         content: el.querySelector<HTMLElement>('.tile-body'),
-        home: getTeacherSprite(),
-        fly: freeMode,
+        home: spriteOrbRef.current,
+        stage: stageRef.current,
+        fly: freeMode && !liveDrag,
+        onFinish: () => {
+          activeBuilds.current.delete(id)
+          dispatchPresence({ type: 'PERFORM_FINISH', seq })
+        },
       })
       activeBuilds.current.set(id, finish)
       onArrivalConsumed(id)
     }
   }, [arrivals.join(','), visibleIdsKey, freeMode])
 
-  useEffect(
-    () => () => {
-      for (const finish of activeBuilds.current.values()) finish()
-      activeBuilds.current.clear()
-    },
-    [],
-  )
-
-  // Glide the teacher sprite to an anchored target inside a module when a note or in-place update arrives.
-  const activeGlide = useRef<() => void>(undefined)
+  // Glide the single teacher sprite to an anchored target when a note or in-place update arrives.
   useLayoutEffect(() => {
     if (!pulse || !stageRef.current) return
     const tile = tileEls.current.get(pulse.moduleId)
@@ -300,10 +236,25 @@ export function TiledWorkspace({
       tile.querySelector<HTMLElement>('.tile-header') ??
       tile
     activeGlide.current?.()
-    activeGlide.current = glideToTarget(stageRef.current, target, getTeacherSprite(), freeMode)
+    const seq = ++gestureSeq.current
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
+    dispatchPresence({
+      type: 'PERFORM_START',
+      behavior: { kind: 'point', moduleId: pulse.moduleId, target: pulse.target, key: pulse.key },
+      seq,
+      dragging: !!liveDrag,
+      reducedMotion,
+    })
+    activeGlide.current = glideToTarget(
+      stageRef.current,
+      target,
+      spriteOrbRef.current,
+      freeMode && !liveDrag,
+      () => dispatchPresence({ type: 'PERFORM_FINISH', seq }),
+    )
   }, [pulse?.key])
 
-  useEffect(() => () => activeGlide.current?.(), [])
+  useEffect(() => () => cancelTransientGestures(), [])
 
   const bindTileRef = (id: string) => (el: HTMLElement | null) => {
     if (el) tileEls.current.set(id, el)
@@ -314,6 +265,8 @@ export function TiledWorkspace({
     const stage = stageRef.current
     if (!stage || !freeMode) return
     e.preventDefault()
+    cancelTransientGestures()
+    dispatchPresence({ type: 'USER_DRAG_START' })
     const rect = stage.getBoundingClientRect()
     const vw = Math.max(1, rect.width)
     const vh = Math.max(1, rect.height)
@@ -361,6 +314,8 @@ export function TiledWorkspace({
     const stage = stageRef.current
     if (!stage || !freeMode) return
     e.preventDefault()
+    cancelTransientGestures()
+    dispatchPresence({ type: 'USER_DRAG_START' })
     const rect = stage.getBoundingClientRect()
     const vw = Math.max(1, rect.width)
     const vh = Math.max(1, rect.height)
@@ -407,139 +362,86 @@ export function TiledWorkspace({
     window.addEventListener('pointercancel', onUp)
   }
 
-  // Helper to get a module's live pixel rect (accounting for active drag or maximized mode).
-  const rectOf = (mod: WorkspaceModule) => {
+  // Live pixel rects for all visible modules (pure frame math, accounting for drag or maximize).
+  const moduleRects = new Map<string, PixelRect>()
+  for (const mod of visibleModules) {
     if (maximizedId === mod.id) {
-      return { left: 14, top: 12, width: Math.max(300, size.w - 28), height: Math.max(240, size.h - 90) }
+      moduleRects.set(mod.id, {
+        left: 14,
+        top: 12,
+        width: Math.max(300, size.w - 28),
+        height: Math.max(240, size.h - 90),
+      })
+    } else {
+      const frame = liveDrag?.moduleId === mod.id ? liveDrag.frame : (mod.frame ?? snapPresetFrame('center'))
+      moduleRects.set(mod.id, frameToPixels(frame, size.w, size.h))
     }
-    const frame = liveDrag?.moduleId === mod.id ? liveDrag.frame : (mod.frame ?? snapPresetFrame('center'))
-    return frameToPixels(frame, size.w, size.h)
   }
 
-  // Compute continuous position for the ONE single teacher sprite across all states.
-  const showGlobalDialog = !teacherBusy && !!teacherBubble && !teacherCollapsed
-  const teacherDockMode: 'module-busy' | 'global-busy' | 'global-dialog' | 'beacon' =
-    teacherBusy && busyHostMod
-      ? 'module-busy'
-      : teacherBusy
-        ? 'global-busy'
-        : showGlobalDialog
-          ? 'global-dialog'
-          : 'beacon'
-
-  const teacherTracksDrag =
-    !!liveDrag &&
-    ((teacherDockMode === 'module-busy' && busyHostMod?.id === liveDrag.moduleId) ||
-      (teacherDockMode === 'beacon' && beaconAnchor?.hostModuleId === liveDrag.moduleId))
-
-  const teacherPos = (() => {
-    if (!freeMode) return { x: 16, y: 12, w: undefined as number | undefined }
-    if (teacherDockMode === 'module-busy' && busyHostMod) {
-      const px = rectOf(busyHostMod)
-      return {
-        x: Math.max(14, px.left + 14),
-        y: Math.max(16, px.top + px.height - 54),
-        w: Math.min(340, Math.max(220, px.width - 28)),
-      }
-    }
-    if (teacherDockMode === 'global-busy') {
-      const w = Math.min(320, size.w - 36)
-      return {
-        x: Math.max(16, Math.round((size.w - w) / 2)),
-        y: Math.max(20, size.h - 126),
-        w,
-      }
-    }
-    if (teacherDockMode === 'global-dialog') {
-      const w = Math.min(480, size.w - 36)
-      return {
-        x: Math.max(16, Math.round((size.w - w) / 2)),
-        y: Math.max(20, size.h - 148),
-        w,
-      }
-    }
-    // Idle beacon: smoothly perches on the active action item / teacher note of the focused module.
-    if (beaconAnchor) {
-      const host = moduleMap.get(beaconAnchor.hostModuleId)
-      if (host) {
-        const px = rectOf(host)
-        const rawX = px.left + beaconAnchor.offsetX
-        const rawY = px.top + beaconAnchor.offsetY
-        return {
-          x: Math.max(6, Math.min(size.w - 44, rawX)),
-          y: Math.max(6, Math.min(size.h - 108, rawY)),
-          w: undefined,
-        }
-      }
-    }
-    return {
-      x: Math.max(16, Math.round(size.w / 2 - 19)),
-      y: Math.max(20, Math.round(size.h * 0.24)),
-      w: undefined,
-    }
-  })()
-
+  const teacherLayout = resolveTeacherLayout(presence, size, moduleRects, freeMode)
+  const teacherTracksDrag = !!liveDrag && teacherLayout.tracksModuleId === liveDrag.moduleId
+  const showGlobalNotice = !teacherBusy && !!teacherBubble && !noticeDismissed
   const snapGhostPixels = liveDrag?.snap ? frameToPixels(snapPresetFrame(liveDrag.snap), size.w, size.h) : null
 
-  const roamingTeacher = (
+  // Single continuous teacher actor: rests at Home, visits a module socket while working on it,
+  // and performs brief bounded gestures without cloning or teleporting on click.
+  const teacherPresence = (
     <div
-      ref={teacherRef}
-      data-spatial-card="teacher"
-      data-teacher-mode={teacherDockMode}
+      data-teacher-phase={presence.phase}
+      data-teacher-perch={teacherLayout.perch.kind}
       className={
-        'roaming-teacher mode-' +
-        teacherDockMode +
+        'teacher-presence phase-' +
+        presence.phase +
+        ' perch-' +
+        teacherLayout.perch.kind +
+        ' placement-' +
+        teacherLayout.bubblePlacement +
         (teacherBusy ? ' thinking' : '') +
-        (teacherDockMode === 'beacon' ? ' collapsed' : '') +
         (teacherTracksDrag ? ' tracking-drag' : '') +
         (liveDrag ? ' drag-passthrough' : '')
       }
       style={
         freeMode
           ? {
-              width: teacherPos.w ? teacherPos.w + 'px' : 'auto',
-              transform: `translate3d(${Math.round(teacherPos.x)}px, ${Math.round(teacherPos.y)}px, 0)`,
+              transform: `translate3d(${Math.round(teacherLayout.x)}px, ${Math.round(teacherLayout.y)}px, 0)`,
             }
           : undefined
       }
     >
+      <span
+        ref={spriteOrbRef}
+        className={'teacher-sprite alive' + (teacherBusy ? ' thinking' : '')}
+        aria-hidden="true"
+      >
+        <Sparkles />
+      </span>
+
       {teacherBusy ? (
-        <div className="roaming-shell">
-          <TeacherStatus stage={teacherStage} />
+        <div
+          className="teacher-presence-bubble teacher-status-card"
+          style={freeMode ? { maxWidth: teacherLayout.bubbleMaxWidth + 'px' } : undefined}
+        >
+          <TeacherStatusBubble stage={teacherStage || 'Thinking'} />
         </div>
-      ) : showGlobalDialog ? (
-        <div className="roaming-shell roaming-global-pill">
-          <div className="roaming-actions">
+      ) : showGlobalNotice ? (
+        <div
+          className="teacher-presence-bubble teacher-notice-card"
+          style={freeMode ? { maxWidth: teacherLayout.bubbleMaxWidth + 'px' } : undefined}
+        >
+          <div className="teacher-bubble">
             <button
               type="button"
-              className="roaming-hide"
-              aria-label="Hide teacher notice"
+              className="teacher-notice-dismiss"
+              aria-label="Dismiss teacher notice"
               title="Dismiss notice"
-              onClick={() => setTeacherCollapsed(true)}
+              onClick={() => setNoticeDismissed(true)}
             >
-              <X />
+              <X aria-hidden="true" />
             </button>
-          </div>
-          <div className="teacher-turn live-sprite">
-            <span className="teacher-sprite alive" aria-hidden="true">
-              <Sparkles />
-            </span>
-            <div className="teacher-bubble">{teacherBubble}</div>
+            {teacherBubble}
           </div>
         </div>
-      ) : (
-        <button
-          type="button"
-          className="teacher-sprite alive sprite-toggle beacon-orb"
-          aria-label={teacherBubble ? 'Show teacher notice' : (beaconAnchor?.label ?? 'Teacher ready')}
-          title={teacherBubble ? 'Show teacher notice' : (beaconAnchor?.label ?? 'Teacher ready')}
-          onClick={() => {
-            if (teacherBubble) setTeacherCollapsed(false)
-          }}
-        >
-          <Sparkles />
-        </button>
-      )}
+      ) : null}
     </div>
   )
 
@@ -621,9 +523,7 @@ export function TiledWorkspace({
           {visibleModules.map((mod) => {
             const isDragging = liveDrag?.moduleId === mod.id && liveDrag.kind === 'move'
             const isResizing = liveDrag?.moduleId === mod.id && liveDrag.kind === 'resize'
-            const activeFrame =
-              liveDrag?.moduleId === mod.id ? liveDrag.frame : (mod.frame ?? snapPresetFrame('center'))
-            const px = frameToPixels(activeFrame, size.w, size.h)
+            const px = moduleRects.get(mod.id)!
             const stackIdx = order.indexOf(mod.id)
             const zIndex = isDragging || isResizing ? 14 : 2 + Math.max(0, stackIdx)
             return (
@@ -667,7 +567,7 @@ export function TiledWorkspace({
         </div>
       )}
 
-      {roamingTeacher}
+      {teacherPresence}
       {minimizedTray}
     </div>
   )

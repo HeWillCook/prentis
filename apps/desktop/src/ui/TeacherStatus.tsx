@@ -5,7 +5,7 @@ import { Sparkles } from 'lucide-react'
 export const showElapsedAfter = 5
 
 // The phase is the only announcement. The counter is visible but never read out.
-export function TeacherStatus({ stage }: { stage: string }) {
+export function TeacherStatusBubble({ stage }: { stage: string }) {
   const [seconds, elapsed] = useState(0)
   useEffect(() => {
     const start = performance.now()
@@ -13,14 +13,20 @@ export function TeacherStatus({ stage }: { stage: string }) {
     return () => window.clearInterval(timer)
   }, [])
   return (
+    <div className="teacher-bubble teacher-status">
+      <span role="status">{stage}…</span>
+      {seconds >= showElapsedAfter && <span aria-hidden="true">{seconds} s</span>}
+    </div>
+  )
+}
+
+export function TeacherStatus({ stage }: { stage: string }) {
+  return (
     <div className="teacher-turn live-sprite">
       <span className="teacher-sprite alive thinking" aria-hidden="true">
         <Sparkles />
       </span>
-      <div className="teacher-bubble teacher-status">
-        <span role="status">{stage}…</span>
-        {seconds >= showElapsedAfter && <span aria-hidden="true">{seconds} s</span>}
-      </div>
+      <TeacherStatusBubble stage={stage} />
     </div>
   )
 }

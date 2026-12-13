@@ -1,23 +1,24 @@
 /* A single open drafting canvas extending edge-to-edge, with the reply bubble floating above it. */
-:root[data-theme] .guide-workspace .whiteboard {
+:root[data-theme] .guide-workspace .guide-panes.whiteboard {
  position:relative; display:block; overflow:hidden;
- --desk-grid-minor:color-mix(in srgb,var(--accent) 11%,transparent);
- --desk-grid-major:color-mix(in srgb,var(--accent) 20%,transparent);
- --desk-grid-dot:color-mix(in srgb,var(--ochre) 28%,transparent);
- background:
-   radial-gradient(circle,var(--desk-grid-dot) 1.1px,transparent 1.2px) 0 0 / 80px 80px,
+ --desk-grid-minor:color-mix(in srgb,var(--accent) 13%,transparent);
+ --desk-grid-major:color-mix(in srgb,var(--accent) 24%,transparent);
+ --desk-grid-dot:color-mix(in srgb,var(--ochre) 36%,transparent);
+ --desk-surface:
+   radial-gradient(circle,var(--desk-grid-dot) 1.15px,transparent 1.25px) 0 0 / 80px 80px,
    linear-gradient(var(--desk-grid-major) 1px,transparent 1px) 0 0 / 80px 80px,
    linear-gradient(90deg,var(--desk-grid-major) 1px,transparent 1px) 0 0 / 80px 80px,
    linear-gradient(var(--desk-grid-minor) 1px,transparent 1px) 0 0 / 20px 20px,
    linear-gradient(90deg,var(--desk-grid-minor) 1px,transparent 1px) 0 0 / 20px 20px,
-   radial-gradient(58% 48% at 14% 8%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 68%),
-   radial-gradient(48% 44% at 88% 16%,color-mix(in srgb,var(--ochre) 10%,transparent),transparent 66%),
-   radial-gradient(46% 40% at 78% 88%,color-mix(in srgb,var(--mint) 9%,transparent),transparent 66%),
+   radial-gradient(58% 48% at 14% 8%,color-mix(in srgb,var(--accent) 11%,transparent),transparent 68%),
+   radial-gradient(48% 44% at 88% 16%,color-mix(in srgb,var(--ochre) 9%,transparent),transparent 66%),
+   radial-gradient(46% 40% at 78% 88%,color-mix(in srgb,var(--mint) 8%,transparent),transparent 66%),
    var(--nav);
+ background:var(--desk-surface);
  isolation:isolate;
  & .study-board{width:100%;height:100%;overflow:auto;container-type:inline-size;scroll-padding-block:18px 124px;background:transparent}
  & .study-chat{position:absolute;inset:auto 0 12px 0;z-index:20;display:block;max-height:none;overflow:visible;border-top:0;background:transparent;padding:0;pointer-events:none}
- & .study-compose{max-width:740px;margin:0 auto;padding:0 18px;overflow:visible;background:transparent;pointer-events:none}
+ & .study-compose{max-width:min(740px,calc(100% - 148px));margin:0 auto;padding:0 18px;overflow:visible;background:transparent;pointer-events:none}
  & .study-compose .question-form{
   pointer-events:auto;
   display:flex;align-items:center;gap:10px;border-radius:24px;
@@ -41,7 +42,7 @@
   background:color-mix(in srgb,var(--nav) 76%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
   font-size:.75rem;opacity:.85;
  }
- & .study-board:not(.spatial-viewport) fieldset{max-width:1180px;background:none;margin:auto;padding:clamp(12px,2cqw,32px) 4cqw 128px}
+ & .study-board fieldset{max-width:1180px;background:none;margin:auto;padding:clamp(12px,2cqw,32px) 4cqw 128px}
  & fieldset>.math-tool{max-width:none;padding:0;box-shadow:none;background:none;border:0}
  & fieldset>.math-tool .problem-head>.study-line:first-child{margin:0}
  & fieldset>.math-tool .problem-head>.study-line:first-child small{
@@ -134,6 +135,9 @@
 @container (max-width:655px){
  :root[data-theme] .guide-workspace .whiteboard fieldset>.math-tool>.board-content{display:block}
  .board-figure:not(:empty){margin-bottom:18px}
+}
+@media(max-width:899px){
+ :root[data-theme] .guide-workspace .guide-panes.whiteboard .study-compose{max-width:740px}
 }
 @media(max-width:600px){
  :root[data-theme] .guide-workspace .whiteboard .study-compose .question-form{display:block;padding:4px 9px;border-radius:10px}
@@ -245,150 +249,9 @@
  .whiteboard .canvas-view .redraw{font-size:0;gap:0}
 }
 
-/* Lift the artifact off the grid. Keep the teacher alongside its surface. */
+/* Drafting Room sheets, walkthroughs, and step scratchpad inside Learn. */
 :root[data-theme] .guide-workspace .whiteboard {
  --sheet:color-mix(in srgb,var(--canvas) 92%,var(--accent));
- & .study-board{background:transparent}
- & .spatial-viewport{position:relative;width:100%;height:100%;overflow:auto;cursor:grab}
- & .spatial-viewport.panning{cursor:grabbing;user-select:none}
- & .spatial-controls{position:sticky;top:12px;z-index:5;display:flex;justify-content:flex-end;padding:0 16px;height:0;overflow:visible;pointer-events:none}
- & .spatial-reset{
-   pointer-events:auto;height:30px;padding:0 11px;font-size:.8rem;border-radius:999px;
-   background:color-mix(in srgb,var(--canvas) 90%,transparent);backdrop-filter:blur(10px);
-   border:1px solid var(--line);color:var(--muted);box-shadow:0 4px 14px rgba(0,0,0,.22);
- }
- & .spatial-reset:hover{color:var(--ink);border-color:var(--accent)}
- & .spatial-world.free{position:relative}
- & .spatial-world.stacked{display:flex;flex-direction:column;gap:16px;padding:16px 14px 140px}
- & .spatial-world.stacked .roaming-teacher{order:-1}
- & .spatial-card{
-   border-radius:15px;
-   border:1px solid color-mix(in srgb,var(--line) 83%,var(--accent));
-   background:var(--sheet);
-   box-shadow:0 2px 2px var(--shadow),0 14px 32px -10px var(--shadow),inset 0 1px color-mix(in srgb,var(--ink) 5%,transparent);
-   overflow:visible;
- }
- & .spatial-world.free .spatial-card{
-   position:absolute;top:0;left:0;z-index:2;
-   transition:transform .42s cubic-bezier(.22,1,.36,1),width .34s cubic-bezier(.22,1,.36,1),box-shadow .2s ease;
-   will-change:transform;
- }
- & .spatial-world.free .spatial-card.front{z-index:3}
- & .spatial-world.free .spatial-card.dragging{
-   transition:none;z-index:5;
-   box-shadow:0 18px 44px -8px rgba(0,0,0,.44),0 0 0 1px color-mix(in srgb,var(--accent) 55%,var(--line));
- }
- & .spatial-card fieldset{border:0;margin:0;padding:0;min-width:0;max-width:none;background:none}
- & .problem-card .problem-head{
-   padding:14px 22px 13px;
-   border-bottom:1px solid color-mix(in srgb,var(--line) 65%,transparent);
-   background:color-mix(in srgb,var(--nav) 32%,transparent);
-   border-radius:14px 14px 0 0;
- }
- & .problem-card [data-card-drag],& .spatial-card-bar,& .roaming-actions{cursor:grab;user-select:none}
- & .problem-card.dragging [data-card-drag],& .response-card.dragging .spatial-card-bar,& .roaming-teacher.dragging .roaming-actions{cursor:grabbing}
- & .card-grip{width:15px;height:15px;color:var(--muted);opacity:.7;flex:none}
- & .problem-card .board-content{display:block;padding:16px 22px 20px}
- & .problem-card .board-figure:not(:empty){margin-bottom:16px;padding:0;border:0;background:none;box-shadow:none}
- & .problem-card .board-instruction{padding:0;border:0;background:none;box-shadow:none;max-width:none}
- & .spatial-card-bar{
-   display:flex;align-items:center;gap:8px;padding:9px 16px;
-   border-bottom:1px solid color-mix(in srgb,var(--line) 65%,transparent);
-   background:color-mix(in srgb,var(--nav) 36%,transparent);
-   border-radius:14px 14px 0 0;color:var(--muted);font-size:.82rem;font-weight:500;
- }
- & .spatial-card-bar small{color:var(--mint);font-weight:600;letter-spacing:.02em;margin:0}
- & .spatial-card-body{padding:14px 20px 20px}
- & .spatial-card-body .explanation{margin:0;padding:0;border:0;background:none;box-shadow:none}
- & .spatial-card-body .explanation .math-tool{border:0;padding:0;background:none;box-shadow:none}
- & .spatial-card-body .explanation .problem-head{padding:0 0 10px;border:0;background:none}
- & .spatial-card-body .explanation .board-content{display:block;padding:0}
- & .spatial-card-body .walkthrough{margin:10px 0 0;padding:0;border:0;background:none;box-shadow:none}
- & .spatial-card-body .explanation+.walkthrough{margin-top:16px;padding-top:14px;border-top:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
- & .roaming-teacher{z-index:4}
- & .spatial-world.free .roaming-teacher{
-   position:absolute;top:0;left:0;
-   transition:transform .5s cubic-bezier(.22,1,.36,1),width .34s cubic-bezier(.22,1,.36,1);
-   will-change:transform;
- }
- & .spatial-world.free .roaming-teacher.front{z-index:4}
- & .spatial-world.free .roaming-teacher.dragging{transition:none;z-index:6}
- & .roaming-shell{position:relative}
- & .roaming-shell.expandable{cursor:pointer}
- & .roaming-shell.expandable:hover .teacher-bubble{border-color:color-mix(in srgb,var(--ochre) 62%,var(--line))}
- & .roaming-actions{
-   display:flex;align-items:center;justify-content:flex-end;gap:4px;
-   position:absolute;top:6px;right:8px;z-index:2;opacity:.7;transition:opacity .15s ease;
- }
- & .roaming-shell:hover .roaming-actions,& .roaming-shell:focus-within .roaming-actions{opacity:1}
- & .roaming-history-btn{
-   display:inline-flex;align-items:center;gap:3px;height:22px;min-height:22px;padding:0 7px;
-   border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--nav) 80%,transparent);
-   color:var(--muted);font-size:.72rem;box-shadow:none;
- }
- & .roaming-history-btn:hover{color:var(--ink);border-color:var(--ochre)}
- & .roaming-history-btn svg{width:12px;height:12px}
- & .roaming-hide{width:22px;height:22px;min-height:22px;padding:0;border:0;background:transparent;box-shadow:none;color:var(--muted)}
- & .roaming-hide:hover{color:var(--ink)}
- & .roaming-teacher .guidance-line{margin:0}
- & .roaming-teacher .guidance-line article{margin:0}
- & .roaming-teacher .teacher-bubble{padding-right:76px}
- & .roaming-chat-panel{
-   display:flex;flex-direction:column;border-radius:16px;overflow:hidden;
-   border:1px solid color-mix(in srgb,var(--ochre) 52%,var(--line));
-   background:color-mix(in srgb,var(--canvas) 96%,var(--nav));
-   box-shadow:0 14px 36px rgba(0,0,0,.32),inset 0 1px 0 color-mix(in srgb,var(--ochre) 18%,transparent);
- }
- & .roaming-chat-head{
-   display:flex;align-items:center;gap:8px;padding:8px 12px;
-   border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--nav) 55%,var(--canvas));
-   cursor:grab;user-select:none;
- }
- & .roaming-chat-head strong{font-size:.86rem;color:var(--ink);margin-right:auto}
- & .teacher-sprite.mini{width:24px;height:24px;margin:0;box-shadow:none}
- & .teacher-sprite.mini svg{width:13px;height:13px}
- & .roaming-collapse-chat{
-   display:inline-flex;align-items:center;gap:4px;font-size:.75rem;padding:3px 8px;min-height:24px;
-   border-radius:999px;border:1px solid var(--line);background:var(--canvas);color:var(--muted);box-shadow:none;
- }
- & .roaming-collapse-chat:hover{color:var(--ink);border-color:var(--accent)}
- & .roaming-collapse-chat svg{width:13px;height:13px}
- & .roaming-chat-scroll{
-   max-height:440px;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:12px;
- }
- & .roaming-history-list{display:flex;flex-direction:column;gap:12px}
- & .roaming-history-item{display:flex;flex-direction:column;gap:6px}
- & .roaming-history-q{
-   align-self:flex-end;max-width:88%;margin:0;padding:7px 11px;border-radius:12px;border-bottom-right-radius:4px;
-   background:color-mix(in srgb,var(--accent) 16%,var(--canvas));
-   border:1px solid color-mix(in srgb,var(--accent) 34%,var(--line));
-   font-size:.88rem;line-height:1.4;
- }
- & .roaming-history-a{
-   padding:9px 12px;border-radius:12px;border-top-left-radius:4px;
-   background:color-mix(in srgb,var(--nav) 60%,var(--canvas));
-   border:1px solid var(--line);font-size:.9rem;line-height:1.46;
- }
- & .roaming-history-a p{margin:0 0 6px}
- & .roaming-history-a p:last-child{margin-bottom:0}
- & .roaming-teacher .explanation{
-   margin:8px 0 0 43px;padding:10px 13px;border-radius:12px;
-   border:1px solid color-mix(in srgb,var(--ochre) 45%,var(--line));
-   background:color-mix(in srgb,var(--canvas) 95%,var(--nav));
-   box-shadow:0 6px 20px rgba(0,0,0,.18);
- }
- & .roaming-teacher .explanation .study-line{margin:0 0 4px}
- & .roaming-teacher .explanation .help-label{margin:0;font-size:.88rem;color:var(--muted)}
- & .roaming-teacher.pointing .teacher-bubble{
-   border-color:color-mix(in srgb,var(--ochre) 72%,var(--line));
-   box-shadow:0 10px 28px rgba(0,0,0,.24),0 0 0 1px color-mix(in srgb,var(--ochre) 30%,transparent);
- }
- & .roaming-teacher .sprite-toggle{padding:0;cursor:pointer}
- & .roaming-teacher .guidance-line article .learner{
-   margin:0 0 10px 43px;padding:8px 12px;border-radius:12px;
-   background:color-mix(in srgb,var(--accent) 14%,var(--canvas));
-   border:1px solid color-mix(in srgb,var(--accent) 34%,var(--line));
- }
  & .return-strip{
    position:sticky;top:10px;z-index:5;
    width:min(1180px,calc(100% - 24px));margin:10px auto 0;padding:8px 16px;
@@ -455,9 +318,9 @@
 }
 :root[data-theme=light] .guide-workspace .whiteboard {
  --sheet:#fffefb;
- --desk-grid-minor:color-mix(in srgb,var(--accent) 8%,transparent);
- --desk-grid-major:color-mix(in srgb,var(--accent) 16%,transparent);
- --desk-grid-dot:color-mix(in srgb,var(--ochre) 38%,transparent);
+ --desk-grid-minor:color-mix(in srgb,var(--accent) 10%,transparent);
+ --desk-grid-major:color-mix(in srgb,var(--accent) 20%,transparent);
+ --desk-grid-dot:color-mix(in srgb,var(--ochre) 44%,transparent);
 }
 .starting-point{margin-block:12px 18px}
 .starting-point small{display:block;margin-bottom:6px;font-size:.94rem}
@@ -470,19 +333,12 @@
  :root[data-theme] .shell:has(.whiteboard) .study-compose .study-line button{font-size:.8rem}
 }
 @media(prefers-reduced-motion:no-preference){
- .whiteboard .response-card{
-   animation:slide-card-right .32s cubic-bezier(.22,1,.36,1)
- }
  .whiteboard .past-step{
    animation:place-sheet .22s ease-out
  }
  @keyframes place-sheet{from{opacity:.25;transform:translateY(7px) scale(.99)}to{opacity:1;transform:none}}
- @keyframes slide-card-right{from{opacity:0}to{opacity:1}}
  .spin{animation:spin .9s linear infinite}
  @keyframes spin{to{transform:rotate(360deg)}}
-}
-@media(prefers-reduced-motion:reduce){
- .whiteboard .spatial-world.free .spatial-card,.whiteboard .spatial-world.free .roaming-teacher{transition:none}
 }
 .upload-status span,.upload-done{display:inline-flex;align-items:center;gap:8px}
 .upload-done{color:var(--mint);font-weight:500}
@@ -629,6 +485,9 @@
 .teacher-sprite.thinking{
   animation:sprite-think 1.7s ease-in-out infinite;
 }
+.teacher-sprite[data-performing="true"]{
+  animation:none;
+}
 .teacher-bubble{
   position:relative;flex:1;min-width:0;
   padding:13px 17px;border-radius:16px;border-top-left-radius:5px;
@@ -730,14 +589,23 @@
 /* Announces a finished module once; read by assistive technology, never shown. */
 .arrival-announce{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
-/* The teacher builds a new module: a builder copy of the sprite, the sheet's outline and a spark per piece. */
-.assembly-outline{position:absolute;left:0;top:0;z-index:7;overflow:visible;pointer-events:none}
-.assembly-outline rect{fill:none;stroke:color-mix(in srgb,var(--ochre) 85%,var(--ink));stroke-width:1.5;stroke-linecap:round}
-.teacher-sprite.builder-sprite{position:absolute;left:0;top:0;margin:0;z-index:8;pointer-events:none;animation:none;opacity:1}
+/* Brief target highlight spark & carried message pill during module pull-in. */
 .assembly-spark{
   position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:999px;z-index:8;pointer-events:none;
   background:radial-gradient(circle,color-mix(in srgb,var(--ochre) 90%,white) 0 25%,color-mix(in srgb,var(--ochre) 40%,transparent) 45%,transparent 70%);
 }
+.teacher-carried-bubble{
+  position:absolute;left:0;top:0;z-index:20;pointer-events:none;
+  margin:0;padding:10px 13px;border-radius:12px;
+  font-size:.86rem;line-height:1.45;
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  background:color-mix(in srgb,var(--ochre) 14%,var(--canvas));
+  border:1px solid color-mix(in srgb,var(--ochre) 56%,var(--line));
+  box-shadow:0 12px 30px rgba(0,0,0,.3);
+  animation:none;
+}
+.teacher-carried-bubble::before{display:none}
+.teacher-carried-bubble p{margin:0}
 
 @media (prefers-reduced-motion: reduce){
   .teacher-sprite.alive,.teacher-sprite.thinking,.teacher-bubble{animation:none}
@@ -750,14 +618,15 @@
    ========================================================================== */
 :root[data-theme] .guide-workspace .whiteboard.desk-shell{
   display:block;flex:1 1 0;min-width:0;min-height:0;overflow:hidden;
+  background:var(--desk-surface);
 }
-:root[data-theme] .guide-workspace .whiteboard .desk-stage{
-  position:relative;width:100%;height:100%;overflow:hidden;background:transparent;
+:root[data-theme] .guide-workspace .whiteboard.desk-shell .desk-stage{
+  position:relative;width:100%;height:100%;overflow:hidden;background:var(--desk-surface);
 }
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.stacked{
+:root[data-theme] .guide-workspace .whiteboard.desk-shell .desk-stage.stacked{
   overflow-y:auto;overflow-x:hidden;
 }
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.empty{
+:root[data-theme] .guide-workspace .whiteboard.desk-shell .desk-stage.empty{
   display:flex;align-items:center;justify-content:center;padding:28px 20px 110px;
 }
 .desk-empty-wrap{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
@@ -1035,43 +904,74 @@
   box-shadow:0 6px 20px rgba(0,0,0,.24);
 }
 
-/* ONE single continuous floating Teacher Sprite (smooth flight, zero drag stutter) */
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .roaming-teacher{
-  position:absolute;top:0;left:0;z-index:18;
-  transition:transform .46s cubic-bezier(.22,1,.36,1),width .24s cubic-bezier(.22,1,.36,1);
+/* Card-local active-step highlight (moves 1:1 with scroll, drag, and resize). */
+.module-tile.focused .active-step-prompt{
+  position:relative;
+  padding-left:12px;
+  border-left:3px solid var(--ochre);
+  border-top:0;
+  border-radius:2px;
+}
+
+/* ONE continuous Teacher Presence actor (Home-anchored + module-socket thinking + transient gestures) */
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence{
+  position:absolute;top:0;left:0;z-index:21;
+  display:flex;align-items:center;gap:10px;
+  overflow:visible;
+  pointer-events:none;
+  transition:transform .42s cubic-bezier(.22,1,.36,1);
   will-change:transform;
 }
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .roaming-teacher.tracking-drag{
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.tracking-drag{
   transition:none;
 }
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .roaming-teacher.drag-passthrough{
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.drag-passthrough,
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.drag-passthrough .teacher-presence-bubble{
   pointer-events:none;
 }
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .roaming-teacher.mode-beacon .beacon-orb{
-  width:32px;height:32px;
-  box-shadow:
-    0 0 0 4px color-mix(in srgb,var(--ochre) 20%,transparent),
-    0 6px 18px rgba(0,0,0,.32);
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence .teacher-sprite{
+  margin-top:0;
 }
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .roaming-teacher.mode-beacon .beacon-orb svg{
-  width:15px;height:15px;
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.placement-above-right .teacher-presence-bubble{
+  position:absolute;
+  left:0;
+  bottom:calc(100% + 10px);
+  width:max-content;
+  min-width:180px;
+  pointer-events:auto;
 }
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .roaming-teacher.mode-module-busy .teacher-bubble.teacher-status{
-  background:color-mix(in srgb,var(--canvas) 94%,var(--nav));
-  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
-  border-color:color-mix(in srgb,var(--ochre) 58%,var(--line));
-  box-shadow:0 10px 28px rgba(0,0,0,.32);
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.placement-above-right .teacher-bubble::before{
+  left:13px;top:auto;bottom:-6px;
+  border-left:0;border-bottom:1px solid color-mix(in srgb,var(--ochre) 52%,var(--line));
+  border-right:1px solid color-mix(in srgb,var(--ochre) 52%,var(--line));
 }
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.stacked .roaming-teacher{
-  margin:12px 14px 0;
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.placement-inline-right .teacher-presence-bubble{
+  pointer-events:auto;
 }
-.roaming-global-pill .teacher-bubble{
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.stacked .teacher-presence{
+  display:flex;align-items:flex-start;gap:10px;margin:12px 14px 0;
+}
+:root[data-theme] .guide-workspace .whiteboard .desk-stage.stacked .teacher-presence-bubble{
+  flex:1 1 auto;min-width:0;
+}
+.teacher-presence-bubble .teacher-bubble{
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  background:color-mix(in srgb,var(--canvas) 92%,var(--nav));
-  border-color:color-mix(in srgb,var(--ochre) 52%,var(--line));
+  background:color-mix(in srgb,var(--canvas) 93%,var(--nav));
+  border-color:color-mix(in srgb,var(--ochre) 54%,var(--line));
   box-shadow:0 12px 32px rgba(0,0,0,.34);
+}
+.teacher-notice-card .teacher-bubble{
   padding:10px 36px 10px 14px;
 }
+.teacher-notice-dismiss{
+  position:absolute;top:7px;right:8px;z-index:2;
+  width:22px;height:22px;min-width:22px;min-height:22px;padding:0;
+  display:inline-flex;align-items:center;justify-content:center;
+  border:0;border-radius:6px;background:transparent;box-shadow:none;
+  color:var(--muted);cursor:pointer;
+}
+.teacher-notice-dismiss:hover{color:var(--ink);background:color-mix(in srgb,var(--line) 35%,transparent)}
+.teacher-notice-dismiss svg{width:14px;height:14px}
 .roaming-status-body{display:flex;flex-direction:column;gap:8px;font-size:.88rem;line-height:1.45}
 .roaming-status-copy{margin:0}
 .roaming-status-copy p{margin:0}
@@ -1192,5 +1092,5 @@
 .module-history-actions{display:flex;align-items:center;gap:6px;flex:none}
 
 @media (prefers-reduced-motion: reduce){
-  .desk-window,.snap-ghost,:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .roaming-teacher{transition:none}
+  .desk-window,.snap-ghost,:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence{transition:none}
 }

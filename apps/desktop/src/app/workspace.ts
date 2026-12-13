@@ -610,9 +610,16 @@ export function closeModule(data: Subject, moduleId: string): Subject {
 // Explicit deletion from history: removes the module permanently.
 export function deleteModule(data: Subject, moduleId: string): Subject {
   return withWorkspace(data, (ws) => {
+    const removed = ws.modules.find((m) => m.id === moduleId)
     const modules = ws.modules.filter((m) => m.id !== moduleId)
     const layout = removeTile(ws.layout, moduleId)
-    return { ...ws, modules, layout }
+    const status =
+      removed &&
+      ws.status &&
+      (removed.intro?.text === ws.status || removed.notes.some((n) => n.text === ws.status))
+        ? undefined
+        : ws.status
+    return { ...ws, modules, layout, status }
   })
 }
 

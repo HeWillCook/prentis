@@ -1044,42 +1044,6 @@ export function StudyRoom({
                   )}
                 </div>
   )
-  const pastEntries = thread.entries
-    .map((e, i) => ({ e, i }))
-    .filter(({ e }) => !e.continuation)
-  const teacherHistoryLog = (
-    <div className="roaming-history-list">
-      {pastEntries.map(({ e, i }) => (
-        <article key={i} className="roaming-history-item">
-          {e.question && (
-            <p className="roaming-history-q">
-              <MathText>{e.question}</MathText>
-            </p>
-          )}
-          <div className="roaming-history-a">
-            <p>
-              <MathText>{e.text}</MathText>
-            </p>
-            {e.help && (
-              <button disabled={locked} onClick={() => showHelp(i)}>
-                <BookOpen /> {thread.activeHelp === i && active ? 'View explanation' : 'Show again'}
-              </button>
-            )}
-          </div>
-        </article>
-      ))}
-      {busy && (
-        <article className="roaming-history-item">
-          {(sending || checking) && (
-            <p className="roaming-history-q">
-              <MathText>{checking?.check ?? thread.draft}</MathText>
-            </p>
-          )}
-          <TeacherStatus stage={stage} />
-        </article>
-      )}
-    </div>
-  )
   const room = (
     <main className="study-room" data-folder={folderColor(data.id)}>
       <div className="study-top">
@@ -1244,20 +1208,21 @@ export function StudyRoom({
                 activeRecall && activeRecall.key.startsWith('source-')
                   ? data.sources.find((s) => s.id === activeRecall.key.slice(7))
                   : undefined
+              const statusOwnedByModule =
+                !!ws.status &&
+                ws.modules.some(
+                  (m) => m.intro?.text === ws.status || m.notes.some((n) => n.text === ws.status),
+                )
+              const showGlobalStatusText = !!ws.status && !statusOwnedByModule
               const showAnotherWay =
                 !busy &&
+                showGlobalStatusText &&
                 lastEntry?.origin === 'agent' &&
                 !lastEntry.tool &&
                 !lastEntry.help &&
                 !lastEntry.plan &&
                 !lastEntry.requestedMethod &&
                 !lastEntry.visualUnavailable
-              const statusShownInModule =
-                !!ws.status &&
-                ws.modules.some(
-                  (m) => m.open && !m.minimized && m.intro && !m.intro.dismissed && m.intro.text === ws.status,
-                )
-              const showGlobalStatusText = !!ws.status && !statusShownInModule
               const hasBubbleContent =
                 unavailable > 0 ||
                 !!error ||
