@@ -369,6 +369,19 @@ export function MathBench({
     }
     prevStep.current = work.index
   }, [tool.kind, work.index])
+  // A help button that disappears (the last hint, Show step) hands keyboard focus to what replaced it.
+  // No hint on a step the learner has already got right.
+  const canHint = !work.shown && !practice.advance && !!hint && hint.level < 3 && practice.mode === 'Guided' && !temporary && !review
+  const showRef = useRef<HTMLButtonElement>(null)
+  const advanceRef = useRef<HTMLButtonElement>(null)
+  const helpShape = useRef({ canHint, shown: work.shown })
+  useEffect(() => {
+    const was = helpShape.current
+    helpShape.current = { canHint, shown: work.shown }
+    if (was.canHint === canHint && was.shown === work.shown) return
+    if (document.activeElement && document.activeElement !== document.body) return
+    ;(work.shown || practice.advance ? advanceRef : showRef).current?.focus()
+  }, [canHint, work.shown, practice.advance])
   const hideExercise = !!walking && !separateWalkthrough
   return (
     <section className={'math-tool' + (spatial ? ' spatial-problem' : '')} data-tool={tool.kind}>
@@ -589,6 +602,7 @@ export function MathBench({
             )}
             {(work.shown || practice.advance) && list && work.index + 1 < list.length && (
               <button
+                ref={advanceRef}
                 className="primary"
                 onClick={() => {
                   change(navigateWork(work, work.index + 1))
@@ -599,17 +613,18 @@ export function MathBench({
               </button>
             )}
             {(work.shown || practice.advance) && (!list || work.index + 1 >= list.length) && nextExercise && (
-              <button className="primary" onClick={nextExercise}>
+              <button ref={advanceRef} className="primary" onClick={nextExercise}>
                 Next exercise <ArrowRight />
               </button>
             )}
-            {!work.shown && hint && hint.level < 3 && practice.mode === 'Guided' && !temporary && !review && (
-              <button className="request-hint" onClick={hint.request}>
+            {canHint && (
+              <button className="request-hint" onClick={hint!.request}>
                 {hint.level ? 'Another hint' : 'Hint'}
               </button>
             )}
             {!work.shown && (
               <button
+                ref={showRef}
                 className={practice.mode === 'Explore' ? 'primary' : 'text-link'}
                 onClick={() => change({ shown: true })}
               >

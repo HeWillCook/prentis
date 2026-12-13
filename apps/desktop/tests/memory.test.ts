@@ -210,6 +210,15 @@ test('openingOffer appears the next day after assisted work and not the same day
   expect(openingOffer(clean, '2026-12-13')).toBeUndefined()
 })
 
+test('openingOffer on a board from another topic does not recall a different topic', () => {
+  let data = onPath()
+  const at = atStep(data, 1)
+  data = recordStep(noteHelp(data, at, 'hint'), at, 'match', true, clock())
+  const board = mainThread(data).entries[1]!
+  data = changeMain(data, { entries: [...mainThread(data).entries, { ...board, topicId: 'intervals' }], current: 2 })
+  expect(openingOffer(data, '2026-12-13')).toBeUndefined()
+})
+
 const lessonTool = {
   kind: 'steps',
   title: 'Practice',

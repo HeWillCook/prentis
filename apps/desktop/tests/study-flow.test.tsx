@@ -1296,12 +1296,14 @@ test('hint levels escalate and the third hides Hint', async () => {
   expect(teach.mock.calls[0]![0].check).toBe('Give me a level 1 hint (of 3) for this step without revealing the answer.')
   await waitFor(() => expect(screen.queryByRole('button', { name: /^(Hint|Another hint)$/ })).toBeNull())
   expect(screen.getByRole('button', { name: 'Show step' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Show step' })).toHaveFocus()
 })
 
 test('Show step records a reveal and later independence is blocked', async () => {
   const { user, click, saved } = enter(keyedSubject())
   await click('Stats')
   await click('Show step')
+  expect(screen.getByRole('button', { name: /^Next/ })).toHaveFocus()
   await waitFor(() => expect(records(saved()).at(-1)).toMatchObject({ result: 'revealed', step: 0 }))
   await click('Reset')
   await user.type(screen.getByLabelText('Your reasoning'), '7{Enter}')
@@ -1371,6 +1373,8 @@ test('Next exercise appears only after the last step and sends request next', as
   await click(/Next step/)
   expect(screen.queryByRole('button', { name: /Next exercise/ })).toBeNull()
   await user.type(screen.getByLabelText('Your reasoning'), '3.4641{Enter}')
+  expect(await screen.findByRole('button', { name: /Next exercise/ })).toBeVisible()
+  expect(screen.queryByRole('button', { name: /^(Hint|Another hint)$/ })).toBeNull()
   teach.mockResolvedValueOnce(JSON.stringify({ text: 'Here is another one.' }))
   await click(/Next exercise/)
   await waitFor(() => expect(teach).toHaveBeenCalledOnce())

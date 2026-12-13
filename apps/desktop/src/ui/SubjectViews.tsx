@@ -407,9 +407,11 @@ export function SubjectViews({
             <div className="course-intro">
               <DraftingPrint />
               <h1>{data.name}</h1>
-              <p>
-                <MathText>{data.goal || 'Set a goal with your teacher.'}</MathText>
-              </p>
+              {(data.goal || !data.overview) && (
+                <p>
+                  <MathText>{data.goal || 'Set a goal with your teacher.'}</MathText>
+                </p>
+              )}
             </div>
             {plan ? (
               <ProposalView

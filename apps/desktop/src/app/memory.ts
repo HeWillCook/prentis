@@ -251,7 +251,8 @@ export function openingOffer(data: Subject, today: string): { topicId?: string; 
   const evidence = data.evidence ?? []
   const at = stepAt(data)
   const topic = at ? boardOf(data, at)?.topicId : undefined
-  const latest = (topic ? evidence.findLast((r) => r.topicId === topic) : undefined) ?? evidence.at(-1)
+  // A board on a path topic only recalls that topic's last attempt, never another topic's.
+  const latest = topic ? evidence.findLast((r) => r.topicId === topic) : evidence.at(-1)
   if (!latest || latest.day >= today) return
   const assisted =
     latest.result === 'revealed' || latest.result === 'parked' || helpKinds(latest.help) > 0 || latest.help.revealed

@@ -638,6 +638,7 @@
 }
 .teacher-bubble .teacher-name{display:block;font-size:.76rem;font-weight:600;color:var(--ochre);margin:0 0 4px;letter-spacing:.01em}
 .teacher-bubble p:last-child{margin-bottom:0}
+.teacher-bubble .suggestion+.suggestion{margin-left:6px}
 .teacher-bubble.teacher-status{
   display:flex;align-items:center;gap:12px;width:fit-content;min-width:160px;
   border-left:1px solid color-mix(in srgb,var(--ochre) 45%,var(--line));
