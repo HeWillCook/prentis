@@ -35,7 +35,7 @@ Manywise is a desktop learning workspace where you and a teacher plan a path tog
 
 If a reply would give away a later answer, the number shows as ▢ or the walkthrough part is hidden. **Show anyway** reveals it and is remembered as seeing the answer.
 
-**The teacher remembers.** Manywise keeps a private record of each checked step and the help it took. Your teacher sees a short summary of that record with every message. It uses the summary to:
+**The teacher remembers.** Manywise keeps a private record of each checked step and the help it took. Your teacher sees a short summary of that record, and your profile notes, with every message. It uses the summary to:
 - resume where you left off;
 - avoid repeating what you already know;
 - offer one fresh question the next day when something took help;

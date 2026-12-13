@@ -49,4 +49,4 @@ This change was checked with automated fixtures only. No running app was reviewe
   - keeps each hint level from giving away the result;
   - parks only when stuck near a deadline;
   - writes profile notes about how to teach rather than what was studied.
-- The **Message preview** modal still has no entry point since the More menu was removed. That conflicts with privacy principle 5 and is left for a separate decision.
+- The **Message preview** modal has had no entry point since the More menu was removed. Principle 5 now asks for plain disclosure of what each message carries, not a preview, so the modal is unused.

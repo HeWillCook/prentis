@@ -28,7 +28,7 @@ The teacher and learner work on the same object. The learner can point to an eve
 2. **Make the learner's reasoning matter.** Pause before a consequential reveal. Two different explanations of the same answer should be able to produce different follow-ups. Allow quiet exploration and direct answers too.
 3. **Show what supports a judgment.** Prefer “You found the gap after a hint. Try a new example unaided” to “80% mastered.” Link the attempt, show help received, and allow correction. Keep transfer and retention distinct.
 4. **Offer direction without taking control.** Move to one useful next step, say why now and roughly how long it takes, and make every move undoable. When the learner is stuck and the deadline makes other material worth more, set the step aside with a reason and a return date. Allow a shorter route, a different branch, or a break. Use goals, deadlines, explicit preferences and later performance. Describe how this learner learns only in revisable notes backed by what they said or what helped, never a permanent learning-style label.
-5. **Respect attention and privacy.** Keep manipulation local. Show what will be sent and let the learner exclude material. No background observation of typing, cameras, or other apps.
+5. **Respect attention and privacy.** Keep manipulation local. Say plainly what every message carries: the question, the visible work, the subject's included files, a short summary of the learner's record and their learner profile. Let the learner exclude files, and read, edit or remove any profile note. The profile describes how the learner learns, never what they studied. No background observation of typing, cameras, or other apps.
 
 ## Starting a subject
 

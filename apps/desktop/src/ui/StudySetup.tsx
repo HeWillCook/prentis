@@ -182,7 +182,7 @@ export function Setup({
         </button>
       )}
       <small>
-        Messages include access to this subject’s files. Google may store and review interactions. Keep
+        Each message includes your question, the work on screen, access to this subject’s files, a short summary of your learning record and your profile notes. Google may store and review interactions. Keep
         confidential material out of the subject. AI credit fallback is off.
       </small>
       <div className="study-line">

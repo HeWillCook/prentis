@@ -45,6 +45,8 @@ Each record carries the task, the day and the help that came before it: hint lev
 - A demonstration that contains the answer is dropped.
 - Showing held material counts as a reveal for the step it would give away.
 
+**Disclosure instead of a per-message preview.** The learner profile is worth sending on every turn, so the product states once and plainly what every message carries, and keeps the profile readable, editable and removable. It no longer promises a preview of each message. [PRODUCT](../../PRODUCT.md) principle 5 records this.
+
 **The brief.** Each request carries a compact learner brief of at most 4,000 bytes. It holds the overview, path levels, where the learner is, `stuck`, watch-for notes, parked steps, recent evidence, the last study day and profile notes. A keyed checkpoint gets only `stuck` and the profile. The host checks that the brief is a JSON object and within the limit.
 
 ## Consequences
