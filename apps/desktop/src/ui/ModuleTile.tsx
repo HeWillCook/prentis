@@ -157,7 +157,7 @@ export function ModuleTile({
       data-tile-kind={mod.kind}
       data-tile-busy={busy ? 'true' : undefined}
       className={
-        'spatial-card module-tile kind-' +
+        'module-tile kind-' +
         mod.kind +
         (focused ? ' focused front' : '') +
         (maximized ? ' maximized' : '') +
@@ -332,7 +332,7 @@ export function ModuleTile({
         {notes.length > 0 && (
           <div className="tile-notes" aria-label="Teacher notes for this module">
             {notes.map((note) => (
-              <aside key={note.id} className="module-note" role="note" data-teacher-beacon="note">
+              <aside key={note.id} className="module-note" role="note" data-teacher-beacon="note" data-note-id={note.id}>
                 <span className="module-note-badge" aria-hidden="true">
                   <Sparkles />
                 </span>
