@@ -505,10 +505,17 @@ async fn teach_lesson(
             }
             .into(),
         );
-        let reply = harness.ask(
+        let reply = harness.ask_with(
             &approved,
             share["model"].as_str().ok_or("Select a model")?,
             cancel,
+            // Only fixed labels written by the app; the reply itself waits for the recheck.
+            // A step check keeps its one label: it is short and has no module to build.
+            &mut |phase| {
+                if !fast {
+                    let _ = progress.send(phase.into());
+                }
+            },
         )?;
         let checked = subjects::recheck(&db, &share, &approved)?;
         let revision = checked["revision"].as_i64().ok_or("Invalid revision")?;

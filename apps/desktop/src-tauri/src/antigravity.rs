@@ -1,4 +1,5 @@
 mod conversation;
+mod phase;
 mod sessions;
 use conversation::Conversation;
 use serde_json::{json, Value};
@@ -388,6 +389,16 @@ impl Harness {
         Ok(())
     }
     pub fn ask(&mut self, approved: &str, model: &str, cancel: &AtomicBool) -> Result<String> {
+        self.ask_with(approved, model, cancel, &mut |_| ())
+    }
+    /// Like `ask`, reporting app-written phase labels while the teacher works.
+    pub fn ask_with(
+        &mut self,
+        approved: &str,
+        model: &str,
+        cancel: &AtomicBool,
+        on_phase: &mut dyn FnMut(&'static str),
+    ) -> Result<String> {
         if !matches!(
             model,
             "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium"
@@ -451,6 +462,7 @@ impl Harness {
             } else {
                 100
             },
+            on_phase,
         )?;
         if library {
             if let Some(text) = crate::folders::output(&work)? {

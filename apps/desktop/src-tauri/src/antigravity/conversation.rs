@@ -1,5 +1,6 @@
 // One outstanding user event at a time. The CLI owns the conversation and
 // stays alive between results. No external history files or resume tokens.
+use super::phase::Phases;
 use super::*;
 use std::io::{BufRead, BufReader};
 use std::process::Child;
@@ -51,7 +52,13 @@ impl Conversation {
             && matches!(self.events.try_recv(), Err(TryRecvError::Empty))
     }
 
-    pub fn turn(&mut self, message: Value, cancel: &AtomicBool, seconds: u64) -> Result<String> {
+    pub fn turn(
+        &mut self,
+        message: Value,
+        cancel: &AtomicBool,
+        seconds: u64,
+        on_phase: &mut dyn FnMut(&'static str),
+    ) -> Result<String> {
         if cancel.load(Ordering::SeqCst) || !self.idle() {
             return Err(FAILED);
         }
@@ -66,6 +73,7 @@ impl Conversation {
             }
         });
         let mut bytes = Vec::new();
+        let mut phases = Phases::new();
         while !cancel.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(seconds) {
             let line = match self.events.recv_timeout(Duration::from_millis(35)) {
                 Err(RecvTimeoutError::Timeout) => continue,
@@ -77,6 +85,9 @@ impl Conversation {
             }
             let event: Value = serde_json::from_slice(&line).map_err(|_| FAILED)?;
             bytes.extend_from_slice(&line);
+            if let Some(phase) = phases.next(&event) {
+                on_phase(phase.label());
+            }
             if event["event"] == "result" {
                 self.child.stdin = Some(
                     rx.recv_timeout(Duration::from_secs(1))
@@ -119,10 +130,16 @@ mod tests {
         ]))
         .unwrap();
         let cancel = AtomicBool::default();
+        let mut phases = Vec::new();
         for i in 0..3 {
-            assert_eq!(cli.turn(json!(i), &cancel, 2).unwrap(), "ok")
+            assert_eq!(
+                cli.turn(json!(i), &cancel, 2, &mut |p| phases.push(p)).unwrap(),
+                "ok"
+            )
         }
+        // Each turn starts thinking again, so each result reports checking.
+        assert_eq!(phases, ["Checking"; 3]);
         cancel.store(true, Ordering::SeqCst);
-        assert!(cli.turn(json!(4), &cancel, 2).is_err());
+        assert!(cli.turn(json!(4), &cancel, 2, &mut |_| ()).is_err());
     }
 }
