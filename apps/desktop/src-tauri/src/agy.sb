@@ -4,7 +4,7 @@
 (deny process-exec (require-not (literal (param "BIN"))))
 (allow process-exec (literal "/usr/bin/security"))
 (deny file-read-data file-write* (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp")
-    (subpath "/private/var/folders") (subpath "/opt") (subpath (param "HOME")))
+    (subpath "/private/var/folders") (subpath "/private/var/tmp") (subpath "/opt") (subpath (param "HOME")))
 (allow file-read-data (literal (param "BIN")) (subpath (param "KEYCHAIN"))
     (literal (param "ADMIN")) (literal (param "INSTALL")) (literal (param "PROJECT")))
 (allow file-read-data file-write* (subpath (param "WORK")) (subpath (param "LOG")) (subpath (param "CRASH")))

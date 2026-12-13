@@ -22,6 +22,8 @@ const DIR: OFlags = OFlags::DIRECTORY
     .union(OFlags::CLOEXEC);
 const MAX_EDIT: u64 = 12_000_000;
 const MAX_VIEW: u64 = 25_000_000;
+pub const MAX_UPLOAD: u64 = 1 << 30;
+const OUTSIDE: &str = "Choose a course folder inside your user folder or on an external drive.";
 const GUIDE: &str = include_str!("folder-guide.txt");
 
 fn digest(bytes: &[u8]) -> String {
@@ -126,6 +128,43 @@ fn names(dir: &File) -> Result<Vec<String>> {
     names.sort();
     Ok(names)
 }
+// Dedicated subfolders are empty, so copies that drop empty folders must not break the subject.
+fn standard(project: &File, name: &str) -> Result<File> {
+    child(project, name).or_else(|_| make(project, name))
+}
+// The sandbox profile denies these roots to the teacher; a folder elsewhere would not be covered.
+fn covered(path: &Path) -> Result<()> {
+    let home = std::env::home_dir();
+    let inside = crate::antigravity::DENIED_ROOTS
+        .iter()
+        .any(|root| path.starts_with(root))
+        || home.is_some_and(|home| path.starts_with(home));
+    inside.then_some(()).ok_or(OUTSIDE)
+}
+// A crash can leave a partial copy behind. Names carry the writer's pid.
+fn sweep_pending(dir: &File) {
+    let Ok(entries) = at::Dir::read_from(dir) else {
+        return;
+    };
+    let ours = std::process::id();
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().to_str() else {
+            continue;
+        };
+        let Some(pid) = name
+            .strip_prefix(".pending-")
+            .and_then(|rest| rest.split('-').next())
+            .and_then(|pid| pid.parse::<i32>().ok())
+        else {
+            continue;
+        };
+        // SAFETY: signal 0 only probes whether the process exists.
+        let alive = pid as u32 == ours || unsafe { libc::kill(pid, 0) } == 0;
+        if !alive {
+            let _ = at::unlinkat(dir, name, AtFlags::empty());
+        }
+    }
+}
 fn root(dir: &Path) -> Result<File> {
     at::open(dir, DIR, Mode::empty())
         .map(File::from)
@@ -186,6 +225,7 @@ fn bound(db: &Connection, id: &str) -> Result<Option<Folder>> {
 pub fn link(db: &Connection, id: &str, path: &Path) -> Result<()> {
     let data = subjects::load(db, id)?["data"].take();
     let path = path.canonicalize().map_err(|_| IO)?;
+    covered(&path)?;
     if path.parent().is_none()
         || Some(&path) == std::env::home_dir().as_ref()
         || path.ends_with("Prentis/Uploads")
@@ -337,11 +377,11 @@ pub fn read_file(db: &Connection, id: &str, path: &str) -> Result<Value> {
     let row = subjects::load(db, id)?;
     let registered = row["data"]["sources"]
         .as_array()
-        .is_some_and(|list| list.iter().any(|s| s["disk"]["path"].as_str() == Some(path)));
-    if !registered {
+        .and_then(|list| list.iter().find(|s| s["disk"]["path"].as_str() == Some(path)));
+    let Some(registered) = registered else {
         return Err("File is not part of this subject.");
-    }
-    let file = source(&folder, path)?;
+    };
+    let file = checked_file(&folder, &registered["disk"])?;
     let size = file.metadata().map_err(|_| IO)?.len();
     if size > MAX_VIEW {
         return Err("This file is over 25 MB. Open it from Subject folder instead.");
@@ -375,7 +415,8 @@ fn available_name(dir: &File, name: &str) -> Result<String> {
     }
     let mut target = name.to_owned();
     for i in 2..=10002 {
-        if regular(dir, &target)?.is_none() {
+        let taken = at::statat(dir, component(&target)?, AtFlags::SYMLINK_NOFOLLOW);
+        if matches!(taken, Err(rustix::io::Errno::NOENT)) {
             return Ok(target);
         }
         let (stem, ext) = name.rsplit_once('.').ok_or(UNSAFE)?;
@@ -395,8 +436,11 @@ fn save_manifest(db: &Connection, id: &str, folder: &Folder) -> Result<()> {
 
 pub fn copy_upload(db: &Connection, id: &str, name: &str, file: File) -> Result<Value> {
     let tx = db.unchecked_transaction().map_err(|_| IO)?;
+    if file.metadata().map_err(|_| IO)?.len() > MAX_UPLOAD {
+        return Err("This file is too large to copy into the subject.");
+    }
     let mut folder = bound(&tx, id)?.ok_or(IO)?;
-    let uploads = child(&folder.project, "Uploads")?;
+    let uploads = standard(&folder.project, "Uploads")?;
     let target = available_name(&uploads, name)?;
     publish(&uploads, &target, file, false)?;
     let disk = describe(
@@ -426,7 +470,7 @@ pub fn organize(db: &Connection, id: &str, revision: i64, groups: &Value) -> Res
     if row["revision"] != revision {
         return Err(CHANGED);
     }
-    let uploads = child(&folder.project, "Uploads")?;
+    let uploads = standard(&folder.project, "Uploads")?;
     let sources = row["data"]["sources"].as_array().ok_or(IO)?;
     let mut seen = std::collections::HashSet::new();
     let mut moves = vec![];
@@ -533,7 +577,14 @@ pub fn sync(db: &Connection, id: &str, inspect: bool) -> Result<Value> {
     let Some(mut folder) = bound(&tx, id)? else {
         return Ok(Value::Null);
     };
-    let row = subjects::load(&tx, id)?;
+    // Files already published must stay in the manifest even if a later one fails.
+    let result = sync_files(&tx, id, inspect, &mut folder);
+    save_manifest(&tx, id, &folder)?;
+    tx.commit().map_err(|_| IO)?;
+    result
+}
+fn sync_files(tx: &Connection, id: &str, inspect: bool, folder: &mut Folder) -> Result<Value> {
+    let row = subjects::load(tx, id)?;
     let data = &row["data"];
     let mut edits = Vec::new();
     let mut total = 0;
@@ -545,10 +596,18 @@ pub fn sync(db: &Connection, id: &str, inspect: bool) -> Result<Value> {
         if !inspect && old == &hash {
             return Ok(());
         }
-        let existing = regular(dir, name)?;
+        let unreadable = |warnings: &mut Vec<String>| {
+            warnings.push(format!("Skipped {path}. It changed and can't be read."));
+            Ok(())
+        };
+        let Ok(existing) = regular(dir, name) else {
+            return unreadable(&mut warnings);
+        };
         let replace = existing.is_some();
         if let Some(file) = existing {
-            let current = contents(file, MAX_EDIT)?;
+            let Ok(current) = contents(file, MAX_EDIT) else {
+                return unreadable(&mut warnings);
+            };
             let canonical = if name.ends_with(".json") {
                 serde_json::from_str::<Value>(&current)
                     .ok()
@@ -578,8 +637,8 @@ pub fn sync(db: &Connection, id: &str, inspect: bool) -> Result<Value> {
     };
 
     save(&folder.project, "", "Path.json", pretty(&path_data(data))?)?;
-    let lessons = child(&folder.project, "Lessons")?;
-    let artifacts = child(&folder.project, "Artifacts")?;
+    let lessons = standard(&folder.project, "Lessons")?;
+    let artifacts = standard(&folder.project, "Artifacts")?;
     let mut seen = std::collections::HashSet::new();
     for (ti, t) in data["threads"].as_array().ok_or(IO)?.iter().enumerate() {
         for (ei, e) in t["entries"].as_array().ok_or(IO)?.iter().enumerate() {
@@ -617,7 +676,7 @@ pub fn sync(db: &Connection, id: &str, inspect: bool) -> Result<Value> {
         }
         if regular(&materials, &name)?.is_none() {
             let mut tmp = tempfile::tempfile().map_err(|_| IO)?;
-            material_text(&tx, id, source, &mut tmp)?;
+            material_text(tx, id, source, &mut tmp)?;
             tmp.rewind().map_err(|_| IO)?;
             publish(&materials, &name, tmp, false)?;
         }
@@ -625,7 +684,10 @@ pub fn sync(db: &Connection, id: &str, inspect: bool) -> Result<Value> {
     }
     let mut files = vec![];
     if inspect {
-        let inbox = child(&folder.project, "Inbox")?;
+        let inbox = standard(&folder.project, "Inbox")?;
+        let uploads = standard(&folder.project, "Uploads")?;
+        sweep_pending(&folder.project);
+        sweep_pending(&uploads);
         for name in names(&inbox)? {
             if !name.ends_with(".json") {
                 continue;
@@ -633,7 +695,12 @@ pub fn sync(db: &Connection, id: &str, inspect: bool) -> Result<Value> {
             let Ok(Some(file)) = regular(&inbox, &name) else {
                 continue;
             };
-            let body = contents(file, 256_000)?;
+            let Ok(body) = contents(file, 256_000) else {
+                warnings.push(format!(
+                    "Skipped Inbox/{name}. It is too large or isn't plain text."
+                ));
+                continue;
+            };
             let key = digest(format!("{name}\0{body}").as_bytes());
             if seen.contains(key.as_str()) {
                 continue;
@@ -647,7 +714,7 @@ pub fn sync(db: &Connection, id: &str, inspect: bool) -> Result<Value> {
         let mut budget = 50000;
         scan(&folder.root, "", &mut files, &mut budget)?;
         scan(
-            &child(&folder.project, "Uploads")?,
+            &uploads,
             &format!("{}/Uploads/", folder.dir_name),
             &mut files,
             &mut budget,
@@ -665,8 +732,6 @@ pub fn sync(db: &Connection, id: &str, inspect: bool) -> Result<Value> {
         }
         files.retain(|f| !known.contains(f));
     }
-    save_manifest(&tx, id, &folder)?;
-    tx.commit().map_err(|_| IO)?;
     Ok(
         json!({"root":folder.path,"files":files,"edits":edits,"warnings":warnings,"revision":row["revision"]}),
     )
@@ -733,6 +798,82 @@ mod tests {
         assert!(fs::read_to_string(project.join("Study.json"))
             .unwrap()
             .contains("new draft"));
+    }
+    #[test]
+    fn bad_inbox_files_become_warnings_and_early_work_is_kept() {
+        let db = crate::storage::open(Path::new(":memory:")).unwrap();
+        seed(&db);
+        let dir = tempfile::tempdir().unwrap();
+        link(&db, "s", dir.path()).unwrap();
+        let inbox = dir.path().join("Prentis/Inbox");
+        fs::write(inbox.join("big.json"), vec![b'a'; 300_000]).unwrap();
+        fs::write(inbox.join("binary.json"), b"\xff\xfe").unwrap();
+        let report = sync(&db, "s", true).unwrap();
+        assert_eq!(report["edits"], json!([]));
+        assert_eq!(report["warnings"].as_array().unwrap().len(), 2);
+        for n in 0..501 {
+            fs::write(inbox.join(format!("{n}.json")), format!("{{\"n\":{n}}}")).unwrap();
+        }
+        assert!(sync(&db, "s", true).is_err());
+        let manifest: String = db
+            .query_row("SELECT manifest FROM subject_folders", [], |r| r.get(0))
+            .unwrap();
+        assert!(manifest.contains("Lessons/0-0.md"));
+    }
+    #[test]
+    fn missing_standard_folders_are_recreated_and_stale_pending_copies_removed() {
+        let db = crate::storage::open(Path::new(":memory:")).unwrap();
+        seed(&db);
+        let dir = tempfile::tempdir().unwrap();
+        link(&db, "s", dir.path()).unwrap();
+        let project = dir.path().join("Prentis");
+        fs::remove_dir(project.join("Inbox")).unwrap();
+        fs::remove_dir(project.join("Uploads")).unwrap();
+        fs::create_dir(project.join("Uploads")).unwrap();
+        fs::write(project.join("Uploads/.pending-999999999-0"), "partial").unwrap();
+        let mine = project.join(format!("Uploads/.pending-{}-0", std::process::id()));
+        fs::write(&mine, "live").unwrap();
+        fs::remove_dir(project.join("Uploads")).ok();
+        sync(&db, "s", true).unwrap();
+        assert!(project.join("Inbox").is_dir());
+        assert!(!project.join("Uploads/.pending-999999999-0").exists());
+        assert!(mine.exists());
+        fs::remove_dir_all(project.join("Uploads")).unwrap();
+        let mut raw = tempfile::tempfile().unwrap();
+        raw.write_all(b"x").unwrap();
+        raw.rewind().unwrap();
+        copy_upload(&db, "s", "Notes.md", raw).unwrap();
+    }
+    #[test]
+    fn upload_names_skip_entries_that_are_not_plain_files_and_changed_files_do_not_open() {
+        let db = crate::storage::open(Path::new(":memory:")).unwrap();
+        seed(&db);
+        let dir = tempfile::tempdir().unwrap();
+        link(&db, "s", dir.path()).unwrap();
+        fs::create_dir(dir.path().join("Prentis/Uploads/Notes.md")).unwrap();
+        let mut raw = tempfile::tempfile().unwrap();
+        raw.write_all(b"one").unwrap();
+        raw.rewind().unwrap();
+        let disk = copy_upload(&db, "s", "Notes.md", raw).unwrap();
+        assert_eq!(disk["path"], "Prentis/Uploads/Notes (2).md");
+        let mut data = subjects::load(&db, "s").unwrap()["data"].take();
+        data["sources"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"b","name":"Notes (2).md","disk":disk}));
+        subjects::save(&db, 1, &data).unwrap();
+        let path = disk["path"].as_str().unwrap();
+        assert!(read_file(&db, "s", path).is_ok());
+        fs::write(dir.path().join(path), "other bytes").unwrap();
+        assert!(read_file(&db, "s", path).is_err());
+    }
+    #[test]
+    fn only_folders_the_sandbox_covers_can_be_linked() {
+        let db = crate::storage::open(Path::new(":memory:")).unwrap();
+        seed(&db);
+        assert_eq!(link(&db, "s", Path::new("/etc")), Err(OUTSIDE));
+        assert_eq!(status(&db, "s").unwrap(), Value::Null);
+        assert!(covered(Path::new("/private/var/tmp/course")).is_ok());
     }
     #[test]
     fn links_and_traversal_never_grant_an_extra_file() {
