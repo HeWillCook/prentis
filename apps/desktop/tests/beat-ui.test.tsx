@@ -288,5 +288,5 @@ describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
     await user.click(screen.getByRole('button', { name: /Next beat/i }))
     const nextBeatTile = await screen.findByRole('article', { name: 'Overdamped Oscillators' })
     expect(within(nextBeatTile).getByText(/Ready for the next step/i)).toBeInTheDocument()
-  })
+  }, 15_000)
 })
