@@ -1,26 +1,73 @@
 // The single teacher sprite pulls a newly arrived module smoothly onto the desk
-// from the nearest sensible off-screen edge, writes/drops the module's opening
-// message onto the note slot, and glides calmly back to its Home dock.
-// Every piece is in the document and readable from frame 1; the real sprite
-// moves via relative offsets and never clones itself.
+// from the nearest sensible off-screen edge. An opening message types out in a
+// bubble the sprite carries, is set down on the module's note slot, and becomes
+// the real note before the sprite glides calmly back to its Home dock.
+// Every piece is in the document from frame 1 (motion is visual only); the real
+// sprite moves via relative offsets and never clones itself.
 
 export const assemblyTimes = {
   fetch: 280,
   pull: 760,
-  place: 360,
-  write: 540,
-  settle: 220,
-  returnHome: 480,
-  deadline: 3000,
+  // The carried bubble starts typing this long after it appears beside the sprite.
+  typeLead: 120,
+  // Pause once the message is fully typed so the learner can register it.
+  linger: 280,
+  // Sprite and bubble glide together onto the module's note slot.
+  place: 720,
+  // The bubble rests on the slot before handing off to the real note.
+  hold: 240,
+  handoff: 380,
+  settle: 180,
+  returnHome: 620,
+  // Backstop for a pull-in with no opening message; with one, the deadline follows the message length.
+  deadline: 2400,
 } as const
 
 export const glideTimes = {
-  approach: 460,
-  write: 680,
-  settle: 240,
-  returnHome: 480,
-  deadline: 2250,
+  approach: 520,
+  // A non-note target gets a short visit instead of a typed message.
+  visit: 420,
+  settle: 320,
+  returnHome: 620,
 } as const
+
+// Typing pace for a message the sprite leaves behind: readable as typing, never a flash.
+export const typingPace = { perChar: 22, min: 900, max: 2200 } as const
+
+export function typingDuration(text: string): number {
+  const chars = text.replace(/\s+/g, ' ').trim().length
+  return Math.round(Math.min(typingPace.max, Math.max(typingPace.min, chars * typingPace.perChar)))
+}
+
+function linePolygon(line: number, lines: number, x: number): string {
+  const top = +((line / lines) * 100).toFixed(3)
+  const bottom = +(((line + 1) / lines) * 100).toFixed(3)
+  return `polygon(0% 0%, 100% 0%, 100% ${top}%, ${x}% ${top}%, ${x}% ${bottom}%, 0% ${bottom}%)`
+}
+
+/**
+ * Typewriter keyframes: reveal `lines` line boxes one after another, each from left to right
+ * in discrete ticks, so text reads as typed rather than wiped. Clip-only: the text nodes stay
+ * untouched (they are React-owned and may hold rendered math).
+ */
+export function typeKeyframes(lines: number, chars: number): Keyframe[] {
+  const count = Math.max(1, Math.min(24, Math.round(lines) || 1))
+  const ticks = `steps(${Math.max(4, Math.round(chars / count))}, end)`
+  const frames: Keyframe[] = []
+  for (let i = 0; i < count; i++) {
+    frames.push({ clipPath: linePolygon(i, count, 0), offset: i / count, easing: ticks })
+    frames.push({ clipPath: linePolygon(i, count, 100), offset: (i + 1) / count })
+  }
+  return frames
+}
+
+function lineCount(el: HTMLElement): number {
+  const height = el.getBoundingClientRect().height
+  if (!height) return 1
+  const style = getComputedStyle(el)
+  const lineHeight = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 14) * 1.45
+  return Math.max(1, Math.min(24, Math.round(height / lineHeight)))
+}
 
 export type EntryEdge = 'left' | 'right' | 'top'
 
@@ -64,7 +111,10 @@ const EDGE_MARGIN = 24
 const FETCH_EASE = 'cubic-bezier(0.32, 0, 0.2, 1)'
 const PULL_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
 const SMOOTH_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
-const WRITE_EASE = 'cubic-bezier(0.25, 0.1, 0.25, 1)'
+const BUBBLE_PAD_X = 14
+const BUBBLE_PAD_Y = 11
+const DEADLINE_SLACK = 500
+const at3d = (x: number, y: number, scale = 1) => `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) scale(${scale})`
 
 export function assemble(card: HTMLElement, { home, stage, fly = true, onFinish }: Options = {}): () => void {
   const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -75,7 +125,7 @@ export function assemble(card: HTMLElement, { home, stage, fly = true, onFinish 
   const runs: Animation[] = []
   const overlays: Element[] = []
   let done = false
-  const deadline = window.setTimeout(finish, assemblyTimes.deadline)
+  let deadline = window.setTimeout(finish, assemblyTimes.deadline)
   const listeners: [EventTarget, string][] = [
     [document, 'pointerdown'],
     [document, 'keydown'],
@@ -126,7 +176,7 @@ export function assemble(card: HTMLElement, { home, stage, fly = true, onFinish 
     const cardW = box.width || 480
     const cardH = box.height || 360
 
-    // Measure any opening intro note BEFORE animating so we know its exact final resting slot.
+    // The note's text column sizes the carried bubble; its slot is measured again at set-down.
     const introNote = card.querySelector<HTMLElement>('.module-intro-note')
     const introContent = introNote?.querySelector<HTMLElement>('.module-note-content')
     const introBox = introNote ? introNote.getBoundingClientRect() : null
@@ -155,7 +205,7 @@ export function assemble(card: HTMLElement, { home, stage, fly = true, onFinish 
       offY = -Math.round(Math.max(cardH, cardTop + cardH) + EDGE_MARGIN)
     }
 
-    const { fetch, pull, place, write, settle, returnHome } = assemblyTimes
+    const { fetch, pull, typeLead, linger, place, hold, handoff, settle, returnHome } = assemblyTimes
     const cardTotal = fetch + pull
     const fetchFrac = fetch / cardTotal
 
@@ -185,15 +235,16 @@ export function assemble(card: HTMLElement, { home, stage, fly = true, onFinish 
       ),
     )
 
-    // The ONE real sprite fetches the card, pulls it smoothly onto the desk carrying its
-    // message bubble, moves calmly to the note slot, writes/leaves the message there,
-    // pauses briefly to finish, and glides back to its Home dock.
+    // The ONE real sprite fetches the card and pulls it onto the desk. With an opening message,
+    // the message types out in a bubble the sprite carries, lingers, is set down on the module's
+    // note slot, and becomes the real note before the sprite glides back to its Home dock.
     if (home && typeof home.animate === 'function') {
       home.dataset.performing = 'true'
       const homeRect = home.getBoundingClientRect()
       const size = homeRect.width || 38
       const fromX = homeRect.left - stageRect.left
       const fromY = homeRect.top - stageRect.top
+      const shift = (x: number, y: number) => `translate3d(${Math.round(x - fromX)}px, ${Math.round(y - fromY)}px, 0)`
 
       // Resting grab point on the card's leading rim (the edge facing the desk).
       let grabEndX: number
@@ -213,162 +264,143 @@ export function assemble(card: HTMLElement, { home, stage, fly = true, onFinish 
       const grabStartX = grabEndX + offX
       const grabStartY = grabEndY + offY
 
-      if (hasIntroDrop && introNote && introContent && introBox && host) {
-        const dropTargetX = introBox.left - stageRect.left
-        const dropTargetY = introBox.top - stageRect.top
-        const noteW = introBox.width || 280
-        const writeStartX = Math.max(8, dropTargetX - size * 0.4)
-        const writeStartY = Math.max(8, dropTargetY - size * 0.35)
-        const writeEndX = Math.min(stageRect.width - size - 8, writeStartX + Math.min(220, noteW * 0.58))
-        const writeEndY = writeStartY
+      if (hasIntroDrop && introNote && introContent && host) {
+        // The carried bubble matches the note's text column so the set-down hands off line for line.
+        const contentBox = introContent.getBoundingClientRect()
+        const textW = Math.round(contentBox.width || Math.max(200, (introBox?.width || 320) - 60))
+        const bubbleW = textW + BUBBLE_PAD_X * 2
 
-        const total = fetch + pull + place + write + settle + returnHome
-        const tFetch = fetch / total
-        const tPull = (fetch + pull) / total
-        const tPlace = (fetch + pull + place) / total
-        const tWrite = (fetch + pull + place + write) / total
-        const tSettle = (fetch + pull + place + write + settle) / total
-
-        runs.push(
-          home.animate(
-            [
-              {
-                transform: 'translate3d(0px, 0px, 0)',
-                offset: 0,
-                easing: FETCH_EASE,
-              },
-              {
-                transform: `translate3d(${Math.round(grabStartX - fromX)}px, ${Math.round(grabStartY - fromY)}px, 0)`,
-                offset: tFetch,
-                easing: PULL_EASE,
-              },
-              {
-                transform: `translate3d(${Math.round(grabEndX - fromX)}px, ${Math.round(grabEndY - fromY)}px, 0)`,
-                offset: tPull,
-                easing: SMOOTH_EASE,
-              },
-              {
-                transform: `translate3d(${Math.round(writeStartX - fromX)}px, ${Math.round(writeStartY - fromY)}px, 0)`,
-                offset: tPlace,
-                easing: WRITE_EASE,
-              },
-              {
-                transform: `translate3d(${Math.round(writeEndX - fromX)}px, ${Math.round(writeEndY - fromY)}px, 0)`,
-                offset: tWrite,
-                easing: 'ease-out',
-              },
-              {
-                transform: `translate3d(${Math.round(writeEndX - fromX)}px, ${Math.round(writeEndY - fromY)}px, 0)`,
-                offset: tSettle,
-                easing: SMOOTH_EASE,
-              },
-              {
-                transform: 'translate3d(0px, 0px, 0)',
-                offset: 1,
-              },
-            ],
-            { duration: total, fill: 'both' },
-          ),
-        )
-
-        // Carried speech bubble rides attached to the sprite during pull-in, then glides smoothly
-        // onto the note slot and hands off to the typed-out reveal of the real .module-intro-note.
         const carried = document.createElement('div')
-        carried.className = 'teacher-bubble teacher-carried-bubble side-' + edge
+        carried.className = 'teacher-carried-bubble side-' + edge
         carried.setAttribute('aria-hidden', 'true')
         const carriedBody = introContent.cloneNode(true) as HTMLElement
-        carriedBody.querySelectorAll('button').forEach((b) => b.remove())
+        carriedBody.querySelectorAll('button, .module-note-actions').forEach((b) => b.remove())
+        carriedBody.style.width = textW + 'px'
         carried.append(carriedBody)
-        const bubbleW = Math.min(300, Math.max(200, Math.round(noteW)))
-        carried.style.width = bubbleW + 'px'
         host.append(carried)
         overlays.push(carried)
 
-        const carryOffsetX =
-          edge === 'right' ? -(bubbleW + 12) : edge === 'left' ? size + 12 : Math.round(size + 12)
-        const carryOffsetY = edge === 'top' ? 0 : -6
+        const text = carriedBody.textContent ?? ''
+        const typing = typingDuration(text)
+        const lines = lineCount(carriedBody)
+        const bubbleH = carried.getBoundingClientRect().height || 64
 
-        const bubbleStartX = Math.max(
-          12,
-          Math.min(Math.max(12, stageRect.width - bubbleW - 12), grabStartX + carryOffsetX),
+        // Stage one: fetch, pull, type and linger. It holds its last frame until stage two takes over.
+        const typeStart = fetch + typeLead
+        const setDown = Math.max(fetch + pull, typeStart + typing) + linger
+        const at = (ms: number) => ms / setDown
+        const total = setDown + place + hold + handoff + settle + returnHome
+
+        const carrying = home.animate(
+          [
+            { transform: 'translate3d(0px, 0px, 0)', offset: 0, easing: FETCH_EASE },
+            { transform: shift(grabStartX, grabStartY), offset: at(fetch), easing: PULL_EASE },
+            { transform: shift(grabEndX, grabEndY), offset: at(fetch + pull) },
+            { transform: shift(grabEndX, grabEndY), offset: 1 },
+          ],
+          { duration: setDown, fill: 'both' },
         )
-        const bubbleStartY = Math.max(12, Math.min(Math.max(12, stageRect.height - 96), grabStartY + carryOffsetY))
-        const bubblePullEndX = Math.max(
-          12,
-          Math.min(Math.max(12, stageRect.width - bubbleW - 12), grabEndX + carryOffsetX),
+        runs.push(carrying)
+
+        const carryOffsetX = edge === 'right' ? -(bubbleW + 12) : size + 12
+        const carryOffsetY = edge === 'top' ? -(bubbleH + 12) : -6
+        const clampX = (x: number) => Math.max(12, Math.min(Math.max(12, stageRect.width - bubbleW - 12), x))
+        const clampY = (y: number) => Math.max(12, Math.min(Math.max(12, stageRect.height - bubbleH - 12), y))
+        const startX = clampX(grabStartX + carryOffsetX)
+        const startY = clampY(grabStartY + carryOffsetY)
+        const pulledX = clampX(grabEndX + carryOffsetX)
+        const pulledY = clampY(grabEndY + carryOffsetY)
+
+        const riding = carried.animate(
+          [
+            { transform: at3d(startX, startY, 0.96), opacity: 0, offset: 0, easing: 'ease-out' },
+            { transform: at3d(startX, startY), opacity: 1, offset: at(fetch), easing: PULL_EASE },
+            { transform: at3d(pulledX, pulledY), opacity: 1, offset: at(fetch + pull) },
+            { transform: at3d(pulledX, pulledY), opacity: 1, offset: 1 },
+          ],
+          { duration: setDown, fill: 'both' },
         )
-        const bubblePullEndY = Math.max(12, Math.min(Math.max(12, stageRect.height - 96), grabEndY + carryOffsetY))
+        runs.push(riding)
 
-        const handoffTotal = fetch + pull + place
-        const bFetch = fetch / handoffTotal
-        const bPull = (fetch + pull) / handoffTotal
-        const bFade = (fetch + pull + place * 0.72) / handoffTotal
-
+        // The message types out line by line inside the carried bubble.
         runs.push(
-          carried.animate(
-            [
-              {
-                transform: `translate3d(${Math.round(bubbleStartX)}px, ${Math.round(bubbleStartY)}px, 0) scale(0.95)`,
-                opacity: 0,
-                offset: 0,
-                easing: 'ease-out',
-              },
-              {
-                transform: `translate3d(${Math.round(bubbleStartX)}px, ${Math.round(bubbleStartY)}px, 0) scale(1)`,
-                opacity: 1,
-                offset: bFetch,
-                easing: PULL_EASE,
-              },
-              {
-                transform: `translate3d(${Math.round(bubblePullEndX)}px, ${Math.round(bubblePullEndY)}px, 0) scale(1)`,
-                opacity: 1,
-                offset: bPull,
-                easing: SMOOTH_EASE,
-              },
-              {
-                transform: `translate3d(${Math.round(dropTargetX)}px, ${Math.round(dropTargetY)}px, 0) scale(1)`,
-                opacity: 0.85,
-                offset: bFade,
-                easing: 'ease-out',
-              },
-              {
-                transform: `translate3d(${Math.round(dropTargetX)}px, ${Math.round(dropTargetY)}px, 0) scale(0.99)`,
-                opacity: 0,
-                offset: 1,
-              },
-            ],
-            { duration: handoffTotal, fill: 'both' },
-          ),
+          carriedBody.animate(typeKeyframes(lines, text.length), { delay: typeStart, duration: typing, fill: 'both' }),
         )
 
-        // The real note card settles gently into place as the carried bubble lands...
-        const noteAppearTotal = fetch + pull + place
-        runs.push(
-          introNote.animate(
-            [
-              { opacity: 0, transform: 'translate3d(0px, -4px, 0)', offset: 0 },
-              { opacity: 0, transform: 'translate3d(0px, -4px, 0)', offset: bFade, easing: 'ease-out' },
-              { opacity: 1, transform: 'translate3d(0px, 0px, 0)', offset: 1 },
-            ],
-            { duration: noteAppearTotal, fill: 'backwards' },
-          ),
-        )
+        // The real note stays hidden until the bubble is set down on it.
+        const hidden = introNote.animate([{ opacity: 0 }, { opacity: 0 }], { duration: setDown, fill: 'both' })
+        runs.push(hidden)
 
-        // ...and the message text writes out smoothly left-to-right as the sprite glides along its top edge.
-        if (typeof introContent.animate === 'function') {
-          const writeTotal = fetch + pull + place + write
-          const wStart = (fetch + pull + place) / writeTotal
-          runs.push(
-            introContent.animate(
+        // Stage two measures the desk as it is now: auto-fit may have re-tiled the module, the
+        // composer (and Home) may have moved, so nothing from the start of the pull is trusted.
+        carrying.onfinish = () => {
+          if (done) return
+          try {
+            const stageNow = host.getBoundingClientRect()
+            const spriteNow = home.getBoundingClientRect()
+            const bubbleNow = carried.getBoundingClientRect()
+            const slotBox = introContent.getBoundingClientRect()
+            carrying.cancel()
+            riding.cancel()
+            hidden.cancel()
+            const base = home.getBoundingClientRect()
+            const rel = (x: number, y: number) =>
+              `translate3d(${Math.round(x - base.left)}px, ${Math.round(y - base.top)}px, 0)`
+            const slotX = slotBox.left - stageNow.left - BUBBLE_PAD_X
+            const slotY = slotBox.top - stageNow.top - BUBBLE_PAD_Y
+            const fromBubbleX = bubbleNow.left - stageNow.left
+            const fromBubbleY = bubbleNow.top - stageNow.top
+            // The sprite perches at the note's leading corner while it sets the message down.
+            const perchX = Math.max(stageNow.left + 8, slotBox.left - BUBBLE_PAD_X - size * 0.55)
+            const perchY = Math.max(stageNow.top + 8, slotBox.top - BUBBLE_PAD_Y - size * 0.45)
+
+            const rest = place + hold + handoff + settle + returnHome
+            const r = (ms: number) => ms / rest
+            const handoffAt = place + hold
+            const homeward = home.animate(
               [
-                { clipPath: 'inset(0 100% 0 0)', opacity: 0.4, offset: 0 },
-                { clipPath: 'inset(0 100% 0 0)', opacity: 0.85, offset: wStart, easing: WRITE_EASE },
-                { clipPath: 'inset(0 0% 0 0)', opacity: 1, offset: 1 },
+                { transform: rel(spriteNow.left, spriteNow.top), offset: 0, easing: SMOOTH_EASE },
+                { transform: rel(perchX, perchY), offset: r(place) },
+                { transform: rel(perchX, perchY), offset: r(handoffAt + handoff + settle), easing: SMOOTH_EASE },
+                { transform: 'translate3d(0px, 0px, 0)', offset: 1 },
               ],
-              { duration: writeTotal, fill: 'backwards' },
-            ),
-          )
+              { duration: rest, fill: 'both' },
+            )
+            runs.push(homeward)
+            const dropTotal = handoffAt + handoff
+            const d = (ms: number) => ms / dropTotal
+            runs.push(
+              carried.animate(
+                [
+                  { transform: at3d(fromBubbleX, fromBubbleY), opacity: 1, offset: 0, easing: SMOOTH_EASE },
+                  { transform: at3d(slotX, slotY), opacity: 1, offset: d(place) },
+                  { transform: at3d(slotX, slotY), opacity: 1, offset: d(handoffAt), easing: 'ease-in-out' },
+                  { transform: at3d(slotX, slotY), opacity: 0, offset: 1 },
+                ],
+                { duration: dropTotal, fill: 'both' },
+              ),
+            )
+            // The real note fades in underneath as the bubble lifts away: same text, no retyping.
+            runs.push(
+              introNote.animate(
+                [
+                  { opacity: 0, offset: 0 },
+                  { opacity: 0, offset: d(handoffAt), easing: 'ease-in-out' },
+                  { opacity: 1, offset: 1 },
+                ],
+                { duration: dropTotal, fill: 'backwards' },
+              ),
+            )
+            // The sprite's glide home is the longest stage-two run.
+            homeward.onfinish = finish
+          } catch {
+            finish()
+          }
         }
+
+        window.clearTimeout(deadline)
+        deadline = window.setTimeout(finish, total + DEADLINE_SLACK)
+        return finish
       } else {
         const total = fetch + pull + returnHome
         const tFetch = fetch / total
@@ -430,7 +462,7 @@ function visibleTargetElement(target: HTMLElement): HTMLElement {
 }
 
 // Glide the single real teacher sprite to an anchored note or target inside a module,
-// smoothly write/leave the note in place so the learner clearly registers it, and return Home.
+// type the note out in place at a readable pace, and return Home.
 export function glideToTarget(
   stage: HTMLElement,
   target: HTMLElement,
@@ -446,7 +478,7 @@ export function glideToTarget(
   const runs: Animation[] = []
   const overlays: Element[] = []
   let done = false
-  const deadline = window.setTimeout(finish, glideTimes.deadline)
+  let deadline = window.setTimeout(finish, glideDeadline(glideTimes.visit))
   const listeners: [EventTarget, string][] = [
     [document, 'pointerdown'],
     [document, 'keydown'],
@@ -481,12 +513,13 @@ export function glideToTarget(
     const focusEl = noteEl ?? resolved
     const box = focusEl.getBoundingClientRect()
 
-    const { approach, write, settle, returnHome } = glideTimes
-    const writeDur = noteEl ? write : 420
-    const total = approach + writeDur + settle + returnHome
-    const tApproach = approach / total
-    const tWrite = (approach + writeDur) / total
-    const tSettle = (approach + writeDur + settle) / total
+    const { approach, visit, settle, returnHome } = glideTimes
+    const text = noteContent?.textContent ?? ''
+    const writeDur = noteContent ? typingDuration(text) : visit
+    const leave = approach + writeDur + settle
+    const total = leave + returnHome
+    window.clearTimeout(deadline)
+    deadline = window.setTimeout(finish, glideDeadline(writeDur))
 
     const spark = document.createElement('span')
     spark.className = 'assembly-spark'
@@ -501,14 +534,14 @@ export function glideToTarget(
           { opacity: 0.9, transform: 'scale(1.05)', offset: 0.4 },
           { opacity: 0, transform: 'scale(1.5)' },
         ],
-        { delay: Math.max(0, approach - 80), duration: 480, easing: 'ease-out', fill: 'both' },
+        { delay: Math.max(0, approach - 80), duration: 520, easing: 'ease-out', fill: 'both' },
       ),
     )
 
-    // Smoothly reveal the newly anchored note card and write its text out left-to-right.
+    // The note card settles in as the sprite arrives, then its message types out line by line.
     if (noteEl && typeof noteEl.animate === 'function') {
-      const cardRevealTotal = approach + 220
-      const rStart = Math.max(0, (approach - 60) / cardRevealTotal)
+      const cardRevealTotal = approach + 240
+      const rStart = Math.max(0, (approach - 80) / cardRevealTotal)
       runs.push(
         noteEl.animate(
           [
@@ -521,17 +554,12 @@ export function glideToTarget(
       )
     }
     if (noteContent && typeof noteContent.animate === 'function') {
-      const writeTotal = approach + writeDur
-      const wStart = approach / writeTotal
       runs.push(
-        noteContent.animate(
-          [
-            { clipPath: 'inset(0 100% 0 0)', opacity: 0.4, offset: 0 },
-            { clipPath: 'inset(0 100% 0 0)', opacity: 0.85, offset: wStart, easing: WRITE_EASE },
-            { clipPath: 'inset(0 0% 0 0)', opacity: 1, offset: 1 },
-          ],
-          { duration: writeTotal, fill: 'backwards' },
-        ),
+        noteContent.animate(typeKeyframes(lineCount(noteContent), text.length), {
+          delay: approach,
+          duration: writeDur,
+          fill: 'backwards',
+        }),
       )
     }
 
@@ -541,32 +569,17 @@ export function glideToTarget(
       const size = homeRect.width || 38
       const fromX = homeRect.left - origin.left
       const fromY = homeRect.top - origin.top
-      const startX = Math.max(8, box.left - origin.left - size * 0.4)
-      const startY = Math.max(8, box.top - origin.top - (noteEl ? size * 0.35 : 4))
-      const endX = noteEl
-        ? Math.min(origin.width - size - 8, startX + Math.min(220, (box.width || 240) * 0.58))
-        : startX
-      const endY = startY
+      const perchX = Math.max(8, box.left - origin.left - size * 0.45)
+      const perchY = Math.max(8, box.top - origin.top - (noteEl ? size * 0.4 : 4))
+      const perch = `translate3d(${Math.round(perchX - fromX)}px, ${Math.round(perchY - fromY)}px, 0)`
 
+      // The sprite perches at the note's leading corner while it types, then glides home.
       runs.push(
         home.animate(
           [
             { transform: 'translate3d(0px, 0px, 0)', offset: 0, easing: SMOOTH_EASE },
-            {
-              transform: `translate3d(${Math.round(startX - fromX)}px, ${Math.round(startY - fromY)}px, 0)`,
-              offset: tApproach,
-              easing: WRITE_EASE,
-            },
-            {
-              transform: `translate3d(${Math.round(endX - fromX)}px, ${Math.round(endY - fromY)}px, 0)`,
-              offset: tWrite,
-              easing: 'ease-out',
-            },
-            {
-              transform: `translate3d(${Math.round(endX - fromX)}px, ${Math.round(endY - fromY)}px, 0)`,
-              offset: tSettle,
-              easing: SMOOTH_EASE,
-            },
+            { transform: perch, offset: approach / total },
+            { transform: perch, offset: leave / total, easing: SMOOTH_EASE },
             { transform: 'translate3d(0px, 0px, 0)', offset: 1 },
           ],
           { duration: total, fill: 'both' },
@@ -580,4 +593,8 @@ export function glideToTarget(
     finish()
   }
   return finish
+}
+
+function glideDeadline(writeDur: number) {
+  return glideTimes.approach + writeDur + glideTimes.settle + glideTimes.returnHome + DEADLINE_SLACK
 }

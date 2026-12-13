@@ -596,8 +596,9 @@
 }
 .teacher-carried-bubble{
   position:absolute;left:0;top:0;z-index:20;pointer-events:none;
+  /* Padding + border match BUBBLE_PAD_X/Y in assembly.ts; type matches .module-note so the hand-off lines up. */
   margin:0;padding:10px 13px;border-radius:12px;
-  font-size:.86rem;line-height:1.45;
+  font-size:.88rem;line-height:1.45;
   backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
   background:color-mix(in srgb,var(--ochre) 14%,var(--canvas));
   border:1px solid color-mix(in srgb,var(--ochre) 56%,var(--line));

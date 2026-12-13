@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { assemble, assemblyTimes, chooseEntryEdge, glideTimes, glideToTarget } from './assembly'
+import {
+  assemble,
+  assemblyTimes,
+  chooseEntryEdge,
+  glideTimes,
+  glideToTarget,
+  typeKeyframes,
+  typingDuration,
+  typingPace,
+} from './assembly'
 
 type Run = { target: Element; frames: Keyframe[]; options: KeyframeAnimationOptions; cancel: () => void; onfinish: (() => void) | null }
 let runs: Run[] = []
@@ -114,44 +123,101 @@ test('the single real sprite fetches and smoothly pulls a new module in from off
   expect(onFinish).toHaveBeenCalledOnce()
 })
 
-test('when a new module has an intro message, the sprite carries it in and drops it onto the module before returning Home', () => {
+test('when a new module has an intro message, the sprite types it out in a carried bubble, sets it down on the module, and returns Home', () => {
   const { stage, card, home } = board()
   const intro = document.createElement('aside')
   intro.className = 'module-note module-intro-note'
   intro.innerHTML = '<div class="module-note-content"><p>Here are your Laplace formulas.</p></div>'
   intro.getBoundingClientRect = () => rect(670, 72, 540, 56)
+  const content = intro.querySelector<HTMLElement>('.module-note-content')!
+  content.getBoundingClientRect = () => rect(715, 82, 450, 40)
   card.prepend(intro)
 
   const finish = assemble(card, { home, stage })
 
-  // Still only ONE sprite; transient carried message overlay exists while pulling & dropping.
+  // Still only ONE sprite; the carried message is a transient, hidden overlay.
   expect(stage.querySelectorAll('.teacher-sprite')).toHaveLength(1)
-  const carried = stage.querySelector<HTMLElement>('.teacher-carried-bubble')
-  expect(carried).not.toBeNull()
+  const carried = stage.querySelector<HTMLElement>('.teacher-carried-bubble')!
   expect(carried).toHaveTextContent('Here are your Laplace formulas.')
-  expect(carried?.getAttribute('aria-hidden')).toBe('true')
+  expect(carried.getAttribute('aria-hidden')).toBe('true')
 
-  const spriteRun = runs.find((r) => r.target === home)!
-  expect(spriteRun.options.duration).toBe(
-    assemblyTimes.fetch +
-      assemblyTimes.pull +
-      assemblyTimes.place +
-      assemblyTimes.write +
-      assemblyTimes.settle +
-      assemblyTimes.returnHome,
-  )
-  // Real intro note settles in and its text content writes out smoothly left-to-right.
-  const introRun = runs.find((r) => r.target === intro)!
-  expect(introRun.frames[0]!.opacity).toBe(0)
-  expect(introRun.frames.at(-1)!.opacity).toBe(1)
-  const contentEl = intro.querySelector('.module-note-content')!
-  const writeRun = runs.find((r) => r.target === contentEl)!
-  expect(writeRun.frames[0]!.clipPath).toBe('inset(0 100% 0 0)')
-  expect(writeRun.frames.at(-1)!.clipPath).toBe('inset(0 0% 0 0)')
+  // The bubble's text column matches the note's, so the set-down hands off line for line.
+  const carriedBody = carried.querySelector<HTMLElement>('.module-note-content')!
+  expect(carriedBody.style.width).toBe('450px')
+
+  // The message types out inside the carried bubble after the fetch, at a readable pace.
+  const typing = typingDuration('Here are your Laplace formulas.')
+  const typeRun = runs.find((r) => r.target === carriedBody)!
+  expect(typeRun.options.delay).toBe(assemblyTimes.fetch + assemblyTimes.typeLead)
+  expect(typeRun.options.duration).toBe(typing)
+  expect(typeRun.options.duration).toBeGreaterThanOrEqual(typingPace.min)
+
+  // Stage one (fetch, pull, type, linger) waits for typing to finish when it outlasts the pull.
+  const { fetch, pull, typeLead, linger, place, hold, handoff, settle, returnHome } = assemblyTimes
+  const setDown = Math.max(fetch + pull, fetch + typeLead + typing) + linger
+  const carrying = runs.find((r) => r.target === home)!
+  expect(carrying.options.duration).toBe(setDown)
+  expect(carrying.frames[0]!.transform).toBe('translate3d(0px, 0px, 0)')
+  expect(runs.find((r) => r.target === carried)!.options.duration).toBe(setDown)
+  // The real note stays hidden while the message is being typed.
+  expect(runs.find((r) => r.target === intro)!.frames.every((f) => f.opacity === 0)).toBe(true)
+
+  // Auto-fit re-tiles the desk mid-pull: the module (and its note) move left, and Home moves too.
+  content.getBoundingClientRect = () => rect(380, 82, 450, 40)
+  home.getBoundingClientRect = () => rect(300, 702, 38, 38)
+  carried.getBoundingClientRect = () => rect(120, 300, 478, 62)
+  carrying.onfinish!()
+
+  // Stage two lands the bubble on the note's text column as it is NOW (content box minus bubble padding).
+  const dropTotal = place + hold + handoff
+  const drop = runs.filter((r) => r.target === carried).at(-1)!
+  expect(drop.options.duration).toBe(dropTotal)
+  expect(drop.frames[0]).toMatchObject({ transform: 'translate3d(120px, 300px, 0) scale(1)', opacity: 1 })
+  const slot = 'translate3d(366px, 71px, 0) scale(1)'
+  expect(drop.frames.at(-2)).toMatchObject({ transform: slot, opacity: 1 })
+  expect(drop.frames.at(-1)).toMatchObject({ transform: slot, opacity: 0 })
+
+  // The sprite glides from where it is to the note, then home, measured against its current Home.
+  const homeward = runs.filter((r) => r.target === home).at(-1)!
+  expect(homeward.options.duration).toBe(place + hold + handoff + settle + returnHome)
+  expect(homeward.frames.at(-1)!.transform).toBe('translate3d(0px, 0px, 0)')
+
+  // The real note appears underneath only as the bubble lifts away, and its text is never retyped.
+  const reveal = runs.filter((r) => r.target === intro).at(-1)!
+  expect(reveal.frames[0]!.opacity).toBe(0)
+  expect(reveal.frames.at(-1)!.opacity).toBe(1)
+  expect(reveal.options.duration).toBe(dropTotal)
+  expect(runs.find((r) => r.target === content)).toBeUndefined()
+
+  // The gesture ends when the sprite is home.
+  expect(homeward.onfinish).toBeTypeOf('function')
+  // The deadline follows the message instead of cutting the set-down short.
+  vi.advanceTimersByTime(assemblyTimes.deadline)
+  expect(home.dataset.performing).toBe('true')
 
   finish()
   expect(stage.querySelector('.teacher-carried-bubble')).toBeNull()
   expect(home.dataset.performing).toBeUndefined()
+})
+
+test('typing pace scales with the message and stays readable', () => {
+  expect(typingDuration('Hi')).toBe(typingPace.min)
+  expect(typingDuration('x'.repeat(60))).toBe(60 * typingPace.perChar)
+  expect(typingDuration('x'.repeat(2000))).toBe(typingPace.max)
+})
+
+test('typed text reveals one line at a time, left to right, in discrete ticks', () => {
+  const frames = typeKeyframes(2, 80)
+  expect(frames).toHaveLength(4)
+  expect(frames.map((f) => f.offset)).toEqual([0, 0.5, 0.5, 1])
+  // Nothing shows at the start; line one completes before line two begins.
+  expect(frames[0]!.clipPath).toBe('polygon(0% 0%, 100% 0%, 100% 0%, 0% 0%, 0% 50%, 0% 50%)')
+  expect(frames[1]!.clipPath).toBe('polygon(0% 0%, 100% 0%, 100% 0%, 100% 0%, 100% 50%, 0% 50%)')
+  expect(frames[2]!.clipPath).toBe('polygon(0% 0%, 100% 0%, 100% 50%, 0% 50%, 0% 100%, 0% 100%)')
+  expect(frames[3]!.clipPath).toBe('polygon(0% 0%, 100% 0%, 100% 50%, 100% 50%, 100% 100%, 0% 100%)')
+  expect(frames[0]!.easing).toBe('steps(40, end)')
+  // Every frame keeps the same vertex count so the browser can interpolate between them.
+  for (const f of frames) expect(String(f.clipPath).split(',')).toHaveLength(6)
 })
 
 test('finishing cancels every run and notifies once', () => {
@@ -178,7 +244,7 @@ test('a key, a pointer or the deadline settles the pull-in immediately', () => {
   }
 })
 
-test('glideToTarget smoothly approaches an anchored note, writes it out, and returns Home without cloning', () => {
+test('glideToTarget approaches an anchored note, types it out at a readable pace, and returns Home without cloning', () => {
   const { stage, card, home } = board()
   const note = document.createElement('aside')
   note.className = 'module-note'
@@ -193,14 +259,15 @@ test('glideToTarget smoothly approaches an anchored note, writes it out, and ret
   expect(home.dataset.performing).toBe('true')
   expect(stage.querySelectorAll('.assembly-spark')).toHaveLength(1)
   const flight = runs.find((r) => r.target === home)!
-  expect(flight.options.duration).toBe(
-    glideTimes.approach + glideTimes.write + glideTimes.settle + glideTimes.returnHome,
-  )
+  const typing = typingDuration('Check the sign on the second term.')
+  expect(flight.options.duration).toBe(glideTimes.approach + typing + glideTimes.settle + glideTimes.returnHome)
   expect(flight.frames[0]!.transform).toBe('translate3d(0px, 0px, 0)')
   expect(flight.frames.at(-1)!.transform).toBe('translate3d(0px, 0px, 0)')
   const writeRun = runs.find((r) => r.target === note.querySelector('.module-note-content'))!
-  expect(writeRun.frames[0]!.clipPath).toBe('inset(0 100% 0 0)')
-  expect(writeRun.frames.at(-1)!.clipPath).toBe('inset(0 0% 0 0)')
+  expect(writeRun.options.delay).toBe(glideTimes.approach)
+  expect(writeRun.options.duration).toBe(typing)
+  expect(String(writeRun.frames[0]!.clipPath)).toMatch(/^polygon\(/)
+  expect(String(writeRun.frames.at(-1)!.clipPath)).toBe('polygon(0% 0%, 100% 0%, 100% 0%, 100% 0%, 100% 100%, 0% 100%)')
 
   finish()
   expect(home.dataset.performing).toBeUndefined()
