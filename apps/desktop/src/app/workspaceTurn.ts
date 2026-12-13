@@ -84,7 +84,8 @@ export function applyWorkspaceTurn(
   }
 
   // 4. Interactive activity tile (added alongside existing tiles, never closing them).
-  if (reply.tool && (!reply.plan || !entry?.plan || data.journey?.accepted === landed)) {
+  // A checkpoint may give feedback, a walkthrough, or an example, never spawn a replacement tool.
+  if (!share.check && reply.tool && (!reply.plan || !entry?.plan || data.journey?.accepted === landed)) {
     const id = `act-${landed}-${clock.now}`
     next = addModule(
       next,
@@ -105,7 +106,7 @@ export function applyWorkspaceTurn(
     spawned.push(id)
   }
 
-  // 6. Visual demonstration tile (independent of step navigation on other tiles).
+  // 6. Visual demonstration or comparison tile (independent of step navigation on other tiles).
   if (reply.explanation?.kind === 'demonstrate') {
     const id = `demo-${landed}-${clock.now}`
     const tool = reply.explanation.tool
@@ -116,11 +117,40 @@ export function applyWorkspaceTurn(
     }
     next = addModule(next, mod, targetModuleId)
     spawned.push(id)
+  } else if (reply.explanation?.kind === 'compare') {
+    const ws = ensureWorkspace(next)
+    const sourceMod =
+      (targetModuleId ? ws.modules.find((m) => m.id === targetModuleId) : undefined) ??
+      ws.modules.find((m) => m.id === ws.focused && m.open) ??
+      ws.modules.find((m) => m.open && m.kind === 'activity')
+    if (sourceMod?.kind === 'activity') {
+      const action = reply.explanation
+      const compTool =
+        'sample' in action && sourceMod.tool.kind === 'plot' && sourceMod.tool.family === 'normal'
+          ? { ...sourceMod.tool, sample: action.sample, title: action.label || sourceMod.tool.title }
+          : 'initial' in action && sourceMod.tool.kind === 'ode'
+            ? { ...sourceMod.tool, initial: action.initial, title: action.label || sourceMod.tool.title }
+            : undefined
+      if (compTool) {
+        const id = `cmp-${landed}-${clock.now}`
+        next = addModule(
+          next,
+          createActivityModule(id, compTool, clock.now, share.refs, 'agent', topicId, landed),
+          sourceMod.id,
+        )
+        spawned.push(id)
+      }
+    }
   }
 
   // 7. Anchored in-module reply (for module-scoped questions, point explanations, or explicit anchors).
-  const anchorModuleId = reply.anchor?.moduleId ?? targetModuleId
-  if (anchorModuleId) {
+  const focusedActivityId =
+    reply.explanation?.kind === 'point'
+      ? (ensureWorkspace(next).modules.find((m) => m.id === ensureWorkspace(next).focused && m.open)?.id ??
+        ensureWorkspace(next).modules.find((m) => m.open && m.kind === 'activity')?.id)
+      : undefined
+  const anchorModuleId = reply.anchor?.moduleId ?? targetModuleId ?? focusedActivityId
+  if (anchorModuleId && !(share.check && entry?.sentWork)) {
     const ws = ensureWorkspace(next)
     if (ws.modules.some((m) => m.id === anchorModuleId)) {
       const noteId = `note-${landed}-${clock.now}`
@@ -143,8 +173,9 @@ export function applyWorkspaceTurn(
       next = addModuleNote(next, anchorModuleId, note)
       anchored = { moduleId: anchorModuleId, noteId, ...(target !== undefined ? { target } : {}), ...(mark !== undefined ? { mark } : {}) }
     }
-  } else {
-    // Global composer reply updates only the compact workspace status line, never any module's state.
+  }
+  if (!targetModuleId) {
+    // Global composer reply updates only the compact workspace status line, never another module's state.
     next = setWorkspaceStatus(next, reply.text)
   }
 

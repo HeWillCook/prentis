@@ -164,6 +164,7 @@ type Props = {
   start: () => void
   viewingFile?: StoredMaterial
   onViewFile?: (file?: StoredMaterial) => void
+  onOpenDocument?: (file: StoredMaterial) => void
 }
 export function SubjectViews({
   port,
@@ -182,6 +183,7 @@ export function SubjectViews({
   showProfile,
   viewingFile,
   onViewFile,
+  onOpenDocument,
 }: Props) {
   const [view, setView] = usePreference('pathView', ['map', 'list'])
   const [section, setSection] = useState<'Created in Manywise' | 'Uploads'>('Created in Manywise')
@@ -313,6 +315,20 @@ export function SubjectViews({
             ask(q)
           }}
         />
+        {onOpenDocument && (
+          <div style={{ padding: '8px 16px' }}>
+            <button
+              className="primary"
+              onClick={() => {
+                onOpenDocument(activeFile)
+                setActiveFile(undefined)
+                go('Learn')
+              }}
+            >
+              Open on workspace
+            </button>
+          </div>
+        )}
       </section>
     )
   }

@@ -41,31 +41,31 @@ function open(data: Subject, reply: object) {
 
 const announced = () => document.querySelector('.arrival-announce')!
 
-test('the teacher builds a new board once, announces its title and leaves focus in the composer', async () => {
+test('the teacher builds a new tile once alongside existing tiles, announces its title, and leaves focus in the composer', async () => {
   const data = changeMain(newSubject('one', 'Science'), { entries: [localEntry(starter(true)[0])] })
-  const { user, build, cancelBuild } = open(data, { text: 'Move the tip.', tool: drawing })
+  const { user, build, cancelBuild } = open(data, { text: 'Placed the shadow sketch.', tool: drawing })
   await user.click(await screen.findByRole('button', { name: 'Science' }))
   expect(build).not.toHaveBeenCalled()
   const input = screen.getByLabelText('Ask the teacher')
   await user.type(input, 'Show me shadows{Enter}')
   await screen.findByRole('img', { name: /Moving shadow/ })
   await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
-  // Switching to the arriving board must not cancel its own choreography.
   expect(cancelBuild).not.toHaveBeenCalled()
   const [card, options] = build.mock.calls[0]!
-  expect(card).toBe(document.querySelector('[data-spatial-card="problem"]'))
+  expect(card.getAttribute('data-tile-kind')).toBe('activity')
   expect(card).toHaveTextContent('Where does the shadow end?')
   expect(options?.home?.classList.contains('teacher-sprite')).toBe(true)
   expect(announced()).toHaveTextContent('New drawing: Where does the shadow end?')
   expect(announced()).toHaveAttribute('aria-live', 'polite')
   expect(input).toHaveFocus()
+  // Both the original tile and the new tile stay open side by side.
+  expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
 
-  // Working on the board, switching pages (unmounting the board), opening the
-  // Notebook, or reopening the subject never replays the build.
+  // Working on the tile, switching pages, opening Notebook, or reopening the subject never replays the build.
   await user.type(screen.getByLabelText('Hour'), '{ArrowRight}')
   await user.click(screen.getByRole('button', { name: 'Progress' }))
   expect(cancelBuild).toHaveBeenCalledTimes(1)
-  expect(document.querySelector('[data-spatial-card="problem"]')).toBeNull()
+  expect(document.querySelector('.module-tile')).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Learn' }))
   await screen.findByRole('img', { name: /Moving shadow/ })
   expect(build).toHaveBeenCalledTimes(1)
@@ -81,44 +81,43 @@ test('the teacher builds a new board once, announces its title and leaves focus 
   expect(build).toHaveBeenCalledTimes(1)
 })
 
-test('a reply that kept the learner’s place builds when that board first opens', async () => {
-  const data = changeMain(newSubject('one', 'Science'), { entries: [localEntry(starter(true)[0])] })
-  let finish!: (raw: string) => void
-  const user = userEvent.setup()
-  const build = vi.spyOn(motion, 'assemble').mockReturnValue(() => {})
-  let saved = data
-  const port: StudioPort = {
-    list: async () => [saved],
-    load: async () => ({ data: saved, revision: 1 }),
-    save: async (s, r) => {
-      saved = subject.parse(s)
-      return r + 1
+test('advancing a step in one tile never closes or alters a reference tile beside it', async () => {
+  const twoStep = activity.parse({
+    kind: 'steps',
+    title: 'Laplace ODE',
+    steps: [
+      { ask: 'Step 1 prompt', why: 'Step 1 why' },
+      { ask: 'Step 2 prompt', why: 'Step 2 why' },
+    ],
+  })
+  const data = changeMain(newSubject('one', 'Diff Eq'), { entries: [localEntry(twoStep)] })
+  const { user, build } = open(data, {
+    text: 'Placed the Laplace transform formulas.',
+    reference: {
+      title: 'Laplace transform formulas',
+      sections: [{ id: 's1', heading: 'Basics', body: '$\\mathcal{L}\\{1\\}=1/s$' }],
     },
-    findMaterials: async () => [],
-    readMaterial: async () => [],
-    preview: async (s) => s.focus,
-    teach: () => new Promise<string>((resolve) => { finish = resolve }),
-    setup: async () => 'ready',
-    cancel: async () => {},
-  }
-  render(<Shell mode="local" studio={port} />)
-  await user.click(await screen.findByRole('button', { name: 'Science' }))
-  await user.type(screen.getByLabelText('Ask the teacher'), 'Show me shadows{Enter}')
-  await waitFor(() => expect(finish).toBeDefined())
-
-  // The learner interacts with their current board before the reply lands.
-  const workInput = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-spatial-card="problem"] input, [data-spatial-card="problem"] textarea')!
-  await user.type(workInput, '42')
-  finish(JSON.stringify({ text: 'Here is a shadow sketch.', tool: drawing }))
-
-  // The new board is offered in the teacher bubble, not forced over the learner's work.
-  const openBoard = await screen.findByRole('button', { name: /Where does the shadow end\?/ })
-  expect(build).not.toHaveBeenCalled()
-
-  // Opening it plays the build once.
-  await user.click(openBoard)
-  await screen.findByRole('img', { name: /Moving shadow/ })
+  })
+  await user.click(await screen.findByRole('button', { name: 'Diff Eq' }))
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Give me Laplace formulas{Enter}')
+  await screen.findByText('Laplace transform formulas')
   await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
+  expect(announced()).toHaveTextContent('New reference: Laplace transform formulas')
+
+  // Advance from step 1 to step 2 in the problem tile: the formula tile stays open and untouched!
+  await user.click(screen.getByRole('button', { name: 'Show step' }))
+  await user.click(screen.getByRole('button', { name: /Next/ }))
+  expect(screen.getByText('Step 2 prompt')).toBeVisible()
+  expect(screen.getByText('Laplace transform formulas')).toBeVisible()
+  expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
+
+  // User explicitly closes the formula tile; it stays recoverable in Notebook and can be deleted from history.
+  await user.click(screen.getByRole('button', { name: 'Close Laplace transform formulas' }))
+  expect(document.querySelectorAll('.module-tile')).toHaveLength(1)
+  await user.click(screen.getByRole('button', { name: /Notebook/ }))
+  expect(await screen.findByText('Laplace transform formulas')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Delete Laplace transform formulas' }))
+  expect(screen.queryByText('Laplace transform formulas')).toBeNull()
 })
 
 test('a plan applied with Undo builds nothing', async () => {
@@ -154,7 +153,7 @@ test('a plan applied with Undo builds nothing', async () => {
   expect(build).not.toHaveBeenCalled()
 })
 
-test('a demonstration is built on the side card, not the problem', async () => {
+test('a demonstration spawns as its own tile beside the problem', async () => {
   const problem = activity.parse({
     kind: 'steps',
     title: 'Solve by integrating factor',
@@ -163,16 +162,21 @@ test('a demonstration is built on the side card, not the problem', async () => {
   const data = changeMain(newSubject('one', 'Diff Eq'), { entries: [localEntry(problem)] })
   const { user, build } = open(data, {
     text: 'Watch how the slope field behaves.',
-    explanation: { version: 1, kind: 'demonstrate', label: 'Slope field view', tool: { kind: 'ode', title: 'Direction field', a: -2, b: 6, initial: 1 } },
+    explanation: {
+      version: 1,
+      kind: 'demonstrate',
+      label: 'Slope field view',
+      tool: { kind: 'ode', title: 'Direction field', a: -2, b: 6, initial: 1 },
+    },
   })
   await user.click(await screen.findByRole('button', { name: 'Diff Eq' }))
   await user.type(screen.getByLabelText('Ask the teacher'), 'Show me visually{Enter}')
-  await screen.findByRole('button', { name: 'Expand' })
+  await screen.findByRole('button', { name: 'Maximize Slope field view' })
   await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
   const [card, options] = build.mock.calls[0]!
-  expect(card).toBe(document.querySelector('[data-spatial-card="response"]'))
-  expect(options?.content).toBe(card.querySelector('.spatial-card-body'))
-  expect(announced()).toHaveTextContent('New example: Slope field view')
+  expect(card.getAttribute('aria-label')).toBe('Slope field view')
+  expect(options?.content).toBe(card.querySelector('.tile-body'))
+  expect(announced()).toHaveTextContent('New drawing: Slope field view')
 })
 
 test('a text-only reply builds nothing and announces nothing', async () => {

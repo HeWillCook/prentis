@@ -81,7 +81,7 @@ export function ComposerDock({
             sending
               ? 'Steer your teacher…'
               : hasNext || hasBoard
-                ? 'Ask about this step…'
+                ? 'Ask for formulas, a PDF, a visual, or practice…'
                 : library
                   ? 'What would you like to work on?'
                   : 'I’d like to learn…'

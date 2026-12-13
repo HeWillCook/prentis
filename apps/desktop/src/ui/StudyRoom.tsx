@@ -9,11 +9,13 @@ import {
   Square,
 } from 'lucide-react'
 import { ComposerDock } from './ComposerDock'
+import { FileViewer } from './FileViewer'
 import { MethodGuide } from './MethodGuide'
+import { ModuleTile } from './ModuleTile'
 import { Notebook } from './Notebook'
-import { SpatialBoard } from './SpatialBoard'
+import { ReferenceView } from './ReferenceView'
 import { TeacherStatus } from './TeacherStatus'
-import { arrivalOf, boardKey, sideKey, type Arrival } from './arrival'
+import { TiledWorkspace, type PulseTarget } from './TiledWorkspace'
 import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
@@ -44,6 +46,22 @@ import {
   lessonContext,
   firstLessonRequest,
   type Checkpoint,
+  ensureWorkspace,
+  openModule,
+  closeModule,
+  deleteModule,
+  focusModule,
+  snapWorkspaceTile,
+  resizeWorkspaceSplit,
+  updateModuleWork,
+  updateModulePart,
+  updateModuleDocument,
+  dismissModuleNote,
+  revealModuleNoteSpoiler,
+  openDocumentSource,
+  createActivityModule,
+  addModule,
+  describeModuleFocus,
 } from '../app'
 import {
   blankWork,
@@ -57,6 +75,7 @@ import {
   type SavedHelp,
   type StoredMaterial,
   type Work,
+  type WorkspaceModule,
   type Share,
   type StudioPort,
   type StudyThread,
@@ -141,10 +160,16 @@ export function StudyRoom({
   const { narrow, setDrawing, reveal } = view
   const [book,showBook]=useState(false)
   const [history,showHistory]=useState(false)
-  const [expandVisual,setExpandVisual]=useState(false)
-  // Finished modules the teacher has not built on the board yet, in this session only.
-  const [arrivals, setArrivals] = useState<Arrival[]>([])
+  const [maximizedId, setMaximizedId] = useState<string>()
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [tileArrivals, setTileArrivals] = useState<string[]>([])
+  const [pulse, setPulse] = useState<PulseTarget>()
+  const [askOpenId, setAskOpenId] = useState<string | null>(null)
+  const [askDrafts, setAskDrafts] = useState<Record<string, string>>({})
+  const [busyModuleId, setBusyModuleId] = useState<string | null>(null)
+  const [tileUndo, setTileUndo] = useState<Record<string, { label: string; undo: () => void }>>({})
   const [arrivalNote, announceArrival] = useState('')
+  const teacherHomeRef = useRef<HTMLSpanElement>(null)
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   const active = activeExplanation(thread)
   const method=currentMethod(thread)
@@ -152,8 +177,12 @@ export function StudyRoom({
   const revisit=retries(thread)
   const note=entry.continuation&&!entry.tool?entry.insight:undefined
   const standaloneWalkthrough=!entry.tool&&!note&&!!method?.walkthrough
-  const hasBoard=!!entry.tool||!!note||standaloneWalkthrough
-  const showBench=hasBoard&&!history
+  const ws = ensureWorkspace(data)
+  const openTiles = ws.modules.filter((m) => m.open)
+  const hasDesk = ws.modules.length > 0 && pending < 0
+  const showDesk = hasDesk && !history && !note && !standaloneWalkthrough
+  const hasBoard = hasDesk || (pending < 0 && (!!entry.tool || !!note || standaloneWalkthrough))
+  const showBench = hasBoard && !history
   const showChat=!narrow||!showBench
   const restoring=useRef<number|undefined>(undefined)
   function changePane(open:boolean){
@@ -181,7 +210,25 @@ export function StudyRoom({
   }
   function start() {
     stop()
-    edit(acceptPlan(data, pending))
+    let accepted = acceptPlan(data, pending)
+    const startedEntry = mainThread(accepted).entries[mainThread(accepted).current]
+    if (startedEntry?.tool && accepted.workspace) {
+      const modId = `act-${mainThread(accepted).current}-${Date.now()}`
+      accepted = addModule(
+        accepted,
+        createActivityModule(
+          modId,
+          startedEntry.tool,
+          Date.now(),
+          startedEntry.refs,
+          startedEntry.origin,
+          startedEntry.topicId,
+          mainThread(accepted).current,
+        ),
+      )
+      setTileArrivals((prev) => [...prev, modId])
+    }
+    edit(accepted)
     go('Learn')
     showActivity()
   }
@@ -316,7 +363,6 @@ export function StudyRoom({
         ':scope > .board-content > .board-instruction > .math-entry textarea,:scope > .board-content > .board-instruction > .math-option input:enabled,:scope > .board-content > .board-figure [data-practice-field]',
       )
     update({ activeHelp: undefined })
-    setExpandVisual(false)
     if (target) target.focus()
     else panel.current?.focus()
   }
@@ -377,6 +423,7 @@ export function StudyRoom({
     checkpoint?: Checkpoint,
     directQuestion?: string,
     request?: 'next' | 'recall',
+    targetModuleId?: string,
   ) {
     const steering = mode === 'steer'
     if (
@@ -402,14 +449,18 @@ export function StudyRoom({
       const keepDraft = directQuestion && thread.draft.trim() ? thread.draft : undefined
       update({ draft: question, nextDraft: keepDraft })
     }
-    const snapshot = journal.data
+    const rawSnapshot = journal.data
+    const snapshot: Subject = rawSnapshot.workspace
+      ? rawSnapshot
+      : { ...rawSnapshot, workspace: ensureWorkspace(rawSnapshot) }
     closeOffer(true)
     const id = ++generation.current
     currentRequest.current = true
     following.current = true
     working(true)
     checkStep(checkpoint)
-    if (mode !== 'preview' && !checkpoint) input.current?.focus({ preventScroll: true })
+    setBusyModuleId(targetModuleId ?? null)
+    if (mode !== 'preview' && !checkpoint && !targetModuleId) input.current?.focus({ preventScroll: true })
     preview(undefined)
     setBusy(true)
     setStage(mode === 'preview' ? 'Preparing preview' : steering ? 'Redirecting' : 'Preparing message')
@@ -423,15 +474,24 @@ export function StudyRoom({
       if (id !== generation.current) return
       if (!revision) throw Error()
       const reviewingStep=checkpoint?.location==='exercise'&&retries(mainThread(snapshot))
-      const focus=checkpoint&&reviewingStep?JSON.stringify({...JSON.parse(checkpoint.focus),revisit:reviewingStep}):checkpoint?.focus
-      const sharedFocus = checkpoint ? (focus && focus.length <= 12000 ? focus : checkpoint.focus) : undefined
+      const rawFocus = checkpoint
+        ? (() => {
+            const parsed = JSON.parse(checkpoint.focus)
+            return JSON.stringify({
+              ...parsed,
+              ...(reviewingStep ? { revisit: reviewingStep } : {}),
+              ...(targetModuleId ? { moduleId: targetModuleId } : {}),
+            })
+          })()
+        : undefined
+      const sharedFocus = checkpoint ? (rawFocus && rawFocus.length <= 12000 ? rawFocus : checkpoint.focus) : undefined
       const share: Share = prepared?.share ?? {
         id: data.id,
         revision,
         install,
         model,
         refs,
-        ...lessonContext(snapshot, sessionStart, refs, request),
+        ...lessonContext(snapshot, sessionStart, refs, request, targetModuleId),
         ...(checkpoint ? { check: checkpoint.check, focus: sharedFocus!, catalog: false, proposal: false } : {}),
         brief: learnerBrief(snapshot, profile, Date.now(), localDay(), fastCheck(sharedFocus) ? 'check' : 'lesson'),
       }
@@ -463,18 +523,66 @@ export function StudyRoom({
       }
       if (id !== generation.current) return
       const unchanged = mainThread(snapshot).entries[thread.current]?.work===mainThread(journal.data).entries[thread.current]?.work&&mainThread(journal.data).current===thread.current
-      const turn = finishTurn(snapshot, journal.data, reply, share, localClock())
+      const liveWithWs = journal.data.workspace ? journal.data : { ...journal.data, workspace: ensureWorkspace(journal.data) }
+      const turn = finishTurn(snapshot, liveWithWs, reply, share, localClock())
       edit(turn.data)
       const landed = mainThread(turn.data).entries.length - 1
-      const items: { label: string; undo?: () => void }[] = turn.saved.map((change) => ({
-        label: change.label,
-        undo: change.undo && (() => edit(change.undo!(journal.data))),
-      }))
+      const items: { label: string; undo?: () => void }[] = turn.saved
+        .filter((change) => change.kind !== 'module')
+        .map((change) => ({
+          label: change.label,
+          undo: change.undo && (() => edit(change.undo!(journal.data))),
+        }))
       setChips({ entry: landed, items })
-      const arrival = arrivalOf(mainThread(turn.data).id, landed, mainThread(turn.data).entries[landed])
-      if (arrival) {
-        setArrivals((waiting) => [...waiting.filter((a) => a.key !== arrival.key), arrival])
-        announceArrival(arrival.say)
+      const modChange = turn.saved.find((c) => c.kind === 'module')
+      if (turn.workspaceResult?.updatedModuleId && modChange?.undo) {
+        const modId = turn.workspaceResult.updatedModuleId
+        const undoFn = modChange.undo
+        setTileUndo((prev) => ({
+          ...prev,
+          [modId]: {
+            label: modChange.label,
+            undo: () => {
+              edit(undoFn(journal.data))
+              setTileUndo((curr) => {
+                const copy = { ...curr }
+                delete copy[modId]
+                return copy
+              })
+            },
+          },
+        }))
+      }
+      const spawned = reply.plan ? [] : (turn.workspaceResult?.spawned ?? [])
+      if (spawned.length) {
+        setTileArrivals((waiting) => [...waiting.filter((k) => !spawned.includes(k)), ...spawned])
+        const firstNew = ensureWorkspace(turn.data).modules.find((m) => m.id === spawned[0])
+        if (firstNew) {
+          const drawings = new Set(['canvas', 'plot', 'ode', 'diagram'])
+          const prefix =
+            firstNew.kind === 'reference'
+              ? 'New reference: '
+              : firstNew.kind === 'document'
+                ? 'Opened file: '
+                : firstNew.kind === 'walkthrough'
+                  ? 'New walkthrough: '
+                  : drawings.has(firstNew.tool.kind)
+                    ? 'New drawing: '
+                    : 'New practice: '
+          announceArrival(prefix + firstNew.title)
+        }
+      }
+      if (turn.workspaceResult?.anchored) {
+        setPulse({
+          moduleId: turn.workspaceResult.anchored.moduleId,
+          target: turn.workspaceResult.anchored.target,
+          key: turn.workspaceResult.anchored.noteId,
+        })
+      } else if (turn.workspaceResult?.updatedModuleId) {
+        setPulse({
+          moduleId: turn.workspaceResult.updatedModuleId,
+          key: 'upd-' + Date.now(),
+        })
       }
       if (turn.profile && port.saveProfile) {
         const save = port.saveProfile
@@ -506,9 +614,6 @@ export function StudyRoom({
         if (id === generation.current) setChips({ entry: landed, items: [...items] })
       }
       const shown = turn.reply
-      if (shown.layout === 'visual-focus') setExpandVisual(true)
-      else if (shown.layout === 'split' || shown.explanation?.kind === 'demonstrate' || shown.explanation?.kind === 'compare')
-        setExpandVisual(false)
       if(shown.tool&&!shown.plan&&!checkpoint)showHistory(false)
       if((!checkpoint||checkpoint.location==='walkthrough')&&showBench&&unchanged&&location.current.visible&&location.current.page==="Learn"){
         requestAnimationFrame(()=>log.current?.scrollIntoView?.({block:'nearest'}))
@@ -530,6 +635,7 @@ export function StudyRoom({
       if (id === generation.current) {
         currentRequest.current = false
         setBusy(false)
+        setBusyModuleId(null)
         checkStep(undefined)
         void release(id)
       }
@@ -1091,6 +1197,11 @@ export function StudyRoom({
               showActivity()
             }}
             showProfile={port.loadProfile ? () => showProfileView(true) : undefined}
+            onOpenDocument={(file) => {
+              const opened = openDocumentSource(journal.data, file, 1, Date.now())
+              edit(opened.data)
+              setTileArrivals((prev) => [...prev, opened.moduleId])
+            }}
             calibrate={() => {
               stop()
               setDrawing(false)
@@ -1099,6 +1210,576 @@ export function StudyRoom({
               focusDraft.current = true
             }}
           />
+        ) : showDesk ? (
+          <section ref={view.panes} className="desk-shell">
+            {thread.returnTo && (
+              <div className="return-strip">
+                <small>Viewing from Notebook · Your current draft is saved.</small>
+                <button
+                  className="return-work"
+                  disabled={locked}
+                  onClick={() => {
+                    if (busy) stop()
+                    restoring.current = thread.returnTo?.scroll ?? 0
+                    edit(returnToWork(journal.data))
+                    showHistory(false)
+                    go('Learn')
+                  }}
+                >
+                  <ArrowLeft />
+                  Return to my work
+                </button>
+              </div>
+            )}
+            <TiledWorkspace
+              layout={ws.layout}
+              modules={ws.modules}
+              maximizedId={maximizedId}
+              arrivals={tileArrivals}
+              onArrivalConsumed={(id) => setTileArrivals((waiting) => waiting.filter((k) => k !== id))}
+              pulse={pulse}
+              teacherHomeRef={teacherHomeRef}
+              onResize={(path, ratio) => edit(resizeWorkspaceSplit(journal.data, path, ratio))}
+              emptyState={
+                <div className="desk-empty">
+                  <h1><MathText>{data.name}</MathText></h1>
+                  <p>Your desk is clear. Ask your teacher for formulas, a PDF from your files, a visual, or practice—or reopen any module from Notebook.</p>
+                  <div className="desk-empty-actions">
+                    <button type="button" className="outline" onClick={() => showBook(true)}>
+                      <BookOpen /> Open from Notebook
+                    </button>
+                  </div>
+                </div>
+              }
+              renderTile={(mod, { canDrag, tileRef }) => {
+                const modBusy = busy && busyModuleId === mod.id
+                const sectionTargetedNoteIds =
+                  mod.kind === 'reference'
+                    ? new Set(
+                        mod.notes
+                          .filter(
+                            (n) =>
+                              !n.dismissed &&
+                              mod.sections.some((s, i) => n.target === i + 1 || (s.id !== undefined && n.target === s.id)),
+                          )
+                          .map((n) => n.id),
+                      )
+                    : undefined
+
+                const askInsideModule = (q: string) => {
+                  setAskDrafts((d) => ({ ...d, [mod.id]: '' }))
+                  setAskOpenId(null)
+                  const focus = JSON.stringify(describeModuleFocus(mod, journal.data))
+                  void submit(
+                    'check',
+                    undefined,
+                    { location: 'walkthrough', focus, check: q },
+                    undefined,
+                    undefined,
+                    mod.id,
+                  )
+                }
+
+                let body: React.ReactNode = null
+                if (mod.kind === 'reference') {
+                  body = (
+                    <ReferenceView
+                      sections={mod.sections}
+                      notes={mod.notes}
+                      highlightedTarget={pulse?.moduleId === mod.id ? pulse.target : undefined}
+                      onAskSection={(num, heading) => {
+                        setAskOpenId(mod.id)
+                        setAskDrafts((d) => ({
+                          ...d,
+                          [mod.id]: (heading ? `About "${heading}": ` : `About section ${num}: `),
+                        }))
+                      }}
+                      onDismissNote={(noteId) => edit(dismissModuleNote(journal.data, mod.id, noteId))}
+                      onRevealSpoiler={(noteId) => edit(revealModuleNoteSpoiler(journal.data, mod.id, noteId))}
+                    />
+                  )
+                } else if (mod.kind === 'document') {
+                  const source = data.sources.find((s) => s.id === mod.sourceId)
+                  body = source ? (
+                    <FileViewer
+                      embedded
+                      subjectId={data.id}
+                      port={port}
+                      file={source}
+                      controlledPage={mod.page}
+                      controlledZoom={mod.zoom}
+                      onViewChange={(patch) => edit(updateModuleDocument(journal.data, mod.id, patch))}
+                    />
+                  ) : (
+                    <p role="alert">This file is no longer registered in Subject folder.</p>
+                  )
+                } else if (mod.kind === 'walkthrough') {
+                  const synthEntry: Entry = {
+                    question: '',
+                    text: '',
+                    work: blankWork,
+                    refs: mod.refs,
+                    origin: mod.origin,
+                    walkthrough: mod.walkthrough,
+                    methodPart: mod.part,
+                  }
+                  const activeStep = mod.walkthrough.steps[Math.min(mod.part, mod.walkthrough.steps.length - 1)]
+                  const openAct = ws.modules.find((m) => m.open && m.kind === 'activity')
+                  const openBoardEntry =
+                    openAct?.kind === 'activity'
+                      ? { tool: openAct.tool, work: openAct.work }
+                      : entry.tool
+                        ? { tool: entry.tool, work: entry.work }
+                        : undefined
+                  const modHeld = activeStep?.held
+                    ? (() => {
+                        const found = openBoardEntry
+                          ? spoiledStep(activeStep.how + '\n' + activeStep.why, openBoardEntry as Entry)
+                          : undefined
+                        return { part: mod.part, step: found === undefined ? undefined : found + 1 }
+                      })()
+                    : undefined
+                  body = (
+                    <MethodGuide
+                      method={synthEntry}
+                      retry={false}
+                      busy={busy || !!otherTeacher || full}
+                      shareable
+                      provider={provider}
+                      hasExercise={false}
+                      held={modHeld}
+                      showHeld={(part) => {
+                        const live = journal.data
+                        const liveWs = ensureWorkspace(live)
+                        const liveMod = liveWs.modules.find((m) => m.id === mod.id)
+                        if (!liveMod || liveMod.kind !== 'walkthrough') return
+                        const step = liveMod.walkthrough.steps[part]
+                        if (!step) return
+                        const nextSteps = liveMod.walkthrough.steps.map((s, k) =>
+                          k === part ? { how: s.how, why: s.why, ...(s.at !== undefined ? { at: s.at } : {}), ...(s.target !== undefined ? { target: s.target } : {}), ...(s.mark !== undefined ? { mark: s.mark } : {}) } : s,
+                        )
+                        let updated: Subject = {
+                          ...live,
+                          workspace: {
+                            ...liveWs,
+                            modules: liveWs.modules.map((m) =>
+                              m.id === mod.id && m.kind === 'walkthrough'
+                                ? { ...m, walkthrough: { ...m.walkthrough, steps: nextSteps } }
+                                : m,
+                            ),
+                          },
+                        }
+                        const act = liveWs.modules.find((m) => m.open && m.kind === 'activity')
+                        const boardIdx = act?.entryIndex ?? mainThread(live).current
+                        const board = mainThread(live).entries[boardIdx]
+                        const idx = spoiledStep(step.how + '\n' + step.why, board) ?? board?.work.index
+                        updated = revealAt(updated, boardIdx, idx)
+                        edit(updated)
+                      }}
+                      ask={(q) => {
+                        if (q === anotherWay || q.startsWith('I follow this walkthrough.')) {
+                          ask(q)
+                        } else {
+                          setAskOpenId(mod.id)
+                          setAskDrafts((d) => ({ ...d, [mod.id]: q }))
+                        }
+                      }}
+                      request={() => {}}
+                      update={(part, closed) => {
+                        if (closed) {
+                          edit(closeModule(journal.data, mod.id))
+                        } else {
+                          let next = updateModulePart(journal.data, mod.id, part)
+                          const step = mod.walkthrough.steps[Math.min(part, mod.walkthrough.steps.length - 1)]
+                          if (step?.at !== undefined && mod.entryIndex !== undefined) {
+                            const companion = ensureWorkspace(next).modules.find(
+                              (m) => m.open && m.kind === 'activity' && m.entryIndex === mod.entryIndex && m.tool.kind === 'canvas',
+                            )
+                            if (companion?.kind === 'activity' && companion.tool.kind === 'canvas') {
+                              const { min, max } = companion.tool.control
+                              if (step.at >= min && step.at <= max) {
+                                next = updateModuleWork(next, companion.id, { ...companion.work, value: step.at })
+                              }
+                            }
+                          }
+                          edit(next)
+                        }
+                      }}
+                    />
+                  )
+                } else if (mod.kind === 'activity') {
+                  const isExercise =
+                    mod.tool.kind === 'steps' ||
+                    mod.tool.kind === 'quiz' ||
+                    mod.tool.kind === 'cards' ||
+                    (mod.tool.kind === 'canvas' && !!mod.tool.question)
+                  const latestPoint = [...mod.notes]
+                    .reverse()
+                    .find((n) => !n.dismissed && n.target !== undefined)
+                  const syncedWalk =
+                    mod.tool.kind === 'canvas' && mod.entryIndex !== undefined
+                      ? ws.modules.find(
+                          (m): m is Extract<WorkspaceModule, { kind: 'walkthrough' }> =>
+                            m.open && m.kind === 'walkthrough' && m.entryIndex === mod.entryIndex,
+                        )
+                      : undefined
+                  const syncedStep = syncedWalk
+                    ? syncedWalk.walkthrough.steps[Math.min(syncedWalk.part, syncedWalk.walkthrough.steps.length - 1)]
+                    : undefined
+                  const hideModStops = !!syncedWalk?.walkthrough.steps.some((s) => s.at !== undefined)
+                  const syncedModWork =
+                    mod.tool.kind === 'canvas' &&
+                    mod.work.value === undefined &&
+                    syncedStep?.at !== undefined &&
+                    syncedStep.at >= mod.tool.control.min &&
+                    syncedStep.at <= mod.tool.control.max
+                      ? { ...mod.work, value: syncedStep.at }
+                      : mod.work
+                  const savedCheck = (() => {
+                    const ans = mod.work.input.trim()
+                    if (!ans) return undefined
+                    const match = [...mod.notes]
+                      .reverse()
+                      .find((n) => !n.dismissed && n.move && n.question?.includes(ans))
+                    if (match) return { message: match.text, advance: match.move === 'continue' }
+                    if (mod.entryIndex === undefined) return undefined
+                    const legacy = thread.entries.findLast(
+                      (e) =>
+                        e.checkIn &&
+                        e.boardAt === mod.entryIndex &&
+                        e.position?.index === mod.work.index &&
+                        !e.sentWork &&
+                        e.question.endsWith('\nMy answer: ' + ans),
+                    )
+                    return legacy ? { message: legacy.text, advance: legacy.followUp === 'continue' } : undefined
+                  })()
+                  body = (
+                    <fieldset disabled={locked}>
+                      <PrivateCopy value={false}>
+                        <MathBench
+                          spatial
+                          separateWalkthrough
+                          hideTitle
+                          key={mod.id}
+                          identity={data.id + ':' + mod.id}
+                          walking={!!syncedWalk}
+                          hideStops={hideModStops}
+                          savedCheck={savedCheck}
+                          topic={(() => {
+                            const tid = mod.topicId ?? entry.topicId
+                            if (!tid || !data.journey) return undefined
+                            const idx = data.journey.steps.findIndex((s) => s.id === tid)
+                            if (idx < 0) return undefined
+                            const step = data.journey.steps[idx]!
+                            return data.journey.steps.length > 1
+                              ? 'Path ' + (idx + 1) + ' of ' + data.journey.steps.length + ' · ' + step.topic
+                              : step.topic
+                          })()}
+                          method={
+                            isExercise ? (
+                              <div className="study-line">
+                                <button
+                                  type="button"
+                                  className="suggestion"
+                                  disabled={busy || !!otherTeacher || full}
+                                  onClick={() => {
+                                    const focus = JSON.stringify({
+                                      ...describeModuleFocus(mod, journal.data),
+                                      request: 'walkthrough',
+                                    })
+                                    void submit(
+                                      'check',
+                                      undefined,
+                                      {
+                                        location: 'walkthrough',
+                                        focus,
+                                        check: 'Walk me through this method before I try. Show how each step works and why, using a nearby example. Keep my current problem open.',
+                                      },
+                                      undefined,
+                                      undefined,
+                                      mod.id,
+                                    )
+                                  }}
+                                >
+                                  Walk me through it
+                                </button>
+                              </div>
+                            ) : undefined
+                          }
+                          tool={mod.tool}
+                          work={syncedModWork}
+                          change={(patch) => {
+                            closeOffer(true)
+                            const live = journal.data
+                            const nextWork = { ...mod.work, ...patch }
+                            let changed = updateModuleWork(live, mod.id, nextWork)
+                            if (mod.entryIndex !== undefined) {
+                              const curr = mainThread(changed)
+                              if (curr.entries[mod.entryIndex]) {
+                                changed = changeMain(changed, {
+                                  entries: curr.entries.map((e, i) =>
+                                    i === mod.entryIndex ? { ...e, work: nextWork } : e,
+                                  ),
+                                })
+                                const revealed =
+                                  patch.shown === true &&
+                                  !mod.work.shown &&
+                                  (patch.index === undefined || patch.index === mod.work.index)
+                                if (revealed) changed = revealAt(changed, mod.entryIndex, mod.work.index)
+                              }
+                            }
+                            edit(changed)
+                          }}
+                          hint={
+                            isExercise
+                              ? {
+                                  level: hintLevel,
+                                  request: () => {
+                                    if (hintLevel >= 3) return
+                                    const level = hintLevel + 1
+                                    const focus = JSON.stringify({
+                                      ...describeModuleFocus(mod, journal.data),
+                                      request: 'hint',
+                                      hintLevel: level,
+                                    })
+                                    void submit(
+                                      'check',
+                                      undefined,
+                                      {
+                                        location: 'walkthrough',
+                                        focus,
+                                        check: 'Give me a level ' + level + ' hint (of 3) for this step without revealing the answer.',
+                                      },
+                                      undefined,
+                                      undefined,
+                                      mod.id,
+                                    )
+                                  },
+                                }
+                              : undefined
+                          }
+                          nextExercise={nextExercise}
+                          ask={(q) => {
+                            setAskOpenId(mod.id)
+                            setAskDrafts((d) => ({ ...d, [mod.id]: q }))
+                          }}
+                          diagramVisit={diagramVisit}
+                          point={(latestPoint?.target as string | number | undefined) ?? syncedStep?.target}
+                          mark={latestPoint?.mark ?? syncedStep?.mark}
+                        />
+                      </PrivateCopy>
+                    </fieldset>
+                  )
+                }
+
+                return (
+                  <ModuleTile
+                    mod={mod}
+                    focused={ws.focused === mod.id}
+                    maximized={maximizedId === mod.id}
+                    canDrag={canDrag}
+                    draggingId={draggingId}
+                    busy={modBusy}
+                    stage={stage}
+                    locked={locked}
+                    undoChip={tileUndo[mod.id]}
+                    body={body}
+                    sectionTargetedNoteIds={sectionTargetedNoteIds}
+                    askDraft={askDrafts[mod.id] ?? ''}
+                    askOpen={askOpenId === mod.id}
+                    onToggleAsk={() => setAskOpenId((curr) => (curr === mod.id ? null : mod.id))}
+                    onAskDraftChange={(val) => setAskDrafts((d) => ({ ...d, [mod.id]: val }))}
+                    onAskSubmit={askInsideModule}
+                    onFocus={() => {
+                      if (ws.focused !== mod.id) edit(focusModule(journal.data, mod.id))
+                    }}
+                    onClose={() => {
+                      if (maximizedId === mod.id) setMaximizedId(undefined)
+                      edit(closeModule(journal.data, mod.id))
+                    }}
+                    onToggleMaximize={() => setMaximizedId((curr) => (curr === mod.id ? undefined : mod.id))}
+                    onDragStart={() => setDraggingId(mod.id)}
+                    onDragEnd={() => setDraggingId(null)}
+                    onSnap={(movingId, targetId, zone) => {
+                      setDraggingId(null)
+                      edit(snapWorkspaceTile(journal.data, movingId, targetId, zone))
+                    }}
+                    onDismissNote={(noteId) => edit(dismissModuleNote(journal.data, mod.id, noteId))}
+                    onRevealSpoiler={(noteId) => {
+                      const live = journal.data
+                      const noteItem = mod.notes.find((n) => n.id === noteId)
+                      let next = revealModuleNoteSpoiler(live, mod.id, noteId)
+                      if (noteItem?.spoiler && mod.kind === 'activity') {
+                        const boardIdx = mod.entryIndex ?? mainThread(live).current
+                        const board = mainThread(live).entries[boardIdx]
+                        const idx = spoiledStep(noteItem.spoiler, board) ?? mod.work.index
+                        next = revealAt(next, boardIdx, idx)
+                      }
+                      edit(next)
+                    }}
+                    onUnpark={(parkId) => edit(unpark(journal.data, parkId))}
+                    tileRef={tileRef}
+                  />
+                )
+              }}
+            />
+            <div className="workspace-dock">
+              {unavailable > 0 && (
+                <p className="workspace-status-strip" role="alert">
+                  {unavailable} {unavailable === 1 ? 'file is' : 'files are'} unavailable. Open Subject folder to check sync.
+                </p>
+              )}
+              {(() => {
+                const lastEntry = thread.entries.at(-1)
+                const activeParkId =
+                  lastEntry?.parkId && data.parked?.some((p) => p.id === lastEntry.parkId)
+                    ? lastEntry.parkId
+                    : undefined
+                const activeRecall = lastEntry?.recall
+                const recalledItem = activeRecall ? items.get(activeRecall.key) : undefined
+                const recalledFile =
+                  activeRecall && activeRecall.key.startsWith('source-')
+                    ? data.sources.find((s) => s.id === activeRecall.key.slice(7))
+                    : undefined
+                return (busy && !busyModuleId) || error || offer || ws.status || activeParkId || (activeRecall && (recalledItem || recalledFile)) || (chips && chips.items.length > 0) ? (
+                <div className="workspace-status-strip">
+                  <span
+                    ref={teacherHomeRef}
+                    className={'teacher-sprite alive' + (busy ? ' thinking' : '')}
+                    aria-hidden="true"
+                  >
+                    <Sparkles />
+                  </span>
+                  {busy && !busyModuleId ? (
+                    <TeacherStatus stage={stage} />
+                  ) : error ? (
+                    <p className="workspace-status-text" role="alert">{error}</p>
+                  ) : offer ? (
+                    <div className="workspace-status-text">
+                      <span>{offer.text}</span>{' '}
+                      <button type="button" className="suggestion" disabled={locked} onClick={tryOne}>
+                        Try one
+                      </button>{' '}
+                      <button type="button" className="suggestion" onClick={() => closeOffer(true)}>
+                        Dismiss
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="workspace-status-text">
+                      <p style={{ margin: 0 }}>
+                        <MathText>{ws.status ?? ''}</MathText>
+                      </p>
+                      {lastEntry?.visualUnavailable && (
+                        <small role="status">Couldn’t show that example. Your work is unchanged.</small>
+                      )}
+                    </div>
+                  )}
+                  {activeRecall && (recalledItem || recalledFile) && (
+                    <button
+                      type="button"
+                      className="suggestion"
+                      disabled={locked}
+                      onClick={() =>
+                        recalledItem
+                          ? open(recalledItem)
+                          : materials({ id: recalledFile!.id, page: 0 })
+                      }
+                    >
+                      Revisit {recalledItem ? recalledItem.entry.tool!.title : recalledFile!.name}
+                    </button>
+                  )}
+                  {!busy &&
+                    lastEntry?.origin === 'agent' &&
+                    !lastEntry.tool &&
+                    !lastEntry.help &&
+                    !lastEntry.plan &&
+                    !lastEntry.requestedMethod &&
+                    !lastEntry.visualUnavailable && (
+                      <button
+                        type="button"
+                        className="suggestion"
+                        disabled={locked}
+                        onClick={() => ask(anotherWay)}
+                      >
+                        Try another way
+                      </button>
+                    )}
+                  {activeParkId && (
+                    <button
+                      type="button"
+                      className="suggestion"
+                      disabled={locked}
+                      onClick={() => edit(unpark(journal.data, activeParkId))}
+                    >
+                      Stay on this
+                    </button>
+                  )}
+                  {chips && chips.items.length > 0 && (
+                    <div className="workspace-status-chips">
+                      {chips.items.map((chip, c) => (
+                        <span className="saved-chip" key={c} role="status">
+                          <span>{chip.label}</span>
+                          {chip.undo && (
+                            <>
+                              {' · '}
+                              <button
+                                disabled={locked}
+                                onClick={() => {
+                                  chip.undo!()
+                                  setChips({ ...chips, items: chips.items.filter((_, k) => k !== c) })
+                                }}
+                              >
+                                Undo
+                              </button>
+                            </>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <span
+                  ref={teacherHomeRef}
+                  className="teacher-sprite alive"
+                  style={{ position: 'absolute', opacity: 0, pointerEvents: 'none' }}
+                  aria-hidden="true"
+                >
+                  <Sparkles />
+                </span>
+              )
+              })()}
+              <ComposerDock
+                input={input}
+                modelLabel={modelNames[model]}
+                showBench={showBench}
+                hasBoard={hasBoard}
+                hasNext={!!next}
+                library={library}
+                rawCount={rawFiles.length}
+                unavailable={unavailable}
+                refs={refs}
+                draft={draft}
+                compose={compose}
+                locked={locked}
+                busy={busy}
+                sending={sending}
+                hasCurrentRequest={currentRequest.current}
+                full={full}
+                reviewOpen={!!review}
+                canStart={canStart}
+                otherTeacher={otherTeacher}
+                hasAnswer={hasAnswer}
+                included={included}
+                entryInput={entry.work.input}
+                includeWork={includeWork}
+                openMaterials={() => materials(null)}
+                openModel={setup}
+                submit={(mode) => void submit(mode)}
+                stop={stop}
+              />
+            </div>
+          </section>
         ) : (
           <section ref={view.panes} className={'guide-panes panes '+(showBench?'whiteboard':hasBoard?'chat-only':'chat-only planning')}>
               <div className="study-chat">
@@ -1164,224 +1845,13 @@ export function StudyRoom({
                   </>}
                 </section>
               </div>}
-            {entry.tool && showBench && (() => {
-              const visualHelp = active && active.help.action.kind !== 'point' ? active : undefined
-              const pointHelp = active && active.help.action.kind === 'point' ? active : undefined
-              const hasSideCard = !!visualHelp || walking
-              const sideIndex = visualHelp ? (thread.activeHelp ?? -1) : walking && method ? thread.entries.indexOf(method) : -1
-              const responseTitle = visualHelp
-                ? visualHelp.help.action.kind === 'compare'
-                  ? 'Comparison'
-                  : 'Visual explanation'
-                : walking
-                  ? 'Walkthrough'
-                  : undefined
-              const methodNode = (
-                <MethodGuide
-                  method={method}
-                  retry={!!revisit}
-                  busy={busy || !!otherTeacher || full}
-                  shareable={canShareEntry(data, entry, refs)}
-                  provider={provider}
-                  hasExercise={hasExercise}
-                  ask={ask}
-                  request={requestWalkthrough}
-                  update={showMethod}
-                  held={heldPart}
-                  showHeld={showHeldPart}
-                />
-              )
-              const visualNode = visualHelp ? (
-                <PrivateCopy value={!canShareHelp(data, refs)}>
-                  <ExplanationView
-                    key={thread.activeHelp}
-                    identity={data.id + ':' + thread.id + ':help:' + thread.activeHelp}
-                    help={visualHelp.help}
-                    work={
-                      syncedDemoValue !== visualHelp.entry.work.value
-                        ? { ...visualHelp.entry.work, value: syncedDemoValue }
-                        : visualHelp.entry.work
-                    }
-                    change={editHelp}
-                    vary={(n) => editHelp({}, n)}
-                    point={demoCanvas ? activeMethodStep?.target : undefined}
-                    mark={demoCanvas ? activeMethodStep?.mark : undefined}
-                    hideStops={demoCanvas ? hideSyncedStops : undefined}
-                    expanded={expandVisual}
-                    toggleExpand={() => setExpandVisual((v) => !v)}
-                    includeAnswer={
-                      visualHelp.entry.work.input.trim() &&
-                      !draft.includes('My example answer: ' + visualHelp.entry.work.input)
-                        ? () => includeWork('My example answer: ' + visualHelp.entry.work.input)
-                        : undefined
-                    }
-                    dismiss={dismissHelp}
-                    ask={ask}
-                  />
-                </PrivateCopy>
-              ) : undefined
-              const pointNode = pointHelp ? (
-                <PrivateCopy value={!canShareHelp(data, refs)}>
-                  <ExplanationView
-                    key={thread.activeHelp}
-                    identity={data.id + ':' + thread.id + ':help:' + thread.activeHelp}
-                    help={pointHelp.help}
-                    work={pointHelp.entry.work}
-                    change={editHelp}
-                    vary={(n) => editHelp({}, n)}
-                    dismiss={dismissHelp}
-                    ask={ask}
-                  />
-                </PrivateCopy>
-              ) : undefined
-              const responseCard = hasSideCard ? (
-                <fieldset disabled={locked}>
-                  {visualNode}
-                  {walking && methodNode}
-                </fieldset>
-              ) : undefined
-              const teacherStage = (
-                <>
-                  {lessonLog}
-                  {pointNode}
-                </>
-              )
-              const hasTeacher =
-                busy ||
-                !!offer ||
-                !!pointNode ||
-                !!thread.entries[focusIndex]?.text ||
-                olderHelp >= 0 ||
-                pending >= 0 ||
-                !!error ||
-                unavailable > 0
-              const returnBanner = thread.returnTo ? (
-                <div className="return-strip">
-                  <small>Viewing from Notebook · Your current draft is saved.</small>
-                  <button
-                    className="return-work"
-                    disabled={locked}
-                    onClick={() => {
-                      if (busy) stop()
-                      restoring.current = thread.returnTo?.scroll ?? 0
-                      edit(returnToWork(journal.data))
-                      showHistory(false)
-                      go('Learn')
-                    }}
-                  >
-                    <ArrowLeft />
-                    Return to my work
-                  </button>
-                </div>
-              ) : undefined
-              return (
-                <SpatialBoard
-                  boardKey={thread.id + ':' + thread.current}
-                  boardRef={panel}
-                  hasIntrinsicFigure={mainHasFigure}
-                  expanded={hasSideCard && expandVisual}
-                  busy={busy}
-                  pointing={!!pointHelp}
-                  pointKey={pointHelp ? String(pointHelp.help.action.kind === 'point' ? pointHelp.help.action.target : '') + ':' + thread.activeHelp : undefined}
-                  hasTeacherContent={hasTeacher}
-                  teacherContent={teacherStage}
-                  teacherHistory={teacherHistoryLog}
-                  messageCount={pastEntries.length}
-                  response={responseCard}
-                  responseTitle={responseTitle}
-                  returnStrip={returnBanner}
-                  arrival={
-                    busy
-                      ? undefined
-                      : (arrivals.find((a) => a.key === boardKey(thread.id, thread.current)) ??
-                        (sideIndex >= 0 ? arrivals.find((a) => a.key === sideKey(thread.id, sideIndex)) : undefined))
-                  }
-                  arrived={(key) => setArrivals((waiting) => waiting.filter((a) => a.key !== key))}
-                  problem={
-                    <fieldset disabled={locked}>
-                      <PrivateCopy value={!canShareEntry(data, entry, refs)}>
-                        <MathBench
-                          spatial
-                          separateWalkthrough
-                          key={thread.id + ':' + thread.current}
-                          identity={data.id + ':' + thread.id + ':' + thread.current}
-                          walking={walking}
-                          hideStops={hideSyncedStops}
-                          savedCheck={(() => {
-                            const ans = entry.work.input.trim()
-                            if (!ans) return undefined
-                            const match = thread.entries.findLast(
-                              (e) =>
-                                e.checkIn &&
-                                e.boardAt === thread.current &&
-                                e.position?.index === entry.work.index &&
-                                !e.sentWork &&
-                                e.question.endsWith('\nMy answer: ' + ans),
-                            )
-                            return match
-                              ? { message: match.text, advance: match.followUp === 'continue' }
-                              : undefined
-                          })()}
-                          method={!walking ? methodNode : undefined}
-                          cue={thread.entries[focusIndex]?.text}
-                          topic={(() => {
-                            if (!entry.topicId || !data.journey) return undefined
-                            const idx = data.journey.steps.findIndex((s) => s.id === entry.topicId)
-                            if (idx < 0) return undefined
-                            const step = data.journey.steps[idx]!
-                            return data.journey.steps.length > 1
-                              ? 'Path ' + (idx + 1) + ' of ' + data.journey.steps.length + ' · ' + step.topic
-                              : step.topic
-                          })()}
-                          tool={entry.tool}
-                          work={syncedValue !== entry.work.value ? { ...entry.work, value: syncedValue } : entry.work}
-                          change={(patch) => {
-                            closeOffer(true)
-                            const live = journal.data
-                            const current = mainThread(live)
-                            const board = current.entries[current.current]!
-                            const changed = changeMain(live, {
-                              entries: current.entries.map((e, i) =>
-                                i === current.current ? { ...e, work: { ...e.work, ...patch } } : e,
-                              ),
-                            })
-                            // Only the learner choosing to see this step counts, not navigating back to one.
-                            const revealed =
-                              patch.shown === true &&
-                              !board.work.shown &&
-                              (patch.index === undefined || patch.index === board.work.index)
-                            edit(revealed ? revealAt(changed, current.current, board.work.index) : changed)
-                          }}
-                          hint={hasExercise && !thread.returnTo ? { level: hintLevel, request: requestHint } : undefined}
-                          nextExercise={!thread.returnTo ? nextExercise : undefined}
-                          ask={ask}
-                          diagramVisit={diagramVisit}
-                          point={
-                            pointHelp?.help.action.kind === 'point'
-                              ? pointHelp.help.action.target
-                              : entry.tool.kind === 'canvas'
-                                ? activeMethodStep?.target
-                                : undefined
-                          }
-                          mark={
-                            pointHelp?.help.action.kind === 'point'
-                              ? pointHelp.help.action.mark
-                              : entry.tool.kind === 'canvas'
-                                ? activeMethodStep?.mark
-                                : undefined
-                          }
-                        />
-                      </PrivateCopy>
-                    </fieldset>
-                  }
-                />
-              )
-            })()}
           </section>
         )}
       </div>
       {profileView && <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />}
       {book&&<Notebook data={data} busy={busy} close={()=>showBook(false)}
+       onOpenModule={(id)=>{edit(openModule(journal.data,id));go('Learn');showHistory(false)}}
+       onDeleteModule={(id)=>{if(maximizedId===id)setMaximizedId(undefined);edit(deleteModule(journal.data,id))}}
        write={(ti,i,annotation)=>edit({threads:journal.data.threads.map((t,j)=>j!==ti?t:{...t,entries:t.entries.map((e,k)=>k===i?{...e,annotation}:e)})})}
        open={(ti,i)=>{
         const changed=continueBoard(journal.data,ti,i,panel.current?.scrollTop??0)
@@ -1599,7 +2069,10 @@ export function StudyRoom({
       provider={provider}
       busy={busy}
       stop={stop}
-      send={(request) => submit('check', undefined, request)}
+      send={(request) => {
+        const activeMod = ws.modules.find((m) => m.id === ws.focused && m.open)
+        return submit('check', undefined, request, undefined, undefined, activeMod?.id)
+      }}
       recordLocal={(request, guided) => {
         if (request.location !== 'exercise' || !request.local) return
         const live = journal.data

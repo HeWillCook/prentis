@@ -317,6 +317,7 @@ export function MathBench({
   teacher,topic,cue,method,walking,
   spatial,
   separateWalkthrough,
+  hideTitle,
   temporary,
   review,
   hint,
@@ -327,6 +328,7 @@ export function MathBench({
   review?: boolean
   spatial?: boolean
   separateWalkthrough?: boolean
+  hideTitle?: boolean
   point?: string | number
   mark?:number
   diagramVisit?: number
@@ -419,12 +421,14 @@ export function MathBench({
             <RotateCcw /> Reset
           </button>
         </div>
-        <h2
-          tabIndex={point === 'step' && !item ? -1 : undefined}
-          className={point === 'step' && !item ? 'teacher-point' : undefined}
-        >
-          <MathText>{tool.title}</MathText>
-        </h2>
+        {!hideTitle && (
+          <h2
+            tabIndex={point === 'step' && !item ? -1 : undefined}
+            className={point === 'step' && !item ? 'teacher-point' : undefined}
+          >
+            <MathText>{tool.title}</MathText>
+          </h2>
+        )}
       </div>
       <div className={'board-content' + (expandedFigure ? ' figure-expanded' : '')}>
       <div className="board-figure">

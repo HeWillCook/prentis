@@ -773,7 +773,7 @@
 
 .module-tile{
   position:relative;display:flex;flex-direction:column;flex:1 1 0;min-width:0;min-height:0;
-  background:var(--paper, var(--canvas));
+  background:var(--canvas);
   border:1px solid color-mix(in srgb,var(--line) 95%,transparent);
   border-radius:14px;overflow:hidden;
   box-shadow:0 4px 16px rgba(0,0,0,.08);
@@ -888,11 +888,11 @@
   padding:4px 10px;border-radius:999px;font-size:.76rem;font-weight:600;
   background:var(--canvas);color:var(--ink);border:1px solid var(--ochre);
 }
-.tile-drop-overlay.zone-left{inset:6px 50% 6px 6px}
-.tile-drop-overlay.zone-right{inset:6px 6px 6px 50%}
-.tile-drop-overlay.zone-top{inset:6px 6px 50% 6px}
-.tile-drop-overlay.zone-bottom{inset:50% 6px 6px 6px}
-.tile-drop-overlay.zone-swap{inset:6px}
+.tile-drop-overlay.zone-left{top:6px;right:50%;bottom:6px;left:6px}
+.tile-drop-overlay.zone-right{top:6px;right:6px;bottom:6px;left:50%}
+.tile-drop-overlay.zone-top{top:6px;right:6px;bottom:50%;left:6px}
+.tile-drop-overlay.zone-bottom{top:50%;right:6px;bottom:6px;left:6px}
+.tile-drop-overlay.zone-swap{top:6px;right:6px;bottom:6px;left:6px}
 
 /* Reference / formula sheet module */
 .reference-view{display:flex;flex-direction:column;gap:12px}
@@ -937,8 +937,8 @@
 .workspace-status-text{flex:1 1 auto;min-width:0;margin:0;line-height:1.35}
 .workspace-status-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .workspace-dock .study-compose{
-  position:static!important;transform:none!important;left:auto!important;bottom:auto!important;
-  max-width:860px;width:100%;margin:0 auto!important;padding:0!important;
+  position:static;transform:none;left:auto;bottom:auto;
+  max-width:860px;width:100%;margin:0 auto;padding:0;
 }
 .desk-empty{
   max-width:540px;width:100%;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center;

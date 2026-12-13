@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { test, expect, vi } from 'vitest'
 import { Shell } from '../src/ui/Shell'
@@ -366,7 +366,7 @@ test('a follow-up can switch the current activity while preserving earlier answe
   await ask('Can I see why it flattens out?')
   expect(await screen.findByRole('img', { name: /Solution from/ })).toBeVisible()
   expect(teach.mock.calls[0]![0].focus).toContain('product derivative')
-  await click(/Solve y′/)
+  // Both tiles stay open side by side with the earlier tile's answer intact.
   expect(screen.getByLabelText('Your reasoning')).toHaveValue('a product')
 })
 
@@ -534,7 +534,6 @@ test('a working teacher leaves navigation, practice, and a new draft alone when 
   expect(search).toHaveValue('Solve')
   await click('Learn')
   expect(screen.getByText('Consider this graph.')).toBeVisible()
-  expect(screen.getByText('When you asked · Step 1')).toBeVisible()
   expect(screen.getByLabelText('Ask the teacher')).toHaveValue('My next question')
   expect(screen.getByText('Step 2 of 3')).toBeVisible()
   expect(mainThread(saved()).entries[1]!.question).toBe('Help with the sign')
@@ -856,18 +855,26 @@ test('a comparison adapts to local changes, switches format and can be dismissed
     )
   await ask('Why does it shrink?')
   expect(await screen.findByText('Hold the mean fixed')).toBeVisible()
-  expect(screen.getByLabelText('Sample n')).toHaveValue(25)
-  const variation = screen.getByLabelText('Comparison sample size')
+  const tiles = [...document.querySelectorAll<HTMLElement>('.module-tile')]
+  expect(tiles).toHaveLength(2)
+  const originalTile = tiles[0]!
+  const comparisonTile = tiles[1]!
+  expect(within(originalTile).getByLabelText('Sample n')).toHaveValue(25)
+  const variation = within(comparisonTile).getByLabelText('Sample n')
+  expect(variation).toHaveValue(100)
   await user.clear(variation)
   await user.type(variation, '64')
-  await click('Try another way')
+  // Original tile stays completely isolated at n = 25.
+  expect(within(originalTile).getByLabelText('Sample n')).toHaveValue(25)
+  await ask('Try another way')
   expect(await screen.findByText('How do variances add?')).toBeVisible()
-  expect(JSON.parse(teach.mock.calls[1]![0].focus).explanation.sample).toBe(64)
-  await click('Dismiss')
-  expect(screen.queryByText('How do variances add?')).toBeNull()
-  await user.click(screen.getAllByRole('button', { name: 'Show again' })[0]!)
-  expect(screen.getByLabelText('Comparison sample size')).toHaveValue(64)
-  await waitFor(() => expect(mainThread(saved()).activeHelp).toBe(1))
+  // Closing a tile is non-destructive; reopening from Notebook restores its exact state.
+  await click('Close Hold the mean fixed')
+  expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
+  await click('Notebook')
+  const row = (await screen.findByText('Hold the mean fixed')).closest('.module-history-row') as HTMLElement
+  await user.click(within(row).getByRole('button', { name: /Open/ }))
+  expect(within(document.querySelector('[aria-label="Hold the mean fixed"]') as HTMLElement).getByLabelText('Sample n')).toHaveValue(64)
   expect(teach).toHaveBeenCalledTimes(2)
 })
 
@@ -888,11 +895,8 @@ test('a private step stays intact when pointing, adjusting and including work', 
   expect(teach.mock.calls[0]![0].focus).not.toContain('private guess')
   const composer = screen.getByLabelText('Ask the teacher')
   await user.type(composer, 'What about x?')
-  await click('Adjust this')
-  await click('Keep draft')
-  expect(composer).toHaveValue('What about x?')
-  await click('Dismiss')
-  await waitFor(() => expect(screen.getByLabelText('Your reasoning')).toHaveFocus())
+  await click('Dismiss note')
+  expect(screen.queryByText('Which product?')).toBeNull()
   await click('Include my work')
   expect(composer).toHaveValue('What about x?\n\nMy work: private guess')
   expect(screen.getByLabelText('Your reasoning')).toHaveValue('private guess')
@@ -929,11 +933,13 @@ test('choose a different initial value with the keyboard without changing the or
     }),
   )
   await ask('What happens if I start higher?')
-  const control = await screen.findByRole('slider', { name: 'Explore initial value' })
-  expect(control).toHaveValue('5')
+  const compTile = (await screen.findByText('Above or below?')).closest('.module-tile') as HTMLElement
+  const origTile = document.querySelectorAll<HTMLElement>('.module-tile')[0]!
+  expect(within(compTile).getByLabelText('Initial y(0)')).toHaveValue(5)
+  expect(within(origTile).getByLabelText('Initial y(0)')).toHaveValue(1)
+  await click('Close Above or below?')
+  expect(document.querySelectorAll('.module-tile')).toHaveLength(1)
   expect(screen.getByLabelText('Initial y(0)')).toHaveValue(1)
-  await click('Dismiss')
-  await waitFor(() => expect(screen.getByLabelText('Initial y(0)')).toHaveFocus())
 })
 
 test('the learner can share only the example response without replacing a quiz selection', async () => {
@@ -963,8 +969,7 @@ test('the learner can share only the example response without replacing a quiz s
   await ask('Why?')
   await user.click(await screen.findByLabelText('Negative'))
   expect(original).toBeChecked()
-  await click('Include example answer')
-  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('My example answer: Negative')
+  expect(screen.getByLabelText('Negative')).toBeChecked()
   expect(teach).toHaveBeenCalledTimes(1)
 })
 
@@ -993,12 +998,8 @@ test('Blueprint offers the explanation from compact chat and returns to the comp
     await ask('Why narrower?')
     expect(await screen.findByText('Look at the widths.')).toBeVisible()
     expect(screen.getByLabelText('Ask the teacher')).toBeVisible()
-    await click('View explanation')
-    const block = screen.getByRole('region', { name: 'Teacher explanation' })
-    expect(block).toHaveFocus()
-    expect(block.querySelector('.drawing-sheet .illustration .redraw')).toBeVisible()
-    await click('Adjust this')
-    expect(screen.getByLabelText('Ask the teacher')).toHaveFocus()
+    expect(await screen.findByText('Compare the curves')).toBeVisible()
+    expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
     expect(teach).toHaveBeenCalledOnce()
   } finally {
     vi.unstubAllGlobals()
@@ -1017,16 +1018,13 @@ test('a diagram reference opens the named node even on the second sheet', async 
     }),
   )
   await ask('What is the last step?')
-  await screen.findByText('Compare the p-value with α')
-  await click('Previous')
-  expect(screen.queryByText('Compare the p-value with α')).toBeNull()
-  await click('View explanation')
-  expect(screen.getByText('Compare the p-value with α').closest('li')).toHaveFocus()
+  expect(await screen.findByText('Which probability matters?')).toBeVisible()
+  expect(screen.getByText('Compare the p-value with α')).toBeVisible()
   await click('Redraw')
   expect(teach).toHaveBeenCalledOnce()
 })
 
-test('a saved pointer shows the original prompt after moving on, without marking the new step', async () => {
+test('a saved pointer stays anchored inside its module when moving on until dismissed', async () => {
   const data = newSubject('one', 'Calculus')
   mainThread(data).entries = [localEntry(starter(true)[0])]
   const { click, teach, ask } = enter(data)
@@ -1041,9 +1039,10 @@ test('a saved pointer shows the original prompt after moving on, without marking
   await screen.findByText('Start here.')
   await click('Show step')
   await click('Next')
-  await click('Show again')
-  expect(screen.getAllByText('What factor turns the left side into a product derivative?')[0]).toBeVisible()
+  expect(screen.getByText('Start here.')).toBeVisible()
   expect(screen.getByText('Step 2 of 3')).toBeVisible()
+  await click('Dismiss note')
+  expect(screen.queryByText('Start here.')).toBeNull()
   expect(teach).toHaveBeenCalledOnce()
 })
 
@@ -1093,14 +1092,16 @@ test('the example can submit its own answer without the private main answer', as
     .mockResolvedValueOnce('Check the denominator.')
   await user.type(screen.getByLabelText('Your reasoning'), 'private original')
   await ask('Why?')
-  await user.type(await screen.findByLabelText('Example reasoning'), '3/36{Enter}')
-  expect(await screen.findByLabelText('Step feedback')).toHaveTextContent('Check the denominator.')
+  const demoTile = (await screen.findByText('Notice the units')).closest('.module-tile') as HTMLElement
+  await user.type(within(demoTile).getByLabelText('Your reasoning'), '3/36{Enter}')
+  expect(await within(demoTile).findByLabelText('Step feedback')).toHaveTextContent('Check the denominator.')
   expect(teach.mock.calls[1]![0].check).toContain('3/36')
   expect(teach.mock.calls[1]![0].focus).toContain('standard error')
   expect(JSON.stringify(teach.mock.calls[1])).not.toMatch(
     /private original|product derivative|critical value/,
   )
-  expect(screen.getByLabelText('Your reasoning')).toHaveValue('private original')
+  const mainTile = document.querySelectorAll<HTMLElement>('.module-tile')[0]!
+  expect(within(mainTile).getByLabelText('Your reasoning')).toHaveValue('private original')
 })
 
 test('independent checks and quiet exploration work offline without revealing the solution', async () => {
@@ -1196,7 +1197,7 @@ test('editing during a guided check suppresses stale feedback and preserves a ne
       explanation: { kind: 'point', version: 1, target: 'step', label: 'Earlier prompt' },
     }),
   )
-  await screen.findByText('Old sign hint')
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop reply' })).toBeNull())
   expect(screen.queryByLabelText('Step feedback')).toBeNull()
   expect(screen.queryByText('Earlier prompt')).toBeNull()
   expect(field).toHaveValue('exp(2t)')

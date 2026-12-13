@@ -121,12 +121,12 @@ test('a walkthrough is a question and protects the live exercise even if a repla
  await screen.findByText(walkthrough.steps[0]!.why)
  expect(JSON.stringify(teach.mock.calls)).not.toContain('private')
  expect(mainThread(data).entries.at(-1)?.checkIn).toBeUndefined()
- // Walkthrough opens in its own side card while keeping the problem card and private draft intact
- expect(document.querySelector('[data-spatial-card="response"] .walkthrough')).toBeTruthy()
+ // Walkthrough opens in its own independent tile while keeping the problem tile and private draft intact
+ expect(document.querySelector('[data-tile-kind="walkthrough"] .walkthrough')).toBeTruthy()
  expect(screen.getByLabelText('Your reasoning')).toHaveValue('private attempt')
  await click('Next part')
  await screen.findByText(walkthrough.steps[1]!.why)
- await click('Try it myself')
+ await click('Close ' + walkthrough.title)
  expect(screen.getByLabelText('Your reasoning')).toHaveValue('private attempt')
  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('private question')
  expect(teach).toHaveBeenCalledOnce()
@@ -349,15 +349,14 @@ test('a nested canvas demonstration on a text exercise promotes beside the walkt
   findMaterials:async()=>[],readMaterial:async()=>[],preview:async s=>s.focus,teach:async()=>'{}',setup:async()=>'ready',cancel:async()=>{}}
  render(<Shell mode="local" studio={port}/>)
  await user.click(await screen.findByRole('button',{name:'ODE'}))
- // Demonstration must live in its own separate response card (outside the problem card)
- const responseCard=document.querySelector('[data-spatial-card="response"]')!
- const problemCard=document.querySelector('[data-spatial-card="problem"]')!
- expect(responseCard.querySelector('.explanation')).toBeTruthy()
- expect(problemCard.querySelector('.explanation')).toBeNull()
- // Redundant "View explanation" cue button should not appear when already open on board
+ // Demonstration and walkthrough open in their own independent tiles beside the problem tile
+ const tiles=[...document.querySelectorAll<HTMLElement>('.module-tile')]
+ expect(tiles.length).toBe(3)
+ const demoTile=tiles.find(t=>t.getAttribute('aria-label')==='Compare curve and tangent')!
+ expect(demoTile).toBeTruthy()
  expect(screen.queryByRole('button',{name:'View explanation'})).toBeNull()
- // Advancing the walkthrough must synchronize the nested demonstration canvas slider
- const slider=within(responseCard as HTMLElement).getByRole('slider')
+ // Advancing the walkthrough must synchronize the demonstration canvas slider
+ const slider=within(demoTile).getByRole('slider')
  expect(slider).toHaveValue('0.2')
  await user.click(screen.getByRole('button',{name:/Next part/}))
  expect(slider).toHaveValue('1.2')
@@ -518,24 +517,17 @@ test('promoted visual explanation slides beside the problem and supports Expand 
   findMaterials:async()=>[],readMaterial:async()=>[],preview:async s=>s.focus,teach,setup:async()=>'ready',cancel:async()=>{}}
  render(<Shell mode="local" studio={port}/>)
  await user.click(await screen.findByRole('button',{name:'Diff Eq'}))
- // Problem title lives inside the problem card, and the teacher sprite floats outside the problem card
- const problemCard=document.querySelector('[data-spatial-card="problem"]')!
- const teacherSprite=document.querySelector('[data-spatial-card="teacher"]')!
- expect(problemCard).toHaveTextContent('Solve by integrating factor')
- expect(problemCard.contains(teacherSprite)).toBe(false)
- // Teacher speech bubble can be minimized to the resting sprite and reopened
- await user.click(screen.getByRole('button',{name:'Hide teacher message'}))
- await user.click(screen.getByRole('button',{name:'Show teacher message'}))
- // Requesting a visual opens a separate response card without cluttering the problem card
+ // Problem lives in its own tile, and requesting a visual spawns a separate tile beside it with Maximize/Restore
+ const problemTile=document.querySelector('[aria-label="Solve by integrating factor"]')!
+ expect(problemTile).toHaveTextContent('Solve by integrating factor')
  await user.type(screen.getByLabelText('Ask the teacher'),'Show me visually{Enter}')
- const expandBtn=await screen.findByRole('button',{name:'Expand'})
- expect(document.querySelector('[data-spatial-card="response"] .explanation')).toBeTruthy()
- expect(problemCard.querySelector('.explanation')).toBeNull()
- expect(document.querySelector('.spatial-world.figure-expanded')).toBeNull()
- await user.click(expandBtn)
- expect(document.querySelector('.spatial-world.figure-expanded')).not.toBeNull()
- await user.click(screen.getByRole('button',{name:'Side by side'}))
- expect(document.querySelector('.spatial-world.figure-expanded')).toBeNull()
+ const maxBtn=await screen.findByRole('button',{name:'Maximize Slope field view'})
+ expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
+ expect(document.querySelector('.tiled-workspace.maximized-mode')).toBeNull()
+ await user.click(maxBtn)
+ expect(document.querySelector('.tiled-workspace.maximized-mode')).not.toBeNull()
+ await user.click(screen.getByRole('button',{name:'Restore tile layout'}))
+ expect(document.querySelector('.tiled-workspace.maximized-mode')).toBeNull()
 })
 
 test('parseLesson normalizes common visual quirks (color aliases, missing version, step rounding) while rejecting unsafe operators',()=>{
@@ -612,13 +604,11 @@ test('replies with layout save cleanly, teacher bubble expands past chats, compo
  await user.type(screen.getByLabelText('Ask the teacher'),'First question{Enter}')
  expect(await screen.findByText('Second explanation here.')).toBeVisible()
  await waitFor(()=>expect(screen.getByText('Saved locally')).toBeVisible())
- // Clicking the teacher bubble opens scrollable past chats and collapses back to Latest only
- await user.click(screen.getByRole('button',{name:'Open past chats'}))
- const history=screen.getByRole('region',{name:'Teacher chat history'})
- expect(history).toHaveTextContent('First question')
- expect(history).toHaveTextContent('Second explanation here.')
- await user.click(screen.getByRole('button',{name:'Latest only'}))
- expect(screen.queryByRole('region',{name:'Teacher chat history'})).toBeNull()
+ // Full conversation transcript remains accessible behind History
+ await user.click(screen.getByRole('button',{name:'Hide workbench'}))
+ expect(screen.getByText('First question')).toBeVisible()
+ expect(screen.getByText('Second explanation here.')).toBeVisible()
+ await user.click(screen.getByRole('button',{name:'Show workbench'}))
  // Even if saving fails later, clicking Subjects offers Leave without saving instead of trapping the user
  failSave=true
  await user.type(screen.getByLabelText('Ask the teacher'),'unsaved draft')
