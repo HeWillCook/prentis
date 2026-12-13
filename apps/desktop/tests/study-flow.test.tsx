@@ -127,7 +127,7 @@ test('legacy activity, old thread, uploads, draft and step survive review withou
   await click(/Notes.md/)
   expect(await screen.findByText('Part one')).toBeVisible()
   await click('Close')
-  await click('Created in Manywise')
+  await click('Created in Prentis')
   await click(/Solve y/)
   await user.type(screen.getByLabelText('Your reasoning'), 'scratch only')
   await click('Close')
@@ -388,13 +388,13 @@ test('materials require a destination and can organize a course without replacin
   const data = newSubject('m', 'Math trial')
   mainThread(data).draft = 'unsent'
   let linked = false
-  const disk = { path: 'Manywise/Uploads/Notes.md', stamp: 'x', size: 5 }
+  const disk = { path: 'Prentis/Uploads/Notes.md', stamp: 'x', size: 5 }
   const organize = vi.fn(async () => ({
     data: {
       ...saved(),
       sources: saved().sources.map((s) => ({
         ...s,
-        disk: { ...disk, path: 'Manywise/Uploads/Lectures/Notes.md' },
+        disk: { ...disk, path: 'Prentis/Uploads/Lectures/Notes.md' },
       })),
     },
     revision: 5,
@@ -438,7 +438,7 @@ test('materials require a destination and can organize a course without replacin
   expect(organize).toHaveBeenCalledWith('m', 4, [{ folder: 'Lectures', files: [0] }])
   expect(mainThread(saved()).draft).toBe('')
   expect(mainThread(saved()).entries.at(-1)?.question).toBe('unsent')
-  expect(saved().sources[0]?.disk?.path).toBe('Manywise/Uploads/Lectures/Notes.md')
+  expect(saved().sources[0]?.disk?.path).toBe('Prentis/Uploads/Lectures/Notes.md')
 })
 
 test('Open folder resumes a draft and automatically includes files across visits', async () => {
@@ -666,7 +666,7 @@ test('the background reply belongs to its own subject while another subject stay
 test('editing while uploads are being filed preserves the new draft and source paths', async () => {
   const data = newSubject('m', 'Linear algebra')
   data.sources = [
-    { id: 'n', name: 'Notes.md', disk: { path: 'Manywise/Uploads/Notes.md', size: 10, stamp: '1' } },
+    { id: 'n', name: 'Notes.md', disk: { path: 'Prentis/Uploads/Notes.md', size: 10, stamp: '1' } },
   ]
   let complete!: () => void
   const { user, ask, click, teach, saved } = enter(data, {
@@ -685,7 +685,7 @@ test('editing while uploads are being filed preserves the new draft and source p
               sources: [
                 {
                   ...data.sources[0]!,
-                  disk: { ...data.sources[0]!.disk!, path: 'Manywise/Uploads/Math/Notes.md' },
+                  disk: { ...data.sources[0]!.disk!, path: 'Prentis/Uploads/Math/Notes.md' },
                 },
               ],
             },
@@ -700,7 +700,7 @@ test('editing while uploads are being filed preserves the new draft and source p
   complete()
   await screen.findByText('A hint.')
   expect(mainThread(saved()).draft).toBe('My new question')
-  expect(saved().sources[0]?.disk?.path).toBe('Manywise/Uploads/Math/Notes.md')
+  expect(saved().sources[0]?.disk?.path).toBe('Prentis/Uploads/Math/Notes.md')
 })
 
 test('personal study draws each graph and diagram locally and preserves work across stock and pane changes', async () => {

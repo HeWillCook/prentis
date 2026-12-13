@@ -1,7 +1,7 @@
-# Your Manywise subject
+# Your Prentis subject
 
-Copy or move the entire course folder, including this Manywise directory.
-Choose Open folder in Manywise to resume. Keep one writer at a time.
+Copy or move the entire course folder, including this Prentis directory.
+Choose Open folder in Prentis to resume. Keep one writer at a time.
 Anyone with folder access can see your drafts and the teacher’s notes.
 
 - Uploads holds the raw files added in the app. When you send a message,

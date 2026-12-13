@@ -48,12 +48,12 @@ test('demo is unmistakable', () => {
 
 test('local opens empty until the learner opts into the example', async () => {
   render(<Shell mode="local" />)
-  expect(screen.getByRole('heading', { name: 'Welcome to Manywise' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Welcome to Prentis' })).toBeVisible()
   expect(screen.queryByText(/simulated teacher/i)).not.toBeInTheDocument()
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: /try the demo/i }))
   expect(screen.getByText('Demo · simulated teacher')).toBeVisible()
-  expect(screen.getByText('Manywise')).toBeVisible()
+  expect(screen.getByText('Prentis')).toBeVisible()
 })
 
 test('fresh installs start on Blueprint with raised keys and no palette selector', async () => {
@@ -91,7 +91,7 @@ test.each(['iris', 'harbor', 'carbon', 'mulberry', 'linen', 'drafting-room'])(
     expect(screen.getByLabelText('Draft')).toHaveValue('Still thinking')
     shell.unmount()
     render(<Shell mode="local" />)
-    expect(preferences.get('manywise.theme')).toBe('dark')
+    expect(preferences.get('prentis.theme')).toBe('dark')
     expect(preferences.get('learn.theme')).toBe('light')
     expect(root).toHaveAttribute('data-keys', 'raised')
     expect(screen.getByText('Blueprint')).toHaveAttribute('aria-pressed', 'true')

@@ -222,8 +222,8 @@ export function Sources({
         <section className="folder-section">
           <strong>Choose a home for your materials</strong>
           <p>
-            Choose an empty, private folder for a fresh start. Manywise will keep uploaded originals, lessons,
-            activities and private drafts in a Manywise subfolder. Existing files stay where they are.
+            Choose an empty, private folder for a fresh start. Prentis will keep uploaded originals, lessons,
+            activities and private drafts in a Prentis subfolder. Existing files stay where they are.
           </p>
           <button
             className="primary"
@@ -271,7 +271,7 @@ export function Sources({
               }}
             />
           </label>
-          <small>Add PDFs, notes, images, slides or data. Originals stay in Manywise/Uploads.</small>
+          <small>Add PDFs, notes, images, slides or data. Originals stay in Prentis/Uploads.</small>
         </>
       )}
       {busy && (

@@ -133,14 +133,14 @@ export function Setup({
             }}
           >
             <option value="local">Use my installation · ~/.local/bin/agy</option>
-            <option value="managed">Install and manage in Manywise</option>
+            <option value="managed">Install and manage in Prentis</option>
           </select>
         </label>
         {install === 'managed' && state !== 'ready' && state !== 'signedOut' && (
           <>
             <p>
-              Manywise downloads version 1.5.30 from Google and verifies its checksum and signing identity. It
-              stays in Manywise’s local data folder.
+              Prentis downloads version 1.5.30 from Google and verifies its checksum and signing identity. It
+              stays in Prentis’s local data folder.
             </p>
             <button onClick={() => run('terms')} disabled={!!busy}>
               Read Google’s terms <ExternalLink />
@@ -164,7 +164,7 @@ export function Setup({
           ) : state === 'signedOut' ? (
             'Sign in with a personal Google account to continue.'
           ) : state === 'missing' || state === 'incompatible' ? (
-            'A signed CLI version 1.5.30 is required. Choose the Manywise installation above.'
+            'A signed CLI version 1.5.30 is required. Choose the Prentis installation above.'
           ) : state === 'quota' ? (
             'No verified Gemini quota. Check your plan or wait for a reset.'
           ) : (

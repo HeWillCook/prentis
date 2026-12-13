@@ -188,7 +188,7 @@ export function Thread({ teacher, practice }: { teacher: TeacherPort; practice?:
   ] as const : [['wake', 'Missed wake-ups', Waypoints], ['questions', 'Questions', MessageCircle]] as const
   return <DrawingSession><div className={`workspace ${collapsed ? 'collapsed' : ''}`}>
     {practice && (status === 'Not saved' || closeFailed) && <div className="save-error" role="alert">
-      {status === 'Not saved' ? 'Changes not saved. Keep this window open and check disk space or other Manywise windows.' : 'Check save status before quitting.'}
+      {status === 'Not saved' ? 'Changes not saved. Keep this window open and check disk space or other Prentis windows.' : 'Check save status before quitting.'}
       <button className="outline" onClick={() => void flush()}>Retry save</button>
       {closeFailed && status === 'Not saved' && <button onClick={() => void practice.store.finishClose()}>
         Quit without saving
@@ -209,7 +209,7 @@ export function Thread({ teacher, practice }: { teacher: TeacherPort; practice?:
       })}
       {practice && collapsed && <span className="save-indicator" title={status} aria-label={status} role="img"><HardDrive /><span>{status}</span></span>}
       <div className="nav-note"><small>{practice ? status : 'Offline example'}</small>
-        <span>{practice ? 'On this Mac only' : 'Work clears when you close Manywise.'}</span></div>
+        <span>{practice ? 'On this Mac only' : 'Work clears when you close Prentis.'}</span></div>
     </nav>
     {creation && <ArtifactComposer request={creation} close={() => setCreation(undefined)} save={saveArtifact} />}
     {notice && <div role="status" className="artifact-notice">{notice}</div>}

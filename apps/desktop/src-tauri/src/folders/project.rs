@@ -70,11 +70,13 @@ pub fn create_project(db: &Connection, path: &Path, data: Value) -> Result<Value
 // the portable contract before registering it, then check its hash again.
 pub fn inspect_project(path: &Path) -> Result<(PathBuf, Value, String)> {
     let mut path = path.canonicalize().map_err(|_| IO)?;
-    if path.ends_with("Manywise") && regular(&root(&path)?, "Subject.id")?.is_some() {
+    if (path.ends_with("Prentis") || path.ends_with("Manywise"))
+        && regular(&root(&path)?, "Subject.id")?.is_some()
+    {
         path.pop();
     }
-    let project = child(&root(&path)?, "Manywise")
-        .map_err(|_| "Choose a folder containing a Manywise subject.")?;
+    let (_, project) = open_project_dir(&root(&path)?)
+        .map_err(|_| "Choose a folder containing a Prentis subject.")?;
     let (data, hash) = read(&project)?;
     if contents(regular(&project, "Subject.id")?.ok_or(UNSAFE)?, 64)? != subjects::key(&data["id"])?
         || data["version"] != 1
@@ -206,7 +208,7 @@ mod tests {
             [],
         )
         .unwrap();
-        let project = dir.path().join("Manywise");
+        let project = dir.path().join("Prentis");
         fs::write(project.join("Study.json"), pretty(&data).unwrap()).unwrap();
         fs::remove_dir(project.join("Teacher")).unwrap();
         let mut saved = subjects::load(&db, "s").unwrap()["data"].take();
@@ -233,5 +235,35 @@ mod tests {
             .contains("TO FILE"));
         assert!(!library.join("Materials").exists());
         assert_eq!(copy["threads"][0]["draft"], "unfinished");
+    }
+
+    #[test]
+    fn opens_legacy_manywise_subject_folder_without_losing_uploads() {
+        let db = crate::storage::open(Path::new(":memory:")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("Manywise");
+        for sub in ["Lessons", "Artifacts", "Inbox", "Teacher", "Uploads"] {
+            fs::create_dir_all(legacy.join(sub)).unwrap();
+        }
+        fs::write(legacy.join("Subject.id"), "legacy-s").unwrap();
+        fs::write(legacy.join("Uploads/Notes.md"), "legacy notes").unwrap();
+        let file = File::open(legacy.join("Uploads/Notes.md")).unwrap();
+        let disk = describe(&file, "Manywise/Uploads/Notes.md").unwrap();
+        let data = json!({
+            "id": "legacy-s",
+            "version": 1,
+            "name": "Legacy",
+            "topics": [],
+            "active": "t",
+            "threads": [{"id": "t", "entries": [{"text": "Hi"}], "draft": "saved"}],
+            "sources": [{"id": "n1", "name": "Notes.md", "disk": disk}]
+        });
+        fs::write(legacy.join("Study.json"), pretty(&data).unwrap()).unwrap();
+
+        let (found_root, loaded, hash) = inspect_project(dir.path()).unwrap();
+        assert_eq!(loaded["threads"][0]["draft"], "saved");
+        open_project(&db, &found_root, &hash).unwrap();
+        let res = read_file(&db, "legacy-s", "Manywise/Uploads/Notes.md").unwrap();
+        assert_eq!(res["size"], 12);
     }
 }

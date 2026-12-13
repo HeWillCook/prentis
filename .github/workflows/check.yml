@@ -1,4 +1,4 @@
-name: Check Manywise
+name: Check Prentis
 on: [push, pull_request]
 permissions:
   contents: read

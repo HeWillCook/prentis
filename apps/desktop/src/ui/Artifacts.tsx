@@ -202,7 +202,7 @@ export function Library({ draft, save, store, create, topics }: LibraryActions &
       <div hidden={!!selected}>
         <div className="library-nav">
           <div role="group" aria-label="Artifact source">
-            <button aria-pressed={!uploaded} onClick={() => changeSection(false)}><Sparkles />Created in Manywise <small>{created.length}</small></button>
+            <button aria-pressed={!uploaded} onClick={() => changeSection(false)}><Sparkles />Created in Prentis <small>{created.length}</small></button>
             <button aria-pressed={uploaded} onClick={() => changeSection(true)}><CloudUpload />Uploads <small>{uploads.length}</small></button>
           </div>
           <button className="outline" onClick={() => create({

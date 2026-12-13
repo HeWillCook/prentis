@@ -3,7 +3,7 @@ fn main() {
     cc::Build::new()
         .file("src/folders/pages.m")
         .flag("-fobjc-arc")
-        .compile("manywise_pages");
+        .compile("prentis_pages");
     for framework in ["PDFKit", "ImageIO", "AppKit"] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }

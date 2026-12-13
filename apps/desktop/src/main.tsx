@@ -5,7 +5,7 @@ import './ui/theme.css'
 
 const teacher = demoTeacher()
 createRoot(document.getElementById('root')!).render(
-  <Shell mode={import.meta.env.VITE_MANYWISE_MODE === 'demo' ? 'demo' : 'local'} teacher={teacher} store={studyStore} studio={studioPort}>
+  <Shell mode={import.meta.env.VITE_PRENTIS_MODE === 'demo' ? 'demo' : 'local'} teacher={teacher} store={studyStore} studio={studioPort}>
     <Thread teacher={teacher} />
   </Shell>,
 )

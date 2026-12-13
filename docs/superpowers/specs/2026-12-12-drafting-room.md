@@ -1,10 +1,10 @@
-# Drafting Room for Manywise
+# Drafting Room for Prentis
 
 The teacher and learner share a sheet of paper. A word in the conversation can point to a particular part of the work. A learner can point back, ask a question and keep their place. This is the interaction to preserve even if the colors, spacing or lesson change.
 
 ## Design reference
 
-Open the [interactive chat](../../design/drafting-room.html#chat) in a browser. Choose **What happens next?** to watch a pollen tube appear inside the same lily. Choose **B · Stigma** in the reply, remove the reference in the composer, then try the Guitar and Computing tabs. Use **Redraw** and **Blueprint**. Select the Manywise wordmark to inspect the [folder shelf and other views](../../design/drafting-room.html). The study is self-contained, with scripted turns and hand-authored SVG. Treat it as a visual and interaction reference. Keep its sample data out of saved practice.
+Open the [interactive chat](../../design/drafting-room.html#chat) in a browser. Choose **What happens next?** to watch a pollen tube appear inside the same lily. Choose **B · Stigma** in the reply, remove the reference in the composer, then try the Guitar and Computing tabs. Use **Redraw** and **Blueprint**. Select the Prentis wordmark to inspect the [folder shelf and other views](../../design/drafting-room.html). The study is self-contained, with scripted turns and hand-authored SVG. Treat it as a visual and interaction reference. Keep its sample data out of saved practice.
 
 ## First working experience
 
@@ -28,7 +28,7 @@ The drawing reflects the current step. Before the prediction is checked, a close
 
 - The next build covers the existing macOS app, beginning with chat and the workbench. Carry the same treatment across Welcome, Progress, Topics, Artifacts, Photo export, review and local teacher help. Use the existing demo and saved practice paths.
 - **Rollout.** Drafting Room is the only appearance for personal subjects, saved practice and the demo. Start on Blueprint with raised keys under the [product decision](../../../PRODUCT.md#motivation). Existing light and dark preferences select Paper and Blueprint respectively. Keep each learner’s key height and ignore previous palette choices.
-- The study shows the future breadth of Manywise. Today the stored subject is Operating Systems with two fixed conversation IDs. Use the real data. A persistent multi-subject shelf, arbitrary new threads, garden growth, AI-generated scenes and a live provider each need additional capabilities. Leave those controls out until they work.
+- The study shows the future breadth of Prentis. Today the stored subject is Operating Systems with two fixed conversation IDs. Use the real data. A persistent multi-subject shelf, arbitrary new threads, garden growth, AI-generated scenes and a live provider each need additional capabilities. Leave those controls out until they work.
 - The next drawing after the timeline should be the lily with a pollen-tube cutaway. It tests whether the same pointing and animation patterns work outside a timeline. Keep it in an isolated example until subject storage supports it. A future teacher can propose validated parts, labels and allowed actions as data. Follow [architecture](../../../ARCHITECTURE.md#ownership-and-trust) before introducing a new tool or scene protocol.
 
 ## Acceptance

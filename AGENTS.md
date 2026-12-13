@@ -1,4 +1,4 @@
-# Working on Manywise
+# Working on Prentis
 
 Optimize for a better next interaction with a learner, not more generated content. The macOS proof has an offline demo and a separate saved practice mode. See [setup](README.md#run-from-source) and [continuity checks](docs/trials/continuity.md).
 

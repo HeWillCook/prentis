@@ -1,3 +1,3 @@
 fn main() {
-    manywise::run();
+    prentis::run();
 }

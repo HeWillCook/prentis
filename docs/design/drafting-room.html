@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Manywise · The drafting room</title>
+<title>Prentis · The drafting room</title>
 <style>
 *{box-sizing:border-box}
 body{margin:auto;max-width:1060px;font-family:var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
@@ -529,7 +529,7 @@ textarea{resize:vertical;min-height:90px}
 </style>
 <body>
 <main id="room">
-<header><button id="brand" class="brand" aria-label="Manywise subjects"><svg viewBox="0 0 34 34" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" fill="none"><path d="M2 9 17 1l15 8v16l-15 8L2 25Zm0 0 15 8 15-8M17 17v16M10 5l15 8v8M9 13v8"/></svg>Manywise</button>
+<header><button id="brand" class="brand" aria-label="Prentis subjects"><svg viewBox="7.25 5.75 49.5 49.5" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M18 52V14H41"/><path d="M18 37L47 8"/></svg>Prentis</button>
 <button class="key" id="garden" aria-pressed="false"></button><div class="mode" role="group" aria-label="Drawing style"><button id="light" aria-pressed="true"><i></i>Paper</button><button id="dark" aria-pressed="false"><i></i>Blueprint</button></div></header>
 <div class="desk"><nav class="tabs" id="tabs" aria-label="Subjects"></nav>
 <section id="sheets"><nav id="sections" aria-label="Within subject"></nav><div id="paper" aria-label="Current study sheet"></div></section></div>
@@ -898,9 +898,9 @@ function kit(){
  return files.map((f,i)=>({
   history:f.cards.map(()=>[]),creator:null,
   saved:[
-   ...(i===3?[{kind:'simulation',title:'Missed wake-ups',owner:'Manywise',early:false,topic:null}]:[]),
-   {kind:'drawing',title:f.title,owner:'Manywise',topic:0},
-   {kind:'flashcard',title:f.cards[0][0],owner:'Manywise',front:flash[i][0],body:flash[i][1],topic:0},
+   ...(i===3?[{kind:'simulation',title:'Missed wake-ups',owner:'Prentis',early:false,topic:null}]:[]),
+   {kind:'drawing',title:f.title,owner:'Prentis',topic:0},
+   {kind:'flashcard',title:f.cards[0][0],owner:'Prentis',front:flash[i][0],body:flash[i][1],topic:0},
    {kind:'notelet',title:excerpts[i][0],owner:'You',body:excerpts[i][1],topic:1},
    {kind:'upload',title:excerpts[i][0]+'.md',owner:'Sample upload',body:excerpts[i][1],topic:1}
   ]
@@ -975,7 +975,7 @@ function home(){
 }
 function welcome(){
  $('paper').innerHTML=`<div class="ruler"></div><div class="studio"><div class="overview welcome"><div class="summary">
- <h1>Welcome to<br>Manywise</h1><p>Pick a subject, try an idea on the page and keep the work you want to come back to.</p>
+ <h1>Welcome to<br>Prentis</h1><p>Pick a subject, try an idea on the page and keep the work you want to come back to.</p>
  ${button('browse','Open your subjects '+arrow,'primary')}
  ${button('try',icon.play+'Try a drawing','link')}</div><div class="print">${art(0)}</div></div></div><div class="resumeBar">${spark}<div><h2>Offline study preview</h2><p>Sample work and new answers stay here until you reset or close the preview.</p></div></div>`
  $('browse').onclick=()=>subpage('home')
@@ -1049,7 +1049,7 @@ function detailPage(){
 const kinds={simulation:'Simulation',notelet:'Note',drawing:'Interactive drawing',flashcard:'Flashcard',upload:'Upload'}
 function library(){
  shell('Artifacts',`<div class="libbar"><div class="libtabs">
- ${['Created in Manywise','Uploads'].map((tag,i)=>'<button id="lib'+i+'" aria-pressed="'+(libraryTab===i)+'">'+tag+'</button>').join('')}</div>
+ ${['Created in Prentis','Uploads'].map((tag,i)=>'<button id="lib'+i+'" aria-pressed="'+(libraryTab===i)+'">'+tag+'</button>').join('')}</div>
  <input type="search" id="find" placeholder="Search artifacts" aria-label="Search artifacts"></div><div id="materials" class="materials"></div>
  <p id="empty" hidden>No matches. Try a different title or topic.</p>`,button('make',icon.add+'Create','key'))
  $('make').onclick=()=>create(s().current)
@@ -1224,7 +1224,7 @@ function showThread(){
   if(turn.q)return
   $('keep'+i).onclick=()=>{
    if(turn.saved){libraryTab=0;query='';subpage('Artifacts');return}
-   book().saved.push({title:t.title+' · '+Math.ceil((i+1)/2),body:plain(turn.a),owner:'Manywise',topic:s().current,kind:'notelet'})
+   book().saved.push({title:t.title+' · '+Math.ceil((i+1)/2),body:plain(turn.a),owner:'Prentis',topic:s().current,kind:'notelet'})
    turn.saved=true
    const b=$('keep'+i);b.innerHTML='Saved ✓';b.title='Open Artifacts';b.setAttribute('aria-label',b.title)
   }

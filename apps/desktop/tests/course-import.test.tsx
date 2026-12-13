@@ -3,7 +3,7 @@ import { newSubject, registerFiles } from '../src/app'
 import { subject } from '../src/contracts'
 import { copyOriginal } from '../src/ui/courseImport'
 
-const disk = { path: 'Manywise/Uploads/Book.pdf', size: 700_000_000, stamp: 'a' }
+const disk = { path: 'Prentis/Uploads/Book.pdf', size: 700_000_000, stamp: 'a' }
 
 test('even a large unreadable PDF is a file reference without extracted data', () => {
   const data = newSubject('s', 'Math')

@@ -56,12 +56,12 @@ fn finish_study(window: WebviewWindow) -> Result<(), &'static str> {
 // Keep one writable history when upgrading. Never point a trial build at real practice.
 fn study_file(dir: &Path) -> std::io::Result<PathBuf> {
     let current = dir.join("study.sqlite3");
-    if dir.ends_with("local.manywise.desktop") && !current.try_exists()? {
-        let previous = dir
-            .with_file_name("local.learn.desktop")
-            .join("study.sqlite3");
-        if previous.try_exists()? {
-            return Ok(previous);
+    if dir.ends_with("local.prentis.desktop") && !current.try_exists()? {
+        for legacy in ["local.manywise.desktop", "local.learn.desktop"] {
+            let previous = dir.with_file_name(legacy).join("study.sqlite3");
+            if previous.try_exists()? {
+                return Ok(previous);
+            }
         }
     }
     Ok(current)
@@ -196,9 +196,9 @@ async fn subject_folder(
             panel.setCanChooseFiles(false);
             panel.setCanCreateDirectories(!opening);
             let (prompt,message)=if opening{
-                ("Open subject","Choose a folder with a saved Manywise subject. This updates its shortcut on this Mac.")
+                ("Open subject","Choose a folder with a saved Prentis subject. This updates its shortcut on this Mac.")
             }else{
-                ("Choose folder","Choose a private folder. Manywise saves lessons, drafts and uploads in a Manywise subfolder.")
+                ("Choose folder","Choose a private folder. Prentis saves lessons, drafts and uploads in a Prentis subfolder.")
             };
             panel.setPrompt(Some(&objc2_foundation::NSString::from_str(prompt)));
             panel.setMessage(Some(&objc2_foundation::NSString::from_str(message)));
@@ -618,7 +618,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("Failed to start Manywise")
+        .expect("Failed to start Prentis")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 let session = app.state::<Session>();
@@ -644,12 +644,14 @@ mod tests {
     use serde_json::{json, Value};
 
     #[test]
-    fn manywise_finds_earlier_practice_without_opening_it_in_trial_builds() {
+    fn prentis_finds_earlier_practice_without_opening_it_in_trial_builds() {
         let root = tempfile::tempdir().unwrap();
-        let app = root.path().join("local.manywise.desktop");
+        let app = root.path().join("local.prentis.desktop");
+        let prev = root.path().join("local.manywise.desktop");
         let old = root.path().join("local.learn.desktop");
-        let trial = root.path().join("local.manywise.trial");
+        let trial = root.path().join("local.prentis.trial");
         let old_file = old.join("study.sqlite3");
+        let prev_file = prev.join("study.sqlite3");
         let new_file = app.join("study.sqlite3");
         assert_eq!(super::study_file(&app).unwrap(), new_file);
         std::fs::create_dir(&old).unwrap();
@@ -667,6 +669,9 @@ mod tests {
         let reopened = crate::storage::open(&super::study_file(&app).unwrap()).unwrap();
         assert_eq!(crate::storage::load(&reopened).unwrap()["draft"], draft);
         assert!(!new_file.exists());
+        std::fs::create_dir(&prev).unwrap();
+        crate::storage::open(&prev_file).unwrap();
+        assert_eq!(super::study_file(&app).unwrap(), prev_file);
         std::fs::create_dir(&app).unwrap();
         crate::storage::open(&new_file).unwrap();
         assert_eq!(super::study_file(&app).unwrap(), new_file);

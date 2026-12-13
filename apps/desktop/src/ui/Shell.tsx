@@ -30,7 +30,7 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
 
   return <div className="shell">
     <header className="brandbar">
-      <strong><span className="logo" aria-hidden="true" /> Manywise</strong>
+      <strong><span className="logo" aria-hidden="true" /> Prentis</strong>
       {(demo || practice) && <span className="mode"><Radio size={15} />{practice ? 'Local practice' : 'Demo'} · simulated teacher</span>}
       <Appearance />
     </header>
@@ -40,7 +40,7 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
       <button onClick={()=>setDemo(true)} disabled={loading}>Try the demo</button>
       {failed && <p role="alert">Couldn’t open saved practice. Try again.</p>}
     </>}/> : <main className="welcome">
-      <h1>Welcome to Manywise</h1>
+      <h1>Welcome to Prentis</h1>
       <div className="subject-folder">
         <div className="folder-print" aria-hidden="true"><SubjectPrint /></div>
         <strong>Operating Systems</strong>

@@ -4,7 +4,7 @@ status: accepted
 
 # Keep the learning application independent of Tauri
 
-Manywise needs native access to private local data but should not require a desktop build to test a teaching decision or add a tool. Use Tauri 2 with a thin Rust host for privileged operations and a portable TypeScript application for learning, interaction, and teacher orchestration. This keeps the most frequently changed behavior in one language and leaves a future tablet client free to reuse it.
+Prentis needs native access to private local data but should not require a desktop build to test a teaching decision or add a tool. Use Tauri 2 with a thin Rust host for privileged operations and a portable TypeScript application for learning, interaction, and teacher orchestration. This keeps the most frequently changed behavior in one language and leaves a future tablet client free to reuse it.
 
 ## Considered options
 

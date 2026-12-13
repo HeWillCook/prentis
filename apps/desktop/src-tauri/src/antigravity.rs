@@ -748,7 +748,7 @@ fn live_filing() {
     assert!(lesson["plan"]["steps"].is_array() && lesson["tool"]["kind"].is_string());
     eprintln!("{}", lesson["text"]);
     crate::folders::save_notes(&db, "s", 2, &lesson).unwrap();
-    let count = std::fs::read_dir(folder.path().join("Manywise/Teacher"))
+    let count = std::fs::read_dir(folder.path().join("Prentis/Teacher"))
         .unwrap()
         .count();
     eprintln!("Saved {count} teacher notes");
