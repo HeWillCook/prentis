@@ -1,5 +1,6 @@
-// The single teacher sprite pulls a newly arrived module smoothly onto the desk
-// from the nearest sensible off-screen edge. An opening message types out in a
+// The single teacher sprite brings a newly arrived module onto the desk: the card
+// fades in and eases the last short way into the slot the layout gave it, from its
+// own side, after its neighbours have slid aside. An opening message types out in a
 // bubble the sprite carries, is set down on the module's note slot, and becomes
 // the real note before the sprite glides calmly back to its Home dock.
 // Every piece is in the document from frame 1 (motion is visual only); the real
@@ -109,7 +110,8 @@ type Options = {
   onFinish?: () => void
 }
 
-const EDGE_MARGIN = 24
+// How far a new card travels into its slot: a settle, not a flight across the desk.
+const ENTRY_TRAVEL = 40
 const FETCH_EASE = 'cubic-bezier(0.32, 0, 0.2, 1)'
 const PULL_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
 const SMOOTH_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
@@ -196,34 +198,28 @@ export function assemble(card: HTMLElement, { home, origin, stage, fly = true, o
       { left: stageRect.left, top: stageRect.top, width: stageRect.width, height: stageRect.height },
     )
 
-    // Off-screen starting vector for the card so it emerges cleanly from the chosen desk edge.
-    let offX = 0
-    let offY = 0
-    if (edge === 'right') {
-      offX = Math.round(Math.max(cardW, stageRect.width - cardLeft) + EDGE_MARGIN)
-    } else if (edge === 'left') {
-      offX = -Math.round(Math.max(cardW, cardLeft + cardW) + EDGE_MARGIN)
-    } else {
-      offY = -Math.round(Math.max(cardH, cardTop + cardH) + EDGE_MARGIN)
-    }
+    // A short starting offset on the card's own side, so it settles into place rather than flying.
+    const offX = edge === 'right' ? ENTRY_TRAVEL : edge === 'left' ? -ENTRY_TRAVEL : 0
+    const offY = edge === 'top' ? -ENTRY_TRAVEL : 0
 
     const { fetch, pull, typeLead, linger, place, hold, handoff, settle, returnHome } = assemblyTimes
     const cardTotal = fetch + pull
     const fetchFrac = fetch / cardTotal
 
-    // Card waits just off-screen while the sprite fetches it, then glides smoothly into its frame.
+    // The card stays hidden while the sprite fetches it (and the neighbours slide aside),
+    // then fades in as it eases into its slot.
     runs.push(
       card.animate(
         [
           {
-            transform: `translate3d(${offX}px, ${offY}px, 0) scale(0.985)`,
+            transform: `translate3d(${offX}px, ${offY}px, 0) scale(0.98)`,
             opacity: 0,
             offset: 0,
             easing: 'linear',
           },
           {
-            transform: `translate3d(${offX}px, ${offY}px, 0) scale(0.985)`,
-            opacity: 0.96,
+            transform: `translate3d(${offX}px, ${offY}px, 0) scale(0.98)`,
+            opacity: 0,
             offset: fetchFrac,
             easing: PULL_EASE,
           },

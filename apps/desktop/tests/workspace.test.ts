@@ -13,14 +13,12 @@ import {
   ensureWorkspace,
   localEntry,
   minimizeModule,
-  moveResizeModule,
   newSubject,
   openDocumentSource,
   openModule,
   resolveDocumentSource,
   restoreModule,
   revealModuleNoteSpoiler,
-  snapModuleFrame,
   updateModuleDocument,
   updateModulePart,
   updateModuleWork,
@@ -242,37 +240,22 @@ test('parseLesson accepts reference, document, updateModule, and anchor; finishT
   expect(() => subject.parse(t3.data)).not.toThrow()
 })
 
-test('minimizing a module tucks it away with exact frame and state intact, and snap/resize clamp cleanly', () => {
+test('minimizing a module tucks it away with its state intact, and restoring puts it back in the same place', () => {
   let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('prob-1', twoStep, 10))
   data = addModule(data, createReferenceModule('ref-1', laplaceSheet, 20))
   data = updateModuleWork(data, 'prob-1', { ...blankWork, index: 1, input: 's/(s^2+4)' })
 
-  // Free move/resize clamps inside the fixed viewport without altering the other module
-  const refBefore = data.workspace!.modules.find((m) => m.id === 'ref-1')
-  data = moveResizeModule(data, 'prob-1', { x: -0.5, y: 0.9, w: 0.45, h: 0.5 })
-  const movedProb = data.workspace!.modules.find((m) => m.id === 'prob-1')!
-  expect(movedProb.frame!.x).toBeGreaterThanOrEqual(0.01)
-  expect(movedProb.frame!.y + movedProb.frame!.h).toBeLessThanOrEqual(0.99)
-  expect(data.workspace!.modules.find((m) => m.id === 'ref-1')).toEqual(refBefore)
-
-  // Snap to a corner preset (top-right) and half preset (left)
-  data = snapModuleFrame(data, 'ref-1', 'top-right')
-  const snappedRef = data.workspace!.modules.find((m) => m.id === 'ref-1')!
-  expect(snappedRef.frame!.x).toBeGreaterThan(0.45)
-  expect(snappedRef.frame!.h).toBeLessThan(0.5)
-
-  // Minimize prob-1: stays open (in active session), marked minimized, keeps exact frame & step work
+  // Minimize prob-1: stays open (in active session), marked minimized, keeps its step work
   const savedFrame = data.workspace!.modules.find((m) => m.id === 'prob-1')!.frame
   data = minimizeModule(data, 'prob-1')
   const minProb = data.workspace!.modules.find((m) => m.id === 'prob-1')!
   expect(minProb.open).toBe(true)
   expect(minProb.minimized).toBe(true)
-  expect(minProb.frame).toEqual(savedFrame)
   expect(minProb.kind === 'activity' && minProb.work.index === 1 && minProb.work.input === 's/(s^2+4)').toBe(true)
   // Focus moves to the remaining visible module
   expect(data.workspace!.focused).toBe('ref-1')
 
-  // Restore prob-1: returns at the exact saved frame and focuses it
+  // Restore prob-1: the desk lays out the same way again and focuses it
   data = restoreModule(data, 'prob-1')
   const restored = data.workspace!.modules.find((m) => m.id === 'prob-1')!
   expect(restored.open).toBe(true)
@@ -299,4 +282,70 @@ test('spawning multiple modules auto-fits them into non-overlapping frames acros
       expect(overlap(visible[i]!.frame!, visible[j]!.frame!)).toBe(0)
     }
   }
+})
+
+const beatTool = activity.parse({
+  kind: 'beat',
+  version: 1,
+  title: 'Separable IVPs',
+  archetype: 'intuition',
+  stages: [{ id: 's1', label: 'Read', blocks: [{ kind: 'formula', id: 'f1', title: 'Form', latex: "y' = g(t)h(y)" }] }],
+})
+const frameOf = (d: Subject, id: string) => d.workspace!.modules.find((m) => m.id === id)!.frame!
+
+test('the desk lays itself out: a lone Beat in the centre, then the Beat on the left and help stacked on the right', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  const alone = frameOf(data, 'beat')
+  expect(alone.w).toBeGreaterThanOrEqual(0.74)
+  expect(Math.abs(alone.x + alone.w / 2 - 0.5)).toBeLessThan(0.01)
+
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  data = addModule(data, createReferenceModule('r2', { ...laplaceSheet, title: 'Two' }, 3))
+  data = addModule(data, createReferenceModule('r3', { ...laplaceSheet, title: 'Three' }, 4))
+  const beat = frameOf(data, 'beat')
+  expect(beat.x).toBeLessThan(0.05)
+  expect(beat.w).toBeGreaterThan(0.55)
+  expect(beat.w).toBeLessThan(0.65)
+  const sides = ['r1', 'r2', 'r3'].map((id) => frameOf(data, id))
+  // One column on the right, top to bottom in the order they arrived.
+  expect(new Set(sides.map((f) => f.x)).size).toBe(1)
+  expect(sides[0]!.x).toBeGreaterThan(beat.x + beat.w)
+  expect(sides[0]!.y).toBeLessThan(sides[1]!.y)
+  expect(sides[1]!.y).toBeLessThan(sides[2]!.y)
+})
+
+test('closing or minimizing any card re-flows the rest so the desk never has gaps', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  data = addModule(data, createReferenceModule('r2', { ...laplaceSheet, title: 'Two' }, 3))
+  const before = frameOf(data, 'r2')
+
+  data = closeModule(data, 'r1')
+  const after = frameOf(data, 'r2')
+  expect(after.y).toBeLessThan(before.y)
+  expect(after.h).toBeGreaterThan(before.h)
+
+  data = minimizeModule(data, 'r2')
+  const centred = frameOf(data, 'beat')
+  expect(Math.abs(centred.x + centred.w / 2 - 0.5)).toBeLessThan(0.01)
+
+  // Without a Beat, two cards share the desk and the survivor fills it after a close.
+  let plain = addModule(newSubject('p', 'Notes'), createActivityModule('m1', twoStep, 1))
+  plain = addModule(plain, createReferenceModule('m2', laplaceSheet, 2))
+  expect(frameOf(plain, 'm1').w).toBeLessThan(0.5)
+  plain = closeModule(plain, 'm1')
+  expect(frameOf(plain, 'm2').w).toBeGreaterThan(0.6)
+})
+
+test('a fourth help card tucks the oldest one onto the shelf instead of shrinking everything', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  for (const [i, id] of ['r1', 'r2', 'r3', 'r4'].entries())
+    data = addModule(data, createReferenceModule(id, { ...laplaceSheet, title: 'Sheet ' + id }, 2 + i))
+  expect(openIds(data)).toEqual(['beat', 'r2', 'r3', 'r4'])
+  expect(data.workspace!.modules.find((m) => m.id === 'r1')!.minimized).toBe(true)
+
+  // Bringing the tucked card back tucks the next-oldest, never the one just asked for.
+  data = restoreModule(data, 'r1')
+  expect(openIds(data).sort()).toEqual(['beat', 'r1', 'r3', 'r4'])
+  expect(data.workspace!.modules.find((m) => m.id === 'r2')!.minimized).toBe(true)
 })

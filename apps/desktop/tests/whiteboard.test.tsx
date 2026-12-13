@@ -553,9 +553,8 @@ test('promoted visual explanation slides beside the problem and supports Expand 
  expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
  expect(document.querySelector('.minimized-tray')).toBeNull()
 
- // Quick snap menu snaps a module to a corner without affecting the other module
- await user.click(screen.getByRole('button',{name:'Snap Slope field view'}))
- await user.click(screen.getByRole('menuitem',{name:'Top-right'}))
+ // The desk places cards itself: there is no snap menu to move them around
+ expect(document.querySelector('.ctrl-snap')).toBeNull()
  expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
 })
 

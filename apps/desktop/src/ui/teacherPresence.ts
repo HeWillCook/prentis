@@ -1,4 +1,3 @@
-import type { WindowSnapPreset } from '../app'
 
 export type PixelRect = {
   left: number
@@ -188,58 +187,4 @@ export function resolveTeacherLayout(
     bubbleMaxWidth: Math.min(460, Math.max(240, vw - x - 32)),
     bubblePlacement: 'above-right',
   }
-}
-
-/**
- * Overshoot-based edge snapping: touching a desk wall never snaps by itself.
- * The learner must push past the resting wall by `SNAP_PUSH_PX` before a snap activates.
- */
-export const SNAP_PUSH_PX = 28
-export const SNAP_CORNER_SECONDARY_PX = 12
-
-export function detectEdgeSnapZone(
-  rawLeft: number,
-  rawTop: number,
-  rawRight: number,
-  rawBottom: number,
-  vw: number,
-  vh: number,
-  // Where the card started the drag. A card already resting past a wall (short desks, low frames)
-  // only counts what the learner pushes beyond that, so a sideways push never reads as a corner.
-  start?: { left: number; top: number; right: number; bottom: number },
-): WindowSnapPreset | null {
-  // Match clampFrame's resting walls (PAD_X = 0.018, PAD_TOP = 0.02, composer wall = vh - 86).
-  const leftWall = Math.max(8, Math.round(0.018 * vw))
-  const rightWall = vw - leftWall
-  const topWall = Math.max(8, Math.round(0.02 * vh))
-  const bottomWall = Math.max(topWall + 120, vh - 86)
-
-  const overLeft = Math.min(leftWall, start?.left ?? leftWall) - rawLeft
-  const overRight = rawRight - Math.max(rightWall, start?.right ?? rightWall)
-  const overTop = Math.min(topWall, start?.top ?? topWall) - rawTop
-  const overBottom = rawBottom - Math.max(bottomWall, start?.bottom ?? bottomWall)
-
-  const pushLeft = overLeft >= SNAP_PUSH_PX
-  const pushRight = overRight >= SNAP_PUSH_PX
-  const pushTop = overTop >= SNAP_PUSH_PX
-  const pushBottom = overBottom >= SNAP_PUSH_PX
-
-  if ((pushLeft && overTop >= SNAP_CORNER_SECONDARY_PX) || (pushTop && overLeft >= SNAP_CORNER_SECONDARY_PX)) {
-    return 'top-left'
-  }
-  if ((pushRight && overTop >= SNAP_CORNER_SECONDARY_PX) || (pushTop && overRight >= SNAP_CORNER_SECONDARY_PX)) {
-    return 'top-right'
-  }
-  if ((pushLeft && overBottom >= SNAP_CORNER_SECONDARY_PX) || (pushBottom && overLeft >= SNAP_CORNER_SECONDARY_PX)) {
-    return 'bottom-left'
-  }
-  if ((pushRight && overBottom >= SNAP_CORNER_SECONDARY_PX) || (pushBottom && overRight >= SNAP_CORNER_SECONDARY_PX)) {
-    return 'bottom-right'
-  }
-
-  if (pushLeft) return 'left'
-  if (pushRight) return 'right'
-  if (pushTop) return 'top'
-  if (pushBottom) return 'bottom'
-  return null
 }

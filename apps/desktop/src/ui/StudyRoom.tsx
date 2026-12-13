@@ -56,8 +56,6 @@ import {
   openModule,
   minimizeModule,
   restoreModule,
-  moveResizeModule,
-  snapModuleFrame,
   closeModule,
   deleteModule,
   focusModule,
@@ -1564,11 +1562,6 @@ export function StudyRoom({
               teacherStage={stage}
               teacherBubble={teacherBubble}
               teacherAutoOpenKey={[showGlobalStatusText ? (ws.status ?? '') : '', error, offer?.text ?? '', chips?.entry ?? '', unavailable].join('|')}
-              onMoveResize={(id, frame) => edit(moveResizeModule(journal.data, id, frame))}
-              onSnapPreset={(id, preset) => {
-                if (maximizedId === id) setMaximizedId(undefined)
-                edit(snapModuleFrame(journal.data, id, preset))
-              }}
               onRestore={(id) => edit(restoreModule(journal.data, id))}
               onCloseMinimized={(id) => edit(closeModule(journal.data, id))}
               emptyState={
@@ -1582,7 +1575,7 @@ export function StudyRoom({
                   </div>
                 </div>
               }
-              renderTile={(mod, { freeMode, moving, resizing, onStartMove, onStartResize, tileRef }) => {
+              renderTile={(mod, { freeMode, tileRef }) => {
                 const modBusy = busy && busyModuleId === mod.id
                 const sectionTargetedNoteIds =
                   mod.kind === 'reference'
@@ -2044,8 +2037,6 @@ export function StudyRoom({
                     focused={ws.focused === mod.id}
                     maximized={maximizedId === mod.id}
                     freeMode={freeMode}
-                    moving={moving}
-                    resizing={resizing}
                     busy={modBusy}
                     locked={locked}
                     askDisabled={askBlocked}
@@ -2069,12 +2060,6 @@ export function StudyRoom({
                       edit(closeModule(journal.data, mod.id))
                     }}
                     onToggleMaximize={() => setMaximizedId((curr) => (curr === mod.id ? undefined : mod.id))}
-                    onStartMove={onStartMove}
-                    onStartResize={onStartResize}
-                    onSnapPreset={(preset) => {
-                      if (maximizedId === mod.id) setMaximizedId(undefined)
-                      edit(snapModuleFrame(journal.data, mod.id, preset))
-                    }}
                     onDismissIntro={() => edit(dismissModuleIntro(journal.data, mod.id))}
                     onRevealIntroSpoiler={() => {
                       const live = journal.data

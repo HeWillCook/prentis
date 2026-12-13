@@ -4,17 +4,15 @@ import {
   useReducer,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
 import { Sparkles, X } from 'lucide-react'
-import { clampFrame, snapPresetFrame, type WindowSnapPreset } from '../app'
+import { autoFitFrames } from '../app'
 import type { ModuleFrame, WorkspaceModule } from '../contracts'
 import { assemble, glideToTarget } from './assembly'
-import { moduleKindIcon, type ResizeEdge } from './ModuleTile'
+import { moduleKindIcon } from './ModuleTile'
 import {
   INITIAL_TEACHER_PRESENCE,
-  detectEdgeSnapZone,
   reduceTeacherPresence,
   resolveTeacherLayout,
   type PixelRect,
@@ -27,27 +25,6 @@ export type PulseTarget = {
   target?: string | number
   key: string
 }
-
-const SNAP_LABELS: Record<WindowSnapPreset, string> = {
-  left: 'Snap Left Half',
-  right: 'Snap Right Half',
-  top: 'Snap Top Half',
-  bottom: 'Snap Bottom Half',
-  'top-left': 'Snap Top-Left Corner',
-  'top-right': 'Snap Top-Right Corner',
-  'bottom-left': 'Snap Bottom-Left Corner',
-  'bottom-right': 'Snap Bottom-Right Corner',
-  center: 'Compact View',
-  full: 'Fill Desk',
-}
-
-// Fraction of the stage a frame may reach, as clampFrame enforces it, so a resize never makes clampFrame shift the opposite edge.
-const WALLS = (() => {
-  const lo = clampFrame({ x: -1, y: -1, w: 0, h: 0 })
-  const hi = clampFrame({ x: 2, y: 2, w: 0, h: 0 })
-  return { left: lo.x, top: lo.y, right: hi.x + hi.w, bottom: hi.y + hi.h }
-})()
-const DRAG_THRESHOLD = 4
 
 function frameToPixels(frame: ModuleFrame, vw: number, vh: number): PixelRect {
   const minW = Math.min(vw - 24, 300)
@@ -71,8 +48,6 @@ export function TiledWorkspace({
   teacherStage,
   teacherBubble,
   teacherAutoOpenKey,
-  onMoveResize,
-  onSnapPreset,
   onRestore,
   onCloseMinimized,
   emptyState,
@@ -89,8 +64,6 @@ export function TiledWorkspace({
   teacherStage: string
   teacherBubble?: ReactNode
   teacherAutoOpenKey?: string
-  onMoveResize: (moduleId: string, frame: ModuleFrame) => void
-  onSnapPreset: (moduleId: string, preset: WindowSnapPreset) => void
   onRestore: (moduleId: string) => void
   onCloseMinimized: (moduleId: string) => void
   emptyState: ReactNode
@@ -98,10 +71,6 @@ export function TiledWorkspace({
     mod: WorkspaceModule,
     opts: {
       freeMode: boolean
-      moving: boolean
-      resizing: boolean
-      onStartMove: (e: ReactPointerEvent<HTMLElement>) => void
-      onStartResize: (edge: ResizeEdge, e: ReactPointerEvent<HTMLElement>) => void
       tileRef: (el: HTMLElement | null) => void
     },
   ) => ReactNode
@@ -116,12 +85,6 @@ export function TiledWorkspace({
     h: typeof window !== 'undefined' ? Math.max(540, window.innerHeight - 110) : 720,
   }))
   const [order, setOrder] = useState<string[]>([])
-  const [liveDrag, setLiveDrag] = useState<{
-    kind: 'move' | 'resize'
-    moduleId: string
-    frame: ModuleFrame
-    snap: WindowSnapPreset | null
-  } | null>(null)
   const [noticeDismissed, setNoticeDismissed] = useState(false)
   const [presence, dispatchPresence] = useReducer(reduceTeacherPresence, INITIAL_TEACHER_PRESENCE)
 
@@ -142,7 +105,8 @@ export function TiledWorkspace({
     return () => ro.disconnect()
   }, [])
 
-  const visibleModules = modules.filter((m) => m.open && !m.minimized)
+  // The desk lays itself out from what is open, so subjects saved with hand-placed frames tidy up too.
+  const visibleModules = autoFitFrames(modules).filter((m) => m.open && !m.minimized)
   const minimizedModules = modules.filter((m) => m.open && m.minimized)
   const visibleIdsKey = visibleModules.map((m) => m.id).join(',')
   const freeMode = size.w >= 900
@@ -208,7 +172,7 @@ export function TiledWorkspace({
     const seq = ++gestureSeq.current
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
     dispatchPresence({ type: 'TURN_END' })
-    dispatchPresence({ type: 'PERFORM_START', behavior, seq, dragging: !!liveDrag, reducedMotion })
+    dispatchPresence({ type: 'PERFORM_START', behavior, seq, dragging: false, reducedMotion })
     const stage = stageRef.current
     const home = resolveTeacherLayout(INITIAL_TEACHER_PRESENCE, size, new Map(), freeMode)
     const box = stage?.getBoundingClientRect()
@@ -236,7 +200,7 @@ export function TiledWorkspace({
         home: carries ? spriteOrbRef.current : null,
         origin,
         stage: stageRef.current,
-        fly: freeMode && !liveDrag,
+        fly: freeMode,
         onFinish: () => {
           settled = true
           activeBuilds.current.delete(id)
@@ -277,7 +241,7 @@ export function TiledWorkspace({
       target: pulse.target,
       key: pulse.key,
     })
-    activeGlide.current = glideToTarget(stageRef.current, target, spriteOrbRef.current, freeMode && !liveDrag, () => {
+    activeGlide.current = glideToTarget(stageRef.current, target, spriteOrbRef.current, freeMode, () => {
       dispatchPresence({ type: 'PERFORM_FINISH', seq })
     }, origin)
   }, [pulse?.key, teacherBusy])
@@ -289,120 +253,7 @@ export function TiledWorkspace({
     else tileEls.current.delete(id)
   }
 
-  const startMove = (mod: WorkspaceModule, e: ReactPointerEvent<HTMLElement>) => {
-    const stage = stageRef.current
-    if (!stage || !freeMode) return
-    e.preventDefault()
-    cancelTransientGestures()
-    dispatchPresence({ type: 'USER_DRAG_START' })
-    const rect = stage.getBoundingClientRect()
-    const vw = Math.max(1, rect.width)
-    const vh = Math.max(1, rect.height)
-    const startFrame = mod.frame ?? snapPresetFrame('center')
-    const startPx = frameToPixels(startFrame, vw, vh)
-    const startX = e.clientX
-    const startY = e.clientY
-    let latestFrame = startFrame
-    let latestSnap: WindowSnapPreset | null = null
-    // A click on the header is not a drag: nothing moves or snaps until the pointer travels a few pixels.
-    let started = false
-
-    setOrder((prev) => [...prev.filter((id) => id !== mod.id), mod.id])
-    setLiveDrag({ kind: 'move', moduleId: mod.id, frame: startFrame, snap: null })
-
-    const onMove = (ev: PointerEvent) => {
-      const dxPx = ev.clientX - startX
-      const dyPx = ev.clientY - startY
-      if (!started) {
-        if (Math.hypot(dxPx, dyPx) < DRAG_THRESHOLD) return
-        started = true
-      }
-      const rawLeft = startPx.left + dxPx
-      const rawTop = startPx.top + dyPx
-      const rawRight = rawLeft + startPx.width
-      const rawBottom = rawTop + startPx.height
-
-      latestFrame = clampFrame({
-        x: startFrame.x + dxPx / vw,
-        y: startFrame.y + dyPx / vh,
-        w: startFrame.w,
-        h: startFrame.h,
-      })
-      latestSnap = detectEdgeSnapZone(rawLeft, rawTop, rawRight, rawBottom, vw, vh, {
-        left: startPx.left,
-        top: startPx.top,
-        right: startPx.left + startPx.width,
-        bottom: startPx.top + startPx.height,
-      })
-      setLiveDrag({ kind: 'move', moduleId: mod.id, frame: latestFrame, snap: latestSnap })
-    }
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-      setLiveDrag(null)
-      if (!started) return
-      if (latestSnap) onSnapPreset(mod.id, latestSnap)
-      else onMoveResize(mod.id, latestFrame)
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
-  }
-
-  const startResize = (mod: WorkspaceModule, edge: ResizeEdge, e: ReactPointerEvent<HTMLElement>) => {
-    const stage = stageRef.current
-    if (!stage || !freeMode) return
-    e.preventDefault()
-    cancelTransientGestures()
-    dispatchPresence({ type: 'USER_DRAG_START' })
-    const rect = stage.getBoundingClientRect()
-    const vw = Math.max(1, rect.width)
-    const vh = Math.max(1, rect.height)
-    const startFrame = mod.frame ?? snapPresetFrame('center')
-    const startX = e.clientX
-    const startY = e.clientY
-    const minW = Math.max(0.22, 300 / vw)
-    const minH = Math.max(0.2, 210 / vh)
-    let latestFrame = startFrame
-
-    setOrder((prev) => [...prev.filter((id) => id !== mod.id), mod.id])
-    setLiveDrag({ kind: 'resize', moduleId: mod.id, frame: startFrame, snap: null })
-
-    const onMove = (ev: PointerEvent) => {
-      const dx = (ev.clientX - startX) / vw
-      const dy = (ev.clientY - startY) / vh
-      let { x, y, w, h } = startFrame
-      if (edge.includes('e')) w = Math.max(minW, Math.min(WALLS.right - x, startFrame.w + dx))
-      if (edge.includes('s')) h = Math.max(minH, Math.min(WALLS.bottom - y, startFrame.h + dy))
-      if (edge.includes('w')) {
-        const right = startFrame.x + startFrame.w
-        const nextX = Math.max(WALLS.left, Math.min(right - minW, startFrame.x + dx))
-        x = nextX
-        w = right - nextX
-      }
-      if (edge.includes('n')) {
-        const bottom = startFrame.y + startFrame.h
-        const nextY = Math.max(WALLS.top, Math.min(bottom - minH, startFrame.y + dy))
-        y = nextY
-        h = bottom - nextY
-      }
-      latestFrame = clampFrame({ x, y, w, h })
-      setLiveDrag({ kind: 'resize', moduleId: mod.id, frame: latestFrame, snap: null })
-    }
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-      setLiveDrag(null)
-      onMoveResize(mod.id, latestFrame)
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
-  }
-
-  // Live pixel rects for all visible modules (pure frame math, accounting for drag or maximize).
+  // Pixel rects for all visible modules (pure frame math, accounting for maximize).
   const moduleRects = new Map<string, PixelRect>()
   for (const mod of visibleModules) {
     if (maximizedId === mod.id) {
@@ -413,15 +264,12 @@ export function TiledWorkspace({
         height: Math.max(240, size.h - 90),
       })
     } else {
-      const frame = liveDrag?.moduleId === mod.id ? liveDrag.frame : (mod.frame ?? snapPresetFrame('center'))
-      moduleRects.set(mod.id, frameToPixels(frame, size.w, size.h))
+      moduleRects.set(mod.id, frameToPixels(mod.frame!, size.w, size.h))
     }
   }
 
   const teacherLayout = resolveTeacherLayout(presence, size, moduleRects, freeMode)
-  const teacherTracksDrag = !!liveDrag && teacherLayout.tracksModuleId === liveDrag.moduleId
   const showGlobalNotice = !teacherBusy && !!teacherBubble && !noticeDismissed
-  const snapGhostPixels = liveDrag?.snap ? frameToPixels(snapPresetFrame(liveDrag.snap), size.w, size.h) : null
 
   // Single continuous teacher actor: rests at Home, visits a module socket while working on it,
   // and performs brief bounded gestures without cloning or teleporting on click.
@@ -436,9 +284,7 @@ export function TiledWorkspace({
         teacherLayout.perch.kind +
         ' placement-' +
         teacherLayout.bubblePlacement +
-        (teacherBusy ? ' thinking' : '') +
-        (teacherTracksDrag ? ' tracking-drag' : '') +
-        (liveDrag ? ' drag-passthrough' : '')
+        (teacherBusy ? ' thinking' : '')
       }
       style={
         freeMode
@@ -535,41 +381,17 @@ export function TiledWorkspace({
         <div className="desk-empty-wrap">{emptyState}</div>
       ) : maximizedMod ? (
         <div className="desk-maximized-wrap">
-          {renderTile(maximizedMod, {
-            freeMode: false,
-            moving: false,
-            resizing: false,
-            onStartMove: () => {},
-            onStartResize: () => {},
-            tileRef: bindTileRef(maximizedMod.id),
-          })}
+          {renderTile(maximizedMod, { freeMode: false, tileRef: bindTileRef(maximizedMod.id) })}
         </div>
       ) : freeMode ? (
         <>
-          {snapGhostPixels && liveDrag?.snap && (
-            <div
-              className="snap-ghost"
-              aria-hidden="true"
-              style={{
-                left: snapGhostPixels.left + 'px',
-                top: snapGhostPixels.top + 'px',
-                width: snapGhostPixels.width + 'px',
-                height: snapGhostPixels.height + 'px',
-              }}
-            >
-              <span>{SNAP_LABELS[liveDrag.snap]}</span>
-            </div>
-          )}
           {visibleModules.map((mod) => {
-            const isDragging = liveDrag?.moduleId === mod.id && liveDrag.kind === 'move'
-            const isResizing = liveDrag?.moduleId === mod.id && liveDrag.kind === 'resize'
             const px = moduleRects.get(mod.id)!
-            const stackIdx = order.indexOf(mod.id)
-            const zIndex = isDragging || isResizing ? 14 : 2 + Math.max(0, stackIdx)
+            const zIndex = 2 + Math.max(0, order.indexOf(mod.id))
             return (
               <div
                 key={mod.id}
-                className={'desk-window' + (isDragging || isResizing ? ' active-drag' : '')}
+                className="desk-window"
                 style={{
                   left: px.left + 'px',
                   top: px.top + 'px',
@@ -578,14 +400,7 @@ export function TiledWorkspace({
                   zIndex,
                 }}
               >
-                {renderTile(mod, {
-                  freeMode: true,
-                  moving: isDragging,
-                  resizing: isResizing,
-                  onStartMove: (e) => startMove(mod, e),
-                  onStartResize: (edge, e) => startResize(mod, edge, e),
-                  tileRef: bindTileRef(mod.id),
-                })}
+                {renderTile(mod, { freeMode: true, tileRef: bindTileRef(mod.id) })}
               </div>
             )
           })}
@@ -594,14 +409,7 @@ export function TiledWorkspace({
         <div className="desk-stack-list">
           {visibleModules.map((mod) => (
             <div key={mod.id} className="desk-stack-item">
-              {renderTile(mod, {
-                freeMode: false,
-                moving: false,
-                resizing: false,
-                onStartMove: () => {},
-                onStartResize: () => {},
-                tileRef: bindTileRef(mod.id),
-              })}
+              {renderTile(mod, { freeMode: false, tileRef: bindTileRef(mod.id) })}
             </div>
           ))}
         </div>

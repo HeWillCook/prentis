@@ -88,7 +88,7 @@ test('chooseEntryEdge selects left, right, or top based on where the module sits
   expect(chooseEntryEdge({ left: 660, top: 400, width: 580, height: 280 }, stage)).toBe('right')
 })
 
-test('the single real sprite fetches and smoothly pulls a new module in from off-screen, then returns Home', () => {
+test('the single real sprite fetches a new module and eases it the last short way into its slot, then returns Home', () => {
   const { stage, card, home } = board()
   const onFinish = vi.fn()
   const finish = assemble(card, { home, stage, onFinish })
@@ -103,8 +103,13 @@ test('the single real sprite fetches and smoothly pulls a new module in from off
   expect(cardRun.options.duration).toBe(assemblyTimes.fetch + assemblyTimes.pull)
   expect(spriteRun.options.duration).toBe(assemblyTimes.fetch + assemblyTimes.pull + assemblyTimes.returnHome)
 
-  // Card enters from the right edge (positive X offset) and settles cleanly at (0, 0).
-  expect(String(cardRun.frames[0]!.transform)).toMatch(/translate3d\(\d+px, 0px, 0\)/)
+  // Card glides a short way in from its right side (no screen-crossing flight) and settles at (0, 0).
+  const [, startX] = /translate3d\((\d+)px, 0px, 0\)/.exec(String(cardRun.frames[0]!.transform))!
+  expect(Number(startX)).toBeGreaterThan(0)
+  expect(Number(startX)).toBeLessThanOrEqual(64)
+  // It stays invisible until the sprite reaches it, so the neighbours finish sliding first.
+  expect(cardRun.frames[0]!.opacity).toBe(0)
+  expect(cardRun.frames[1]!.opacity).toBe(0)
   expect(cardRun.frames.at(-1)!.transform).toBe('translate3d(0px, 0px, 0) scale(1)')
   expect(cardRun.frames.at(-1)!.opacity).toBe(1)
 

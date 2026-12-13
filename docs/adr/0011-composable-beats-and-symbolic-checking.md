@@ -23,7 +23,7 @@ Every Beat must contain at least one non-note block (interactive, visual, or str
 **Primary / Sidecar desk roles and clean Beat turnover.** Extending [ADR 10](0010-tiled-workspace.md), workspace modules carry optional `role: "primary" | "detour"` and `originModuleId`:
 
 - A lone `primary` Beat opens at a comfortable centerpiece width (~76%).
-- Stopping mid-Beat to ask a question either pins an anchored note beside the pointed block/term or pulls in a temporary `detour` Sidecar card in a 60% / 38% Primary/Sidecar split—without resetting or hiding the learner's Beat. Dismissing the detour smoothly restores the centerpiece width.
+- Stopping mid-Beat to ask a question either pins an anchored note beside the pointed block/term or pulls in a temporary `detour` Sidecar card in a 60% / 38% Primary/Sidecar split—without resetting or hiding the learner's Beat. Dismissing the detour smoothly restores the centerpiece width. The desk applies this split automatically; learners do not move or resize cards ([ADR 10 amendment](0010-tiled-workspace.md#decision)).
 - Any `formula` or `table` block inside a Beat can be pinned out to the desk as a persistent `reference` card.
 - Advancing to the next `primary` Beat automatically tucks the finished Beat into the minimized Shelf tray and closes its temporary detours while preserving pinned `reference` and `document` cards.
 

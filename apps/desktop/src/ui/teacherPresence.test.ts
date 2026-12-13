@@ -1,9 +1,7 @@
 import { expect, test } from 'vitest'
 import {
   INITIAL_TEACHER_PRESENCE,
-  SNAP_PUSH_PX,
   SPRITE_SIZE,
-  detectEdgeSnapZone,
   reduceTeacherPresence,
   resolveTeacherLayout,
   type PixelRect,
@@ -107,67 +105,3 @@ test('user drags and reduced motion cancel or block transient gestures, and stal
   ).toEqual(INITIAL_TEACHER_PRESENCE)
 })
 
-test('edge snapping ignores touching the wall and triggers only after pushing past it', () => {
-  const vw = 1280
-  const vh = 760
-  const leftWall = Math.round(0.018 * vw) // 23
-  const rightWall = vw - leftWall // 1257
-  const topWall = Math.round(0.02 * vh) // 15
-  const bottomWall = vh - 86 // 674
-
-  // Touching the left edge exactly -> NO snap
-  expect(detectEdgeSnapZone(leftWall, 100, leftWall + 500, 500, vw, vh)).toBeNull()
-  // Pushing slightly (10px) past the left edge -> still NO snap
-  expect(detectEdgeSnapZone(leftWall - 10, 100, leftWall - 10 + 500, 500, vw, vh)).toBeNull()
-  // Pushing past threshold -> snaps left half
-  expect(detectEdgeSnapZone(leftWall - SNAP_PUSH_PX, 100, leftWall - SNAP_PUSH_PX + 500, 500, vw, vh)).toBe('left')
-
-  // Right edge: touching does not snap, pushing past snaps right half
-  expect(detectEdgeSnapZone(rightWall - 500, 100, rightWall, 500, vw, vh)).toBeNull()
-  expect(detectEdgeSnapZone(rightWall - 500 + SNAP_PUSH_PX, 100, rightWall + SNAP_PUSH_PX, 500, vw, vh)).toBe('right')
-
-  // Top & bottom edges require push past wall
-  expect(detectEdgeSnapZone(200, topWall, 700, topWall + 400, vw, vh)).toBeNull()
-  expect(detectEdgeSnapZone(200, topWall - SNAP_PUSH_PX, 700, topWall - SNAP_PUSH_PX + 400, vw, vh)).toBe('top')
-  expect(detectEdgeSnapZone(200, bottomWall - 400, 700, bottomWall, vw, vh)).toBeNull()
-  expect(detectEdgeSnapZone(200, bottomWall - 400 + SNAP_PUSH_PX, 700, bottomWall + SNAP_PUSH_PX, vw, vh)).toBe('bottom')
-
-  // Corners require pushing past one wall and nudging past the adjacent wall
-  expect(
-    detectEdgeSnapZone(leftWall - SNAP_PUSH_PX, topWall - 14, leftWall - SNAP_PUSH_PX + 500, topWall - 14 + 400, vw, vh),
-  ).toBe('top-left')
-  expect(
-    detectEdgeSnapZone(
-      rightWall - 500 + SNAP_PUSH_PX,
-      bottomWall - 400 + 14,
-      rightWall + SNAP_PUSH_PX,
-      bottomWall + 14,
-      vw,
-      vh,
-    ),
-  ).toBe('bottom-right')
-})
-
-test('a card already resting past the bottom wall on a short desk snaps only by what the learner pushes', () => {
-  const vw = 1280
-  const vh = 600
-  const leftWall = Math.round(0.018 * vw)
-  const bottomWall = vh - 86 // 514
-  // A left-half card whose bottom already rests 20px past the bottom wall.
-  const start = { left: leftWall, top: 12, right: leftWall + 600, bottom: bottomWall + 20 }
-
-  // A small downward drag is not a push past the desk edge.
-  expect(detectEdgeSnapZone(leftWall, 17, leftWall + 600, bottomWall + 25, vw, vh, start)).toBeNull()
-  // A sideways push to the left reads as left, not bottom-left.
-  expect(
-    detectEdgeSnapZone(leftWall - SNAP_PUSH_PX, 12, leftWall - SNAP_PUSH_PX + 600, bottomWall + 20, vw, vh, start),
-  ).toBe('left')
-  // Without the starting position, that same resting overshoot used to read as a corner.
-  expect(
-    detectEdgeSnapZone(leftWall - SNAP_PUSH_PX, 12, leftWall - SNAP_PUSH_PX + 600, bottomWall + 20, vw, vh),
-  ).toBe('bottom-left')
-  // Pushing further down past where it rested still snaps the bottom.
-  expect(detectEdgeSnapZone(leftWall, 40, leftWall + 600, bottomWall + 20 + SNAP_PUSH_PX, vw, vh, start)).toBe(
-    'bottom',
-  )
-})

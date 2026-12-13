@@ -21,24 +21,8 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
-import type { WindowSnapPreset } from '../app'
 import type { ModuleNote, WorkspaceModule } from '../contracts'
 import { MathText } from './MathText'
-
-export type ResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
-
-const SNAP_PRESETS: { preset: WindowSnapPreset; label: string; glyph: string }[] = [
-  { preset: 'left', label: 'Left half', glyph: '◧' },
-  { preset: 'right', label: 'Right half', glyph: '◨' },
-  { preset: 'top', label: 'Top half', glyph: '⬒' },
-  { preset: 'bottom', label: 'Bottom half', glyph: '⬓' },
-  { preset: 'top-left', label: 'Top-left', glyph: '⌜' },
-  { preset: 'top-right', label: 'Top-right', glyph: '⌝' },
-  { preset: 'bottom-left', label: 'Bottom-left', glyph: '⌞' },
-  { preset: 'bottom-right', label: 'Bottom-right', glyph: '⌟' },
-  { preset: 'center', label: 'Compact', glyph: '▣' },
-  { preset: 'full', label: 'Fill desk', glyph: '▢' },
-]
 
 export function moduleKindIcon(mod: WorkspaceModule) {
   if (mod.kind === 'reference') return <FileText aria-hidden="true" />
@@ -51,9 +35,7 @@ export function ModuleTile({
   mod,
   focused,
   maximized,
-  freeMode,
-  moving,
-  resizing,
+  freeMode: _freeMode,
   busy,
   locked,
   askDisabled,
@@ -69,9 +51,6 @@ export function ModuleTile({
   onMinimize,
   onClose,
   onToggleMaximize,
-  onStartMove,
-  onStartResize,
-  onSnapPreset,
   onDismissIntro,
   onRevealIntroSpoiler,
   onDismissNote,
@@ -85,8 +64,6 @@ export function ModuleTile({
   focused: boolean
   maximized: boolean
   freeMode: boolean
-  moving: boolean
-  resizing: boolean
   busy: boolean
   locked: boolean
   askDisabled: boolean
@@ -102,9 +79,6 @@ export function ModuleTile({
   onMinimize: () => void
   onClose: () => void
   onToggleMaximize: () => void
-  onStartMove?: (e: ReactPointerEvent<HTMLElement>) => void
-  onStartResize?: (edge: ResizeEdge, e: ReactPointerEvent<HTMLElement>) => void
-  onSnapPreset: (preset: WindowSnapPreset) => void
   onDismissIntro?: () => void
   onRevealIntroSpoiler?: () => void
   onDismissNote: (noteId: string) => void
@@ -114,41 +88,12 @@ export function ModuleTile({
   detourSaved?: boolean
   tileRef?: (el: HTMLElement | null) => void
 }) {
-  const [snapMenuOpen, setSnapMenuOpen] = useState(false)
   const askInputRef = useRef<HTMLInputElement>(null)
-  const snapMenuRef = useRef<HTMLDivElement>(null)
-  const snapTriggerRef = useRef<HTMLButtonElement>(null)
   const askTriggerRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (askOpen) askInputRef.current?.focus()
   }, [askOpen])
-
-  useEffect(() => {
-    if (snapMenuOpen) snapMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-  }, [snapMenuOpen])
-
-  useEffect(() => {
-    if (!snapMenuOpen) return
-    const onDown = (e: PointerEvent) => {
-      if (snapMenuRef.current && !snapMenuRef.current.contains(e.target as Node)) {
-        setSnapMenuOpen(false)
-      }
-    }
-    // Capture and mark the Escape handled so closing the menu never also stops a running reply.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      setSnapMenuOpen(false)
-      snapTriggerRef.current?.focus()
-    }
-    window.addEventListener('pointerdown', onDown, true)
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('pointerdown', onDown, true)
-      window.removeEventListener('keydown', onKey, true)
-    }
-  }, [snapMenuOpen])
 
   const notes: ModuleNote[] = mod.notes.filter(
     (n) => !n.dismissed && (!sectionTargetedNoteIds || !sectionTargetedNoteIds.has(n.id)),
@@ -159,13 +104,6 @@ export function ModuleTile({
     const q = askDraft.trim()
     if (!q || locked || askDisabled) return
     onAskSubmit(q)
-  }
-
-  const handleHeaderPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
-    if (!freeMode || maximized || !onStartMove || e.button !== 0) return
-    const target = e.target as HTMLElement
-    if (target.closest('button, input, textarea, select, a, .tile-snap-popover')) return
-    onStartMove(e)
   }
 
   return (
@@ -180,8 +118,6 @@ export function ModuleTile({
         (mod.role ? ' role-' + mod.role : '') +
         (focused ? ' focused front' : '') +
         (maximized ? ' maximized' : '') +
-        (moving ? ' dragging' : '') +
-        (resizing ? ' resizing' : '') +
         (busy ? ' busy-host' : '')
       }
       onPointerDownCapture={onFocus}
@@ -189,10 +125,9 @@ export function ModuleTile({
       aria-label={mod.title}
     >
       <header
-        className={'tile-header' + (freeMode && !maximized ? ' draggable' : '')}
-        onPointerDown={handleHeaderPointerDown}
+        className="tile-header"
         onDoubleClick={(e) => {
-          if ((e.target as HTMLElement).closest('button, input, .tile-snap-popover')) return
+          if ((e.target as HTMLElement).closest('button, input')) return
           onToggleMaximize()
         }}
       >
@@ -227,53 +162,6 @@ export function ModuleTile({
           >
             <MessageSquare aria-hidden="true" />
           </button>
-          <div className="tile-snap-wrap" ref={snapMenuRef}>
-            <button
-              type="button"
-              ref={snapTriggerRef}
-              className={snapMenuOpen ? 'tile-ctrl ctrl-snap active' : 'tile-ctrl ctrl-snap'}
-              aria-label={'Snap ' + mod.title}
-              aria-expanded={snapMenuOpen}
-              aria-haspopup="menu"
-              title="Snap to side, corner, or compact"
-              onClick={() => setSnapMenuOpen((open) => !open)}
-            >
-              <LayoutGrid aria-hidden="true" />
-            </button>
-            {snapMenuOpen && (
-              <div
-                className="tile-snap-popover"
-                role="menu"
-                aria-label={'Snap positions for ' + mod.title}
-                onKeyDown={(e) => {
-                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-                  e.preventDefault()
-                  const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-                  const at = items.indexOf(document.activeElement as HTMLElement)
-                  const step = e.key === 'ArrowDown' ? 1 : -1
-                  items[(at + step + items.length) % items.length]?.focus()
-                }}
-              >
-                {SNAP_PRESETS.map((item) => (
-                  <button
-                    key={item.preset}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSnapMenuOpen(false)
-                      snapTriggerRef.current?.focus()
-                      onSnapPreset(item.preset)
-                    }}
-                  >
-                    <span className="snap-glyph" aria-hidden="true">
-                      {item.glyph}
-                    </span>
-                    <span>{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
           <span className="tile-actions-divider" aria-hidden="true" />
           <button
             type="button"
@@ -435,22 +323,6 @@ export function ModuleTile({
         </div>
       )}
 
-      {freeMode && !maximized && onStartResize && (
-        <>
-          {(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as ResizeEdge[]).map((edge) => (
-            <div
-              key={edge}
-              className={'tile-resize-handle edge-' + edge}
-              aria-hidden="true"
-              onPointerDown={(e) => {
-                if (e.button !== 0) return
-                e.stopPropagation()
-                onStartResize(edge, e)
-              }}
-            />
-          ))}
-        </>
-      )}
     </article>
   )
 }

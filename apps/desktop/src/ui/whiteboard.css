@@ -616,7 +616,7 @@
 
 /* ==========================================================================
    Floating Drafting Room Multi-Module Workspace
-   (fixed-viewport cards, free move & 8-way resize, edge/corner snap,
+   (fixed-viewport cards laid out by the app, no manual move, resize or snap,
     roaming teacher sprite, bottom-right minimize tray, floating composer)
    ========================================================================== */
 :root[data-theme] .guide-workspace .whiteboard.desk-shell{
@@ -645,9 +645,8 @@
 
 .desk-window{
   position:absolute;overflow:visible;
-  transition:left .24s cubic-bezier(.22,1,.36,1),top .24s cubic-bezier(.22,1,.36,1),width .24s cubic-bezier(.22,1,.36,1),height .24s cubic-bezier(.22,1,.36,1);
+  transition:left .42s cubic-bezier(.22,1,.36,1),top .42s cubic-bezier(.22,1,.36,1),width .42s cubic-bezier(.22,1,.36,1),height .42s cubic-bezier(.22,1,.36,1);
 }
-.desk-window.active-drag{transition:none}
 
 /* Module kind color accents — vibrant yet legible on Blueprint & Paper */
 .module-tile{
@@ -675,11 +674,6 @@
     0 18px 42px -10px var(--shadow),
     0 0 0 1px color-mix(in srgb,var(--mod-accent) 30%,transparent);
 }
-.module-tile.dragging,.module-tile.resizing{
-  box-shadow:
-    0 20px 50px -8px rgba(0,0,0,.46),
-    0 0 0 1.5px color-mix(in srgb,var(--mod-accent) 68%,var(--line));
-}
 .module-tile.busy-host{
   border-color:color-mix(in srgb,var(--ochre) 58%,var(--line));
   box-shadow:
@@ -700,8 +694,6 @@
   border-bottom:1px solid color-mix(in srgb,var(--mod-accent) 22%,var(--line));
   user-select:none;
 }
-.tile-header.draggable{cursor:grab}
-.tile-header.draggable:active{cursor:grabbing}
 
 .tile-title{
   display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;
@@ -737,8 +729,7 @@
 }
 .tile-ctrl svg{width:14px;height:14px;stroke-width:2}
 .tile-ctrl:hover{transform:translateY(-1px)}
-.tile-ctrl.ctrl-ask:hover,.tile-ctrl.ctrl-ask.active,
-.tile-ctrl.ctrl-snap:hover,.tile-ctrl.ctrl-snap.active{
+.tile-ctrl.ctrl-ask:hover,.tile-ctrl.ctrl-ask.active{
   color:var(--mod-accent);
   background:color-mix(in srgb,var(--mod-accent) 16%,var(--canvas));
   border-color:color-mix(in srgb,var(--mod-accent) 45%,var(--line));
@@ -772,31 +763,6 @@
 .tile-undo-chip button{
   border:0;background:transparent;padding:0 2px;font-size:.74rem;font-weight:600;
   color:var(--ochre);cursor:pointer;text-decoration:underline;
-}
-
-/* Quick snap layout popover */
-.tile-snap-wrap{position:relative}
-.tile-snap-popover{
-  position:absolute;top:calc(100% + 6px);right:0;z-index:25;
-  width:214px;padding:6px;border-radius:12px;
-  display:grid;grid-template-columns:1fr 1fr;gap:4px;
-  background:color-mix(in srgb,var(--canvas) 96%,var(--nav));
-  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
-  border:1px solid color-mix(in srgb,var(--mod-accent) 42%,var(--line));
-  box-shadow:0 12px 30px rgba(0,0,0,.36);
-}
-.tile-snap-popover button{
-  display:inline-flex;align-items:center;gap:6px;padding:6px 8px;min-height:28px;
-  border-radius:7px;border:1px solid transparent;background:transparent;box-shadow:none;
-  color:var(--ink);font-size:.76rem;font-weight:500;text-align:left;justify-content:flex-start;
-}
-.tile-snap-popover button:hover{
-  background:color-mix(in srgb,var(--mod-accent) 18%,var(--nav));
-  border-color:color-mix(in srgb,var(--mod-accent) 45%,var(--line));
-  color:var(--ink);
-}
-.tile-snap-popover .snap-glyph{
-  font-size:.88rem;line-height:1;color:var(--mod-accent);width:14px;text-align:center;flex:none;
 }
 
 .tile-ask-bar{
@@ -863,45 +829,7 @@
 .note-dismiss{width:22px;height:22px;padding:0;flex:none;opacity:.65}
 .note-dismiss:hover{opacity:1}
 
-/* 8-direction free resize handles around each floating Drafting Room card */
-.tile-resize-handle{position:absolute;z-index:12;touch-action:none}
-.tile-resize-handle.edge-n{top:-4px;left:12px;right:12px;height:8px;cursor:ns-resize}
-.tile-resize-handle.edge-s{bottom:-4px;left:12px;right:12px;height:8px;cursor:ns-resize}
-.tile-resize-handle.edge-e{right:-4px;top:12px;bottom:12px;width:8px;cursor:ew-resize}
-.tile-resize-handle.edge-w{left:-4px;top:12px;bottom:12px;width:8px;cursor:ew-resize}
-.tile-resize-handle.edge-nw{top:-5px;left:-5px;width:14px;height:14px;cursor:nwse-resize}
-.tile-resize-handle.edge-ne{top:-5px;right:-5px;width:14px;height:14px;cursor:nesw-resize}
-.tile-resize-handle.edge-sw{bottom:-5px;left:-5px;width:14px;height:14px;cursor:nesw-resize}
-.tile-resize-handle.edge-se{
-  bottom:-4px;right:-4px;width:16px;height:16px;cursor:nwse-resize;
-}
-.tile-resize-handle.edge-se::after{
-  content:'';position:absolute;right:5px;bottom:5px;width:7px;height:7px;
-  border-right:2px solid color-mix(in srgb,var(--mod-accent) 55%,var(--muted));
-  border-bottom:2px solid color-mix(in srgb,var(--mod-accent) 55%,var(--muted));
-  border-radius:0 0 2px 0;opacity:.65;transition:opacity .14s ease;
-}
-.module-tile:hover .tile-resize-handle.edge-se::after{opacity:1}
-
-/* Magnetic drag snap preview ghost */
-.snap-ghost{
-  position:absolute;z-index:15;pointer-events:none;
-  display:flex;align-items:center;justify-content:center;
-  border-radius:16px;
-  background:color-mix(in srgb,var(--ochre) 14%,transparent);
-  border:2px dashed color-mix(in srgb,var(--ochre) 86%,var(--ink));
-  box-shadow:inset 0 0 28px color-mix(in srgb,var(--ochre) 14%,transparent);
-  transition:left .14s ease,top .14s ease,width .14s ease,height .14s ease;
-}
-.snap-ghost span{
-  padding:5px 12px;border-radius:999px;font-size:.8rem;font-weight:650;
-  background:color-mix(in srgb,var(--canvas) 94%,transparent);
-  color:var(--ochre);
-  border:1px solid color-mix(in srgb,var(--ochre) 65%,var(--line));
-  box-shadow:0 6px 20px rgba(0,0,0,.24);
-}
-
-/* Card-local active-step highlight (moves 1:1 with scroll, drag, and resize). */
+/* Card-local active-step highlight (moves 1:1 with scroll and layout changes). */
 .module-tile.focused .active-step-prompt{
   position:relative;
   padding-left:12px;
@@ -919,14 +847,9 @@
   transition:transform .42s cubic-bezier(.22,1,.36,1);
   will-change:transform;
 }
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.tracking-drag,
 :root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.phase-performing{
   /* A gesture animates the sprite itself from where it was; the wrapper settles Home instantly underneath. */
   transition:none;
-}
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.drag-passthrough,
-:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence.drag-passthrough .teacher-presence-bubble{
-  pointer-events:none;
 }
 :root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence .teacher-sprite{
   margin-top:0;
@@ -1091,5 +1014,5 @@
 .module-history-actions{display:flex;align-items:center;gap:6px;flex:none}
 
 @media (prefers-reduced-motion: reduce){
-  .desk-window,.snap-ghost,:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence{transition:none}
+  .desk-window,:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence{transition:none}
 }

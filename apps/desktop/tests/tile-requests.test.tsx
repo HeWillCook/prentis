@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -8,13 +8,11 @@ import {
   createReferenceModule,
   localEntry,
   newSubject,
-  snapPresetFrame,
   starter,
 } from '../src/app'
 import { activity, type StudioPort, type StudyStore, type Subject } from '../src/contracts'
 import { Shell } from '../src/ui/Shell'
 import { Studio } from '../src/ui/Studio'
-import { TiledWorkspace } from '../src/ui/TiledWorkspace'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -120,7 +118,7 @@ test('Stop reports a failed cancel instead of an unhandled rejection', async () 
   expect(await screen.findByText(/Couldn’t confirm the stop/)).toBeVisible()
 })
 
-test('a tile ask bar and the snap menu return focus to their buttons on Escape', async () => {
+test('a tile ask bar returns focus to its button on Escape, and cards offer no snap control', async () => {
   const { user } = room(withModules(createReferenceModule('ref', sheet, 1)))
   await user.click(await screen.findByRole('button', { name: 'Calc' }))
   const ask = screen.getByRole('button', { name: 'Ask about Formula sheet' })
@@ -128,26 +126,9 @@ test('a tile ask bar and the snap menu return focus to their buttons on Escape',
   await user.keyboard('{Escape}')
   expect(screen.queryByLabelText('Question for Formula sheet')).toBeNull()
   expect(ask).toHaveFocus()
-  const snap = screen.getByRole('button', { name: 'Snap Formula sheet' })
-  await user.click(snap)
-  expect(screen.getAllByRole('menuitem')[0]).toHaveFocus()
-  await user.keyboard('{Escape}')
-  expect(screen.queryByRole('menu')).toBeNull()
-  expect(snap).toHaveFocus()
-})
-
-test('closing the snap menu with Escape does not stop a running reply', async () => {
-  const { user, cancel } = room(withModules(createReferenceModule('ref', sheet, 1)), {
-    teach: vi.fn(() => new Promise<string>(() => {})),
-  })
-  await user.click(await screen.findByRole('button', { name: 'Calc' }))
-  await user.type(screen.getByLabelText('Ask the teacher'), 'Hello{Enter}')
-  await screen.findByRole('button', { name: 'Stop reply' })
-  await user.click(screen.getByRole('button', { name: 'Snap Formula sheet' }))
-  await user.keyboard('{Escape}')
-  expect(screen.queryByRole('menu')).toBeNull()
-  expect(cancel).not.toHaveBeenCalled()
-  expect(screen.getByRole('button', { name: 'Stop reply' })).toBeVisible()
+  // The desk lays itself out, so there is nothing to snap, drag or resize.
+  expect(screen.queryByRole('button', { name: 'Snap Formula sheet' })).toBeNull()
+  expect(document.querySelector('.tile-resize-handle')).toBeNull()
 })
 
 test('focusing a tile by keyboard makes it the focused module', async () => {
@@ -158,62 +139,6 @@ test('focusing a tile by keyboard makes it the focused module', async () => {
   expect(first).toHaveClass('focused')
   act(() => screen.getByRole('button', { name: 'Ask about Second' }).focus())
   await waitFor(() => expect(screen.getByRole('article', { name: 'Second' })).toHaveClass('focused'))
-})
-
-function stage(onMoveResize = vi.fn(), onSnapPreset = vi.fn()) {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-    x: 0, y: 0, left: 0, top: 0, right: 1280, bottom: 700, width: 1280, height: 700, toJSON: () => ({}),
-  })
-  const mod = { ...createReferenceModule('ref', sheet, 1), frame: snapPresetFrame('left') }
-  render(
-    <TiledWorkspace
-      modules={[mod]}
-      arrivals={[]}
-      onArrivalConsumed={() => {}}
-      teacherBusy={false}
-      teacherStage=""
-      onMoveResize={onMoveResize}
-      onSnapPreset={onSnapPreset}
-      onRestore={() => {}}
-      onCloseMinimized={() => {}}
-      emptyState={null}
-      renderTile={(m, o) => (
-        <div data-testid="header" onPointerDown={o.onStartMove}>
-          {m.title}
-        </div>
-      )}
-    />,
-  )
-  const move = (x: number, y: number) =>
-    window.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y, bubbles: true }))
-  const up = () => window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
-  const down = (x: number, y: number) =>
-    fireEvent(screen.getByTestId('header'), new MouseEvent('pointerdown', { clientX: x, clientY: y, button: 0, bubbles: true }))
-  return { move, up, down, onMoveResize, onSnapPreset }
-}
-
-test('a click or a jitter on a window header commits nothing', () => {
-  const { down, move, up, onMoveResize, onSnapPreset } = stage()
-  down(100, 20)
-  up()
-  down(100, 20)
-  move(101, 21)
-  up()
-  expect(onMoveResize).not.toHaveBeenCalled()
-  expect(onSnapPreset).not.toHaveBeenCalled()
-})
-
-test('a drag moves the window, and snaps only when the card is pushed past a wall', () => {
-  const { down, move, up, onMoveResize, onSnapPreset } = stage()
-  down(100, 20)
-  act(() => move(300, 20))
-  up()
-  expect(onMoveResize).toHaveBeenCalledOnce()
-  expect(onSnapPreset).not.toHaveBeenCalled()
-  down(100, 20)
-  act(() => move(1275, 20))
-  up()
-  expect(onSnapPreset).toHaveBeenCalledWith('ref', 'right')
 })
 
 test('a failed save while closing is reported and offers to close without saving', async () => {
