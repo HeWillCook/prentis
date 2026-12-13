@@ -154,31 +154,254 @@ function normalizeBlock(raw: unknown, control?: { min: number; max: number }): u
   return raw
 }
 
+function normalizeSlider(raw: unknown) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const control = raw as Record<string, unknown>
+  const min = Number(control.min)
+  const maxRaw = Number(control.max)
+  const step = Number(control.step)
+  const startRaw = Number(control.start)
+  if (!Number.isFinite(min) || !Number.isFinite(maxRaw) || !Number.isFinite(step) || step < 0.0001 || maxRaw <= min) {
+    return undefined
+  }
+  const steps = Math.max(1, Math.min(10000, Math.round((maxRaw - min) / step)))
+  const max = Number((min + steps * step).toPrecision(10))
+  const start = snapGrid(Number.isFinite(startRaw) ? startRaw : min, min, max, step)
+  return {
+    bounds: { min, max, step },
+    control: {
+      label: typeof control.label === 'string' && control.label.trim() ? control.label.trim().slice(0, 120) : 'Control',
+      min,
+      max,
+      start,
+      step,
+    },
+  }
+}
+
+function safeId(raw: unknown, fallback: string): string {
+  if (typeof raw === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(raw.trim())) return raw.trim()
+  return fallback
+}
+
+function trimCap(raw: unknown, max: number): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const t = raw.trim()
+  return t ? t.slice(0, max) : undefined
+}
+
+function uniqueId(raw: unknown, fallbackPrefix: string, used: Set<string>): string {
+  const base = safeId(raw, '')
+  if (base && !used.has(base)) {
+    used.add(base)
+    return base
+  }
+  let n = 1
+  while (used.has(`${fallbackPrefix}${n}`)) n++
+  const id = `${fallbackPrefix}${n}`
+  used.add(id)
+  return id
+}
+
+function normalizeMilestone(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const m = raw as Record<string, unknown>
+  const hints = Array.isArray(m.hints)
+    ? m.hints
+        .slice(0, 2)
+        .map((h) => trimCap(h, 400))
+        .filter((h): h is string => !!h)
+    : undefined
+  return {
+    ...m,
+    ...(trimCap(m.label, 120) ? { label: trimCap(m.label, 120) } : {}),
+    ...(trimCap(m.ask, 600) ? { ask: trimCap(m.ask, 600) } : {}),
+    ...(trimCap(m.answerExpr, 300) ? { answerExpr: trimCap(m.answerExpr, 300) } : {}),
+    ...(hints?.length ? { hints } : {}),
+    ...(trimCap(m.why, 600) ? { why: trimCap(m.why, 600) } : {}),
+  }
+}
+
+function normalizeTrap(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const t = raw as Record<string, unknown>
+  return {
+    ...t,
+    ...(trimCap(t.expr, 240) ? { expr: trimCap(t.expr, 240) } : {}),
+    ...(trimCap(t.cue, 400) ? { cue: trimCap(t.cue, 400) } : {}),
+  }
+}
+
+function normalizeVariant(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const v = raw as Record<string, unknown>
+  const hints = Array.isArray(v.hints)
+    ? v.hints
+        .slice(0, 3)
+        .map((h) => trimCap(h, 500))
+        .filter((h): h is string => !!h)
+    : undefined
+  return {
+    ...v,
+    ...(trimCap(v.prompt, 2000) ? { prompt: trimCap(v.prompt, 2000) } : {}),
+    ...(trimCap(v.answerExpr, 300) ? { answerExpr: trimCap(v.answerExpr, 300) } : {}),
+    ...(Array.isArray(v.traps) ? { traps: v.traps.slice(0, 6).map(normalizeTrap) } : {}),
+    ...(hints?.length ? { hints } : {}),
+    ...(Array.isArray(v.milestones) ? { milestones: v.milestones.slice(0, 6).map(normalizeMilestone) } : {}),
+    ...(trimCap(v.why, 2000) ? { why: trimCap(v.why, 2000) } : {}),
+  }
+}
+
+function normalizeBeatBlock(
+  raw: unknown,
+  usedIds: Set<string>,
+  bounds?: { min: number; max: number },
+): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const b = raw as Record<string, unknown>
+  if (
+    b.kind === 'sketch' ||
+    b.kind === 'note' ||
+    b.kind === 'value' ||
+    b.kind === 'pulse' ||
+    b.kind === 'curve' ||
+    b.kind === 'bars' ||
+    b.kind === 'field'
+  ) {
+    return normalizeBlock(raw, bounds)
+  }
+  const bid = uniqueId(b.id, 'b', usedIds)
+  if (b.kind === 'formula') {
+    const parts = Array.isArray(b.parts)
+      ? b.parts.slice(0, 8).map((p) => {
+          if (!p || typeof p !== 'object' || Array.isArray(p)) return p
+          const part = p as Record<string, unknown>
+          const color = typeof part.color === 'string' ? colorAliases[part.color.toLowerCase().trim()] : undefined
+          return {
+            symbol: typeof part.symbol === 'string' ? part.symbol.trim().slice(0, 80) : part.symbol,
+            label: typeof part.label === 'string' ? part.label.trim().slice(0, 160) : part.label,
+            role: typeof part.role === 'string' ? part.role.trim().slice(0, 400) : part.role,
+            ...(color ? { color } : {}),
+            ...(typeof part.note === 'string' && part.note.trim() ? { note: part.note.trim().slice(0, 400) } : {}),
+          }
+        })
+      : undefined
+    return {
+      kind: 'formula',
+      id: bid,
+      ...(trimCap(b.title, 300) ? { title: trimCap(b.title, 300) } : {}),
+      latex: trimCap(b.latex, 600) ?? b.latex,
+      ...(trimCap(b.caption, 400) ? { caption: trimCap(b.caption, 400) } : {}),
+      ...(parts?.length ? { parts } : {}),
+      ...(b.readout !== undefined ? { readout: b.readout } : {}),
+    }
+  }
+  if (b.kind === 'classify') {
+    const itemIds = new Set<string>()
+    const items = Array.isArray(b.items)
+      ? b.items.slice(0, 8).map((it) => {
+          if (!it || typeof it !== 'object' || Array.isArray(it)) return it
+          const item = it as Record<string, unknown>
+          return {
+            id: uniqueId(item.id, 'item', itemIds),
+            text: trimCap(item.text, 400) ?? item.text,
+            category: trimCap(item.category, 160) ?? item.category,
+            cue: trimCap(item.cue, 400) ?? item.cue,
+          }
+        })
+      : b.items
+    return {
+      kind: 'classify',
+      id: bid,
+      prompt: trimCap(b.prompt, 400) ?? b.prompt,
+      categories: Array.isArray(b.categories) ? b.categories.slice(0, 5).map((c) => trimCap(c, 160) ?? c) : b.categories,
+      items,
+    }
+  }
+  if (b.kind === 'checkpoint') {
+    const hints = Array.isArray(b.hints)
+      ? b.hints
+          .slice(0, 3)
+          .map((h) => trimCap(h, 500))
+          .filter((h): h is string => !!h)
+      : undefined
+    return {
+      ...b,
+      id: bid,
+      ...(trimCap(b.prompt, 2000) ? { prompt: trimCap(b.prompt, 2000) } : {}),
+      ...(trimCap(b.answerExpr, 300) ? { answerExpr: trimCap(b.answerExpr, 300) } : {}),
+      ...(hints?.length ? { hints } : {}),
+      ...(Array.isArray(b.traps) ? { traps: b.traps.slice(0, 6).map(normalizeTrap) } : {}),
+      ...(Array.isArray(b.milestones) ? { milestones: b.milestones.slice(0, 6).map(normalizeMilestone) } : {}),
+      ...(trimCap(b.why, 2000) ? { why: trimCap(b.why, 2000) } : {}),
+      ...(Array.isArray(b.variants) ? { variants: b.variants.slice(0, 3).map(normalizeVariant) } : {}),
+    }
+  }
+  if (b.kind === 'spot-error') {
+    return {
+      ...b,
+      id: bid,
+      ...(trimCap(b.prompt, 400) ? { prompt: trimCap(b.prompt, 400) } : {}),
+      ...(trimCap(b.explanation, 800) ? { explanation: trimCap(b.explanation, 800) } : {}),
+      ...(trimCap(b.cue, 400) ? { cue: trimCap(b.cue, 400) } : {}),
+    }
+  }
+  if (b.kind === 'predict') {
+    return {
+      ...b,
+      id: bid,
+      ...(trimCap(b.prompt, 400) ? { prompt: trimCap(b.prompt, 400) } : {}),
+      ...(trimCap(b.answer, 240) ? { answer: trimCap(b.answer, 240) } : {}),
+      ...(trimCap(b.explanation, 800) ? { explanation: trimCap(b.explanation, 800) } : {}),
+    }
+  }
+  if (b.kind === 'table' || b.kind === 'derivation') {
+    return { ...b, id: bid }
+  }
+  return raw
+}
+
+function normalizeBeat(t: Record<string, unknown>): unknown {
+  const slider = t.control !== undefined ? normalizeSlider(t.control) : undefined
+  const validArchetypes = new Set(['intuition', 'fluency', 'diagnosis', 'repair', 'synthesis'])
+  const archetype =
+    typeof t.archetype === 'string' && validArchetypes.has(t.archetype.toLowerCase().trim())
+      ? t.archetype.toLowerCase().trim()
+      : 'fluency'
+  const usedStageIds = new Set<string>()
+  const usedBlockIds = new Set<string>()
+  const stages = Array.isArray(t.stages)
+    ? t.stages.slice(0, 5).map((st, sIdx) => {
+        if (!st || typeof st !== 'object' || Array.isArray(st)) return st
+        const stage = st as Record<string, unknown>
+        const blocks = Array.isArray(stage.blocks)
+          ? stage.blocks.slice(0, 8).map((blk) => normalizeBeatBlock(blk, usedBlockIds, slider?.bounds))
+          : stage.blocks
+        return {
+          id: uniqueId(stage.id, 'stage', usedStageIds),
+          label: trimCap(stage.label, 160) ?? `Stage ${sIdx + 1}`,
+          blocks,
+        }
+      })
+    : t.stages
+  return {
+    kind: 'beat',
+    version: t.version === undefined ? 1 : t.version,
+    title: trimCap(t.title, 300) ?? 'Learning beat',
+    archetype,
+    ...(slider ? { control: slider.control } : {}),
+    stages,
+  }
+}
+
 function normalizeTool(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
   const t = raw as Record<string, unknown>
+  if (t.kind === 'beat') return normalizeBeat(t)
   if (t.kind !== 'canvas') return raw
-  let control = t.control as Record<string, unknown> | undefined
-  let bounds: { min: number; max: number; step: number } | undefined
-  if (control && typeof control === 'object' && !Array.isArray(control)) {
-    const min = Number(control.min)
-    const maxRaw = Number(control.max)
-    const step = Number(control.step)
-    const startRaw = Number(control.start)
-    if (Number.isFinite(min) && Number.isFinite(maxRaw) && Number.isFinite(step) && step >= 0.0001 && maxRaw > min) {
-      const steps = Math.max(1, Math.min(10000, Math.round((maxRaw - min) / step)))
-      const max = Number((min + steps * step).toPrecision(10))
-      const start = snapGrid(Number.isFinite(startRaw) ? startRaw : min, min, max, step)
-      bounds = { min, max, step }
-      control = {
-        label: typeof control.label === 'string' && control.label.trim() ? control.label.trim().slice(0, 120) : 'Control',
-        min,
-        max,
-        start,
-        step,
-      }
-    }
-  }
+  const slider = normalizeSlider(t.control)
+  const control = slider ? slider.control : t.control
+  const bounds = slider?.bounds
   const blocks = Array.isArray(t.blocks) ? t.blocks.slice(0, 7).map((b) => normalizeBlock(b, bounds)) : t.blocks
   let stops: unknown = undefined
   if (Array.isArray(t.stops) && bounds) {
@@ -369,6 +592,116 @@ export function shareFocus(tool: Activity | undefined, work: Work) {
       tail: kind === 'plot' ? (work.tail ?? tool.tail ?? 'left') : undefined,
       parameters: work.params ?? [tool.a, tool.b, kind === 'plot' ? tool.x : tool.initial],
     }
+  if (kind === 'beat') {
+    const bw = work.beat
+    const stageIdx = Math.min(bw?.stage ?? 0, tool.stages.length - 1)
+    const stage = tool.stages[stageIdx]!
+    // Summarize visible stage blocks + local evidence without exposing unrevealed keys/answers.
+    const summarizeBlocks = (compact: boolean) =>
+      stage.blocks.map((b, i) => {
+        const key = `${stageIdx}:${i}`
+        if (b.kind === 'formula') {
+          return {
+            kind: 'formula',
+            id: b.id,
+            title: b.title,
+            latex: b.latex.slice(0, 300),
+            ...(!compact && b.parts ? { parts: b.parts.map((p) => ({ symbol: p.symbol, label: p.label })) } : {}),
+          }
+        }
+        if (b.kind === 'table') {
+          return {
+            kind: 'table',
+            id: b.id,
+            title: b.title,
+            columns: b.columns,
+            ...(!compact ? { rows: b.rows.slice(0, 6).map((r) => r.cells.map((c) => c.slice(0, 60))) } : {}),
+          }
+        }
+        if (b.kind === 'derivation') {
+          return {
+            kind: 'derivation',
+            id: b.id,
+            title: b.title,
+            lines: b.lines.slice(0, compact ? 4 : 8).map((l) => l.expr.slice(0, 120)),
+          }
+        }
+        if (b.kind === 'classify') {
+          return {
+            kind: 'classify',
+            id: b.id,
+            prompt: b.prompt.slice(0, 300),
+            categories: b.categories,
+            ...(!compact ? { items: b.items.map((it) => it.text.slice(0, 100)) } : {}),
+            status: bw?.completed?.[key] ?? 'in_progress',
+          }
+        }
+        if (b.kind === 'spot-error') {
+          return {
+            kind: 'spot-error',
+            id: b.id,
+            prompt: b.prompt.slice(0, 300),
+            lines: b.lines.map((l) => l.expr.slice(0, 120)),
+            status: bw?.completed?.[key] ?? 'in_progress',
+          }
+        }
+        if (b.kind === 'predict') {
+          return {
+            kind: 'predict',
+            id: b.id,
+            prompt: b.prompt.slice(0, 300),
+            choices: b.choices,
+            picked: bw?.predictions?.[key],
+            status: bw?.completed?.[key] ?? 'in_progress',
+          }
+        }
+        if (b.kind === 'checkpoint') {
+          const vIdx = bw?.variantIndex?.[key] ?? 0
+          const variant = vIdx > 0 ? b.variants?.[vIdx - 1] : undefined
+          const activePrompt = variant?.prompt ?? b.prompt
+          const activeWhy = variant?.why ?? b.why
+          const revealed = bw?.completed?.[key] === 'revealed'
+          return {
+            kind: 'checkpoint',
+            id: b.id,
+            ...(vIdx > 0 ? { variant: vIdx } : {}),
+            prompt: activePrompt.slice(0, 500),
+            status: bw?.completed?.[key] ?? 'in_progress',
+            hintsUsed: bw?.hints?.[key] ?? 0,
+            misses: bw?.misses?.[key]?.count ?? 0,
+            lastSlip: bw?.misses?.[key]?.lastKind,
+            ...(revealed ? { revealedExplanation: activeWhy.slice(0, 400) } : {}),
+          }
+        }
+        if (compact) {
+          return { kind: b.kind, ...('label' in b ? { label: b.label } : {}) }
+        }
+        return b
+      })
+    const makeFocus = (compact: boolean) => ({
+      kind: 'beat' as const,
+      title,
+      archetype: tool.archetype,
+      stage: stageIdx + 1,
+      totalStages: tool.stages.length,
+      stageLabel: stage.label,
+      ...(tool.control ? { control: tool.control, value: work.value ?? tool.control.start } : {}),
+      blocks: summarizeBlocks(compact),
+      ...(bw?.completed ? { beatProgress: bw.completed } : {}),
+    })
+    const full = makeFocus(false)
+    if (JSON.stringify(full).length <= 8000) return full
+    const compact = makeFocus(true)
+    if (JSON.stringify(compact).length <= 8000) return compact
+    return {
+      kind: 'beat' as const,
+      title,
+      archetype: tool.archetype,
+      stage: stageIdx + 1,
+      totalStages: tool.stages.length,
+      stageLabel: stage.label,
+    }
+  }
   if (kind === 'diagram') return { ...tool, selectedNode: work.node }
   return tool
 }

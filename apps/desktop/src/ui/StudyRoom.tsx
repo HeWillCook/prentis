@@ -8,6 +8,7 @@ import {
   Sparkles,
   Square,
 } from 'lucide-react'
+import { BeatView } from './BeatView'
 import { ComposerDock } from './ComposerDock'
 import { FileViewer } from './FileViewer'
 import { MethodGuide } from './MethodGuide'
@@ -21,12 +22,17 @@ import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
 import {
   continueBoard,returnToWork,currentMethod,retries,
+  advancePath,
   finishTurn,
   learnerBrief,
   applyProfile,
   openingOffer,
   unpark,
+  recordBeatEvidence,
+  clearBoardPendingHelp,
   recordStep,
+  pinBlockAsReference,
+  keepDetourOnDesk,
   stepAt,
   activeExplanation,
   fitsWork,
@@ -69,6 +75,7 @@ import {
 } from '../app'
 import {
   blankWork,
+  workMatchesTool,
   modelNames,
   providerName,
   teacherModels,
@@ -225,18 +232,20 @@ export function StudyRoom({
     const startedEntry = mainThread(accepted).entries[mainThread(accepted).current]
     if (startedEntry?.tool && accepted.workspace) {
       const modId = `act-${mainThread(accepted).current}-${Date.now()}`
-      accepted = addModule(
-        accepted,
-        createActivityModule(
-          modId,
-          startedEntry.tool,
-          Date.now(),
-          startedEntry.refs,
-          startedEntry.origin,
-          startedEntry.topicId,
-          mainThread(accepted).current,
-        ),
+      const baseMod = createActivityModule(
+        modId,
+        startedEntry.tool,
+        Date.now(),
+        startedEntry.refs,
+        startedEntry.origin,
+        startedEntry.topicId,
+        mainThread(accepted).current,
+        startedEntry.tool.kind === 'beat' ? { role: 'primary' } : undefined,
       )
+      const mod = startedEntry.library
+        ? { ...baseMod, library: true as const, ...(startedEntry.sourceIds?.length ? { sourceIds: startedEntry.sourceIds } : {}) }
+        : baseMod
+      accepted = addModule(accepted, mod)
       setTileArrivals((prev) => [...prev, modId])
       showTiles([modId])
     }
@@ -1480,6 +1489,160 @@ export function StudyRoom({
                       }}
                     />
                   )
+                } else if (mod.kind === 'activity' && mod.tool.kind === 'beat') {
+                  const latestPoint = [...mod.notes]
+                    .reverse()
+                    .find((n) => !n.dismissed && n.target !== undefined)
+                  const beatTopic = (() => {
+                    const tid = mod.topicId ?? entry.topicId
+                    if (!tid || !data.journey) return undefined
+                    const idx = data.journey.steps.findIndex((s) => s.id === tid)
+                    if (idx < 0) return undefined
+                    const step = data.journey.steps[idx]!
+                    return data.journey.steps.length > 1
+                      ? 'Path ' + (idx + 1) + ' of ' + data.journey.steps.length + ' · ' + step.topic
+                      : step.topic
+                  })()
+                  const modPending =
+                    data.pendingHelp &&
+                    data.pendingHelp.thread === thread.id &&
+                    data.pendingHelp.board === (mod.entryIndex ?? thread.current)
+                      ? {
+                          hint: data.pendingHelp.hint,
+                          walkthrough: data.pendingHelp.walkthrough,
+                          visual: data.pendingHelp.visual,
+                        }
+                      : undefined
+                  const isDetourLike = mod.role === 'detour' || mod.role === 'saved-detour'
+                  body = (
+                    <fieldset disabled={locked}>
+                      <PrivateCopy value={!shareable}>
+                        <BeatView
+                          key={mod.id}
+                          identity={data.id + ':' + mod.id}
+                          tool={mod.tool}
+                          work={mod.work}
+                          topic={beatTopic}
+                          point={latestPoint?.target as string | number | undefined}
+                          mark={latestPoint?.mark}
+                          busy={busy || !!otherTeacher || full}
+                          temporary={isDetourLike}
+                          canEscalate={shareable}
+                          teacherHelp={isDetourLike ? undefined : modPending}
+                          change={(patch) => {
+                            closeOffer(true)
+                            const live = journal.data
+                            const nextWork = { ...mod.work, ...patch }
+                            let changed = updateModuleWork(live, mod.id, nextWork)
+                            if (mod.entryIndex !== undefined && !isDetourLike) {
+                              const curr = mainThread(changed)
+                              const targetEntry = curr.entries[mod.entryIndex]
+                              const entryTool =
+                                targetEntry?.help?.action.kind === 'demonstrate'
+                                  ? targetEntry.help.action.tool
+                                  : targetEntry?.tool
+                              if (targetEntry && workMatchesTool(entryTool, nextWork)) {
+                                changed = changeMain(changed, {
+                                  entries: curr.entries.map((e, i) =>
+                                    i === mod.entryIndex ? { ...e, work: nextWork } : e,
+                                  ),
+                                })
+                              }
+                            }
+                            edit(changed)
+                          }}
+                          ask={(q) => {
+                            setAskOpenId(mod.id)
+                            setAskDrafts((d) => ({ ...d, [mod.id]: q }))
+                          }}
+                          onPinReference={(title, sections) => {
+                            const pinned = pinBlockAsReference(
+                              journal.data,
+                              mod.id,
+                              title,
+                              sections,
+                              Date.now(),
+                              mod.topicId,
+                            )
+                            edit(pinned.data)
+                            setTileArrivals((prev) => [...prev, pinned.moduleId])
+                            showTiles([pinned.moduleId])
+                          }}
+                          onEvidence={(ev) => {
+                            if (isDetourLike) return
+                            const live = journal.data
+                            const curr = mainThread(live)
+                            const boardIdx = mod.entryIndex ?? curr.current
+                            const at = { thread: curr.id, board: boardIdx, step: ev.step }
+                            edit(
+                              recordBeatEvidence(
+                                live,
+                                at,
+                                {
+                                  taskKey: ev.taskKey,
+                                  result: ev.result,
+                                  keyed: ev.keyed,
+                                  help: ev.help,
+                                  beatComplete: ev.beatComplete,
+                                  topicId: mod.topicId,
+                                },
+                                localClock(),
+                              ),
+                            )
+                          }}
+                          onCompleteBeat={() => {
+                            if (isDetourLike) return
+                            const live = journal.data
+                            const topicId = mod.topicId ?? mainThread(live).entries[mod.entryIndex ?? mainThread(live).current]?.topicId
+                            if (topicId && topicId === live.journey?.next) {
+                              edit(advancePath(live, localClock().now))
+                            }
+                          }}
+                          onFreshVariant={() => {
+                            if (isDetourLike) return
+                            const live = journal.data
+                            const curr = mainThread(live)
+                            const boardIdx = mod.entryIndex ?? curr.current
+                            const cleared = clearBoardPendingHelp(live, curr.id, boardIdx)
+                            if (cleared !== live) edit(cleared)
+                          }}
+                          onEscalate={(promptText, beatBlockKey, keyed) => {
+                            if (!shareable) return
+                            const focus = JSON.stringify({
+                              ...describeModuleFocus(mod, journal.data),
+                              submission: isDetourLike ? 'example' : 'exercise',
+                              beatBlockKey,
+                              beatKeyed: keyed,
+                            })
+                            void submit(
+                              'check',
+                              { location: isDetourLike ? 'example' : 'exercise', focus, check: promptText },
+                              undefined,
+                              undefined,
+                              mod.id,
+                            )
+                          }}
+                          onNextBeat={(summary) => {
+                            void submit(
+                              'send',
+                              undefined,
+                              `${summary} Give me the next adaptive Beat.`,
+                              'next',
+                            )
+                          }}
+                          onPracticeSimilar={(summary) => {
+                            void submit(
+                              'send',
+                              undefined,
+                              `${summary} Give me another fresh Beat on this exact skill.`,
+                              'next',
+                            )
+                          }}
+                          onChangeTopic={() => ask('Let’s switch topics to ')}
+                        />
+                      </PrivateCopy>
+                    </fieldset>
+                  )
                 } else if (mod.kind === 'activity') {
                   const modHintLevel = hintLevelAt(stepAt(data, mod))
                   const isExercise =
@@ -1578,9 +1741,14 @@ export function StudyRoom({
                             const live = journal.data
                             const nextWork = { ...mod.work, ...patch }
                             let changed = updateModuleWork(live, mod.id, nextWork)
-                            if (mod.entryIndex !== undefined) {
+                            if (mod.entryIndex !== undefined && mod.role !== 'detour' && mod.role !== 'saved-detour') {
                               const curr = mainThread(changed)
-                              if (curr.entries[mod.entryIndex]) {
+                              const targetEntry = curr.entries[mod.entryIndex]
+                              const entryTool =
+                                targetEntry?.help?.action.kind === 'demonstrate'
+                                  ? targetEntry.help.action.tool
+                                  : targetEntry?.tool
+                              if (targetEntry && workMatchesTool(entryTool, nextWork)) {
                                 changed = changeMain(changed, {
                                   entries: curr.entries.map((e, i) =>
                                     i === mod.entryIndex ? { ...e, work: nextWork } : e,
@@ -1694,6 +1862,14 @@ export function StudyRoom({
                       edit(next)
                     }}
                     onUnpark={(parkId) => edit(unpark(journal.data, parkId))}
+                    onSaveDetour={
+                      mod.role === 'detour'
+                        ? () => {
+                            edit(keepDetourOnDesk(journal.data, mod.id))
+                            notify('Kept example on desk (also available in Notebook).')
+                          }
+                        : undefined
+                    }
                     tileRef={tileRef}
                   />
                 )

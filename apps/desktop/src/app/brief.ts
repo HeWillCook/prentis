@@ -57,6 +57,11 @@ export function learnerBrief(
   const board = at ? mainThread(data).entries[at.board] : undefined
   const before = evidence.filter((r) => r.day < today).at(-1)?.day
   const thatDay = before ? evidence.filter((r) => r.day === before) : []
+  const recentArchetypes = mainThread(data)
+    .entries.filter((e) => e.tool?.kind === 'beat')
+    .slice(-3)
+    .map((e) => (e.tool?.kind === 'beat' ? e.tool.archetype : ''))
+    .filter(Boolean)
 
   const brief = {
     today,
@@ -111,10 +116,12 @@ export function learnerBrief(
           },
         }
       : {}),
+    ...(recentArchetypes.length ? { recentArchetypes } : {}),
     profile: notes,
   }
   return fit(brief, [
     ['lastDay', 'all'],
+    ['recentArchetypes', 'all'],
     ['recent', 'list'],
     ['comeBack', 'all'],
     ['watchFor', 'list'],

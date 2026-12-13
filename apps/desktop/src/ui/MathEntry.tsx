@@ -22,6 +22,7 @@ export function formatMath(raw:string){
  if(!/[\\^□]/.test(value)&&!/\d\s*\/|\/\s*\d|\)\s*\/|\/\s*\(/.test(value)&&!/(?<![a-z_])[a-z]_[\da-z{]/i.test(value))return value
  if(!value.includes('\\')&&/[a-z]{2}_|_[a-z]{2}/i.test(value))return value
  const latex=value.replace(/(\([^()]+\)|(?<![\w.])[\d.]+|(?<![a-z])[a-z□](?![a-z]))\s*\/\s*(\([^()]+\)|[\d.]+(?![\w.])|(?<![a-z])[a-z□](?![a-z]))/gi,'\\frac{$1}{$2}')
+  .replace(/e\^([+-](?:\d+(?:\.\d+)?)?[a-zA-Z]|\d+(?:\.\d+)?[a-zA-Z])(?=(?:sin|cos|tan|sec|csc|cot|ln|log|exp|sqrt|abs)\b|[^a-zA-Z0-9_^]|$)/g,'e^{$1}')
   .replace(/\^(-?\d+(?:\.\d+)?|\([^()]+\))/g,'^{$1}').replaceAll('□','\\square ')
  return '$'+latex+'$'
 }

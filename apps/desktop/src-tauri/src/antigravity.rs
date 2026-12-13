@@ -102,7 +102,7 @@ mod tests {
         for library in [false, true] {
             for continuing in [false, true] {
                 let prompt = lesson_instructions(library, continuing);
-                for kind in ["point", "compare", "demonstrate", "canvas", "pulse", "curve", "bars", "sketch", "ring", "quad", "field"] {
+                for kind in ["beat", "formula", "classify", "spot-error", "checkpoint", "point", "compare", "demonstrate", "canvas", "pulse", "curve", "bars", "sketch", "ring", "quad", "field"] {
                     assert!(prompt.contains(&format!(r#""kind":"{kind}""#)));
                 }
                 assert!(prompt.contains(r#""walkthrough""#));

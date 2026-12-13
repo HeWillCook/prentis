@@ -102,6 +102,7 @@ function isWideKind(mod: WorkspaceModule): boolean {
   if (mod.kind === 'document') return true
   if (mod.kind === 'activity') {
     return (
+      mod.tool.kind === 'beat' ||
       mod.tool.kind === 'canvas' ||
       mod.tool.kind === 'plot' ||
       mod.tool.kind === 'ode' ||
@@ -109,6 +110,13 @@ function isWideKind(mod: WorkspaceModule): boolean {
     )
   }
   return false
+}
+
+function isPrimaryBeat(mod: WorkspaceModule): boolean {
+  return (
+    mod.role === 'primary' ||
+    (mod.kind === 'activity' && mod.tool.kind === 'beat' && mod.role !== 'detour' && mod.role !== 'saved-detour')
+  )
 }
 
 function overlapArea(a: ModuleFrame, b: ModuleFrame): number {
@@ -123,20 +131,48 @@ export function autoFitFrames(modules: WorkspaceModule[]): WorkspaceModule[] {
   const n = visible.length
   if (n === 0) return modules
 
+  const usableW = 1 - PAD_X * 2
+  const usableH = 1 - PAD_TOP - PAD_BOTTOM
   const frames = new Map<string, ModuleFrame>()
   if (n === 1) {
     const only = visible[0]!
     frames.set(
       only.id,
-      isWideKind(only) ? { x: 0.14, y: 0.025, w: 0.72, h: 0.82 } : { x: 0.19, y: 0.03, w: 0.62, h: 0.8 },
+      only.kind === 'activity' && only.tool.kind === 'beat'
+        ? { x: 0.12, y: 0.025, w: 0.76, h: 0.83 }
+        : isWideKind(only)
+          ? { x: 0.14, y: 0.025, w: 0.72, h: 0.82 }
+          : { x: 0.19, y: 0.03, w: 0.62, h: 0.8 },
     )
   } else if (n === 2) {
-    frames.set(visible[0]!.id, snapPresetFrame('left'))
-    frames.set(visible[1]!.id, snapPresetFrame('right'))
+    const primary = visible.find(isPrimaryBeat)
+    const other = primary ? visible.find((m) => m.id !== primary.id) : undefined
+    if (primary && other) {
+      // Primary Beat takes ~60% on the left; Sidecar Detour / Reference takes ~38% on the right.
+      const primaryW = round4((usableW - GAP_X) * 0.61)
+      const sideW = round4(usableW - GAP_X - primaryW)
+      frames.set(primary.id, { x: PAD_X, y: PAD_TOP, w: primaryW, h: round4(usableH) })
+      frames.set(other.id, { x: round4(PAD_X + primaryW + GAP_X), y: PAD_TOP, w: sideW, h: round4(usableH) })
+    } else {
+      frames.set(visible[0]!.id, snapPresetFrame('left'))
+      frames.set(visible[1]!.id, snapPresetFrame('right'))
+    }
   } else if (n === 3) {
-    frames.set(visible[0]!.id, snapPresetFrame('left'))
-    frames.set(visible[1]!.id, snapPresetFrame('top-right'))
-    frames.set(visible[2]!.id, snapPresetFrame('bottom-right'))
+    const primary = visible.find(isPrimaryBeat)
+    const others = primary ? visible.filter((m) => m.id !== primary.id) : undefined
+    if (primary && others && others.length === 2) {
+      const primaryW = round4((usableW - GAP_X) * 0.58)
+      const sideW = round4(usableW - GAP_X - primaryW)
+      const halfH = round4((usableH - GAP_Y) / 2)
+      const sideX = round4(PAD_X + primaryW + GAP_X)
+      frames.set(primary.id, { x: PAD_X, y: PAD_TOP, w: primaryW, h: round4(usableH) })
+      frames.set(others[0]!.id, { x: sideX, y: PAD_TOP, w: sideW, h: halfH })
+      frames.set(others[1]!.id, { x: sideX, y: round4(PAD_TOP + halfH + GAP_Y), w: sideW, h: halfH })
+    } else {
+      frames.set(visible[0]!.id, snapPresetFrame('left'))
+      frames.set(visible[1]!.id, snapPresetFrame('top-right'))
+      frames.set(visible[2]!.id, snapPresetFrame('bottom-right'))
+    }
   } else if (n === 4) {
     frames.set(visible[0]!.id, snapPresetFrame('top-left'))
     frames.set(visible[1]!.id, snapPresetFrame('top-right'))
@@ -315,11 +351,38 @@ export function addModule(data: Subject, mod: WorkspaceModule): Subject {
       const modules = mod.open && !mod.minimized && !mod.frame ? autoFitFrames(updated) : updated
       return { ...ws, modules, focused: mod.open && !mod.minimized ? mod.id : ws.focused }
     }
-    let modules = [...ws.modules, mod]
+    let modules = [...ws.modules]
+    // Clean Beat turnover: when a new primary Beat arrives, tuck any prior open primary Beat into the Shelf tray
+    // and close its temporary detours while preserving pinned references and documents untouched.
+    const incomingPrimaryBeat = mod.open && !mod.minimized && isPrimaryBeat(mod)
+    if (incomingPrimaryBeat) {
+      const priorPrimaryIds = new Set(
+        modules
+          .filter((m) => m.open && !m.minimized && isPrimaryBeat(m))
+          .map((m) => m.id),
+      )
+      if (priorPrimaryIds.size > 0) {
+        modules = modules.map((m) => {
+          if (priorPrimaryIds.has(m.id)) {
+            return { ...m, minimized: true }
+          }
+          if (m.open && m.role === 'detour' && m.originModuleId && priorPrimaryIds.has(m.originModuleId)) {
+            const { minimized: _min, ...rest } = m
+            return { ...rest, open: false }
+          }
+          return m
+        })
+      }
+    }
+    modules.push(mod)
     if (modules.length > MAX_MODULES) {
-      // Drop the oldest closed module with no learner work first; never silently drop an open tile.
-      const clean = modules.findIndex((m) => !m.open && !hasLearnerState(m))
-      const dropIndex = clean >= 0 ? clean : modules.findIndex((m) => !m.open)
+      // Drop oldest closed/minimized modules before ever dropping an active visible tile.
+      const cleanClosed = modules.findIndex((m) => !m.open && !hasLearnerState(m))
+      const anyClosed = modules.findIndex((m) => !m.open)
+      const cleanMin = modules.findIndex((m) => m.minimized && !hasLearnerState(m))
+      const anyMin = modules.findIndex((m) => m.minimized)
+      const dropIndex =
+        cleanClosed >= 0 ? cleanClosed : anyClosed >= 0 ? anyClosed : cleanMin >= 0 ? cleanMin : anyMin
       if (dropIndex >= 0) modules = [...modules.slice(0, dropIndex), ...modules.slice(dropIndex + 1)]
       else modules = modules.slice(-MAX_MODULES)
     }
@@ -423,12 +486,24 @@ export function snapModuleFrame(data: Subject, moduleId: string, preset: WindowS
 // Non-destructive: closes the module from the desk while keeping it in History/Notebook.
 export function closeModule(data: Subject, moduleId: string): Subject {
   return withWorkspace(data, (ws) => {
-    const modules = ws.modules.map((m) => {
+    const closing = ws.modules.find((m) => m.id === moduleId)
+    let modules = ws.modules.map((m) => {
       if (m.id !== moduleId) return m
       const { minimized: _min, ...rest } = m
       return { ...rest, open: false }
     })
-    return { ...ws, modules }
+    // When closing a temporary Sidecar Detour leaves a primary Beat behind, smoothly restore the centerpiece layout.
+    if (closing?.role === 'detour') {
+      const remaining = modules.filter((m) => m.open && !m.minimized)
+      if (remaining.some(isPrimaryBeat)) {
+        modules = autoFitFrames(modules)
+      }
+    }
+    const nextFocus =
+      closing?.role === 'detour' && closing.originModuleId && modules.some((m) => m.id === closing.originModuleId && m.open && !m.minimized)
+        ? closing.originModuleId
+        : ws.focused
+    return { ...ws, modules, focused: nextFocus }
   })
 }
 
@@ -545,7 +620,17 @@ export function applyModuleUpdate(
   } else if (before.kind === 'activity') {
     if (patch.tool) {
       const sameKind = patch.tool.kind === before.tool.kind
-      const work = sameKind ? clampWorkForTool(patch.tool, before.work) : blankWork
+      // Replacing a Beat resets Beat progress so prior completion/input marks never carry onto new problems.
+      const work =
+        patch.tool.kind === 'beat'
+          ? {
+              ...blankWork,
+              ...(patch.tool.control ? { value: patch.tool.control.start } : {}),
+              beat: { stage: 0 },
+            }
+          : sameKind
+            ? clampWorkForTool(patch.tool, before.work)
+            : blankWork
       next = { ...before, title: patch.title ?? patch.tool.title, tool: patch.tool, work }
     } else if (title !== before.title) {
       next = { ...before, title }
@@ -637,6 +722,18 @@ function clampWorkForTool(tool: Activity, work: Work): Work {
         ? work.value
         : tool.control.start
     return { ...work, value }
+  }
+  if (tool.kind === 'beat') {
+    const value =
+      tool.control && work.value !== undefined && work.value >= tool.control.min && work.value <= tool.control.max
+        ? work.value
+        : tool.control?.start
+    const stage = work.beat ? Math.min(work.beat.stage, tool.stages.length - 1) : 0
+    return {
+      ...work,
+      ...(value !== undefined ? { value } : { value: undefined }),
+      beat: work.beat ? { ...work.beat, stage } : { stage },
+    }
   }
   return blankWork
 }
@@ -741,21 +838,78 @@ export function createActivityModule(
   origin: 'local' | 'agent' | 'folder' = 'agent',
   topicId?: string,
   entryIndex?: number,
+  meta?: { role?: 'primary' | 'detour'; originModuleId?: string; originLabel?: string },
 ): WorkspaceModule {
   return {
     id,
     kind: 'activity',
     open: true,
+    ...(meta?.role ? { role: meta.role } : {}),
+    ...(meta?.originModuleId ? { originModuleId: meta.originModuleId } : {}),
+    ...(meta?.originLabel ? { originLabel: meta.originLabel } : {}),
     title: tool.title,
     ...(topicId ? { topicId } : {}),
     createdAt: now,
     origin,
     refs,
     tool,
-    work: blankWork,
+    work: tool.kind === 'beat' ? { ...blankWork, beat: { stage: 0 } } : blankWork,
     notes: [],
     ...(entryIndex !== undefined ? { entryIndex } : {}),
   }
+}
+
+export function pinBlockAsReference(
+  data: Subject,
+  sourceModuleId: string,
+  title: string,
+  sections: ReferenceSection[],
+  now: number,
+  topicId?: string,
+): { data: Subject; moduleId: string } {
+  const id = `pin-${now}`
+  const safeTitle = title.trim().slice(0, 280) || 'Pinned reference'
+  const safeSections: ReferenceSection[] = []
+  let budget = 15000
+  for (let i = 0; i < Math.min(sections.length, 24); i++) {
+    const s = sections[i]!
+    const body = s.body.trim().slice(0, Math.min(3900, Math.max(1, budget)))
+    if (!body) continue
+    const sec: ReferenceSection = {
+      id: s.id ?? `s${i + 1}`,
+      ...(s.heading?.trim() ? { heading: s.heading.trim().slice(0, 280) } : {}),
+      body,
+    }
+    const cost = JSON.stringify(sec).length
+    if (cost > budget && safeSections.length > 0) break
+    safeSections.push(sec)
+    budget -= cost
+    if (budget <= 100) break
+  }
+  const sourceMod = ensureWorkspace(data).modules.find((m) => m.id === sourceModuleId)
+  const baseMod = createReferenceModule(
+    id,
+    { title: safeTitle, sections: safeSections.length ? safeSections : [{ id: 's1', body: safeTitle }] },
+    now,
+    sourceMod?.refs ?? [],
+    'local',
+    topicId,
+  )
+  const mod: WorkspaceModule = sourceMod?.library
+    ? { ...baseMod, library: true, ...(sourceMod.sourceIds?.length ? { sourceIds: sourceMod.sourceIds } : {}) }
+    : baseMod
+  return { data: addModule(data, mod), moduleId: id }
+}
+
+export function keepDetourOnDesk(data: Subject, moduleId: string): Subject {
+  return withWorkspace(data, (ws) => ({
+    ...ws,
+    modules: ws.modules.map((m) => {
+      if (m.id !== moduleId || m.role !== 'detour') return m
+      const { originModuleId: _o, originLabel: _l, ...rest } = m
+      return { ...rest, role: 'saved-detour' as const }
+    }),
+  }))
 }
 
 export function createWalkthroughModule(
@@ -811,6 +965,14 @@ export function describeOpenModules(data: Subject) {
       ...(m.kind === 'document' ? { sourceId: m.sourceId, page: m.page } : {}),
       ...(m.kind === 'reference' ? { sections: m.sections.length } : {}),
       ...(m.kind === 'activity' && m.tool.kind === 'steps' ? { step: m.work.index + 1, totalSteps: m.tool.steps.length } : {}),
+      ...(m.kind === 'activity' && m.tool.kind === 'beat'
+        ? {
+            archetype: m.tool.archetype,
+            stage: (m.work.beat?.stage ?? 0) + 1,
+            totalStages: m.tool.stages.length,
+          }
+        : {}),
+      ...(m.role ? { role: m.role } : {}),
       ...(m.kind === 'walkthrough' ? { part: m.part + 1, totalParts: m.walkthrough.steps.length } : {}),
     }))
 }

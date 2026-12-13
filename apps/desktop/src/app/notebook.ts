@@ -26,11 +26,12 @@ export function notebookPages(data:Subject){
   const tool=item.tool
   const body=item.insight?.body??item.walkthrough?.steps.map(s=>s.how+'\n\n'+s.why).join('\n\n')??(item.origin!=='local'?item.text:
     tool?.kind==='canvas'?tool.blocks.filter(b=>b.kind==='note').map(b=>b.text).join('\n\n'):
+    tool?.kind==='beat'?tool.stages.map(s=>s.label).join(' · '):
     tool?.kind==='diagram'?tool.nodes.join(' → '):
     tool?.kind==='steps'||tool?.kind==='cards'?(tool.kind==='steps'?tool.steps:tool.cards)[item.work.index]?.ask??item.text:
     tool?.kind==='quiz'?tool.choices?.join(' · ')??'Practice question':item.text)
   const topic=(item.topicId&&topicNames.get(item.topicId))??(thread.name!==data.name?thread.name:'General')
-  const curated=!!(item.insight||item.walkthrough||item.annotation?.trim()||item.tool?.kind==='canvas'||item.help?.action.kind==='demonstrate')
+  const curated=!!(item.insight||item.walkthrough||item.annotation?.trim()||item.tool?.kind==='canvas'||item.tool?.kind==='beat'||item.help?.action.kind==='demonstrate')
   return [{ti,index,title,body,topic,curated,annotation:item.annotation,available:!!model,tool:model?.tool,work:model?.work}]
  }))
 }

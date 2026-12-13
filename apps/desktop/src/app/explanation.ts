@@ -12,6 +12,28 @@ export function targets({ tool, work }: Pick<Entry, 'tool' | 'work'>) {
     if (tool.question) parts.set('step', tool.question.ask)
     parts.set('control', tool.control.label + ' = ' + (work.value ?? tool.control.start))
   }
+  if (tool.kind === 'beat') {
+    const stageIdx = Math.min(work.beat?.stage ?? 0, tool.stages.length - 1)
+    const stage = tool.stages[stageIdx]
+    if (stage) {
+      parts.set('step', stage.label)
+      stage.blocks.forEach((block, i) => {
+        const label =
+          'title' in block && block.title
+            ? block.title
+            : 'label' in block && block.label
+              ? block.label
+              : 'prompt' in block
+                ? block.prompt.slice(0, 200)
+                : block.kind === 'note'
+                  ? block.text.slice(0, 200)
+                  : block.kind
+        parts.set(i + 1, label)
+        if ('id' in block && block.id) parts.set(block.id, label)
+      })
+    }
+    if (tool.control) parts.set('control', tool.control.label + ' = ' + (work.value ?? tool.control.start))
+  }
   if (tool.kind === 'steps') {
     parts.set('step', tool.steps[work.index]!.ask)
     for (let i = 0; i <= work.index; i++) parts.set(i + 1, 'Step ' + (i + 1) + ': ' + tool.steps[i]!.ask)
