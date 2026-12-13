@@ -193,7 +193,7 @@ test('two new modules in one reply: the sprite carries the one with the opening 
   expect(carried[0]![0].querySelector('.module-intro-note')).toHaveTextContent('Here is the table and a sketch.')
 })
 
-test('a note glide waits for a pull-in in the same reply instead of cancelling it', async () => {
+test('a note that lands with a new module stays put while the pull-in plays: no cancel, no retype', async () => {
   const data = changeMain(newSubject('one', 'Diff Eq'), { entries: [localEntry(starter(true)[0])] })
   const glide = vi.spyOn(motion, 'glideToTarget').mockReturnValue(() => {})
   const { user, build, cancelBuild, teach } = open(data, {
@@ -215,11 +215,11 @@ test('a note glide waits for a pull-in in the same reply instead of cancelling i
   await user.click(screen.getByRole('button', { name: 'Ask about Laplace transform formulas' }))
   await user.type(screen.getByLabelText('Question for Laplace transform formulas'), 'And back?{Enter}')
   await waitFor(() => expect(build).toHaveBeenCalledTimes(2))
-  expect(glide).not.toHaveBeenCalled()
   expect(cancelBuild).not.toHaveBeenCalled()
+  expect(await screen.findByText('Compare with this table.')).toBeVisible()
+  // Settling the pull-in (a key, a click, or its end) never sets off a late glide that would retype the note.
   act(() => build.mock.calls[1]![1]!.onFinish!())
-  await waitFor(() => expect(glide).toHaveBeenCalledTimes(1))
-  expect(glide.mock.calls[0]![1]).toHaveTextContent('Compare with this table.')
+  expect(glide).not.toHaveBeenCalled()
 })
 
 test('the pull-in starts as soon as the reply lands, not after a profile note finishes saving', async () => {

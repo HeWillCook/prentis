@@ -184,7 +184,6 @@ export function TiledWorkspace({
   const activeBuilds = useRef<Map<string, () => void>>(new Map())
   const activeGlide = useRef<(() => void) | undefined>(undefined)
   const playedPulse = useRef<string | undefined>(undefined)
-  const [buildsSettled, setBuildsSettled] = useState(0)
 
   const cancelTransientGestures = () => {
     for (const finish of activeBuilds.current.values()) finish()
@@ -232,7 +231,6 @@ export function TiledWorkspace({
           settled = true
           activeBuilds.current.delete(id)
           if (carries) dispatchPresence({ type: 'PERFORM_FINISH', seq })
-          setBuildsSettled((n) => n + 1)
         },
       })
       if (!settled) activeBuilds.current.set(id, finish)
@@ -242,9 +240,13 @@ export function TiledWorkspace({
 
   // Glide the single teacher sprite to the note a reply just anchored (or visit an updated module).
   useLayoutEffect(() => {
-    // A note glide waits for any pull-in to finish, so neither cancels the other.
     if (!pulse || !stageRef.current || teacherBusy || playedPulse.current === pulse.key) return
-    if (activeBuilds.current.size > 0) return
+    // The sprite is busy pulling a module in from this same reply: the note is already on the desk,
+    // so leave it there rather than cancel the pull-in or blank and retype the note afterwards.
+    if (activeBuilds.current.size > 0) {
+      playedPulse.current = pulse.key
+      return
+    }
     const tile = tileEls.current.get(pulse.moduleId)
     if (!tile) return
     playedPulse.current = pulse.key
@@ -267,7 +269,7 @@ export function TiledWorkspace({
     activeGlide.current = glideToTarget(stageRef.current, target, spriteOrbRef.current, freeMode && !liveDrag, () => {
       dispatchPresence({ type: 'PERFORM_FINISH', seq })
     }, origin)
-  }, [pulse?.key, teacherBusy, buildsSettled])
+  }, [pulse?.key, teacherBusy])
 
   useEffect(() => () => cancelTransientGestures(), [])
 

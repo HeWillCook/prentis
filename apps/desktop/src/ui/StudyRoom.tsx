@@ -1212,10 +1212,15 @@ export function StudyRoom({
                 activeRecall && activeRecall.key.startsWith('source-')
                   ? data.sources.find((s) => s.id === activeRecall.key.slice(7))
                   : undefined
-              // Desks saved before replies stopped setting status may still hold a module's message there.
+              // Desks saved before replies stopped setting status may still hold a module's message there
+              // (status is stored cut to 1000 characters).
               const statusShownInModule =
                 !!ws.status &&
-                ws.modules.some((m) => m.intro?.text === ws.status || m.notes.some((n) => n.text === ws.status))
+                ws.modules.some(
+                  (m) =>
+                    m.intro?.text.slice(0, 1000) === ws.status ||
+                    m.notes.some((n) => n.text.slice(0, 1000) === ws.status),
+                )
               const showGlobalStatusText = !!ws.status && !statusShownInModule
               // A reply left on a module has no Home status, so nothing (not even this offer) re-attaches to the sprite.
               const showAnotherWay =
