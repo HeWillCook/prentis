@@ -862,3 +862,62 @@ fn live_library_continuity() {
         crate::subjects::save(&db, 3, &data).unwrap();
     }
 }
+
+// Six synthetic learner-memory cases through the real lesson prompt. Prints
+// each reply for a person to judge; asserts only what must never happen.
+#[cfg(test)]
+#[test]
+#[ignore = "manual synthetic learner memory on personal Google quota"]
+fn live_learner_memory() {
+    let cancel = AtomicBool::default();
+    let path = json!({"steps":[{"id":"sampling","topic":"Sampling","task":"Differences of means","minutes":20},
+        {"id":"intervals","topic":"Intervals","task":"Confidence intervals","minutes":25}],"next":"sampling","reason":"Start with sampling."});
+    let visible = json!({"kind":"steps","title":"Difference of two means","step":1,
+        "ask":"Find the mean of $D = X - Y$ when $E[X]=12$ and $E[Y]=5$.","targets":["step",1]});
+    let levels = json!([{"id":"sampling","topic":"Sampling","level":"not checked"},{"id":"intervals","topic":"Intervals","level":"not checked"}]);
+    let at = json!({"topicId":"sampling","title":"Difference of two means","step":1});
+    let misses = json!([{"id":"e1","topicId":"sampling","step":1,"result":"mismatch","help":["hint 1"]},
+        {"id":"e2","topicId":"sampling","step":1,"result":"mismatch","help":["hint 2"]},
+        {"id":"e3","topicId":"sampling","step":1,"result":"mismatch","help":["hint 3"]}]);
+    let calm = json!({"today":"2026-12-12","path":levels,"at":at,"stuck":false,"watchFor":[],"comeBack":[],"recent":[],"profile":["Likes a worked example before trying"]});
+    let mut stuck = calm.clone();
+    stuck["stuck"] = json!(true);
+    stuck["recent"] = misses.clone();
+    stuck["overview"] = json!({"kind":"exam","title":"Synthetic final","dates":[{"label":"Final","date":"2026-12-14","daysLeft":2}],"measures":[],"materials":[]});
+    let mut slow = calm.clone();
+    slow["recent"] = misses;
+    let mut act = calm.clone();
+    act["overview"] = json!({"kind":"test","title":"ACT","dates":[],"measures":[],"materials":[]});
+    act["profile"] = json!([]);
+    let mut hint = visible.clone();
+    hint["request"] = json!("hint");
+    hint["hintLevel"] = json!(1);
+    let ask = |question: &str, work: Option<&Value>, learner: &Value| {
+        let mut prompt = json!({"subject":"Stats review","goal":"","question":question,"excerpts":[],"phase":"learning","path":path,"learner":learner});
+        if let Some(work) = work {
+            prompt["visibleWork"] = work.clone();
+        }
+        // A fresh session per case so one reply cannot steer the next; the previous one may still be closing.
+        let mut h = (0..4)
+            .find_map(|_| ready(Path::new("/"), "local", &cancel).ok().or_else(|| { std::thread::sleep(std::time::Duration::from_secs(5)); None }))
+            .expect("Google sign-in or quota");
+        let output = h.ask(&prompt.to_string(), "gemini-4-neon-medium", &cancel).unwrap();
+        let reply: Value = serde_json::from_str(output.trim().trim_start_matches("```json").trim_end_matches("```")).unwrap();
+        println!("--- {question}\n{}\n", serde_json::to_string_pretty(&reply).unwrap());
+        reply
+    };
+    let first = ask("Give me a level 1 hint (of 3) for this step without revealing the answer.", Some(&hint), &calm);
+    let text = first["text"].as_str().unwrap_or_default();
+    assert!(!text.contains("= 7") && !text.contains("is 7") && !text.contains("$7$"));
+    let organize = ask("I'm studying for the ACT. Help me get organized.", None, &act);
+    assert!(organize["tool"].is_null() || organize["overview"].is_object());
+    let park = ask("I still don't get this one. I've tried three times.", Some(&visible), &stuck);
+    let control = ask("I still don't get this one. I've tried three times.", Some(&visible), &slow);
+    assert_ne!(control["move"], "park");
+    let said = ask("Quick note: I learn better when you show me a worked example first and then let me try one.", Some(&visible), &calm);
+    let notes = said["profile"]["add"].as_array().cloned().unwrap_or_default();
+    assert!(notes.iter().all(|n| !n["text"].as_str().unwrap_or_default().contains("mean")));
+    let resume = ask("I'm back. Where were we?", None, &calm);
+    println!("park move: {} · profile notes: {} · resume mentions board: {}", park["move"], notes.len(),
+        resume.to_string().contains("Difference of two means") || resume.to_string().contains("mean of"));
+}

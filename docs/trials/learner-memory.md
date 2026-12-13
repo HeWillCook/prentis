@@ -1,6 +1,6 @@
 # A teacher that remembers the learner · December 12, 2026
 
-This change was checked with automated fixtures only. No running app was reviewed. No Google account, private course, quota or real learner data was used. Every subject, answer key and teacher reply below is synthetic. The ISYE case is a rewritten two-sample problem modelled on the failure that prompted this work, not the original course material. See the [decision](../adr/0008-learner-memory.md).
+This change was checked with automated fixtures, then in the browser build with a synthetic in-memory store and scripted teacher replies, then with one live teacher call on personal Google quota. No private course or real learner data was used. Every subject, answer key and teacher reply below is synthetic. The ISYE case is a rewritten two-sample problem modelled on the failure that prompted this work, not the original course material. See the [decision](../adr/0008-learner-memory.md).
 
 ## What the fixtures established
 
@@ -36,17 +36,42 @@ This change was checked with automated fixtures only. No running app was reviewe
   - The host rejects an oversized brief or a non-object one.
 - **Next day.** Reopening the next day after assisted work offers one fresh question. **Try one** sends `request: "recall"`. Editing the board, or the same day, shows no offer.
 
+## Experience review
+
+The web build ran against a temporary in-memory store with scripted teacher replies, so these checks cover layout, focus and saved state, not teaching quality. The synthetic subject had a two-step board on Sampling, a parked Intervals board, a Final six days out and yesterday's two-hint match.
+
+- **At 1300 × 860.**
+  - Opening the subject the next day offers "Last time this took 2 hints. Try one fresh question first?"
+  - By keyboard, Hint, Another hint and Another hint send levels 1, 2 and 3. A later value in the level 3 hint shows as ▢, with **Show anyway** beside **Try another way**.
+  - Show step, Next step, both keyed answers and Next exercise all work by keyboard. Next exercise sends `request: "next"` and places the new board.
+  - Progress shows the overview. Editing Best saves locally with no request.
+  - **Open** on the parked item unparks it and opens its board.
+- **At 690 × 710.**
+  - The overview, Come back to and the profile dialog fit.
+  - The profile dialog opens with focus on Close.
+  - On Learn, the composer covers the Hint row until the board scrolls. Scrolling clears it. This follows the existing board layout and is not changed here.
+
+Fixed during the review, each with a test:
+
+- After the third hint or Show step removed its button, focus fell to the page. It now moves to Show step or to the button that advances.
+- Hint was still offered on a step already answered correctly. It is now hidden.
+- The next-day offer fell back to another topic's attempt, so the parked Intervals board claimed "Last time this took 2 hints". It now uses only attempts on the board's own topic.
+- Adjacent chips in the teacher bubble overlapped.
+- The goal placeholder showed under a filled overview. The "Your profile" button stretched the full width.
+
+## Live teacher check
+
+`live_learner_memory` sends six synthetic cases through the real lesson prompt with a `learner` brief (`cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml live_learner_memory -- --ignored --nocapture`).
+
+- **Ran.** A level 1 hint on "Find the mean of $D = X - Y$ when $E[X]=12$ and $E[Y]=5$" asked how the expected value of a difference relates to the two means. It didn't give 7 and placed no tool.
+- **Not run.** The Gemini 5-hour quota was spent after that first call. The other five cases are still unverified:
+  - the ACT overview gathered one item at a time;
+  - park when stuck two days before the Final, with a control that isn't stuck;
+  - a stated preference becoming a `said` profile note about teaching, not content;
+  - resuming at `at`.
+
 ## Not yet reviewed
 
-- The [experience review](../../PRODUCT.md#experience-review) has not run on the actual app at 1300 × 860 and 690 × 710. It covers:
-  - the keyboard path through Hint ×3, Show step and Next exercise;
-  - an overview edit;
-  - a parked item;
-  - next-day reopening with a shifted clock.
-- No live teacher has been tested with the brief. A consented live check with synthetic prompts still needs to show that the teacher:
-  - resumes at `at`;
-  - fills the overview one item at a time;
-  - keeps each hint level from giving away the result;
-  - parks only when stuck near a deadline;
-  - writes profile notes about how to teach rather than what was studied.
+- Rerun `live_learner_memory` once quota resets and record the five remaining replies.
+- No review used the native window, a real Google session from the app, or the next day on a real clock.
 - The **Message preview** modal has had no entry point since the More menu was removed. Principle 5 now asks for plain disclosure of what each message carries, not a preview, so the modal is unused.
