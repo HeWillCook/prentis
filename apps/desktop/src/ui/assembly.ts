@@ -191,3 +191,92 @@ function end(run: Animation) {
   const timing = run.effect?.getComputedTiming?.()
   return timing ? Number(timing.endTime) : 0
 }
+
+// Glide the teacher sprite over to a targeted section/step inside a module,
+// pulse a gentle highlight where the note applies, and return. Never moves focus.
+export function glideToTarget(
+  stage: HTMLElement,
+  target: HTMLElement,
+  home?: HTMLElement | null,
+  fly = true,
+): () => void {
+  const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+  if (document.hidden || !target.animate) return () => {}
+  const runs: Animation[] = []
+  const overlays: Element[] = []
+  let done = false
+  const deadline = window.setTimeout(finish, 1100)
+  const listeners: [EventTarget, string][] = [
+    [document, 'pointerdown'],
+    [document, 'keydown'],
+    [document, 'visibilitychange'],
+  ]
+  function finish() {
+    if (done) return
+    done = true
+    window.clearTimeout(deadline)
+    for (const [t, type] of listeners) t.removeEventListener(type, finish, true)
+    motion?.removeEventListener('change', finish)
+    for (const run of runs) run.cancel()
+    for (const el of overlays) el.remove()
+  }
+  for (const [t, type] of listeners) t.addEventListener(type, finish, true)
+  motion?.addEventListener('change', finish)
+  try {
+    if (motion?.matches || !fly) {
+      runs.push(target.animate([{ opacity: 0.72 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' }))
+      runs[0]!.onfinish = finish
+      return finish
+    }
+    const origin = stage.getBoundingClientRect()
+    const box = target.getBoundingClientRect()
+    const size = 34
+    const from = home
+      ? { x: home.getBoundingClientRect().left - origin.left, y: home.getBoundingClientRect().top - origin.top }
+      : { x: box.left - origin.left + box.width - size, y: box.top - origin.top - size }
+    const dest = { x: Math.max(4, box.left - origin.left - size * 0.45), y: Math.max(4, box.top - origin.top - 4) }
+
+    const sprite = document.createElement('span')
+    sprite.className = 'teacher-sprite alive builder-sprite'
+    sprite.setAttribute('aria-hidden', 'true')
+    if (home) sprite.append(...Array.from(home.childNodes, (n) => n.cloneNode(true)))
+    stage.append(sprite)
+    overlays.push(sprite)
+
+    const spark = document.createElement('span')
+    spark.className = 'assembly-spark'
+    spark.setAttribute('aria-hidden', 'true')
+    Object.assign(spark.style, { left: box.left - origin.left + 8 + 'px', top: box.top - origin.top + 8 + 'px' })
+    stage.append(spark)
+    overlays.push(spark)
+
+    runs.push(
+      sprite.animate(
+        [
+          { transform: `translate(${Math.round(from.x)}px, ${Math.round(from.y)}px)`, opacity: home ? 1 : 0 },
+          { transform: `translate(${Math.round(dest.x)}px, ${Math.round(dest.y)}px)`, opacity: 1, offset: 0.35 },
+          { transform: `translate(${Math.round(dest.x)}px, ${Math.round(dest.y)}px)`, opacity: 1, offset: 0.7 },
+          { transform: `translate(${Math.round(from.x)}px, ${Math.round(from.y)}px)`, opacity: home ? 1 : 0 },
+        ],
+        { duration: 860, easing: 'ease-in-out', fill: 'both' },
+      ),
+    )
+    runs.push(
+      spark.animate(
+        [
+          { opacity: 0, transform: 'scale(.3)' },
+          { opacity: 1, transform: 'scale(1.1)', offset: 0.45 },
+          { opacity: 0, transform: 'scale(1.7)' },
+        ],
+        { delay: 280, duration: 380, fill: 'both' },
+      ),
+    )
+    if (home) {
+      runs.push(home.animate([{ opacity: 0.3 }, { opacity: 0.3, offset: 0.85 }, { opacity: 1 }], { duration: 860 }))
+    }
+    runs[0]!.onfinish = finish
+  } catch {
+    finish()
+  }
+  return finish
+}

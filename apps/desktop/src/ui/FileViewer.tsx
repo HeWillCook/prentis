@@ -201,21 +201,41 @@ export function FileViewer({
   backLabel = 'Artifacts',
   close,
   ask,
+  embedded = false,
+  controlledPage,
+  controlledZoom,
+  onViewChange,
 }: {
   subjectId: string
   port: StudioPort
   file: StoredMaterial
   initialPage?: number
   backLabel?: string
-  close: () => void
+  close?: () => void
   ask?: (question: string) => void
+  embedded?: boolean
+  controlledPage?: number
+  controlledZoom?: number
+  onViewChange?: (patch: { page?: number; zoom?: number }) => void
 }) {
   const [payload, setPayload] = useState<{ data: string; size: number }>()
   const [error, setError] = useState('')
-  const [page, setPage] = useState(Math.max(1, (initialPage ?? 0) + 1))
+  const [localPage, setLocalPage] = useState(controlledPage ?? Math.max(1, (initialPage ?? 0) + 1))
   const [totalPages, setTotalPages] = useState(0)
-  const [zoom, setZoom] = useState(1)
+  const [localZoom, setLocalZoom] = useState(controlledZoom ?? 1)
   const [rawView, setRawView] = useState(false)
+  const page = controlledPage ?? localPage
+  const zoom = controlledZoom ?? localZoom
+  const setPage = (next: number | ((p: number) => number)) => {
+    const val = typeof next === 'function' ? next(page) : next
+    setLocalPage(val)
+    onViewChange?.({ page: val })
+  }
+  const setZoom = (next: number | ((z: number) => number)) => {
+    const val = typeof next === 'function' ? next(zoom) : next
+    setLocalZoom(val)
+    onViewChange?.({ zoom: val })
+  }
   const ext = fileExtension(file.name)
   const mime = imageMime(ext)
   const isPdf = ext === 'pdf'
@@ -229,9 +249,9 @@ export function FileViewer({
     let active = true
     setPayload(undefined)
     setError('')
-    setPage(Math.max(1, (initialPage ?? 0) + 1))
+    if (controlledPage === undefined) setLocalPage(Math.max(1, (initialPage ?? 0) + 1))
     setTotalPages(0)
-    setZoom(1)
+    if (controlledZoom === undefined) setLocalZoom(1)
     setRawView(false)
     if (!file.disk) {
       setError('This file is stored as saved text rather than a disk file.')
@@ -259,7 +279,7 @@ export function FileViewer({
   }, [subjectId, port, file.id, file.disk, initialPage, isPdf, mime, isText])
 
   useEffect(() => {
-    if (!isPdf || totalPages <= 1) return
+    if (embedded || !isPdf || totalPages <= 1) return
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
@@ -268,7 +288,7 @@ export function FileViewer({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [isPdf, totalPages])
+  }, [embedded, isPdf, totalPages, page])
 
   const decodedText = useMemo(() => {
     if (!payload?.data || !isText) return ''
@@ -294,20 +314,24 @@ export function FileViewer({
   }, [isNotebook, decodedText])
 
   return (
-    <section className="file-viewer" aria-label={'Viewing ' + file.name}>
+    <section className={embedded ? 'file-viewer embedded' : 'file-viewer'} aria-label={'Viewing ' + file.name}>
       <header className="file-viewer-bar">
-        <div className="file-viewer-title">
-          <button className="back-link" onClick={close}>
-            <ArrowLeft /> {backLabel}
-          </button>
-          <FileBadge name={file.name} compact />
-          <div className="file-viewer-meta">
-            <strong title={file.name}>{file.name}</strong>
-            <small>
-              {file.disk ? formatFileSize(file.disk.size) + ' · ' + folderLabel(file.disk.path) : 'Saved text'}
-            </small>
+        {!embedded && (
+          <div className="file-viewer-title">
+            {close && (
+              <button className="back-link" onClick={close}>
+                <ArrowLeft /> {backLabel}
+              </button>
+            )}
+            <FileBadge name={file.name} compact />
+            <div className="file-viewer-meta">
+              <strong title={file.name}>{file.name}</strong>
+              <small>
+                {file.disk ? formatFileSize(file.disk.size) + ' · ' + folderLabel(file.disk.path) : 'Saved text'}
+              </small>
+            </div>
           </div>
-        </div>
+        )}
         <div className="file-viewer-controls">
           {isPdf && totalPages > 0 && (
             <div className="viewer-pager">
