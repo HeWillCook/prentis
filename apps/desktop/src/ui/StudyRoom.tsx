@@ -618,7 +618,7 @@ export function StudyRoom({
                                 {e.origin === 'folder'
                                   ? 'Subject folder'
                                   : e.origin === 'local'
-                                    ? 'Manywise'
+                                    ? 'Prentis'
                                     : modelNames[e.model ?? teacherModels[0]]}
                               </small>
                             )}
@@ -1325,7 +1325,7 @@ export function StudyRoom({
               <p>
                 Antigravity can consult {rawFiles.length - unavailable} subject{' '}
                 {rawFiles.length - unavailable === 1 ? 'file' : 'files'} and their teacher notes as needed. It
-                can group new uploads. It can save reference notes in Manywise/Teacher. Other drafts and saved
+                can group new uploads. It can save reference notes in Prentis/Teacher. Other drafts and saved
                 answers stay private. Google may retain shared content.
               </p>
               {unavailable > 0 && (

@@ -1,6 +1,6 @@
-# Manywise
+# Prentis
 
-Manywise keeps a learner’s work and understanding together across conversations about a subject.
+Prentis keeps a learner’s work and understanding together across conversations about a subject.
 
 ## Language
 

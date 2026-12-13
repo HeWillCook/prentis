@@ -56,7 +56,7 @@ export function folderLabel(path?: string) {
   const parts = path.split('/')
   if (parts.length <= 1) return 'Subject folder'
   const dirs = parts.slice(0, -1)
-  if (dirs[0] === 'Manywise' && dirs[1] === 'Uploads') {
+  if ((dirs[0] === 'Prentis' || dirs[0] === 'Manywise') && dirs[1] === 'Uploads') {
     return dirs.length > 2 ? dirs.slice(2).join(' / ') : 'Uploads'
   }
   return dirs.join(' / ')

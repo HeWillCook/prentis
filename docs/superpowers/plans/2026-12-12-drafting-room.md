@@ -1,4 +1,4 @@
-# Manywise Drafting Room implementation plan
+# Prentis Drafting Room implementation plan
 
 > **For agentic workers** · Use superpowers:executing-plans to work through the checkboxes inline. Follow the repository’s AGENTS.md. Leave commits, branches and delegation to explicit user instructions.
 

@@ -168,7 +168,7 @@ export function SubjectViews({
   onViewFile,
 }: Props) {
   const [view, setView] = usePreference('pathView', ['map', 'list'])
-  const [section, setSection] = useState<'Created in Manywise' | 'Uploads'>('Created in Manywise')
+  const [section, setSection] = useState<'Created in Prentis' | 'Uploads'>('Created in Prentis')
   const [search, query] = useState('')
   const [localFile, setLocalFile] = useState<StoredMaterial>()
   const activeFile = viewingFile ?? localFile
@@ -200,7 +200,7 @@ export function SubjectViews({
     <section className="guide-library">
       <div className="path-title">
         <div className="tabs">
-          {(['Created in Manywise', 'Uploads'] as const).map((name) => (
+          {(['Created in Prentis', 'Uploads'] as const).map((name) => (
             <button key={name} aria-pressed={section === name} onClick={() => setSection(name)}>
               {name}
             </button>
@@ -269,7 +269,7 @@ export function SubjectViews({
                       ? 'Teacher'
                       : item.entry.origin === 'folder'
                         ? 'Subject folder'
-                        : 'Manywise'}{' '}
+                        : 'Prentis'}{' '}
                     · {item.entry.tool!.kind}
                   </small>
                 </span>

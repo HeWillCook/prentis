@@ -628,8 +628,8 @@ test('Artifacts Uploads renders compact extension badges and opens files in the 
  let data=subject.parse({
   ...newSubject('one','Stats'),
   sources:[
-   {id:'s1',name:'Lecture_1.md',disk:{path:'Manywise/Uploads/Lecture_1.md',size:mdText.length,stamp:'1'}},
-   {id:'s2',name:'Slides.pdf',disk:{path:'Manywise/Uploads/Slides.pdf',size:407000,stamp:'2'}},
+   {id:'s1',name:'Lecture_1.md',disk:{path:'Prentis/Uploads/Lecture_1.md',size:mdText.length,stamp:'1'}},
+   {id:'s2',name:'Slides.pdf',disk:{path:'Prentis/Uploads/Slides.pdf',size:407000,stamp:'2'}},
   ],
  })
  const readFile=vi.fn(async()=>({data:encoded,size:mdText.length}))
@@ -653,7 +653,7 @@ test('Artifacts Uploads renders compact extension badges and opens files in the 
  expect(screen.getByText('MD')).toBeVisible()
  expect(screen.getByText('PDF')).toBeVisible()
  await user.click(screen.getByRole('button',{name:/Lecture_1\.md/}))
- await waitFor(()=>expect(readFile).toHaveBeenCalledWith('one','Manywise/Uploads/Lecture_1.md'))
+ await waitFor(()=>expect(readFile).toHaveBeenCalledWith('one','Prentis/Uploads/Lecture_1.md'))
  expect(await screen.findByText('Impulse Notes')).toBeVisible()
  await user.click(screen.getByRole('button',{name:'Raw'}))
  expect(screen.getByText(/# Impulse Notes/)).toBeVisible()

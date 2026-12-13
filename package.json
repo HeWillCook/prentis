@@ -1,10 +1,10 @@
 {
-  "name": "manywise",
+  "name": "prentis",
   "private": true,
   "packageManager": "pnpm@10.34.10",
   "scripts": {
     "dev": "pnpm --filter desktop exec tauri dev",
-    "dev:demo": "VITE_MANYWISE_MODE=demo pnpm --filter desktop exec tauri dev --features ephemeral",
+    "dev:demo": "VITE_PRENTIS_MODE=demo pnpm --filter desktop exec tauri dev --features ephemeral",
     "build": "pnpm --filter desktop exec tauri build --bundles app",
     "test": "pnpm --filter desktop test",
     "test:native": "cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml",

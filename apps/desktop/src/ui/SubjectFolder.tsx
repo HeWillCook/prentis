@@ -109,7 +109,7 @@ export function SubjectFolder({ data, folder, root, setRoot, flush, apply, addFi
         <>
           <p>Choose a folder for {data.name}. Your course files can stay where they are.</p>
           <small>
-            Manywise creates a Manywise subfolder with your lessons, path, activities, materials and private
+            Prentis creates a Prentis subfolder with your lessons, path, activities, materials and private
             drafts. Anyone with access to the folder can read them. Choose a private location.
           </small>
           <p>Your teacher can read the files you add whenever you send a message.</p>
@@ -212,7 +212,7 @@ export function SubjectFolder({ data, folder, root, setRoot, flush, apply, addFi
           <p>
             <small>
               Move or copy the entire folder to take this subject with you. Use Open folder on the home screen
-              to resume. See Manywise/README.md for editing lessons and activities.
+              to resume. See Prentis/README.md for editing lessons and activities.
             </small>
           </p>
           <div className="study-line">

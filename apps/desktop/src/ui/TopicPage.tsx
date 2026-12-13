@@ -67,7 +67,7 @@ export function TopicPage({ draft, go, edit, page, topic, reason, library }: Cou
           </div>
         </div>
         {!artifacts.length && <p className="empty-artifacts">No saved artifacts for this topic yet.</p>}
-        {['Created in Manywise', 'Uploads'].map(label => {
+        {['Created in Prentis', 'Uploads'].map(label => {
           const grouped = items.filter(item => (item.origin === 'upload') === (label === 'Uploads'))
           return grouped.length > 0 && <div className="artifact-group" key={label}>
             <h3>{label}</h3><ArtifactRows items={grouped} open={open} />

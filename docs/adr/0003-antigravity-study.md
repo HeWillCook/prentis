@@ -8,7 +8,7 @@ status: accepted
 
 On December 12 the learner selected Google Antigravity CLI for personal math study. This changes the provider order in [ADR 2](0002-local-provider-harnesses.md). Codex and Claude Code remain disconnected.
 
-Google’s [additional terms](https://antigravity.google/terms/) expressly allow third-party interfaces around the intact harness and [headless use](https://antigravity.google/docs/cli/headless/). Manywise sends one user event per approved turn over stdin to a [subject-scoped CLI process](0006-conversation-continuity.md). Google owns authentication, model access and the agent loop. Manywise accepts a final text reply and an optional bounded teaching activity, proposed path or reference to prior work. Local visuals cannot run provider code. No automated model follow-ups or credential import.
+Google’s [additional terms](https://antigravity.google/terms/) expressly allow third-party interfaces around the intact harness and [headless use](https://antigravity.google/docs/cli/headless/). Prentis sends one user event per approved turn over stdin to a [subject-scoped CLI process](0006-conversation-continuity.md). Google owns authentication, model access and the agent loop. Prentis accepts a final text reply and an optional bounded teaching activity, proposed path or reference to prior work. Local visuals cannot run provider code. No automated model follow-ups or credential import.
 
 ## Costs and constraints
 

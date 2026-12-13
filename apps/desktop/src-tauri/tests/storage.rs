@@ -1,4 +1,4 @@
-use manywise::storage::{load, open, save};
+use prentis::storage::{load, open, save};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -41,7 +41,7 @@ fn retry_after_crash() {
 
 #[test]
 fn documents_commit_with_their_topic_and_are_loaded_on_demand() {
-    use manywise::storage::{load_pdf, save_with_pdfs};
+    use prentis::storage::{load_pdf, save_with_pdfs};
     let dir = tempfile::tempdir().unwrap();
     let mut db = open(&dir.path().join("study.db")).unwrap();
     let mut state = draft();

@@ -1,14 +1,14 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# Manywise
+# Prentis
 
-Manywise is a desktop learning workspace where you and a teacher plan a path together, practice one step at a time and revisit earlier work.
+Prentis is a desktop learning workspace where you and a teacher plan a path together, practice one step at a time and revisit earlier work.
 
 **macOS personal study preview.** Start a subject locally or use your own Google sign-in for live lessons through Antigravity. The original Operating Systems example uses a separate scripted teacher.
 
 ## Start a subject
 
-1. Open **Set up my teacher** or **Teacher** and check the connection. Choose your existing official CLI at `~/.local/bin/agy` or install the pinned version in Manywise after reviewing [Google’s terms](https://antigravity.google/terms/). Use a personal Google account with Gemini quota. Google handles sign-in. Both choices run headlessly during lessons and share the CLI’s account. No Terminal session is required.
+1. Open **Set up my teacher** or **Teacher** and check the connection. Choose your existing official CLI at `~/.local/bin/agy` or install the pinned version in Prentis after reviewing [Google’s terms](https://antigravity.google/terms/). Use a personal Google account with Gemini quota. Google handles sign-in. Both choices run headlessly during lessons and share the CLI’s account. No Terminal session is required.
 2. Choose **New subject** and give it a name. Choose a private folder for its files and drafts. In **Learn**, tell your teacher what you want to do, what feels hard and any time constraints. For example, “I know z-scores but confuse standard deviation and standard error. Help me see how sample size changes a tail probability. I have 20 minutes.”
 3. Use **Add materials** to copy files or **Subject folder** to include files already there. Your teacher can consult them on every message in this subject, including after reopening. With files and an empty draft, **Plan my first lesson** can start the conversation. [How the folder works](#subject-folders).
 4. Press **Enter** or **Send** to message the teacher directly. **Shift+Enter** adds a line. **Stop** or **Escape** interrupts the reply and restores your question. Stopping cannot retract data already sent. The composer names the provider and shows how many files you added. Open **More → Preview message** to inspect a draft. While the teacher works, you can switch subjects, review artifacts, practice or type a follow-up. Press **Steer** or **Enter** to interrupt and resend the question with your new direction. Both requests can count toward quota. Leave the draft unsent to keep it for later.
@@ -28,7 +28,7 @@ Manywise is a desktop learning workspace where you and a teacher plan a path tog
 
 **Try the Dirac delta offline.** Under **Learn → More → Offline math examples**, select **Dirac delta · Impulse**. Halve the width twice and check the area. Then try **Dirac delta · Sampling**. Move the probe from 1 to −1. Why does the integral have the same value at those positions? See the [guided practice review](docs/trials/guided-practice.md).
 
-Manywise keeps up to two recent subject conversations open in Antigravity while the app runs. One teacher can answer at a time. A new session starts after an interruption during generation, a change of account, model or materials, or when the process closes. A fresh session can receive up to three eligible turns from this visit. Your saved lessons and drafts stay in the project.
+Prentis keeps up to two recent subject conversations open in Antigravity while the app runs. One teacher can answer at a time. A new session starts after an interruption during generation, a change of account, model or materials, or when the process closes. A fresh session can receive up to three eligible turns from this visit. Your saved lessons and drafts stay in the project.
 
 **Progress** shows the next step and the path in map or list form. **Learn** keeps one conversation and your workbench. **Topics** includes past work even after a change of plan. **Artifacts** separates uploads and created activities. Opening an activity there makes a scratch copy. **Use in Learn** brings it into the conversation for fresh practice. Existing subjects retain their previously active conversation and older histories. Use **Plan with my teacher** to replace an earlier starter path.
 
@@ -40,17 +40,17 @@ The supported CLI is 1.5.30 on macOS. If your existing CLI updates, use the mana
 
 The whole course directory travels with you. Close the subject, copy the folder, then use **Open folder** on the other Mac. The app checks the saved subject before updating its shortcut. Work in one copy at a time. If a drive disconnects, reconnect it before saving. A linked subject needs its folder.
 
-**Add materials** copies originals unchanged to `Manywise/Uploads`. Up to 2,000 files can be included. **Subject folder → Refresh** discovers supported files already on disk. Choose the files to include in place. Use the same action to update a changed file. **Artifacts → Uploads** searches filenames and folders. Earlier local imports may still have saved excerpts. To use the originals, add them as files.
+**Add materials** copies originals unchanged to `Prentis/Uploads`. Up to 2,000 files can be included. **Subject folder → Refresh** discovers supported files already on disk. Choose the files to include in place. Use the same action to update a changed file. **Artifacts → Uploads** searches filenames and folders. Earlier local imports may still have saved excerpts. To use the originals, add them as files.
 
 Sending a question gives Antigravity access to the included files and their teacher notes. New uploads may be grouped into folders during that turn. Uploading alone sends nothing. To exclude a file, click the file count in Learn, open its details and choose **Remove source**. Unrelated files in the same directory stay outside the teacher’s workspace. Google may retain or review shared content.
 
-For a large PDF, Manywise prepares temporary page images, navigation hints and overview sheets. Ask about the original topic or page number. The first question can take longer while these are prepared. Large text files are divided into smaller parts. Images may be resized and Office files may be shown as document XML. Keep the original for layout and embedded media. The teacher reads selectively and can miss details. Locked, damaged or unsupported files may be unreadable.
+For a large PDF, Prentis prepares temporary page images, navigation hints and overview sheets. Ask about the original topic or page number. The first question can take longer while these are prepared. Large text files are divided into smaller parts. Images may be resized and Office files may be shown as document XML. Keep the original for layout and embedded media. The teacher reads selectively and can miss details. Locked, damaged or unsupported files may be unreadable.
 
-Inside `Manywise`, the teacher can leave optional Markdown reference notes in `Teacher`. You can edit or delete them. Edit `Lessons`, `Artifacts` or `Path.json`, or add a lesson to `Inbox` using the [folder guide](apps/desktop/src-tauri/src/folder-guide.txt). Review changes under **Subject folder → Apply edits**. Leave `Study.json` and `Subject.id` to the app. Anyone with folder access can read the saved conversation, drafts and teacher notes. See the [storage decision](docs/adr/0005-portable-subjects.md).
+Inside `Prentis`, the teacher can leave optional Markdown reference notes in `Teacher`. You can edit or delete them. Edit `Lessons`, `Artifacts` or `Path.json`, or add a lesson to `Inbox` using the [folder guide](apps/desktop/src-tauri/src/folder-guide.txt). Review changes under **Subject folder → Apply edits**. Leave `Study.json` and `Subject.id` to the app. Anyone with folder access can read the saved conversation, drafts and teacher notes. See the [storage decision](docs/adr/0005-portable-subjects.md).
 
 ## Set up your workspace
 
-Manywise opens in **Drafting Room**. Choose **Blueprint** for deep navy or **Paper** for warm ivory in the top bar. Use the layers icon to change the key height. Fresh installations start with Blueprint and raised keys. Upgrading keeps your light or dark preference and key height.
+Prentis opens in **Drafting Room**. Choose **Blueprint** for deep navy or **Paper** for warm ivory in the top bar. Use the layers icon to change the key height. Fresh installations start with Blueprint and raised keys. Upgrading keeps your light or dark preference and key height.
 
 In saved practice, the subject navigation takes you to **Progress**, **Learn**, **Topics** and **Artifacts**. On Progress, switch between **Map** and **List**. Press a key to work on that exercise or select the topic name to see its history and artifacts. Appearance and path view are saved locally, separately from your work.
 
@@ -68,18 +68,18 @@ For the scripted lesson, expand **Operating Systems example** on the home screen
 ## Try the two-day lesson
 
 1. Expand **Operating Systems example** and choose **Open saved practice**. New practice opens on **Progress**. Start the worker timeline, predict what happens and explain why. Preview the answer before submitting. Ask a question or try a hint.
-2. Leave a question unfinished or rearrange events. Quit, reopen Manywise and choose **Open saved practice** again. Interrupted feedback waits for an explicit retry.
+2. Leave a question unfinished or rearrange events. Quit, reopen Prentis and choose **Open saved practice** again. Interrupted feedback waits for an explicit retry.
 3. Open **Progress** for the Operating Systems path and suggested next exercise. **Topics** lists the same topics alphabetically. Open **Missed wake-ups** from either view. Use **Replay last attempt** to revisit the checked order or **Answer history** to inspect reasoning, correct it or replay an earlier attempt.
 4. Change an event order and choose **Save a copy**. The variation appears under **Artifacts** in that topic. You can also save a worker timeline from **Explore freely**. Replays leave the active exercise and original record intact. Unsaved changes to replay copies are temporary.
 5. Open **Event subscriptions** and try **Photo export**. If you solved the first task unaided, wait at least 24 hours for a chance to earn Recall as well. The two built-in topics exercise the same synchronization skill. Select **Explain**, **Solo**, **Apply** or **Recall** on Progress for details.
 
-Saved practice uses SQLite in the app’s local data directory (`~/Library/Application Support/local.manywise.desktop/study.sqlite3` on macOS). Upgrades keep using an existing database in `local.learn.desktop` if there is no Manywise database yet. This keeps drafts, attempts, feedback and PDF attachments together. Use just one saved window at a time. **Try the demo** keeps the original lesson in memory only.
+Saved practice uses SQLite in the app’s local data directory (`~/Library/Application Support/local.prentis.desktop/study.sqlite3` on macOS). Upgrades keep using an existing database in `local.manywise.desktop` or `local.learn.desktop` if there is no Prentis database yet. This keeps drafts, attempts, feedback and PDF attachments together. Use just one saved window at a time. **Try the demo** keeps the original lesson in memory only.
 
 ## Find and create materials in the Operating Systems example
 
-In saved practice, **Learn** returns to the active lesson. **Topics** lets you start a short review, ask about an exercise or create an artifact. Try asking for a flashcard in Manywise. The offline teacher offers a topic-specific template that you can edit before saving.
+In saved practice, **Learn** returns to the active lesson. **Topics** lets you start a short review, ask about an exercise or create an artifact. Try asking for a flashcard in Prentis. The offline teacher offers a topic-specific template that you can edit before saving.
 
-**Artifacts** and each topic separate **Created in Manywise** from **Uploads**. The first section includes notes, flashcards, diagrams and simulations with author labels. Use **Upload** in a topic or choose a topic from the library. Manywise copies an unlocked PDF up to 12 MB or a Markdown or plain text file up to 16,000 characters into local storage. Markdown displays as plain text. Files stay on this Mac.
+**Artifacts** and each topic separate **Created in Prentis** from **Uploads**. The first section includes notes, flashcards, diagrams and simulations with author labels. Use **Upload** in a topic or choose a topic from the library. Prentis copies an unlocked PDF up to 12 MB or a Markdown or plain text file up to 16,000 characters into local storage. Markdown displays as plain text. Files stay on this Mac.
 
 Search either section by title, topic or note, flashcard and diagram text. PDFs are searchable by metadata only. Filter by type or topic and sort by name, type or date. The scripted teacher can discuss the built-in topic but cannot read a PDF.
 
@@ -92,7 +92,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Without global pnpm, substitute `npx --yes pnpm@10.34.10` for `pnpm`. Use `pnpm dev:demo` for temporary practice only, `pnpm check` for types, architecture, Vitest and Rust tests, and `pnpm build` for the local macOS app. Open it with `open apps/desktop/src-tauri/target/release/bundle/macos/Manywise.app`.
+Without global pnpm, substitute `npx --yes pnpm@10.34.10` for `pnpm`. Use `pnpm dev:demo` for temporary practice only, `pnpm check` for types, architecture, Vitest and Rust tests, and `pnpm build` for the local macOS app. Open it with `open apps/desktop/src-tauri/target/release/bundle/macos/Prentis.app`.
 
 ## Continuing in a new thread
 

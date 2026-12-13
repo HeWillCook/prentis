@@ -30,6 +30,10 @@ The 540 × 740 isolated Mac build showed the new mark, wordmark and both artifac
 
 A native test reopens a synthetic interrupted draft at its original location, isolates trial builds and prefers an existing Manywise database. Separate storage tests cover PDF retrieval. A changed macOS bundle identifier can give the webview fresh appearance preferences. The UI reads older keys where available. Non-default preference carryover between bundle identifiers remains unverified.
 
+## Prentis rename
+
+Renamed the product, bundle identifier (`local.prentis.desktop`), crate (`prentis`), subject subfolder (`Prentis/`), UI strings, docs, and macOS/SVG icons to Prentis. Native tests verify that `local.prentis.desktop` falls back to `local.manywise.desktop` and `local.learn.desktop` without touching trial builds, and that existing `Manywise/` subject folders still open and serve uploads cleanly alongside new `Prentis/` folders. UI preference storage writes `prentis.*` while falling back to `manywise.*` and `learn.*`. Non-default preference carryover across bundle identifiers in a packaged macOS build remains unverified.
+
 ## Limits and next review
 
 The store accepts only this subject and its predefined activities. A revision-checked snapshot and append-only records commit together so feedback cannot start ahead of its saved submission. The snapshot is capped at 4 MB. This approach trades a simple crash boundary for rewriting history on save. PDF bytes live separately and load on demand. Text artifacts still count toward the snapshot limit. Revisit that cost before expanding to many subjects. A failed save keeps the current window open and offers retry; explicitly quitting without saving loses only uncommitted edits.

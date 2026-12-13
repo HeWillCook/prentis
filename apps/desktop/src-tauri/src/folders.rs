@@ -15,7 +15,7 @@ use std::{
 type Result<T> = std::result::Result<T, &'static str>;
 const IO: &str = "Couldn’t access this subject folder. Check the drive and file permissions.";
 const UNSAFE: &str =
-    "Choose a dedicated course folder without links or conflicting Manywise files.";
+    "Choose a dedicated course folder without links or conflicting Prentis files.";
 const CHANGED: &str = "The file changed. Refresh the folder and try again.";
 const DIR: OFlags = OFlags::DIRECTORY
     .union(OFlags::NOFOLLOW)
@@ -135,7 +135,16 @@ struct Folder {
     path: PathBuf,
     root: File,
     project: File,
+    dir_name: &'static str,
     manifest: Value,
+}
+fn open_project_dir(root: &File) -> Result<(&'static str, File)> {
+    for name in ["Prentis", "Manywise"] {
+        if let Ok(dir) = child(root, name) {
+            return Ok((name, dir));
+        }
+    }
+    Err(IO)
 }
 fn bound(db: &Connection, id: &str) -> Result<Option<Folder>> {
     let row = db
@@ -162,7 +171,7 @@ fn bound(db: &Connection, id: &str) -> Result<Option<Folder>> {
     if m.dev() != dev || m.ino() != ino {
         return Err(CHANGED);
     }
-    let project = child(&root, "Manywise")?;
+    let (dir_name, project) = open_project_dir(&root)?;
     if contents(regular(&project, "Subject.id")?.ok_or(UNSAFE)?, 64)? != id {
         return Err(UNSAFE);
     }
@@ -170,6 +179,7 @@ fn bound(db: &Connection, id: &str) -> Result<Option<Folder>> {
         path,
         root,
         project,
+        dir_name,
         manifest: serde_json::from_str(&state).map_err(|_| IO)?,
     }))
 }
@@ -178,6 +188,7 @@ pub fn link(db: &Connection, id: &str, path: &Path) -> Result<()> {
     let path = path.canonicalize().map_err(|_| IO)?;
     if path.parent().is_none()
         || Some(&path) == std::env::home_dir().as_ref()
+        || path.ends_with("Prentis/Uploads")
         || path.ends_with("Manywise/Uploads")
     {
         return Err(UNSAFE);
@@ -190,12 +201,12 @@ pub fn link(db: &Connection, id: &str, path: &Path) -> Result<()> {
         params![id, path.to_str().ok_or(IO)?, m.dev(), m.ino()],
     )
     .map_err(|_| "That folder or subject is already linked.")?;
-    if let Ok(existing) = child(&root, "Manywise") {
+    if let Ok((_, existing)) = open_project_dir(&root) {
         if contents(regular(&existing, "Subject.id")?.ok_or(UNSAFE)?, 64)? != id {
             return Err(UNSAFE);
         }
     } else {
-        let project = make(&root, "Manywise")?;
+        let project = make(&root, "Prentis")?;
         for name in ["Lessons", "Artifacts", "Inbox", "Teacher", "Uploads"] {
             make(&project, name)?;
         }
@@ -257,7 +268,7 @@ fn supported(name: &str) -> bool {
 fn ignore(name: &str) -> bool {
     matches!(
         name.to_lowercase().as_str(),
-        "manywise" | "node_modules" | "target" | "vendor" | "applications"
+        "prentis" | "manywise" | "node_modules" | "target" | "vendor" | "applications"
     ) || name.ends_with(".app")
 }
 fn describe(file: &File, path: &str) -> Result<Value> {
@@ -289,8 +300,12 @@ fn scan(dir: &File, prefix: &str, files: &mut Vec<Value>, budget: &mut usize) ->
     }
     Ok(())
 }
+fn upload_rel<'a>(folder: &Folder, path: &'a str) -> Option<&'a str> {
+    path.strip_prefix(folder.dir_name)
+        .and_then(|s| s.strip_prefix("/Uploads/"))
+}
 fn source(folder: &Folder, path: &str) -> Result<File> {
-    let (mut dir, rel) = if let Some(rel) = path.strip_prefix("Manywise/Uploads/") {
+    let (mut dir, rel) = if let Some(rel) = upload_rel(folder, path) {
         (child(&folder.project, "Uploads")?, rel)
     } else {
         (folder.root.try_clone().map_err(|_| IO)?, path)
@@ -386,7 +401,7 @@ pub fn copy_upload(db: &Connection, id: &str, name: &str, file: File) -> Result<
     publish(&uploads, &target, file, false)?;
     let disk = describe(
         &regular(&uploads, &target)?.ok_or(IO)?,
-        &format!("Manywise/Uploads/{target}"),
+        &format!("{}/Uploads/{target}", folder.dir_name),
     )?;
     folder.manifest[disk["path"].as_str().ok_or(IO)?] = disk["stamp"].clone();
     save_manifest(&tx, id, &folder)?;
@@ -399,7 +414,7 @@ pub fn copy_upload(db: &Connection, id: &str, name: &str, file: File) -> Result<
 fn pending_upload<'a>(folder: &Folder, source: &'a Value) -> Option<&'a str> {
     let disk = &source["disk"];
     let path = disk["path"].as_str()?;
-    let name = component(path.strip_prefix("Manywise/Uploads/")?).ok()?;
+    let name = component(upload_rel(folder, path)?).ok()?;
     (supported(name) && disk["stamp"].is_string() && folder.manifest[path] == disk["stamp"])
         .then_some(name)
 }
@@ -451,7 +466,7 @@ pub fn organize(db: &Connection, id: &str, revision: i64, groups: &Value) -> Res
             let dest = available_name(&dir, &name)?;
             at::renameat_with(&uploads, &name, &dir, &dest, RenameFlags::NOREPLACE)
                 .map_err(|_| IO)?;
-            let path = format!("Manywise/Uploads/{category}/{dest}");
+            let path = format!("{}/Uploads/{category}/{dest}", folder.dir_name);
             moved.push((dir, dest, name));
             folder.manifest.as_object_mut().ok_or(IO)?.remove(original);
             *disk = describe(&file, &path)?;
@@ -633,7 +648,7 @@ pub fn sync(db: &Connection, id: &str, inspect: bool) -> Result<Value> {
         scan(&folder.root, "", &mut files, &mut budget)?;
         scan(
             &child(&folder.project, "Uploads")?,
-            "Manywise/Uploads/",
+            &format!("{}/Uploads/", folder.dir_name),
             &mut files,
             &mut budget,
         )?;
@@ -699,7 +714,7 @@ mod tests {
         let report = sync(&db, "s", true).unwrap();
         assert_eq!(report["files"].as_array().unwrap().len(), 1);
         assert_eq!(report["edits"], json!([]));
-        let project = root.join("Manywise");
+        let project = root.join("Prentis");
         assert!(fs::read_to_string(project.join("Materials/a.txt"))
             .unwrap()
             .contains("previous material"));
@@ -734,13 +749,14 @@ mod tests {
             "../secret.md",
             "shortcut/secret.md",
             "/etc/hosts",
+            "Prentis/Study.json",
             "Manywise/Study.json",
         ] {
             assert!(source(&bound(&db, "s").unwrap().unwrap(), path).is_err());
         }
         std::os::unix::fs::symlink(
             outside.path().join("secret.md"),
-            dir.path().join("Manywise/Inbox/unsafe.json"),
+            dir.path().join("Prentis/Inbox/unsafe.json"),
         )
         .unwrap();
         assert_eq!(sync(&db, "s", true).unwrap()["edits"], json!([]));
@@ -856,7 +872,7 @@ mod tests {
             .unwrap()
             .push(json!({"id":"b","name":"Notes.md","disk":disk}));
         subjects::save(&db, 1, &data).unwrap();
-        let uploads = dir.path().join("Manywise/Uploads");
+        let uploads = dir.path().join("Prentis/Uploads");
         fs::create_dir(uploads.join("Calculus")).unwrap();
         fs::write(uploads.join("Calculus/Notes.md"), "existing").unwrap();
         std::os::unix::fs::symlink(dir.path(), uploads.join("Linked")).unwrap();
@@ -875,7 +891,7 @@ mod tests {
         assert_eq!(row["revision"], 3);
         assert_eq!(
             row["data"]["sources"][1]["disk"]["path"],
-            "Manywise/Uploads/Calculus/Notes (2).md"
+            "Prentis/Uploads/Calculus/Notes (2).md"
         );
         assert_eq!(
             fs::read(uploads.join("Calculus/Notes (2).md")).unwrap(),
@@ -926,8 +942,8 @@ fn raw_study_survives_a_new_database_without_extraction() {
         std::fs::read(work.path().join("Library/Files/0.pdf")).unwrap(),
         b"%PDF\0\xffraw"
     );
-    assert!(!dir.path().join("Manywise/Materials").exists());
-    assert!(dir.path().join("Manywise/Study.json").exists());
+    assert!(!dir.path().join("Prentis/Materials").exists());
+    assert!(dir.path().join("Prentis/Study.json").exists());
 
     let body: String = db
         .query_row("SELECT body FROM study_subjects WHERE id='s'", [], |r| {
@@ -940,7 +956,7 @@ fn raw_study_survives_a_new_database_without_extraction() {
     assert!(save_notes(&db, "s", 1, &reply).is_err());
     save_notes(&db, "s", 2, &reply).unwrap();
     assert_ne!(library_scope(&db, &data).unwrap(), scope);
-    let note = dir.path().join("Manywise/Teacher/sheet.md");
+    let note = dir.path().join("Prentis/Teacher/sheet.md");
     assert!(std::fs::read_to_string(&note)
         .unwrap()
         .contains("Direction fields"));
@@ -957,7 +973,7 @@ fn raw_study_survives_a_new_database_without_extraction() {
         .status()
         .unwrap()
         .success());
-    let (root, _, hash) = inspect_project(&target.join("Manywise")).unwrap();
+    let (root, _, hash) = inspect_project(&target.join("Prentis")).unwrap();
     assert!(open_project(&fresh, &root, "different").is_err());
     let row = open_project(&fresh, &root, &hash).unwrap();
     assert_eq!(row["data"]["threads"], data["threads"]);
@@ -972,7 +988,7 @@ fn raw_study_survives_a_new_database_without_extraction() {
             .unwrap()
             .contains("unsent")
     );
-    let snapshot = target.join("Manywise/Study.json");
+    let snapshot = target.join("Prentis/Study.json");
     std::fs::write(&snapshot, "external edit").unwrap();
     assert!(subjects::save(&fresh, 1, &row["data"]).is_err());
     assert_eq!(std::fs::read_to_string(&snapshot).unwrap(), "external edit");
@@ -1004,6 +1020,7 @@ fn read_file_serves_only_registered_subject_files_and_rejects_traversal() {
     // Unregistered file and traversal attempts must be rejected.
     std::fs::write(dir.path().join("Secret.txt"), b"private").unwrap();
     assert!(read_file(&db, "s", "Secret.txt").is_err());
+    assert!(read_file(&db, "s", "Prentis/Study.json").is_err());
     assert!(read_file(&db, "s", "Manywise/Study.json").is_err());
     assert!(read_file(&db, "s", "../Secret.txt").is_err());
 }
