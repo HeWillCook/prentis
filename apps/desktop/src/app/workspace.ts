@@ -3,6 +3,8 @@ import {
   type Activity,
   type AnchorTarget,
   type DocumentRef,
+  type ModuleFrame,
+  type ModuleIntro,
   type ModuleNote,
   type ModuleUpdate,
   type Reference,
@@ -30,12 +32,174 @@ function activeWalkthrough(thread: Subject['threads'][number]) {
 }
 
 export type SnapZone = 'left' | 'right' | 'top' | 'bottom' | 'swap'
+export type WindowSnapPreset =
+  | 'left'
+  | 'right'
+  | 'top'
+  | 'bottom'
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right'
+  | 'center'
+  | 'full'
 export type SplitPath = ('first' | 'second')[]
 
 const MIN_RATIO = 0.22
 const MAX_RATIO = 0.78
 const MAX_MODULES = 80
 const MAX_NOTES = 16
+const MIN_FRAME_W = 0.22
+const MIN_FRAME_H = 0.2
+const PAD_X = 0.018
+const PAD_TOP = 0.02
+const PAD_BOTTOM = 0.105
+const GAP_X = 0.018
+const GAP_Y = 0.022
+
+const round4 = (n: number) => Math.round(n * 10000) / 10000
+
+export function clampFrame(frame: ModuleFrame): ModuleFrame {
+  const w = round4(Math.min(1 - PAD_X * 2, Math.max(MIN_FRAME_W, frame.w)))
+  const h = round4(Math.min(1 - PAD_TOP - 0.02, Math.max(MIN_FRAME_H, frame.h)))
+  const maxX = Math.max(PAD_X, 1 - PAD_X - w)
+  const maxY = Math.max(PAD_TOP, 1 - 0.02 - h)
+  const x = round4(Math.min(maxX, Math.max(PAD_X, frame.x)))
+  const y = round4(Math.min(maxY, Math.max(PAD_TOP, frame.y)))
+  return { x, y, w, h }
+}
+
+export function snapPresetFrame(preset: WindowSnapPreset): ModuleFrame {
+  const usableW = 1 - PAD_X * 2
+  const usableH = 1 - PAD_TOP - PAD_BOTTOM
+  const halfW = round4((usableW - GAP_X) / 2)
+  const halfH = round4((usableH - GAP_Y) / 2)
+  const rightX = round4(PAD_X + halfW + GAP_X)
+  const bottomY = round4(PAD_TOP + halfH + GAP_Y)
+  switch (preset) {
+    case 'left':
+      return { x: PAD_X, y: PAD_TOP, w: halfW, h: round4(usableH) }
+    case 'right':
+      return { x: rightX, y: PAD_TOP, w: halfW, h: round4(usableH) }
+    case 'top':
+      return { x: PAD_X, y: PAD_TOP, w: round4(usableW), h: halfH }
+    case 'bottom':
+      return { x: PAD_X, y: bottomY, w: round4(usableW), h: halfH }
+    case 'top-left':
+      return { x: PAD_X, y: PAD_TOP, w: halfW, h: halfH }
+    case 'top-right':
+      return { x: rightX, y: PAD_TOP, w: halfW, h: halfH }
+    case 'bottom-left':
+      return { x: PAD_X, y: bottomY, w: halfW, h: halfH }
+    case 'bottom-right':
+      return { x: rightX, y: bottomY, w: halfW, h: halfH }
+    case 'full':
+      return { x: PAD_X, y: PAD_TOP, w: round4(usableW), h: round4(usableH) }
+    case 'center':
+    default:
+      return { x: 0.19, y: 0.03, w: 0.62, h: 0.8 }
+  }
+}
+
+function isWideKind(mod: WorkspaceModule): boolean {
+  if (mod.kind === 'document') return true
+  if (mod.kind === 'activity') {
+    return (
+      mod.tool.kind === 'canvas' ||
+      mod.tool.kind === 'plot' ||
+      mod.tool.kind === 'ode' ||
+      mod.tool.kind === 'diagram'
+    )
+  }
+  return false
+}
+
+function overlapArea(a: ModuleFrame, b: ModuleFrame): number {
+  const ox = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
+  const oy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
+  return ox * oy
+}
+
+// Arrange all visible modules cleanly across the fixed viewport with zero overlap.
+export function autoFitFrames(modules: WorkspaceModule[]): WorkspaceModule[] {
+  const visible = modules.filter((m) => m.open && !m.minimized)
+  const n = visible.length
+  if (n === 0) return modules
+
+  const frames = new Map<string, ModuleFrame>()
+  if (n === 1) {
+    const only = visible[0]!
+    frames.set(
+      only.id,
+      isWideKind(only) ? { x: 0.14, y: 0.025, w: 0.72, h: 0.82 } : { x: 0.19, y: 0.03, w: 0.62, h: 0.8 },
+    )
+  } else if (n === 2) {
+    frames.set(visible[0]!.id, snapPresetFrame('left'))
+    frames.set(visible[1]!.id, snapPresetFrame('right'))
+  } else if (n === 3) {
+    frames.set(visible[0]!.id, snapPresetFrame('left'))
+    frames.set(visible[1]!.id, snapPresetFrame('top-right'))
+    frames.set(visible[2]!.id, snapPresetFrame('bottom-right'))
+  } else if (n === 4) {
+    frames.set(visible[0]!.id, snapPresetFrame('top-left'))
+    frames.set(visible[1]!.id, snapPresetFrame('top-right'))
+    frames.set(visible[2]!.id, snapPresetFrame('bottom-left'))
+    frames.set(visible[3]!.id, snapPresetFrame('bottom-right'))
+  } else {
+    const cols = Math.ceil(Math.sqrt(n))
+    const rows = Math.ceil(n / cols)
+    const usableW = 1 - PAD_X * 2
+    const usableH = 1 - PAD_TOP - PAD_BOTTOM
+    const cellW = round4((usableW - GAP_X * (cols - 1)) / cols)
+    const cellH = round4((usableH - GAP_Y * (rows - 1)) / rows)
+    visible.forEach((m, i) => {
+      const col = i % cols
+      const row = Math.floor(i / cols)
+      frames.set(
+        m.id,
+        clampFrame({
+          x: PAD_X + col * (cellW + GAP_X),
+          y: PAD_TOP + row * (cellH + GAP_Y),
+          w: cellW,
+          h: cellH,
+        }),
+      )
+    })
+  }
+
+  return modules.map((m) => {
+    const f = frames.get(m.id)
+    return f ? { ...m, frame: f } : m
+  })
+}
+
+// Compute a clean initial frame for a single module without moving existing ones.
+export function defaultFrameFor(existingVisible: WorkspaceModule[], mod: WorkspaceModule): ModuleFrame {
+  if (existingVisible.length === 0) {
+    return isWideKind(mod)
+      ? { x: 0.14, y: 0.025, w: 0.72, h: 0.82 }
+      : { x: 0.19, y: 0.03, w: 0.62, h: 0.8 }
+  }
+  const taken = existingVisible.map((m) => m.frame ?? snapPresetFrame('center'))
+  const candidates: ModuleFrame[] = [
+    snapPresetFrame('right'),
+    snapPresetFrame('left'),
+    snapPresetFrame('top-right'),
+    snapPresetFrame('bottom-right'),
+    snapPresetFrame('bottom-left'),
+    snapPresetFrame('top-left'),
+  ]
+  let best = candidates[0]!
+  let bestOverlap = Infinity
+  for (const cand of candidates) {
+    const score = taken.reduce((sum, f) => sum + overlapArea(cand, f), 0)
+    if (score < bestOverlap) {
+      bestOverlap = score
+      best = cand
+    }
+  }
+  return best
+}
 
 export function clampRatio(ratio: number) {
   return Math.min(MAX_RATIO, Math.max(MIN_RATIO, Math.round(ratio * 1000) / 1000))
@@ -162,15 +326,21 @@ export function reconcileLayout(
   modules: WorkspaceModule[],
   layout: TileNode | undefined,
 ): TileNode | undefined {
-  const openIds = new Set(modules.filter((m) => m.open).map((m) => m.id))
+  const openIds = new Set(modules.filter((m) => m.open && !m.minimized).map((m) => m.id))
   let next = layout
   for (const id of leafIds(next)) {
     if (!openIds.has(id)) next = removeTile(next, id)
   }
   for (const m of modules) {
-    if (m.open && !containsLeaf(next, m.id)) next = insertTile(next, m.id)
+    if (m.open && !m.minimized && !containsLeaf(next, m.id)) next = insertTile(next, m.id)
   }
   return next
+}
+
+function ensureFrames(modules: WorkspaceModule[]): WorkspaceModule[] {
+  const missing = modules.some((m) => m.open && !m.minimized && !m.frame)
+  if (!missing) return modules
+  return autoFitFrames(modules)
 }
 
 export function legacyModuleId(entryIndex: number, suffix: 'tool' | 'help' | 'walk' | 'note' = 'tool') {
@@ -180,9 +350,10 @@ export function legacyModuleId(entryIndex: number, suffix: 'tool' | 'help' | 'wa
 // Lazily derive a tiled workspace from an existing subject that has no workspace yet.
 export function ensureWorkspace(data: Subject): Workspace {
   if (data.workspace) {
-    const layout = reconcileLayout(data.workspace.modules, data.workspace.layout)
-    if (layout === data.workspace.layout) return data.workspace
-    return { ...data.workspace, layout }
+    const modules = ensureFrames(data.workspace.modules)
+    const layout = reconcileLayout(modules, data.workspace.layout)
+    if (modules === data.workspace.modules && layout === data.workspace.layout) return data.workspace
+    return { ...data.workspace, modules, ...(layout ? { layout } : {}) }
   }
   const thread = activeThread(data)
   const modules: WorkspaceModule[] = []
@@ -276,7 +447,7 @@ export function ensureWorkspace(data: Subject): Workspace {
     }
   })
 
-  const bounded = modules.slice(-MAX_MODULES)
+  const bounded = ensureFrames(modules.slice(-MAX_MODULES))
   const reconciled = reconcileLayout(bounded, layout)
   const focused = leafIds(reconciled)[0]
   return {
@@ -290,15 +461,16 @@ export function ensureWorkspace(data: Subject): Workspace {
 export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspace): Subject {
   const current = ensureWorkspace(data)
   const next = update(current)
-  const layout = reconcileLayout(next.modules, next.layout)
+  const modules = ensureFrames(next.modules)
+  const layout = reconcileLayout(modules, next.layout)
   const focused =
-    next.focused && next.modules.some((m) => m.id === next.focused && m.open)
+    next.focused && modules.some((m) => m.id === next.focused && m.open && !m.minimized)
       ? next.focused
-      : leafIds(layout)[0]
+      : modules.find((m) => m.open && !m.minimized)?.id
   return {
     ...data,
     workspace: {
-      modules: next.modules,
+      modules,
       ...(layout ? { layout } : {}),
       ...(focused ? { focused } : {}),
       ...(next.status ? { status: next.status.slice(0, 1000) } : {}),
@@ -310,9 +482,10 @@ export function addModule(data: Subject, mod: WorkspaceModule, beside?: string):
   return withWorkspace(data, (ws) => {
     const existing = ws.modules.find((m) => m.id === mod.id)
     if (existing) {
-      const modules = ws.modules.map((m) => (m.id === mod.id ? mod : m))
-      const layout = mod.open ? insertTile(ws.layout, mod.id, beside) : removeTile(ws.layout, mod.id)
-      return { ...ws, modules, layout, focused: mod.open ? mod.id : ws.focused }
+      const updated = ws.modules.map((m) => (m.id === mod.id ? mod : m))
+      const modules = mod.open && !mod.minimized && !mod.frame ? autoFitFrames(updated) : updated
+      const layout = mod.open && !mod.minimized ? insertTile(ws.layout, mod.id, beside) : removeTile(ws.layout, mod.id)
+      return { ...ws, modules, layout, focused: mod.open && !mod.minimized ? mod.id : ws.focused }
     }
     let modules = [...ws.modules, mod]
     if (modules.length > MAX_MODULES) {
@@ -321,24 +494,114 @@ export function addModule(data: Subject, mod: WorkspaceModule, beside?: string):
       if (dropIndex >= 0) modules = [...modules.slice(0, dropIndex), ...modules.slice(dropIndex + 1)]
       else modules = modules.slice(-MAX_MODULES)
     }
-    const layout = mod.open ? insertTile(ws.layout, mod.id, beside) : ws.layout
-    return { ...ws, modules, layout, focused: mod.open ? mod.id : ws.focused }
+    if (mod.open && !mod.minimized && !mod.frame) {
+      // Auto-fit all visible modules cleanly so new windows never pile on top of existing ones.
+      modules = autoFitFrames(modules)
+    }
+    const layout = mod.open && !mod.minimized ? insertTile(ws.layout, mod.id, beside) : ws.layout
+    return { ...ws, modules, layout, focused: mod.open && !mod.minimized ? mod.id : ws.focused }
   })
 }
 
 export function openModule(data: Subject, moduleId: string, beside?: string): Subject {
   return withWorkspace(data, (ws) => {
-    if (!ws.modules.some((m) => m.id === moduleId)) return ws
-    const modules = ws.modules.map((m) => (m.id === moduleId ? { ...m, open: true } : m))
+    const target = ws.modules.find((m) => m.id === moduleId)
+    if (!target) return ws
+    const wasVisible = target.open && !target.minimized
+    const visibleOthers = ws.modules.filter((m) => m.open && !m.minimized && m.id !== moduleId)
+    const saved = target.frame
+    const savedOverlaps =
+      !!saved &&
+      visibleOthers.some((other) => {
+        const of = other.frame ?? snapPresetFrame('center')
+        return overlapArea(saved, of) > saved.w * saved.h * 0.18
+      })
+    let modules = ws.modules.map((m) => {
+      if (m.id !== moduleId) return m
+      const { minimized: _min, ...rest } = m
+      return { ...rest, open: true }
+    })
+    if (!wasVisible && (!saved || savedOverlaps)) {
+      modules = autoFitFrames(modules)
+    }
     const layout = insertTile(ws.layout, moduleId, beside)
     return { ...ws, modules, layout, focused: moduleId }
   })
 }
 
-// Non-destructive: closes the tile on the desk while keeping the module in history.
+export function setModuleIntro(data: Subject, moduleId: string, intro: ModuleIntro): Subject {
+  return withWorkspace(data, (ws) => ({
+    ...ws,
+    modules: ws.modules.map((m) => (m.id === moduleId ? { ...m, intro } : m)),
+  }))
+}
+
+export function dismissModuleIntro(data: Subject, moduleId: string): Subject {
+  return withWorkspace(data, (ws) => ({
+    ...ws,
+    modules: ws.modules.map((m) =>
+      m.id === moduleId && m.intro ? { ...m, intro: { ...m.intro, dismissed: true } } : m,
+    ),
+  }))
+}
+
+export function revealModuleIntroSpoiler(data: Subject, moduleId: string): Subject {
+  return withWorkspace(data, (ws) => ({
+    ...ws,
+    modules: ws.modules.map((m) =>
+      m.id === moduleId && m.intro?.spoiler
+        ? { ...m, intro: { text: m.intro.spoiler, dismissed: m.intro.dismissed } }
+        : m,
+    ),
+  }))
+}
+
+// Briefly tucks a module into the corner minimized tray, preserving its frame and all state.
+export function minimizeModule(data: Subject, moduleId: string): Subject {
+  return withWorkspace(data, (ws) => {
+    if (!ws.modules.some((m) => m.id === moduleId && m.open)) return ws
+    const modules = ws.modules.map((m) => (m.id === moduleId ? { ...m, minimized: true } : m))
+    const layout = removeTile(ws.layout, moduleId)
+    const nextFocus = ws.focused === moduleId ? modules.find((m) => m.open && !m.minimized)?.id : ws.focused
+    return { ...ws, modules, layout, focused: nextFocus }
+  })
+}
+
+// Restores a minimized (or closed) module back onto the workspace at its saved frame.
+export function restoreModule(data: Subject, moduleId: string): Subject {
+  return openModule(data, moduleId)
+}
+
+export function moveResizeModule(data: Subject, moduleId: string, frame: ModuleFrame): Subject {
+  return withWorkspace(data, (ws) => {
+    if (!ws.modules.some((m) => m.id === moduleId)) return ws
+    const clamped = clampFrame(frame)
+    const modules = ws.modules.map((m) => (m.id === moduleId ? { ...m, frame: clamped } : m))
+    return { ...ws, modules, focused: moduleId }
+  })
+}
+
+export function snapModuleFrame(data: Subject, moduleId: string, preset: WindowSnapPreset): Subject {
+  return withWorkspace(data, (ws) => {
+    if (!ws.modules.some((m) => m.id === moduleId)) return ws
+    const frame = snapPresetFrame(preset)
+    const modules = ws.modules.map((m) => {
+      if (m.id !== moduleId) return m
+      const { minimized: _min, ...rest } = m
+      return { ...rest, open: true, frame }
+    })
+    return { ...ws, modules, focused: moduleId }
+  })
+}
+
+// Non-destructive: closes the module from the desk while keeping it in History/Notebook.
 export function closeModule(data: Subject, moduleId: string): Subject {
   return withWorkspace(data, (ws) => {
-    const modules = ws.modules.map((m) => (m.id === moduleId ? { ...m, open: false } : m))
+    const modules = ws.modules.map((m) => {
+      if (m.id !== moduleId) return m
+      const { minimized: _min, ...rest } = m
+      return { ...rest, open: false }
+    })
     const layout = removeTile(ws.layout, moduleId)
     return { ...ws, modules, layout }
   })
@@ -355,7 +618,7 @@ export function deleteModule(data: Subject, moduleId: string): Subject {
 
 export function focusModule(data: Subject, moduleId: string): Subject {
   return withWorkspace(data, (ws) =>
-    ws.modules.some((m) => m.id === moduleId && m.open) ? { ...ws, focused: moduleId } : ws,
+    ws.modules.some((m) => m.id === moduleId && m.open && !m.minimized) ? { ...ws, focused: moduleId } : ws,
   )
 }
 
@@ -680,6 +943,7 @@ export function describeOpenModules(data: Subject) {
       id: m.id,
       kind: m.kind === 'activity' ? m.tool.kind : m.kind,
       title: m.title,
+      ...(m.minimized ? { minimized: true } : {}),
       ...(m.kind === 'document' ? { sourceId: m.sourceId, page: m.page } : {}),
       ...(m.kind === 'reference' ? { sections: m.sections.length } : {}),
       ...(m.kind === 'activity' && m.tool.kind === 'steps' ? { step: m.work.index + 1, totalSteps: m.tool.steps.length } : {}),

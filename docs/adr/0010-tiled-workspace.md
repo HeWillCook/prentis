@@ -13,11 +13,16 @@ Meanwhile, infinite 2D panning and zooming added spatial overhead without improv
 
 ## Decision
 
-**Fixed-viewport tiled windows.** Learn renders a binary split tree of resizable, snappable tiles filling the viewport above a docked composer. The learner can snap tiles left, right, top, bottom, or swap them, drag or arrow-key split dividers, maximize a tile, and close tiles (`×`). Below 920 px, open tiles stack vertically in order. No infinite pan/zoom canvas.
+**Fixed-viewport Drafting Room window workspace.** Learn preserves the Drafting Room visual surface (crisp blueprint/paper drafting grid, compact single-bordered cards, a single continuous floating teacher sprite, and the floating frosted composer bubble layered over the bottom) within a fixed viewport (no infinite 2D pan/zoom). Each open module has its own normalized viewport frame (`x`, `y`, `w`, `h`): newly opened modules automatically fit cleanly alongside existing ones without piling on top, while learners can freely drag and 8-way resize any card, snap it to sides or corners when the window's edges meet the desk boundaries (or via the quick Snap menu), and tuck cards into a bottom-right corner Shelf tray for one-click recall without closing. Below 900 px, open modules stack vertically in order.
 
-**Strict per-module isolation.** Each module (`activity`, `walkthrough`, `reference`, `document`) owns its own stable ID, state (`work`, `part`, `page`/`zoom`), and anchored teacher notes inside `subject.workspace.modules`. The only global workspace state is the open-tile split tree (`subject.workspace.layout`). Actions inside one tile never hide, reset, or alter another tile or the global status.
+**Single continuous teacher presence.** Only one teacher sprite exists on screen at any time. It flies smoothly to a module's corner when thinking on that module, assembles newly arrived modules, attaches each module's opening message directly inside the module (preventing overlapping floating bubbles), and perches quietly beside the active step or teacher note to highlight the learner's next action item without stuttering during window drags.
 
-**Non-destructive close with explicit deletion.** Closing a tile sets `open: false` and collapses its split slot while preserving the module and its state in the subject's history/topics for one-click reopening. A module is removed only when the learner explicitly deletes it from history.
+**Strict per-module isolation.** Each module (`activity`, `walkthrough`, `reference`, `document`) owns its own stable ID, normalized `frame`, `minimized` state, content state (`work`, `part`, `page`/`zoom`), and anchored teacher notes inside `subject.workspace.modules`. Actions inside one module never hide, reset, or alter another module or the floating teacher's global status.
+
+**Minimize vs. non-destructive close vs. explicit deletion.**
+- **Minimize** (`minimized: true`, `open: true`) briefly tucks the module into the bottom-right corner tray while preserving its exact window frame and state for instant one-click restoration.
+- **Close** (`open: false`) removes the module from the active desk while preserving it and its state in History/Notebook for later reopening.
+- **Delete** removes the module permanently only when explicitly chosen in History/Notebook.
 
 **Modules are the teaching surface; global chat is status-only.**
 - **`reference`** modules render structured Markdown + LaTeX sections directly on the workspace for formulas, definitions, and summaries.

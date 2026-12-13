@@ -517,17 +517,35 @@ test('promoted visual explanation slides beside the problem and supports Expand 
   findMaterials:async()=>[],readMaterial:async()=>[],preview:async s=>s.focus,teach,setup:async()=>'ready',cancel:async()=>{}}
  render(<Shell mode="local" studio={port}/>)
  await user.click(await screen.findByRole('button',{name:'Diff Eq'}))
- // Problem lives in its own tile, and requesting a visual spawns a separate tile beside it with Maximize/Restore
+ // Problem lives in its own Drafting Room card, and requesting a visual spawns a separate card beside it
  const problemTile=document.querySelector('[aria-label="Solve by integrating factor"]')!
  expect(problemTile).toHaveTextContent('Solve by integrating factor')
+ expect(document.querySelector('.guide-panes.whiteboard .study-compose')).not.toBeNull()
  await user.type(screen.getByLabelText('Ask the teacher'),'Show me visually{Enter}')
  const maxBtn=await screen.findByRole('button',{name:'Maximize Slope field view'})
  expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
- expect(document.querySelector('.tiled-workspace.maximized-mode')).toBeNull()
+ // There is always exactly ONE teacher sprite on screen, and the teacher's message lives inside the spawned module
+ expect(document.querySelectorAll('.teacher-sprite')).toHaveLength(1)
+ expect(document.querySelector('[aria-label="Slope field view"]')).toHaveTextContent('Watch how the slope field behaves.')
+ expect(document.querySelector('.desk-maximized-wrap')).toBeNull()
  await user.click(maxBtn)
- expect(document.querySelector('.tiled-workspace.maximized-mode')).not.toBeNull()
- await user.click(screen.getByRole('button',{name:'Restore tile layout'}))
- expect(document.querySelector('.tiled-workspace.maximized-mode')).toBeNull()
+ expect(document.querySelector('.desk-maximized-wrap')).not.toBeNull()
+ await user.click(screen.getByRole('button',{name:'Restore Slope field view'}))
+ expect(document.querySelector('.desk-maximized-wrap')).toBeNull()
+
+ // Yellow minimize button tucks a module into the bottom-right corner tray without closing the other card
+ await user.click(screen.getByRole('button',{name:'Minimize Slope field view'}))
+ expect(document.querySelectorAll('.module-tile')).toHaveLength(1)
+ expect(document.querySelector('.minimized-tray')).toHaveTextContent('Slope field view')
+ // Clicking the tray chip restores the module right back onto the workspace
+ await user.click(screen.getByRole('button',{name:'Restore Slope field view'}))
+ expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
+ expect(document.querySelector('.minimized-tray')).toBeNull()
+
+ // Quick snap menu snaps a module to a corner without affecting the other module
+ await user.click(screen.getByRole('button',{name:'Snap Slope field view'}))
+ await user.click(screen.getByRole('menuitem',{name:'Top-right'}))
+ expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
 })
 
 test('parseLesson normalizes common visual quirks (color aliases, missing version, step rounding) while rejecting unsafe operators',()=>{

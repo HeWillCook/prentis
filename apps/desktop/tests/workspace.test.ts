@@ -14,13 +14,17 @@ import {
   insertTile,
   leafIds,
   localEntry,
+  minimizeModule,
+  moveResizeModule,
   newSubject,
   openDocumentSource,
   openModule,
   removeTile,
   resizeSplit,
   resolveDocumentSource,
+  restoreModule,
   revealModuleNoteSpoiler,
+  snapModuleFrame,
   snapTile,
   updateModuleDocument,
   updateModulePart,
@@ -273,4 +277,63 @@ test('parseLesson accepts reference, document, updateModule, and anchor; finishT
   expect(promoted?.kind).toBe('reference')
   expect(promoted?.open).toBe(true)
   expect(() => subject.parse(t3.data)).not.toThrow()
+})
+
+test('minimizing a module tucks it away with exact frame and state intact, and snap/resize clamp cleanly', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('prob-1', twoStep, 10))
+  data = addModule(data, createReferenceModule('ref-1', laplaceSheet, 20))
+  data = updateModuleWork(data, 'prob-1', { ...blankWork, index: 1, input: 's/(s^2+4)' })
+
+  // Free move/resize clamps inside the fixed viewport without altering the other module
+  const refBefore = data.workspace!.modules.find((m) => m.id === 'ref-1')
+  data = moveResizeModule(data, 'prob-1', { x: -0.5, y: 0.9, w: 0.45, h: 0.5 })
+  const movedProb = data.workspace!.modules.find((m) => m.id === 'prob-1')!
+  expect(movedProb.frame!.x).toBeGreaterThanOrEqual(0.01)
+  expect(movedProb.frame!.y + movedProb.frame!.h).toBeLessThanOrEqual(0.99)
+  expect(data.workspace!.modules.find((m) => m.id === 'ref-1')).toEqual(refBefore)
+
+  // Snap to a corner preset (top-right) and half preset (left)
+  data = snapModuleFrame(data, 'ref-1', 'top-right')
+  const snappedRef = data.workspace!.modules.find((m) => m.id === 'ref-1')!
+  expect(snappedRef.frame!.x).toBeGreaterThan(0.45)
+  expect(snappedRef.frame!.h).toBeLessThan(0.5)
+
+  // Minimize prob-1: stays open (in active session), marked minimized, keeps exact frame & step work
+  const savedFrame = data.workspace!.modules.find((m) => m.id === 'prob-1')!.frame
+  data = minimizeModule(data, 'prob-1')
+  const minProb = data.workspace!.modules.find((m) => m.id === 'prob-1')!
+  expect(minProb.open).toBe(true)
+  expect(minProb.minimized).toBe(true)
+  expect(minProb.frame).toEqual(savedFrame)
+  expect(minProb.kind === 'activity' && minProb.work.index === 1 && minProb.work.input === 's/(s^2+4)').toBe(true)
+  // Focus moves to the remaining visible module
+  expect(data.workspace!.focused).toBe('ref-1')
+
+  // Restore prob-1: returns at the exact saved frame and focuses it
+  data = restoreModule(data, 'prob-1')
+  const restored = data.workspace!.modules.find((m) => m.id === 'prob-1')!
+  expect(restored.open).toBe(true)
+  expect(restored.minimized).toBeUndefined()
+  expect(restored.frame).toEqual(savedFrame)
+  expect(data.workspace!.focused).toBe('prob-1')
+  expect(subject.safeParse(data).success).toBe(true)
+})
+
+test('spawning multiple modules auto-fits them into non-overlapping frames across the viewport', () => {
+  const overlap = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
+    Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
+    Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
+
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('m1', twoStep, 1))
+  data = addModule(data, createReferenceModule('m2', laplaceSheet, 2))
+  data = addModule(data, createReferenceModule('m3', { ...laplaceSheet, title: 'Notes 3' }, 3))
+  data = addModule(data, createReferenceModule('m4', { ...laplaceSheet, title: 'Notes 4' }, 4))
+
+  const visible = data.workspace!.modules.filter((m) => m.open && !m.minimized)
+  expect(visible).toHaveLength(4)
+  for (let i = 0; i < visible.length; i++) {
+    for (let j = i + 1; j < visible.length; j++) {
+      expect(overlap(visible[i]!.frame!, visible[j]!.frame!)).toBe(0)
+    }
+  }
 })

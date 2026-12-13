@@ -48,14 +48,18 @@ import {
   type Checkpoint,
   ensureWorkspace,
   openModule,
+  minimizeModule,
+  restoreModule,
+  moveResizeModule,
+  snapModuleFrame,
   closeModule,
   deleteModule,
   focusModule,
-  snapWorkspaceTile,
-  resizeWorkspaceSplit,
   updateModuleWork,
   updateModulePart,
   updateModuleDocument,
+  dismissModuleIntro,
+  revealModuleIntroSpoiler,
   dismissModuleNote,
   revealModuleNoteSpoiler,
   openDocumentSource,
@@ -161,7 +165,6 @@ export function StudyRoom({
   const [book,showBook]=useState(false)
   const [history,showHistory]=useState(false)
   const [maximizedId, setMaximizedId] = useState<string>()
-  const [draggingId, setDraggingId] = useState<string | null>(null)
   const [tileArrivals, setTileArrivals] = useState<string[]>([])
   const [pulse, setPulse] = useState<PulseTarget>()
   const [askOpenId, setAskOpenId] = useState<string | null>(null)
@@ -169,7 +172,6 @@ export function StudyRoom({
   const [busyModuleId, setBusyModuleId] = useState<string | null>(null)
   const [tileUndo, setTileUndo] = useState<Record<string, { label: string; undo: () => void }>>({})
   const [arrivalNote, announceArrival] = useState('')
-  const teacherHomeRef = useRef<HTMLSpanElement>(null)
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   const active = activeExplanation(thread)
   const method=currentMethod(thread)
@@ -178,7 +180,6 @@ export function StudyRoom({
   const note=entry.continuation&&!entry.tool?entry.insight:undefined
   const standaloneWalkthrough=!entry.tool&&!note&&!!method?.walkthrough
   const ws = ensureWorkspace(data)
-  const openTiles = ws.modules.filter((m) => m.open)
   const hasDesk = ws.modules.length > 0 && pending < 0
   const showDesk = hasDesk && !history && !note && !standaloneWalkthrough
   const hasBoard = hasDesk || (pending < 0 && (!!entry.tool || !!note || standaloneWalkthrough))
@@ -1211,7 +1212,7 @@ export function StudyRoom({
             }}
           />
         ) : showDesk ? (
-          <section ref={view.panes} className="desk-shell">
+          <section ref={view.panes} className="guide-panes panes whiteboard desk-shell">
             {thread.returnTo && (
               <div className="return-strip">
                 <small>Viewing from Notebook · Your current draft is saved.</small>
@@ -1231,15 +1232,159 @@ export function StudyRoom({
                 </button>
               </div>
             )}
+            {(() => {
+              const lastEntry = thread.entries.at(-1)
+              const activeParkId =
+                lastEntry?.parkId && data.parked?.some((p) => p.id === lastEntry.parkId)
+                  ? lastEntry.parkId
+                  : undefined
+              const activeRecall = lastEntry?.recall
+              const recalledItem = activeRecall ? items.get(activeRecall.key) : undefined
+              const recalledFile =
+                activeRecall && activeRecall.key.startsWith('source-')
+                  ? data.sources.find((s) => s.id === activeRecall.key.slice(7))
+                  : undefined
+              const showAnotherWay =
+                !busy &&
+                lastEntry?.origin === 'agent' &&
+                !lastEntry.tool &&
+                !lastEntry.help &&
+                !lastEntry.plan &&
+                !lastEntry.requestedMethod &&
+                !lastEntry.visualUnavailable
+              const statusShownInModule =
+                !!ws.status &&
+                ws.modules.some(
+                  (m) => m.open && !m.minimized && m.intro && !m.intro.dismissed && m.intro.text === ws.status,
+                )
+              const showGlobalStatusText = !!ws.status && !statusShownInModule
+              const hasBubbleContent =
+                unavailable > 0 ||
+                !!error ||
+                !!offer ||
+                showGlobalStatusText ||
+                !!lastEntry?.visualUnavailable ||
+                !!activeParkId ||
+                showAnotherWay ||
+                !!(activeRecall && (recalledItem || recalledFile)) ||
+                !!(chips && chips.items.length > 0)
+              const teacherBubble = hasBubbleContent ? (
+                <div className="roaming-status-body">
+                  {unavailable > 0 && (
+                    <p className="roaming-alert" role="alert">
+                      {unavailable} {unavailable === 1 ? 'file is' : 'files are'} unavailable. Open Subject folder to check sync.
+                    </p>
+                  )}
+                  {error ? (
+                    <p className="roaming-alert" role="alert">{error}</p>
+                  ) : offer ? (
+                    <div className="roaming-status-copy">
+                      <p>{offer.text}</p>
+                      <div className="roaming-status-actions">
+                        <button type="button" className="suggestion" disabled={locked} onClick={tryOne}>
+                          Try one
+                        </button>
+                        <button type="button" className="suggestion" onClick={() => closeOffer(true)}>
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {showGlobalStatusText && ws.status && (
+                        <p className="roaming-status-copy">
+                          <MathText>{ws.status}</MathText>
+                        </p>
+                      )}
+                      {lastEntry?.visualUnavailable && (
+                        <small role="status">Couldn’t show that example. Your work is unchanged.</small>
+                      )}
+                    </>
+                  )}
+                  {(activeParkId || showAnotherWay || (activeRecall && (recalledItem || recalledFile))) && (
+                    <div className="roaming-status-actions">
+                      {activeRecall && (recalledItem || recalledFile) && (
+                        <button
+                          type="button"
+                          className="suggestion"
+                          disabled={locked}
+                          onClick={() =>
+                            recalledItem
+                              ? open(recalledItem)
+                              : materials({ id: recalledFile!.id, page: 0 })
+                          }
+                        >
+                          Revisit {recalledItem ? recalledItem.entry.tool!.title : recalledFile!.name}
+                        </button>
+                      )}
+                      {showAnotherWay && (
+                        <button
+                          type="button"
+                          className="suggestion"
+                          disabled={locked}
+                          onClick={() => ask(anotherWay)}
+                        >
+                          Try another way
+                        </button>
+                      )}
+                      {activeParkId && (
+                        <button
+                          type="button"
+                          className="suggestion"
+                          disabled={locked}
+                          onClick={() => edit(unpark(journal.data, activeParkId))}
+                        >
+                          Stay on this
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {chips && chips.items.length > 0 && (
+                    <div className="workspace-status-chips">
+                      {chips.items.map((chip, c) => (
+                        <span className="saved-chip" key={c} role="status">
+                          <span>{chip.label}</span>
+                          {chip.undo && (
+                            <>
+                              {' · '}
+                              <button
+                                disabled={locked}
+                                onClick={() => {
+                                  chip.undo!()
+                                  setChips({ ...chips, items: chips.items.filter((_, k) => k !== c) })
+                                }}
+                              >
+                                Undo
+                              </button>
+                            </>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : undefined
+
+              return (
             <TiledWorkspace
-              layout={ws.layout}
               modules={ws.modules}
+              focusedId={ws.focused}
               maximizedId={maximizedId}
               arrivals={tileArrivals}
               onArrivalConsumed={(id) => setTileArrivals((waiting) => waiting.filter((k) => k !== id))}
               pulse={pulse}
-              teacherHomeRef={teacherHomeRef}
-              onResize={(path, ratio) => edit(resizeWorkspaceSplit(journal.data, path, ratio))}
+              teacherBusy={busy}
+              busyModuleId={busyModuleId}
+              teacherStage={stage}
+              teacherBubble={teacherBubble}
+              teacherAutoOpenKey={[showGlobalStatusText ? (ws.status ?? '') : '', error, offer?.text ?? '', chips?.entry ?? '', unavailable].join('|')}
+              onMoveResize={(id, frame) => edit(moveResizeModule(journal.data, id, frame))}
+              onSnapPreset={(id, preset) => {
+                if (maximizedId === id) setMaximizedId(undefined)
+                edit(snapModuleFrame(journal.data, id, preset))
+              }}
+              onRestore={(id) => edit(restoreModule(journal.data, id))}
+              onCloseMinimized={(id) => edit(closeModule(journal.data, id))}
               emptyState={
                 <div className="desk-empty">
                   <h1><MathText>{data.name}</MathText></h1>
@@ -1251,7 +1396,7 @@ export function StudyRoom({
                   </div>
                 </div>
               }
-              renderTile={(mod, { canDrag, tileRef }) => {
+              renderTile={(mod, { freeMode, moving, resizing, onStartMove, onStartResize, tileRef }) => {
                 const modBusy = busy && busyModuleId === mod.id
                 const sectionTargetedNoteIds =
                   mod.kind === 'reference'
@@ -1577,10 +1722,10 @@ export function StudyRoom({
                     mod={mod}
                     focused={ws.focused === mod.id}
                     maximized={maximizedId === mod.id}
-                    canDrag={canDrag}
-                    draggingId={draggingId}
+                    freeMode={freeMode}
+                    moving={moving}
+                    resizing={resizing}
                     busy={modBusy}
-                    stage={stage}
                     locked={locked}
                     undoChip={tileUndo[mod.id]}
                     body={body}
@@ -1593,16 +1738,32 @@ export function StudyRoom({
                     onFocus={() => {
                       if (ws.focused !== mod.id) edit(focusModule(journal.data, mod.id))
                     }}
+                    onMinimize={() => {
+                      if (maximizedId === mod.id) setMaximizedId(undefined)
+                      edit(minimizeModule(journal.data, mod.id))
+                    }}
                     onClose={() => {
                       if (maximizedId === mod.id) setMaximizedId(undefined)
                       edit(closeModule(journal.data, mod.id))
                     }}
                     onToggleMaximize={() => setMaximizedId((curr) => (curr === mod.id ? undefined : mod.id))}
-                    onDragStart={() => setDraggingId(mod.id)}
-                    onDragEnd={() => setDraggingId(null)}
-                    onSnap={(movingId, targetId, zone) => {
-                      setDraggingId(null)
-                      edit(snapWorkspaceTile(journal.data, movingId, targetId, zone))
+                    onStartMove={onStartMove}
+                    onStartResize={onStartResize}
+                    onSnapPreset={(preset) => {
+                      if (maximizedId === mod.id) setMaximizedId(undefined)
+                      edit(snapModuleFrame(journal.data, mod.id, preset))
+                    }}
+                    onDismissIntro={() => edit(dismissModuleIntro(journal.data, mod.id))}
+                    onRevealIntroSpoiler={() => {
+                      const live = journal.data
+                      let next = revealModuleIntroSpoiler(live, mod.id)
+                      if (mod.intro?.spoiler && mod.kind === 'activity') {
+                        const boardIdx = mod.entryIndex ?? mainThread(live).current
+                        const board = mainThread(live).entries[boardIdx]
+                        const idx = spoiledStep(mod.intro.spoiler, board) ?? mod.work.index
+                        next = revealAt(next, boardIdx, idx)
+                      }
+                      edit(next)
                     }}
                     onDismissNote={(noteId) => edit(dismissModuleNote(journal.data, mod.id, noteId))}
                     onRevealSpoiler={(noteId) => {
@@ -1623,132 +1784,9 @@ export function StudyRoom({
                 )
               }}
             />
-            <div className="workspace-dock">
-              {unavailable > 0 && (
-                <p className="workspace-status-strip" role="alert">
-                  {unavailable} {unavailable === 1 ? 'file is' : 'files are'} unavailable. Open Subject folder to check sync.
-                </p>
-              )}
-              {(() => {
-                const lastEntry = thread.entries.at(-1)
-                const activeParkId =
-                  lastEntry?.parkId && data.parked?.some((p) => p.id === lastEntry.parkId)
-                    ? lastEntry.parkId
-                    : undefined
-                const activeRecall = lastEntry?.recall
-                const recalledItem = activeRecall ? items.get(activeRecall.key) : undefined
-                const recalledFile =
-                  activeRecall && activeRecall.key.startsWith('source-')
-                    ? data.sources.find((s) => s.id === activeRecall.key.slice(7))
-                    : undefined
-                return (busy && !busyModuleId) || error || offer || ws.status || activeParkId || (activeRecall && (recalledItem || recalledFile)) || (chips && chips.items.length > 0) ? (
-                <div className="workspace-status-strip">
-                  <span
-                    ref={teacherHomeRef}
-                    className={'teacher-sprite alive' + (busy ? ' thinking' : '')}
-                    aria-hidden="true"
-                  >
-                    <Sparkles />
-                  </span>
-                  {busy && !busyModuleId ? (
-                    <TeacherStatus stage={stage} />
-                  ) : error ? (
-                    <p className="workspace-status-text" role="alert">{error}</p>
-                  ) : offer ? (
-                    <div className="workspace-status-text">
-                      <span>{offer.text}</span>{' '}
-                      <button type="button" className="suggestion" disabled={locked} onClick={tryOne}>
-                        Try one
-                      </button>{' '}
-                      <button type="button" className="suggestion" onClick={() => closeOffer(true)}>
-                        Dismiss
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="workspace-status-text">
-                      <p style={{ margin: 0 }}>
-                        <MathText>{ws.status ?? ''}</MathText>
-                      </p>
-                      {lastEntry?.visualUnavailable && (
-                        <small role="status">Couldn’t show that example. Your work is unchanged.</small>
-                      )}
-                    </div>
-                  )}
-                  {activeRecall && (recalledItem || recalledFile) && (
-                    <button
-                      type="button"
-                      className="suggestion"
-                      disabled={locked}
-                      onClick={() =>
-                        recalledItem
-                          ? open(recalledItem)
-                          : materials({ id: recalledFile!.id, page: 0 })
-                      }
-                    >
-                      Revisit {recalledItem ? recalledItem.entry.tool!.title : recalledFile!.name}
-                    </button>
-                  )}
-                  {!busy &&
-                    lastEntry?.origin === 'agent' &&
-                    !lastEntry.tool &&
-                    !lastEntry.help &&
-                    !lastEntry.plan &&
-                    !lastEntry.requestedMethod &&
-                    !lastEntry.visualUnavailable && (
-                      <button
-                        type="button"
-                        className="suggestion"
-                        disabled={locked}
-                        onClick={() => ask(anotherWay)}
-                      >
-                        Try another way
-                      </button>
-                    )}
-                  {activeParkId && (
-                    <button
-                      type="button"
-                      className="suggestion"
-                      disabled={locked}
-                      onClick={() => edit(unpark(journal.data, activeParkId))}
-                    >
-                      Stay on this
-                    </button>
-                  )}
-                  {chips && chips.items.length > 0 && (
-                    <div className="workspace-status-chips">
-                      {chips.items.map((chip, c) => (
-                        <span className="saved-chip" key={c} role="status">
-                          <span>{chip.label}</span>
-                          {chip.undo && (
-                            <>
-                              {' · '}
-                              <button
-                                disabled={locked}
-                                onClick={() => {
-                                  chip.undo!()
-                                  setChips({ ...chips, items: chips.items.filter((_, k) => k !== c) })
-                                }}
-                              >
-                                Undo
-                              </button>
-                            </>
-                          )}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <span
-                  ref={teacherHomeRef}
-                  className="teacher-sprite alive"
-                  style={{ position: 'absolute', opacity: 0, pointerEvents: 'none' }}
-                  aria-hidden="true"
-                >
-                  <Sparkles />
-                </span>
               )
-              })()}
+            })()}
+            <div className="study-chat">
               <ComposerDock
                 input={input}
                 modelLabel={modelNames[model]}

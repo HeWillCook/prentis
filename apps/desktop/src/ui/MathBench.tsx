@@ -388,9 +388,9 @@ export function MathBench({
   return (
     <section className={'math-tool' + (spatial ? ' spatial-problem' : '')} data-tool={tool.kind}>
       <div className="problem-head">
-        <div className="study-line" data-card-drag={spatial ? 'problem' : undefined}>
+        <div className="study-line" data-card-drag={spatial && !hideTitle ? 'problem' : undefined}>
           <small>
-            {spatial && <GripHorizontal className="card-grip" aria-hidden="true" />}
+            {spatial && !hideTitle && <GripHorizontal className="card-grip" aria-hidden="true" />}
             {topic&&!list?<MathText>{topic}</MathText>:tool.kind === 'plot'
               ? tool.family + ' distribution'
               : tool.kind === 'ode'

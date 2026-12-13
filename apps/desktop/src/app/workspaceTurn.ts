@@ -11,6 +11,7 @@ import {
   ensureWorkspace,
   openDocumentSource,
   resolveDocumentSource,
+  setModuleIntro,
   setWorkspaceStatus,
 } from './workspace'
 
@@ -173,6 +174,14 @@ export function applyWorkspaceTurn(
       next = addModuleNote(next, anchorModuleId, note)
       anchored = { moduleId: anchorModuleId, noteId, ...(target !== undefined ? { target } : {}), ...(mark !== undefined ? { mark } : {}) }
     }
+  }
+  // 7b. When the teacher spawns a new module, attach its message directly inside that module
+  // so replies live as part of the module rather than floating on top of other cards.
+  if (spawned.length > 0 && !anchorModuleId && reply.text.trim()) {
+    next = setModuleIntro(next, spawned[0]!, {
+      text: reply.text.slice(0, 4000),
+      ...(reply.spoiler ? { spoiler: reply.spoiler.slice(0, 4000) } : {}),
+    })
   }
   if (!targetModuleId) {
     // Global composer reply updates only the compact workspace status line, never another module's state.

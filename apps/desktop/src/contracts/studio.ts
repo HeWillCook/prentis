@@ -340,9 +340,25 @@ export const moduleNote = z.strictObject({
   dismissed: z.boolean().optional(),
 })
 export type ModuleNote = z.infer<typeof moduleNote>
+export const moduleFrame = z.strictObject({
+  x: z.number().min(0).max(0.95),
+  y: z.number().min(0).max(0.95),
+  w: z.number().min(0.18).max(1),
+  h: z.number().min(0.18).max(1),
+})
+export type ModuleFrame = z.infer<typeof moduleFrame>
+export const moduleIntro = z.strictObject({
+  text: z.string().max(4000),
+  spoiler: z.string().max(4000).optional(),
+  dismissed: z.boolean().optional(),
+})
+export type ModuleIntro = z.infer<typeof moduleIntro>
 const moduleBase = {
   id,
   open: z.boolean(),
+  minimized: z.boolean().optional(),
+  frame: moduleFrame.optional(),
+  intro: moduleIntro.optional(),
   title,
   topicId: id.optional(),
   createdAt: z.int().nonnegative(),

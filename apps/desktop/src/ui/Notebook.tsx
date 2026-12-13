@@ -107,7 +107,8 @@ export function Notebook({
                     <MathText>{mod.title}</MathText>
                   </strong>
                   <small>
-                    {mod.kind === 'activity' ? mod.tool.kind : mod.kind} · {mod.open ? 'Open on desk' : 'Closed'}
+                    {mod.kind === 'activity' ? mod.tool.kind : mod.kind} ·{' '}
+                    {mod.open ? (mod.minimized ? 'Minimized' : 'Open on desk') : 'Closed'}
                   </small>
                 </div>
                 <div className="module-history-actions">
@@ -119,7 +120,7 @@ export function Notebook({
                       close()
                     }}
                   >
-                    {mod.open ? 'Focus' : 'Open'} <ArrowUpRight />
+                    {mod.open ? (mod.minimized ? 'Restore' : 'Focus') : 'Open'} <ArrowUpRight />
                   </button>
                   {onDeleteModule && (
                     <button
