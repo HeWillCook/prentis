@@ -568,3 +568,22 @@ test('checkpoint feedback is checked against the open board even if the reply ca
   const { reply: shown } = finishTurn(sent, sent, reply, checkShare(sent), clock())
   expect(shown.text).toBe('The SD will be ▢.')
 })
+
+test('reopening a Learn board sends the open exercise as visible work alongside learner.at', () => {
+  const saved = onPath()
+  const reopenedSessionStart = mainThread(saved).entries.length
+  const ctx = lessonContext(saved, reopenedSessionStart, [])
+  expect(ctx.previous).toBe(false)
+  expect(JSON.parse(ctx.focus)).toMatchObject({
+    kind: 'steps',
+    title: 'Difference of two sample means',
+    step: 1,
+    ask: 'Find the mean of $D$.',
+  })
+  const brief = JSON.parse(learnerBrief(saved, undefined, 2_000, '2026-12-12', 'lesson'))
+  expect(brief.at).toEqual({
+    topicId: 'sampling',
+    title: 'Difference of two sample means',
+    step: 1,
+  })
+})

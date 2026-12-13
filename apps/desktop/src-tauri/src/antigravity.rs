@@ -103,6 +103,7 @@ mod tests {
                 assert!(prompt.contains("Try another way"));
                 assert!(prompt.contains("visibleWork.submission"));
                 assert!(prompt.contains(r#""move":"retry""#));
+                assert!(prompt.contains("keep the open exercise"));
             }
         }
         // Parking needs a next exercise and a date, which only the lesson lane has.
@@ -388,6 +389,7 @@ impl Harness {
         self.staged = Some(library.clone());
         Ok(())
     }
+    #[cfg(test)]
     pub fn ask(&mut self, approved: &str, model: &str, cancel: &AtomicBool) -> Result<String> {
         self.ask_with(approved, model, cancel, &mut |_| ())
     }
@@ -953,7 +955,7 @@ fn live_learner_memory() {
     });
     run("resume", "Stats review", "I'm back. Where were we?", None, &calm, &|r| {
         let all = r.to_string();
-        all.contains("Difference of two means") || all.contains("mean of") || all.contains("E[X]")
+        r["tool"].is_null() && (all.contains("Difference of two means") || all.contains("mean of") || all.contains("E[X]"))
     });
     assert!(failures.is_empty(), "cases to judge: {failures:?}");
 }
