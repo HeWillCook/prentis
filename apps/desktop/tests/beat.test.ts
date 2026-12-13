@@ -16,6 +16,8 @@ import {
   recordBeatEvidence,
   beatTaskKey,
   beatBlockHelp,
+  beatStageDone,
+  reachBeatStage,
 } from '../src/app'
 import { shareFocus } from '../src/agent'
 import { activity, blankWork, subject, workspaceModule, type Subject } from '../src/contracts'
@@ -128,6 +130,19 @@ const sampleDiffEqBeat = {
 }
 
 describe('composable beats, symbolic checking, and workspace roles', () => {
+  it('keeps a read-through stage marked done after the learner goes back to it', () => {
+    const tool = activity.parse(sampleDiffEqBeat)
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    expect(beatStageDone(tool, { stage: 0 }, 0)).toBe(false)
+    const moved = reachBeatStage({ stage: 0 }, 1)
+    expect(beatStageDone(tool, moved, 0)).toBe(true)
+    const back = reachBeatStage(moved, 0)
+    expect(back.stage).toBe(0)
+    expect(beatStageDone(tool, back, 0)).toBe(true)
+    // A stage with questions still needs its answers, however far the learner has looked ahead.
+    expect(beatStageDone(tool, reachBeatStage(back, 2), 1)).toBe(false)
+  })
+
   it('validates rich Beat modules and rejects prose-only slop', () => {
     expect(activity.safeParse(sampleDiffEqBeat).success).toBe(true)
 

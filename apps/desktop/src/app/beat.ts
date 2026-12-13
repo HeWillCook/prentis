@@ -22,9 +22,24 @@ export function interactiveBeatEntries(tool: Beat) {
   )
 }
 
+// Moving to a stage remembers the furthest one opened.
+export function reachBeatStage(bw: BeatWork, stage: number): BeatWork {
+  return { ...bw, stage, reached: Math.max(bw.reached ?? 0, bw.stage, stage) }
+}
+
+// A stage with questions is done when they are answered. A read-through stage is done once the
+// learner has moved past it, and stays done if they come back to it.
+export function beatStageDone(tool: Beat, bw: BeatWork, stageIdx: number): boolean {
+  const interactive = interactiveBeatEntries(tool).filter((e) => e.sIdx === stageIdx)
+  if (!interactive.length) return stageIdx < Math.max(bw.reached ?? 0, bw.stage)
+  const completed = bw.completed ?? {}
+  return interactive.every(({ key }) => !!completed[key])
+}
+
 export function isBeatComplete(tool: Beat, bw: BeatWork): boolean {
   const interactive = interactiveBeatEntries(tool)
-  if (!interactive.length) return Math.min(bw.stage, tool.stages.length - 1) === tool.stages.length - 1
+  const furthest = Math.max(bw.reached ?? 0, bw.stage)
+  if (!interactive.length) return Math.min(furthest, tool.stages.length - 1) === tool.stages.length - 1
   const completed = bw.completed ?? {}
   return interactive.every(({ key }) => !!completed[key])
 }

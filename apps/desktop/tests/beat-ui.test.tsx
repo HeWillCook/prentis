@@ -2,7 +2,8 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { addModule, createActivityModule, newSubject } from '../src/app'
-import { activity, subject, type StudioPort, type Subject } from '../src/contracts'
+import { activity, blankWork, subject, type StudioPort, type Subject, type Work } from '../src/contracts'
+import { BeatView } from '../src/ui/BeatView'
 import { StudyRoom } from '../src/ui/StudyRoom'
 
 const diffEqBeat = activity.parse({
@@ -289,4 +290,72 @@ describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
     const nextBeatTile = await screen.findByRole('article', { name: 'Overdamped Oscillators' })
     expect(within(nextBeatTile).getByText(/Ready for the next step/i)).toBeInTheDocument()
   }, 15_000)
+})
+
+describe('Beat text', () => {
+  it('renders math in block titles, step tags and choices, and keeps a read-through stage marked after going back', async () => {
+    const tool = activity.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Separable IVPs',
+      archetype: 'intuition',
+      stages: [
+        {
+          id: 'worked',
+          label: 'Worked example',
+          blocks: [
+            {
+              kind: 'derivation',
+              id: 'd1',
+              title: 'Solve $\\frac{dy}{dt} = -3ty^2$',
+              lines: [{ expr: 'y^{-2}\\,dy = -3t\\,dt', rule: 'Apply $y(0) = \\frac{1}{2}$', why: 'Divide by $y^2$.' }],
+            },
+          ],
+        },
+        {
+          id: 'try',
+          label: 'Your turn',
+          blocks: [
+            {
+              kind: 'classify',
+              id: 'c1',
+              prompt: 'Which kind?',
+              categories: ['$y = 0$ equilibrium', 'Separable'],
+              items: [{ id: 'i1', text: "y' = ty", category: 'Separable', cue: 'It splits.' }],
+            },
+          ],
+        },
+      ],
+    })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    let work: Work = { ...blankWork, beat: { stage: 0 } }
+    const props = {
+      identity: 'b',
+      tool,
+      change: (next: Partial<Work>) => {
+        work = { ...work, ...next }
+      },
+      ask: () => {},
+      onPinReference: () => {},
+      onEvidence: () => {},
+      onEscalate: () => {},
+    }
+    const view = render(<BeatView {...props} work={work} />)
+    const title = screen.getByText((_, el) => el?.classList.contains('beat-block-tag') ?? false)
+    expect(title.querySelector('.formula')).not.toBeNull()
+    expect(title.textContent).not.toContain('$')
+    const rule = view.container.querySelector('.beat-rule-tag')!
+    expect(rule.querySelector('.formula')).not.toBeNull()
+    expect(rule.textContent).not.toContain('$')
+    const stage = (n: number) => view.container.querySelector(`.beat-rail-step[aria-label^="Stage ${n}:"]`)!
+
+    await userEvent.setup().click(stage(2))
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(stage(1).getAttribute('aria-label')).toBe('Stage 1: Worked example (completed)')
+    expect(view.container.querySelector('.beat-cat-chip .formula')).not.toBeNull()
+    await userEvent.setup().click(stage(1))
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(work.beat?.stage).toBe(0)
+    expect(stage(1).getAttribute('aria-label')).toBe('Stage 1: Worked example (completed)')
+  })
 })

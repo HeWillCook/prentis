@@ -237,6 +237,8 @@ export type Beat = z.infer<typeof beat>
 
 export const beatWork = z.strictObject({
   stage: z.int().min(0).max(4),
+  // The furthest stage the learner has opened, so a read-through stage stays done after going back.
+  reached: z.int().min(0).max(4).optional(),
   completed: z.record(z.string().max(64), z.enum(['clean', 'assisted', 'revealed'])).optional(),
   inputs: z.record(z.string().max(64), z.string().max(2000)).optional(),
   hints: z.record(z.string().max(64), z.int().min(0).max(3)).optional(),

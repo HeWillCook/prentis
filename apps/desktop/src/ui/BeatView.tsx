@@ -31,6 +31,8 @@ import {
   beatTaskKey,
   interactiveBeatEntries,
   isBeatComplete,
+  beatStageDone,
+  reachBeatStage,
   isInteractiveBeatBlock,
 } from '../app'
 import {
@@ -175,7 +177,8 @@ export function BeatView({
   const solutionRefs = useRef<Map<string, HTMLDivElement>>(new Map())
 
   const updateBeat = (patch: Partial<BeatWork>, extra?: Partial<Work>) => {
-    const nextBeat: BeatWork = { ...bw, ...patch }
+    const merged: BeatWork = { ...bw, ...patch, stage: bw.stage }
+    const nextBeat: BeatWork = patch.stage === undefined ? merged : reachBeatStage(merged, patch.stage)
     change({ ...extra, index: nextBeat.stage, beat: nextBeat })
   }
 
@@ -191,14 +194,7 @@ export function BeatView({
   const spottedMap = bw.spotted ?? {}
   const variantMap = bw.variantIndex ?? {}
 
-  const stageDone = (sIdx: number) => {
-    const s = tool.stages[sIdx]!
-    const interactive = s.blocks
-      .map((b, i) => ({ b, key: beatBlockKey(sIdx, i) }))
-      .filter(({ b }) => isInteractiveBeatBlock(b))
-    if (!interactive.length) return sIdx < stageIdx
-    return interactive.every(({ key }) => !!completedMap[key])
-  }
+  const stageDone = (sIdx: number) => beatStageDone(tool, bw, sIdx)
 
   const allInteractive = interactiveBeatEntries(tool)
   const beatComplete = isBeatComplete(tool, bw)
@@ -772,7 +768,9 @@ export function BeatView({
       return (
         <div key={key} className={'beat-block beat-formula' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
           <div className="beat-block-head">
-            <span className="beat-block-tag">{block.title ?? 'Key Formula'}</span>
+            <span className="beat-block-tag">
+              <MathText>{block.title ?? 'Key Formula'}</MathText>
+            </span>
             <div className="beat-block-tools">
               <button type="button" className="beat-mini-btn" title="Pin formula card to desk" onClick={pinFormula}>
                 <Pin aria-hidden="true" /> Pin to desk
@@ -816,7 +814,7 @@ export function BeatView({
                     onClick={() => setActiveFormulaPart((prev) => ({ ...prev, [key]: selPart === pi ? -1 : pi }))}
                   >
                     <MathText>{`$${p.symbol}$`}</MathText>
-                    <span>{p.label}</span>
+                    <MathText>{p.label}</MathText>
                   </button>
                 ))}
               </div>
@@ -862,7 +860,9 @@ export function BeatView({
       return (
         <div key={key} className={'beat-block beat-table' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
           <div className="beat-block-head">
-            <span className="beat-block-tag">{block.title ?? 'Reference Table'}</span>
+            <span className="beat-block-tag">
+              <MathText>{block.title ?? 'Reference Table'}</MathText>
+            </span>
             <div className="beat-block-tools">
               <button type="button" className="beat-mini-btn" onClick={pinTable}>
                 <Pin aria-hidden="true" /> Pin to desk
@@ -921,7 +921,9 @@ export function BeatView({
       return (
         <div key={key} className={'beat-block beat-derivation' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
           <div className="beat-block-head">
-            <span className="beat-block-tag">{block.title ?? 'Worked Derivation'}</span>
+            <span className="beat-block-tag">
+              <MathText>{block.title ?? 'Worked Derivation'}</MathText>
+            </span>
             <button
               type="button"
               className="beat-mini-btn"
@@ -947,7 +949,7 @@ export function BeatView({
                       aria-expanded={isOpen}
                       onClick={() => setOpenDerivationLine((prev) => ({ ...prev, [key]: isOpen ? null : li }))}
                     >
-                      {line.rule}
+                      <MathText>{line.rule}</MathText>
                     </button>
                     <button
                       type="button"
@@ -1060,7 +1062,7 @@ export function BeatView({
                         className={'beat-cat-chip' + (chosen === cat ? (correct ? ' ok' : ' wrong') : '')}
                         onClick={() => pickCategory(item.id, cat)}
                       >
-                        {cat}
+                        <MathText>{cat}</MathText>
                       </button>
                     ))}
                   </div>
@@ -1167,7 +1169,11 @@ export function BeatView({
                     <span className="beat-deriv-expr">
                       <MathText>{line.expr.includes('$') ? line.expr : `$${line.expr}$`}</MathText>
                     </span>
-                    {line.label && <small>{line.label}</small>}
+                    {line.label && (
+                      <small>
+                        <MathText>{line.label}</MathText>
+                      </small>
+                    )}
                   </button>
                 </li>
               )

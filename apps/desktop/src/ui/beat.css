@@ -123,6 +123,12 @@
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }
+/* Titles are uppercased; the math inside them must keep its case. */
+.beat-block-tag .formula {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 
 .beat-block-tools {
   display: inline-flex;
