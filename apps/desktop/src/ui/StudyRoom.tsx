@@ -13,6 +13,7 @@ import { MethodGuide } from './MethodGuide'
 import { Notebook } from './Notebook'
 import { SpatialBoard } from './SpatialBoard'
 import { TeacherStatus } from './TeacherStatus'
+import { arrivalOf, boardKey, sideKey, type Arrival } from './arrival'
 import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
@@ -141,6 +142,9 @@ export function StudyRoom({
   const [book,showBook]=useState(false)
   const [history,showHistory]=useState(false)
   const [expandVisual,setExpandVisual]=useState(false)
+  // Finished modules the teacher has not built on the board yet, in this session only.
+  const [arrivals, setArrivals] = useState<Arrival[]>([])
+  const [arrivalNote, announceArrival] = useState('')
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   const active = activeExplanation(thread)
   const method=currentMethod(thread)
@@ -410,6 +414,7 @@ export function StudyRoom({
     setBusy(true)
     setStage(mode === 'preview' ? 'Preparing preview' : steering ? 'Redirecting' : 'Preparing message')
     fail('')
+    announceArrival('')
     let started = false
     try {
       if (steering) await port.cancel()
@@ -466,6 +471,11 @@ export function StudyRoom({
         undo: change.undo && (() => edit(change.undo!(journal.data))),
       }))
       setChips({ entry: landed, items })
+      const arrival = arrivalOf(mainThread(turn.data).id, landed, mainThread(turn.data).entries[landed])
+      if (arrival) {
+        setArrivals((waiting) => [...waiting.filter((a) => a.key !== arrival.key), arrival])
+        announceArrival(arrival.say)
+      }
       if (turn.profile && port.saveProfile) {
         const save = port.saveProfile
         // Apply to the stored profile, never a stale or empty copy, so no note is lost.
@@ -1035,6 +1045,7 @@ export function StudyRoom({
           </button>
         )}
       </div>
+      <p className="arrival-announce" aria-live="polite">{arrivalNote}</p>
       <div className="workspace guide-workspace">
         <SubjectNav data={data} page={page} go={go} disabled={locked}>{page==="Learn"&&showBench&&(                <div className="board-tools">
                   {!narrow&&<button className="history-switch" aria-label="Hide workbench" title="View lesson conversation" onClick={()=>changePane(false)}><PanelRight/>History</button>}
@@ -1157,6 +1168,7 @@ export function StudyRoom({
               const visualHelp = active && active.help.action.kind !== 'point' ? active : undefined
               const pointHelp = active && active.help.action.kind === 'point' ? active : undefined
               const hasSideCard = !!visualHelp || walking
+              const sideIndex = visualHelp ? (thread.activeHelp ?? -1) : walking && method ? thread.entries.indexOf(method) : -1
               const responseTitle = visualHelp
                 ? visualHelp.help.action.kind === 'compare'
                   ? 'Comparison'
@@ -1278,6 +1290,13 @@ export function StudyRoom({
                   response={responseCard}
                   responseTitle={responseTitle}
                   returnStrip={returnBanner}
+                  arrival={
+                    busy
+                      ? undefined
+                      : (arrivals.find((a) => a.key === boardKey(thread.id, thread.current)) ??
+                        (sideIndex >= 0 ? arrivals.find((a) => a.key === sideKey(thread.id, sideIndex)) : undefined))
+                  }
+                  arrived={(key) => setArrivals((waiting) => waiting.filter((a) => a.key !== key))}
                   problem={
                     <fieldset disabled={locked}>
                       <PrivateCopy value={!canShareEntry(data, entry, refs)}>

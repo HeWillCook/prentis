@@ -7,18 +7,36 @@ export const assemblyTimes = { fly: 260, sheet: 240, place: 700, back: 300, dead
 const maxPieces = 8
 
 // Rows of the card: walk down while there is only one child, then take its children.
+// A card with few rows opens them up to two levels, so the sprite has something to place.
 export function piecesOf(root: HTMLElement): HTMLElement[][] {
   let node: Element = root
   while (node.children.length === 1 && node.firstElementChild instanceof HTMLElement) node = node.firstElementChild
-  const rows = Array.from(node.children).filter(
-    (child): child is HTMLElement =>
-      child instanceof HTMLElement && !child.hidden && !['SCRIPT', 'STYLE', 'TEMPLATE'].includes(child.tagName),
-  )
+  let rows = blocks(node)
+  for (let depth = 0; depth < 2 && rows.length < 4; depth++) {
+    const next = rows.flatMap((row) => {
+      const inner = blocks(row)
+      return inner.length > 1 && inner.length === row.children.length ? inner : [row]
+    })
+    if (next.length === rows.length) break
+    rows = next
+  }
   if (!rows.length) return [[root]]
   // The last hop places whatever is left, so a long card never slows the performance.
   return rows.length <= maxPieces
     ? rows.map((row) => [row])
     : [...rows.slice(0, maxPieces - 1).map((row) => [row]), rows.slice(maxPieces - 1)]
+}
+
+// Visible block children; inline text runs stay whole because transforms skip them.
+function blocks(node: Element): HTMLElement[] {
+  return Array.from(node.children).filter(
+    (child): child is HTMLElement =>
+      child instanceof HTMLElement &&
+      !child.hidden &&
+      !['SCRIPT', 'STYLE', 'TEMPLATE'].includes(child.tagName) &&
+      getComputedStyle(child).display !== 'inline' &&
+      getComputedStyle(child).display !== 'none',
+  )
 }
 
 type Options = {

@@ -63,6 +63,16 @@ test('pieces are the rows under the single-child wrappers, never hidden ones, at
   expect(piecesOf(empty)).toEqual([[empty]])
 })
 
+test('a card with few rows opens them into their blocks, but never splits a line of text', () => {
+  document.body.innerHTML = `
+    <div class="spatial-card"><section>
+      <header id="head"><h2>Title</h2><p>Lead</p></header>
+      <div id="body"><figure>Fig</figure><p>Ask <span>x</span> <em>now</em></p><div>Inputs</div></div>
+    </section></div>`
+  const card = document.querySelector<HTMLElement>('.spatial-card')!
+  expect(piecesOf(card).map((g) => g[0]!.tagName)).toEqual(['H2', 'P', 'FIGURE', 'P', 'DIV'])
+})
+
 test('the sprite flies from home, places each row in order with a spark, and returns', () => {
   const { card, home } = board(3)
   assemble(card, { home })

@@ -8,6 +8,8 @@ import {
   type RefObject,
 } from 'react'
 import { ChevronDown, GripHorizontal, History, RotateCcw, Sparkles, X } from 'lucide-react'
+import { assemble } from './assembly'
+import type { Arrival } from './arrival'
 
 type CardId = 'problem' | 'response' | 'teacher'
 type Offset = { dx: number; dy: number }
@@ -31,6 +33,8 @@ export function SpatialBoard({
   messageCount = 0,
   hasTeacherContent,
   returnStrip,
+  arrival,
+  arrived,
 }: {
   boardKey: string
   boardRef: RefObject<HTMLDivElement | null>
@@ -47,6 +51,9 @@ export function SpatialBoard({
   messageCount?: number
   hasTeacherContent: boolean
   returnStrip?: ReactNode
+  // A finished module on one of the cards, for the teacher sprite to build once.
+  arrival?: Arrival
+  arrived?: (key: string) => void
 }) {
   const [vw, setVw] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280))
   const [heights, setHeights] = useState<Record<CardId, number>>({ problem: 420, response: 380, teacher: 92 })
@@ -143,6 +150,24 @@ export function SpatialBoard({
   }, [pointing, pointKey, heights.problem, vw, offsets.problem.dy])
 
   const freeMode = vw >= 920
+
+  // The teacher builds the arriving card once. Consuming the arrival must not cut
+  // the performance short, so only a board change or unmount finishes it early.
+  const building = useRef<() => void>(undefined)
+  useLayoutEffect(() => {
+    if (!arrival) return
+    const card = arrival.card === 'problem' ? problemRef.current : responseRef.current
+    if (!card) return
+    building.current?.()
+    const teacher = teacherRef.current
+    building.current = assemble(card, {
+      content: arrival.card === 'response' ? card.querySelector<HTMLElement>('.spatial-card-body') : undefined,
+      home: teacher?.querySelector<HTMLElement>('.teacher-sprite.alive') ?? teacher?.querySelector<HTMLElement>('.teacher-sprite'),
+      fly: freeMode,
+    })
+    arrived?.(arrival.key)
+  }, [arrival?.key])
+  useEffect(() => () => building.current?.(), [boardKey])
   const hasResponse = !!response
   const teacherOpen = hasTeacherContent && !collapsed
   const pad = 32

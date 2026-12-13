@@ -711,6 +711,9 @@
 }
 :root[data-theme] .guide-panes.planning .study-compose .chat-scope{margin-top:8px;font-size:.78rem}
 
+/* Announces a finished module once; read by assistive technology, never shown. */
+.arrival-announce{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
 /* The teacher builds a new module: a builder copy of the sprite, the sheet's outline and a spark per piece. */
 .assembly-outline{position:absolute;left:0;top:0;z-index:7;overflow:visible;pointer-events:none}
 .assembly-outline rect{fill:none;stroke:color-mix(in srgb,var(--ochre) 85%,var(--ink));stroke-width:1.5;stroke-linecap:round}
