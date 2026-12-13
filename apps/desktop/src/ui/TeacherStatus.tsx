@@ -1,0 +1,26 @@
+import { useEffect, useState } from 'react'
+import { Sparkles } from 'lucide-react'
+
+// Elapsed time only on a long request, so a quick reply shows no counter.
+export const showElapsedAfter = 5
+
+// The phase is the only announcement. The counter is visible but never read out.
+export function TeacherStatus({ stage }: { stage: string }) {
+  const [seconds, elapsed] = useState(0)
+  useEffect(() => {
+    const start = performance.now()
+    const timer = window.setInterval(() => elapsed(Math.floor((performance.now() - start) / 1000)), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return (
+    <div className="teacher-turn live-sprite">
+      <span className="teacher-sprite alive thinking" aria-hidden="true">
+        <Sparkles />
+      </span>
+      <div className="teacher-bubble teacher-status">
+        <span role="status">{stage}…</span>
+        {seconds >= showElapsedAfter && <span aria-hidden="true">{seconds} s</span>}
+      </div>
+    </div>
+  )
+}

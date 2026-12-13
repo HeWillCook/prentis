@@ -12,6 +12,7 @@ import { ComposerDock } from './ComposerDock'
 import { MethodGuide } from './MethodGuide'
 import { Notebook } from './Notebook'
 import { SpatialBoard } from './SpatialBoard'
+import { TeacherStatus } from './TeacherStatus'
 import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
@@ -86,26 +87,6 @@ type Props = {
   setup: () => void
   home: () => void
 }
-function TeacherStatus({ stage }: { stage: string }) {
-  const [seconds, elapsed] = useState(0)
-  useEffect(() => {
-    const start = performance.now()
-    const timer = window.setInterval(() => elapsed(Math.floor((performance.now() - start) / 1000)), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-  return (
-    <div className="teacher-turn live-sprite">
-      <span className="teacher-sprite alive thinking" aria-hidden="true">
-        <Sparkles />
-      </span>
-      <div className="teacher-bubble teacher-status">
-        <span role="status">{stage}…</span>
-        <span aria-hidden="true">{seconds}s</span>
-      </div>
-    </div>
-  )
-}
-
 // The same test the host uses to send a keyed submission to the short checkpoint prompt.
 function fastCheck(focus?: string) {
   if (!focus) return false
