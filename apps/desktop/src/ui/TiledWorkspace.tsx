@@ -241,8 +241,8 @@ export function TiledWorkspace({
   // Glide the single teacher sprite to the note a reply just anchored (or visit an updated module).
   useLayoutEffect(() => {
     if (!pulse || !stageRef.current || teacherBusy || playedPulse.current === pulse.key) return
-    // The sprite is busy pulling a module in from this same reply: the note is already on the desk,
-    // so leave it there rather than cancel the pull-in or blank and retype the note afterwards.
+    // The sprite is busy pulling a module in (usually from this same reply): the note is already on
+    // the desk, so leave it there rather than cancel the pull-in or blank and retype the note afterwards.
     if (activeBuilds.current.size > 0) {
       playedPulse.current = pulse.key
       return
