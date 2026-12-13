@@ -8,6 +8,7 @@ const SCAN: usize = 64_000;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
     Thinking,
+    Reading,
     Writing,
     Drawing,
     Practice,
@@ -19,6 +20,7 @@ impl Phase {
     pub fn label(self) -> &'static str {
         match self {
             Phase::Thinking => "Thinking",
+            Phase::Reading => "Reading your files",
             Phase::Writing => "Writing",
             Phase::Drawing => "Designing a drawing",
             Phase::Practice => "Setting up practice",
@@ -29,9 +31,10 @@ impl Phase {
     fn rank(self) -> u8 {
         match self {
             Phase::Thinking => 0,
-            Phase::Writing => 1,
-            Phase::Checking => 3,
-            _ => 2,
+            Phase::Reading => 1,
+            Phase::Writing => 2,
+            Phase::Checking => 4,
+            _ => 3,
         }
     }
 }
@@ -58,21 +61,32 @@ impl Phases {
             Some("result") => Phase::Checking,
             Some("step_update") => {
                 let update = &event["step_update"];
-                let delta = update["text_delta"].as_str()?;
-                if update["step_type"] != "agent_response" {
-                    return None;
+                if update["step_type"] == "tool" {
+                    let name = update["tool_name"]
+                        .as_str()
+                        .or_else(|| update["tool_info"]["name"].as_str());
+                    if matches!(name, Some("read_file" | "view_file")) {
+                        Phase::Reading
+                    } else {
+                        return None;
+                    }
+                } else {
+                    let delta = update["text_delta"].as_str()?;
+                    if update["step_type"] != "agent_response" {
+                        return None;
+                    }
+                    // Past the cap the shape is no longer read; the label stays as it was.
+                    self.full |= self.seen.len() + delta.len() > SCAN;
+                    if !self.full {
+                        self.seen.push_str(delta);
+                    }
+                    self.section().unwrap_or(Phase::Writing)
                 }
-                // Past the cap the shape is no longer read; the label stays as it was.
-                self.full |= self.seen.len() + delta.len() > SCAN;
-                if !self.full {
-                    self.seen.push_str(delta);
-                }
-                self.section().unwrap_or(Phase::Writing)
             }
             _ => return None,
         };
         let moves = found.rank() > self.phase.rank()
-            || (found.rank() == 2 && self.phase.rank() == 2 && found != self.phase);
+            || (found.rank() == 3 && self.phase.rank() == 3 && found != self.phase);
         if !moves {
             return None;
         }
@@ -234,9 +248,30 @@ mod tests {
     }
 
     #[test]
+    fn library_file_reads_report_reading_your_files_and_never_go_back() {
+        let read = |path: &str| {
+            json!({"event":"step_update","step_update":{"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":path}}}})
+        };
+        let write = json!({"event":"step_update","step_update":{"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"name":"write_file","parameters":{"Path":"/tmp/Out/Next.json"}}}});
+        let events = [
+            read("/tmp/Library/Index.md"),
+            read("/tmp/Library/Files/0.md"),
+            write,
+            delta("{\"text\":\"Look at the slope field.\",\"tool\":{\"kind\":\"ode\"}}"),
+            read("/tmp/Library/Files/1.md"),
+            json!({"event":"result","result":{"status":"SUCCESS","response":"{}"}}),
+        ];
+        assert_eq!(
+            run(&events),
+            ["Reading your files", "Designing a drawing", "Checking"]
+        );
+    }
+
+    #[test]
     fn only_app_labels_leave_the_classifier() {
         let labels = [
             Phase::Thinking,
+            Phase::Reading,
             Phase::Writing,
             Phase::Drawing,
             Phase::Practice,

@@ -101,6 +101,52 @@ impl Conversation {
         }
         Err(FAILED)
     }
+
+    #[cfg(test)]
+    pub fn turn_observed(
+        &mut self,
+        message: Value,
+        cancel: &AtomicBool,
+        seconds: u64,
+    ) -> Result<(String, Vec<(u128, Value)>)> {
+        if cancel.load(Ordering::SeqCst) || !self.idle() {
+            return Err(FAILED);
+        }
+        let start = Instant::now();
+        let mut pipe = self.child.stdin.take().ok_or(FAILED)?;
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            if writeln!(pipe, "{message}").is_ok() {
+                let _ = tx.send(pipe);
+            }
+        });
+        let mut bytes = Vec::new();
+        let mut observed = Vec::new();
+        while !cancel.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(seconds) {
+            let line = match self.events.recv_timeout(Duration::from_millis(35)) {
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(_) => break,
+                Ok(line) => line,
+            };
+            if bytes.len() + line.len() > LIMIT {
+                break;
+            }
+            let event: Value = serde_json::from_slice(&line).map_err(|_| FAILED)?;
+            bytes.extend_from_slice(&line);
+            observed.push((start.elapsed().as_millis(), event.clone()));
+            if event["event"] == "result" {
+                self.child.stdin = Some(
+                    rx.recv_timeout(Duration::from_secs(1))
+                        .map_err(|_| FAILED)?,
+                );
+                if cancel.load(Ordering::SeqCst) {
+                    break;
+                }
+                return Ok((reply(&bytes)?, observed));
+            }
+        }
+        Err(FAILED)
+    }
 }
 
 impl Drop for Conversation {
