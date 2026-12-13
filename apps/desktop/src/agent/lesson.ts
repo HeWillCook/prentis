@@ -1,5 +1,6 @@
 import {
-  insight,walkthrough,
+  insight,
+  walkthrough,
   explanation,
   filingPlan,
   activity,
@@ -9,6 +10,10 @@ import {
   strugglePatch,
   profilePatch,
   parkRequest,
+  referenceSheet,
+  documentRef,
+  moduleUpdate,
+  moduleAnchor,
   type TeacherReply,
   type Activity,
   type Work,
@@ -245,6 +250,24 @@ function normalizeExplanation(raw: unknown): unknown {
   return raw
 }
 
+function normalizeReference(raw: unknown) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const r = raw as Record<string, unknown>
+  if (typeof r.body === 'string' && !Array.isArray(r.sections)) {
+    return { title: r.title, sections: [{ id: 's1', body: r.body }] }
+  }
+  return raw
+}
+
+function normalizeModuleUpdate(raw: unknown) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const u = raw as Record<string, unknown>
+  return {
+    ...u,
+    ...(u.tool !== undefined ? { tool: normalizeTool(u.tool) } : {}),
+  }
+}
+
 export function parseLesson(raw: string, reportInvalidTool = false): TeacherReply {
   if (!raw.trim() || raw.length > 64000) throw Error('Invalid response')
   let data
@@ -263,6 +286,14 @@ export function parseLesson(raw: string, reportInvalidTool = false): TeacherRepl
   if(method.success)reply.walkthrough=method.data
   const note=insight.safeParse(data.insight)
   if(note.success)reply.insight=note.data
+  const ref = referenceSheet.safeParse(normalizeReference(data.reference))
+  if (ref.success) reply.reference = ref.data
+  const doc = documentRef.safeParse(data.document)
+  if (doc.success) reply.document = doc.data
+  const modUpdate = moduleUpdate.safeParse(normalizeModuleUpdate(data.updateModule))
+  if (modUpdate.success) reply.updateModule = modUpdate.data
+  const anchor = moduleAnchor.safeParse(data.anchor)
+  if (anchor.success) reply.anchor = anchor.data
   if (data.move === 'continue' || data.move === 'retry') reply.move = data.move
   // Memory fields are optional extras: a bad one is dropped, never the reply.
   const overview = overviewPatch.safeParse(data.overview)

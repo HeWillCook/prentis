@@ -206,3 +206,71 @@ test('legacy subjects lazily migrate their active board into a valid tiled works
   expect(leafIds(ws.layout)).toEqual([ws.modules[0]!.id])
   expect(subject.safeParse({ ...legacy, workspace: ws }).success).toBe(true)
 })
+
+test('parseLesson accepts reference, document, updateModule, and anchor; finishTurn applies them cleanly', async () => {
+  const { parseLesson, finishTurn, lessonContext } = await import('../src/app')
+  const base = addModule(withPdf(), createActivityModule('prob-1', twoStep, 10))
+
+  // 1. Global request returns a reference sheet + document tile
+  const refReply = parseLesson(
+    JSON.stringify({
+      text: 'Placed the Laplace table and opened your formula PDF.',
+      reference: laplaceSheet,
+      document: { file: 'LaplaceFormulas.pdf', page: 2 },
+    }),
+    true,
+  )
+  expect(refReply.reference?.sections).toHaveLength(2)
+  expect(refReply.document?.page).toBe(2)
+
+  const ctxGlobal = lessonContext(base, 1, [])
+  const globalShare = { ...ctxGlobal, id: base.id, revision: 1, install: 'local' as const, model: 'gemini-4-neon-medium' as const, refs: [] }
+  let seq = 0
+  const clk = (now: number) => ({ now, day: '2026-12-12', id: () => `id-${++seq}` })
+  const t1 = finishTurn(base, base, refReply, globalShare, clk(100))
+  expect(t1.workspaceResult?.spawned).toHaveLength(2)
+  expect(leafIds(t1.data.workspace!.layout)).toHaveLength(3)
+  expect(t1.data.workspace!.status).toBe('Placed the Laplace table and opened your formula PDF.')
+
+  // 2. Module-scoped question anchors its reply inside that module and updates it in place without changing global status
+  const refId = t1.workspaceResult!.spawned[0]!
+  const ctxMod = lessonContext(t1.data, 2, [], undefined, refId)
+  const modShare = { ...ctxMod, id: t1.data.id, revision: 2, install: 'local' as const, model: 'gemini-4-neon-medium' as const, refs: [] }
+  const modReply = parseLesson(
+    JSON.stringify({
+      text: 'Added the frequency-shifting rule to section 3.',
+      anchor: { moduleId: refId, target: 3, label: 'New shifting rule' },
+      updateModule: {
+        moduleId: refId,
+        appendSections: [{ id: 's3', heading: 'Shifting', body: '$\\mathcal{L}\\{e^{at} f(t)\\} = F(s-a)$' }],
+      },
+    }),
+    true,
+  )
+  const t2 = finishTurn(t1.data, t1.data, modReply, modShare, clk(200))
+  expect(t2.workspaceResult?.updatedModuleId).toBe(refId)
+  expect(t2.workspaceResult?.anchored?.moduleId).toBe(refId)
+  expect(t2.workspaceResult?.anchored?.target).toBe(3)
+  // Global status stayed untouched by the module-scoped Q&A
+  expect(t2.data.workspace!.status).toBe('Placed the Laplace table and opened your formula PDF.')
+  const refMod = t2.data.workspace!.modules.find((m) => m.id === refId)
+  expect(refMod?.kind === 'reference' && refMod.sections).toHaveLength(3)
+  expect(refMod?.notes).toHaveLength(1)
+  expect(refMod?.notes[0]!.target).toBe(3)
+  expect(t2.saved.some((s) => s.kind === 'module' && typeof s.undo === 'function')).toBe(true)
+
+  // 3. Standalone insight promotes onto the workspace as a reference tile instead of hiding in Notebook
+  const insightReply = parseLesson(
+    JSON.stringify({
+      text: 'Added the convolution theorem.',
+      insight: { title: 'Convolution theorem', body: '$\\mathcal{L}\\{f * g\\} = F(s)G(s)$' },
+    }),
+    true,
+  )
+  const t3 = finishTurn(t2.data, t2.data, insightReply, globalShare, clk(300))
+  expect(t3.workspaceResult?.spawned).toHaveLength(1)
+  const promoted = t3.data.workspace!.modules.find((m) => m.id === t3.workspaceResult!.spawned[0])
+  expect(promoted?.kind).toBe('reference')
+  expect(promoted?.open).toBe(true)
+  expect(() => subject.parse(t3.data)).not.toThrow()
+})

@@ -58,5 +58,28 @@ export function holdBackSpoilers(
     out.visualUnavailable = true
     held = true
   }
+  if (reply.reference) {
+    const sections = reply.reference.sections.map((section) => {
+      const redactedBody = redact(section.body, keys)
+      if (redactedBody === undefined) return section
+      held = true
+      return { ...section, body: redactedBody }
+    })
+    out.reference = { ...reply.reference, sections }
+  }
+  if (reply.updateModule) {
+    const redactSections = (list: typeof reply.updateModule.sections) =>
+      list?.map((section) => {
+        const redactedBody = redact(section.body, keys)
+        if (redactedBody === undefined) return section
+        held = true
+        return { ...section, body: redactedBody }
+      })
+    out.updateModule = {
+      ...reply.updateModule,
+      ...(reply.updateModule.sections ? { sections: redactSections(reply.updateModule.sections) } : {}),
+      ...(reply.updateModule.appendSections ? { appendSections: redactSections(reply.updateModule.appendSections) } : {}),
+    }
+  }
   return { reply: out, held }
 }

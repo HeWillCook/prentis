@@ -1,5 +1,6 @@
 import { activeExplanation, bindHelp, visibleLesson } from './explanation'
 import { calibrationIntro } from './studio'
+import { describeModuleFocus, describeOpenModules, ensureWorkspace } from './workspace'
 import {
   blankWork,
   type Entry,
@@ -48,13 +49,30 @@ export function currentMethod(thread:Subject['threads'][number]){
   (e===board||(!e.tool&&!e.sentWork&&e.boardAt===thread.current&&e.position?.index===board.work.index)))
 }
 
-export function lessonContext(data: Subject, since: number, refs: Reference[] = [], request?: 'next' | 'recall') {
+export function lessonContext(
+  data: Subject,
+  since: number,
+  refs: Reference[] = [],
+  request?: 'next' | 'recall',
+  targetModuleId?: string,
+) {
   const thread = mainThread(data)
   const previous = thread.entries.length > since
-  const context=canShareEntry(data,thread.entries[thread.current]!,refs) ? visibleLesson(thread, canShareHelp(data, refs)) : ''
+  const ws = data.workspace ? ensureWorkspace(data) : undefined
+  const targetMod = targetModuleId ? ws?.modules.find((m) => m.id === targetModuleId) : undefined
+  const openModules = ws ? describeOpenModules(data) : undefined
+  const availableFiles =
+    ws && data.sources.length
+      ? data.sources.slice(0, 40).map((s) => ({ id: s.id, name: s.name }))
+      : undefined
+  const context = targetMod
+    ? JSON.stringify(describeModuleFocus(targetMod, data))
+    : canShareEntry(data, thread.entries[thread.current]!, refs)
+      ? visibleLesson(thread, canShareHelp(data, refs))
+      : ''
   const revisit=retries(thread)
   const method=currentMethod(thread)
-  const viewing=method?.walkthrough&&!method.methodClosed&&canShareEntry(data,method,refs)
+  const viewing=!targetMod&&method?.walkthrough&&!method.methodClosed&&canShareEntry(data,method,refs)
   const stepIndex=viewing?Math.min(method.methodPart??0,method.walkthrough!.steps.length-1):0
   const displayed=viewing?method.walkthrough!.steps[stepIndex]:undefined
   const walkthroughInfo=viewing&&displayed?{
@@ -69,7 +87,14 @@ export function lessonContext(data: Subject, since: number, refs: Reference[] = 
     }
   }:undefined
   const base=context?JSON.parse(context):undefined
-  const merged=base?{...base,revisit:revisit||undefined,...(walkthroughInfo??{})}:walkthroughInfo
+  const desk =
+    openModules?.length || availableFiles?.length
+      ? {
+          ...(openModules?.length ? { openModules } : {}),
+          ...(availableFiles?.length ? { availableFiles } : {}),
+        }
+      : undefined
+  const merged=base?{...base,revisit:revisit||undefined,...(walkthroughInfo??{}),...(desk??{})}:walkthroughInfo||desk?{...(walkthroughInfo??{}),...(desk??{})}:undefined
   const enhanced=merged?JSON.stringify(merged):''
   const compact=base&&walkthroughInfo?JSON.stringify({...base,revisit:revisit||undefined,view:'walkthrough',part:walkthroughInfo.part}):context
   const chosen=enhanced.length<=12000?enhanced:compact.length<=12000?compact:context
@@ -177,6 +202,10 @@ export function addReply(
     profile: _profile,
     park: _park,
     pathStep: _pathStep,
+    reference: _reference,
+    'document': _document,
+    updateModule: _updateModule,
+    anchor: _anchor,
     ...content
   } = reply
   const help = explanation && bindHelp(original, explanation)

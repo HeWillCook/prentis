@@ -12,7 +12,7 @@ import { changeMain, guidance, mainThread } from './guidance'
 export type Clock = { now: number; day: string; id: () => string }
 export type StepAt = { thread: string; board: number; step: number }
 export type SavedChange = {
-  kind: 'overview' | 'struggle' | 'park' | 'path' | 'profile'
+  kind: 'overview' | 'struggle' | 'park' | 'path' | 'profile' | 'module'
   label: string
   undo?: (data: Subject) => Subject
 }

@@ -1,0 +1,152 @@
+import type { AnchorTarget, ModuleNote, Share, Subject, TeacherReply } from '../contracts'
+import { mainThread } from './guidance'
+import type { Clock, SavedChange } from './memory'
+import {
+  addModule,
+  addModuleNote,
+  applyModuleUpdate,
+  createActivityModule,
+  createReferenceModule,
+  createWalkthroughModule,
+  ensureWorkspace,
+  openDocumentSource,
+  resolveDocumentSource,
+  setWorkspaceStatus,
+} from './workspace'
+
+export type WorkspaceTurnResult = {
+  data: Subject
+  spawned: string[]
+  updatedModuleId?: string
+  anchored?: { moduleId: string; noteId: string; target?: AnchorTarget; mark?: number }
+  saved: SavedChange[]
+}
+
+export function applyWorkspaceTurn(
+  data: Subject,
+  reply: TeacherReply,
+  share: Share,
+  clock: Clock,
+  targetModuleId?: string,
+  question?: string,
+  parkId?: string,
+): WorkspaceTurnResult {
+  const thread = mainThread(data)
+  const landed = thread.entries.length - 1
+  const entry = thread.entries[landed]
+  const topicId = entry?.topicId
+  const spawned: string[] = []
+  const saved: SavedChange[] = []
+  let next = data
+  let updatedModuleId: string | undefined
+  let anchored: WorkspaceTurnResult['anchored']
+
+  // 1. In-place module modification (preserves tile slot and unrelated state, with Undo).
+  if (reply.updateModule) {
+    const res = applyModuleUpdate(next, reply.updateModule)
+    if (res.updated) {
+      next = res.data
+      updatedModuleId = reply.updateModule.moduleId
+      const mod = ensureWorkspace(next).modules.find((m) => m.id === updatedModuleId)
+      saved.push({
+        kind: 'module',
+        label: 'Updated ' + (mod?.title ?? 'module'),
+        undo: res.undo,
+      })
+    }
+  }
+
+  // 2. Reference sheet tile (or standalone insight promoted onto the workspace so info never hides).
+  const refSheet =
+    reply.reference ??
+    (reply.insight &&
+    !reply.tool &&
+    !reply.walkthrough &&
+    !reply.document &&
+    !reply.updateModule &&
+    !reply.explanation
+      ? { title: reply.insight.title, sections: [{ id: 's1', body: reply.insight.body }] }
+      : undefined)
+  if (refSheet) {
+    const id = `ref-${landed}-${clock.now}`
+    next = addModule(next, createReferenceModule(id, refSheet, clock.now, share.refs, 'agent', topicId), targetModuleId)
+    spawned.push(id)
+  }
+
+  // 3. Registered PDF / file document tile (strictly limited to subject.sources).
+  if (reply.document) {
+    const source = resolveDocumentSource(next, reply.document)
+    if (source) {
+      const opened = openDocumentSource(next, source, reply.document.page ?? 1, clock.now, targetModuleId)
+      next = opened.data
+      spawned.push(opened.moduleId)
+    }
+  }
+
+  // 4. Interactive activity tile (added alongside existing tiles, never closing them).
+  if (reply.tool && (!reply.plan || !entry?.plan || data.journey?.accepted === landed)) {
+    const id = `act-${landed}-${clock.now}`
+    next = addModule(
+      next,
+      createActivityModule(id, reply.tool, clock.now, share.refs, 'agent', topicId, landed),
+      targetModuleId,
+    )
+    spawned.push(id)
+  }
+
+  // 5. Walkthrough tile (independent of step navigation on other tiles).
+  if (reply.walkthrough) {
+    const id = `walk-${landed}-${clock.now}`
+    next = addModule(
+      next,
+      createWalkthroughModule(id, reply.walkthrough, clock.now, share.refs, 'agent', topicId, landed),
+      targetModuleId,
+    )
+    spawned.push(id)
+  }
+
+  // 6. Visual demonstration tile (independent of step navigation on other tiles).
+  if (reply.explanation?.kind === 'demonstrate') {
+    const id = `demo-${landed}-${clock.now}`
+    const tool = reply.explanation.tool
+    const title = reply.explanation.label || tool.title
+    const mod = {
+      ...createActivityModule(id, tool, clock.now, share.refs, 'agent', topicId, landed),
+      title,
+    }
+    next = addModule(next, mod, targetModuleId)
+    spawned.push(id)
+  }
+
+  // 7. Anchored in-module reply (for module-scoped questions, point explanations, or explicit anchors).
+  const anchorModuleId = reply.anchor?.moduleId ?? targetModuleId
+  if (anchorModuleId) {
+    const ws = ensureWorkspace(next)
+    if (ws.modules.some((m) => m.id === anchorModuleId)) {
+      const noteId = `note-${landed}-${clock.now}`
+      const target =
+        reply.anchor?.target ?? (reply.explanation?.kind === 'point' ? reply.explanation.target : undefined)
+      const mark = reply.anchor?.mark ?? (reply.explanation?.kind === 'point' ? reply.explanation.mark : undefined)
+      const label = reply.anchor?.label ?? (reply.explanation?.kind === 'point' ? reply.explanation.label : undefined)
+      const note: ModuleNote = {
+        id: noteId,
+        ...(question ? { question } : {}),
+        text: reply.text,
+        ...(reply.spoiler ? { spoiler: reply.spoiler } : {}),
+        ...(target !== undefined ? { target } : {}),
+        ...(mark !== undefined ? { mark } : {}),
+        ...(label ? { label } : {}),
+        ...(reply.move ? { move: reply.move } : {}),
+        ...(parkId ? { parkId } : {}),
+        createdAt: clock.now,
+      }
+      next = addModuleNote(next, anchorModuleId, note)
+      anchored = { moduleId: anchorModuleId, noteId, ...(target !== undefined ? { target } : {}), ...(mark !== undefined ? { mark } : {}) }
+    }
+  } else {
+    // Global composer reply updates only the compact workspace status line, never any module's state.
+    next = setWorkspaceStatus(next, reply.text)
+  }
+
+  return { data: next, spawned, updatedModuleId, anchored, saved }
+}

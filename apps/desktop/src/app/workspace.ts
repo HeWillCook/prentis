@@ -18,7 +18,16 @@ import {
 } from '../contracts'
 import { shareFocus } from '../agent'
 import { activeExplanation, targets } from './explanation'
-import { currentMethod, mainThread } from './guidance'
+
+const activeThread = (data: Subject) => data.threads.find((t) => t.id === data.active)!
+function activeWalkthrough(thread: Subject['threads'][number]) {
+  const board = thread.entries[thread.current]!
+  return thread.entries.findLast(
+    (e) =>
+      (e.walkthrough || e.requestedMethod) &&
+      (e === board || (!e.tool && !e.sentWork && e.boardAt === thread.current && e.position?.index === board.work.index)),
+  )
+}
 
 export type SnapZone = 'left' | 'right' | 'top' | 'bottom' | 'swap'
 export type SplitPath = ('first' | 'second')[]
@@ -175,7 +184,7 @@ export function ensureWorkspace(data: Subject): Workspace {
     if (layout === data.workspace.layout) return data.workspace
     return { ...data.workspace, layout }
   }
-  const thread = mainThread(data)
+  const thread = activeThread(data)
   const modules: WorkspaceModule[] = []
   let layout: TileNode | undefined
   const activeEntry = thread.entries[thread.current]
@@ -204,7 +213,7 @@ export function ensureWorkspace(data: Subject): Workspace {
       if (open) layout = insertTile(layout, mod.id)
     }
     if (entry.walkthrough && !entry.methodClosed) {
-      const activeMethod = currentMethod(thread)
+      const activeMethod = activeWalkthrough(thread)
       const open = activeMethod === entry
       const mod: WorkspaceModule = {
         id: legacyModuleId(index, 'walk'),

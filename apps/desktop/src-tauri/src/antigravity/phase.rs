@@ -13,6 +13,8 @@ pub enum Phase {
     Drawing,
     Practice,
     Walkthrough,
+    Reference,
+    Document,
     Checking,
 }
 
@@ -25,6 +27,8 @@ impl Phase {
             Phase::Drawing => "Designing a drawing",
             Phase::Practice => "Setting up practice",
             Phase::Walkthrough => "Preparing a walkthrough",
+            Phase::Reference => "Preparing a reference",
+            Phase::Document => "Opening your file",
             Phase::Checking => "Checking",
         }
     }
@@ -102,10 +106,14 @@ impl Phases {
             ("tool", values(&self.seen, "tool").last()),
             ("explanation", values(&self.seen, "explanation").last()),
             ("walkthrough", values(&self.seen, "walkthrough").last()),
+            ("reference", values(&self.seen, "reference").last()),
+            ("document", values(&self.seen, "document").last()),
         ] {
             let Some(at) = at else { continue };
             let phase = match key {
                 "walkthrough" => Some(Phase::Walkthrough),
+                "reference" => Some(Phase::Reference),
+                "document" => Some(Phase::Document),
                 _ => match kind_after(&self.seen[at..]) {
                     Some("canvas" | "plot" | "ode" | "diagram" | "demonstrate" | "compare") => {
                         Some(Phase::Drawing)
@@ -268,6 +276,24 @@ mod tests {
     }
 
     #[test]
+    fn reference_and_document_sections_get_their_own_labels() {
+        assert_eq!(
+            run(&[
+                delta("{\"text\":\"Placed formulas.\",\"reference\":{\"title\":\"Laplace\",\"sections\":[]}}"),
+                json!({"event":"result","result":{"status":"SUCCESS","response":"{}"}}),
+            ]),
+            ["Preparing a reference", "Checking"]
+        );
+        assert_eq!(
+            run(&[
+                delta("{\"text\":\"Opened PDF.\",\"document\":{\"file\":\"Sheet.pdf\",\"page\":2}}"),
+                json!({"event":"result","result":{"status":"SUCCESS","response":"{}"}}),
+            ]),
+            ["Opening your file", "Checking"]
+        );
+    }
+
+    #[test]
     fn only_app_labels_leave_the_classifier() {
         let labels = [
             Phase::Thinking,
@@ -276,6 +302,8 @@ mod tests {
             Phase::Drawing,
             Phase::Practice,
             Phase::Walkthrough,
+            Phase::Reference,
+            Phase::Document,
             Phase::Checking,
         ]
         .map(Phase::label);

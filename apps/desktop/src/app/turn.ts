@@ -12,8 +12,10 @@ import {
   type StepAt,
 } from './memory'
 import { holdBackSpoilers } from './spoilers'
+import { ensureWorkspace } from './workspace'
+import { applyWorkspaceTurn, type WorkspaceTurnResult } from './workspaceTurn'
 
-type Focus = { submission?: string; keyMatches?: boolean; request?: string }
+type Focus = { submission?: string; keyMatches?: boolean; request?: string; moduleId?: string }
 
 function readFocus(share: Share): Focus {
   try {
@@ -39,20 +41,40 @@ export function finishTurn(
   reply: TeacherReply,
   share: Share,
   clock: Clock,
-): { data: Subject; reply: TeacherReply; saved: SavedChange[]; profile?: ProfilePatch } {
+): {
+  data: Subject
+  reply: TeacherReply
+  saved: SavedChange[]
+  profile?: ProfilePatch
+  workspaceResult?: Omit<WorkspaceTurnResult, 'data' | 'saved'>
+} {
   const original = mainThread(sent)
   const board = original.entries[original.current]
   const at: StepAt | undefined = board?.tool
     ? { thread: original.id, board: original.current, step: board.work.index }
     : undefined
   const focus = readFocus(share)
+  const targetModule = focus.moduleId
+    ? ensureWorkspace(sent).modules.find((m) => m.id === focus.moduleId)
+    : undefined
+  const spoilerBoard =
+    targetModule?.kind === 'activity'
+      ? { tool: targetModule.tool, work: targetModule.work }
+      : board?.tool
+        ? { tool: board.tool, work: board.work }
+        : undefined
   // Feedback on a submitted step may name that step's value, unless the key
   // says the learner hasn't reached it yet. Help requests never may.
-  const checkpointStep = share.check && !focus.request && focus.keyMatches !== false ? at?.step : undefined
+  const checkpointStep =
+    share.check && !focus.request && focus.keyMatches !== false
+      ? targetModule?.kind === 'activity'
+        ? targetModule.work.index
+        : at?.step
+      : undefined
   // A checkpoint never replaces the board, so its feedback is checked against the open board.
   const checked = holdBackSpoilers(
     share.check ? { ...reply, tool: undefined } : reply,
-    board?.tool ? { tool: board.tool, work: board.work } : undefined,
+    spoilerBoard,
     checkpointStep,
   )
   const held = { ...checked, reply: share.check && reply.tool ? { ...checked.reply, tool: reply.tool } : checked.reply }
@@ -134,5 +156,40 @@ export function finishTurn(
     }
   }
 
-  return { data, reply: held.reply, saved, ...(reply.profile ? { profile: reply.profile } : {}) }
+  let workspaceResult: Omit<WorkspaceTurnResult, 'data' | 'saved'> | undefined
+  if (
+    live.workspace ||
+    sent.workspace ||
+    focus.moduleId ||
+    held.reply.reference ||
+    held.reply.document ||
+    held.reply.updateModule ||
+    held.reply.anchor
+  ) {
+    const landed = mainThread(data).entries.at(-1)
+    const wsTurn = applyWorkspaceTurn(
+      data,
+      held.reply,
+      share,
+      clock,
+      focus.moduleId,
+      share.check ?? mainThread(sent).draft,
+      landed?.parkId,
+    )
+    data = wsTurn.data
+    saved.push(...wsTurn.saved)
+    workspaceResult = {
+      spawned: wsTurn.spawned,
+      updatedModuleId: wsTurn.updatedModuleId,
+      anchored: wsTurn.anchored,
+    }
+  }
+
+  return {
+    data,
+    reply: held.reply,
+    saved,
+    ...(reply.profile ? { profile: reply.profile } : {}),
+    ...(workspaceResult ? { workspaceResult } : {}),
+  }
 }
