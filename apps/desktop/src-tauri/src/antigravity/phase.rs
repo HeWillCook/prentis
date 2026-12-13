@@ -118,7 +118,7 @@ impl Phases {
                     Some("canvas" | "plot" | "ode" | "diagram" | "demonstrate" | "compare") => {
                         Some(Phase::Drawing)
                     }
-                    Some("steps" | "quiz" | "cards") if key == "tool" => Some(Phase::Practice),
+                    Some("beat" | "steps" | "quiz" | "cards") if key == "tool" => Some(Phase::Practice),
                     _ => None,
                 },
             };

@@ -7,6 +7,8 @@ import {
 } from 'react'
 import {
   BookOpen,
+  Bookmark,
+  Check,
   Compass,
   File,
   FileText,
@@ -75,6 +77,8 @@ export function ModuleTile({
   onDismissNote,
   onRevealSpoiler,
   onUnpark,
+  onSaveDetour,
+  detourSaved,
   tileRef,
 }: {
   mod: WorkspaceModule
@@ -106,6 +110,8 @@ export function ModuleTile({
   onDismissNote: (noteId: string) => void
   onRevealSpoiler: (noteId: string) => void
   onUnpark?: (parkId: string) => void
+  onSaveDetour?: () => void
+  detourSaved?: boolean
   tileRef?: (el: HTMLElement | null) => void
 }) {
   const [snapMenuOpen, setSnapMenuOpen] = useState(false)
@@ -171,6 +177,7 @@ export function ModuleTile({
       className={
         'module-tile kind-' +
         mod.kind +
+        (mod.role ? ' role-' + mod.role : '') +
         (focused ? ' focused front' : '') +
         (maximized ? ' maximized' : '') +
         (moving ? ' dragging' : '') +
@@ -191,6 +198,9 @@ export function ModuleTile({
       >
         <div className="tile-title">
           <span className="tile-kind-badge">{moduleKindIcon(mod)}</span>
+          {mod.role === 'detour' && (
+            <span className="tile-detour-pill">{mod.originLabel ?? 'Temporary example'}</span>
+          )}
           <strong title={mod.title}>
             <MathText>{mod.title}</MathText>
           </strong>
@@ -403,6 +413,27 @@ export function ModuleTile({
         )}
         {body}
       </div>
+
+      {mod.role === 'detour' && (
+        <div className="tile-detour-footer">
+          {onSaveDetour ? (
+            <button
+              type="button"
+              className="suggestion"
+              disabled={locked || detourSaved}
+              onClick={onSaveDetour}
+            >
+              {detourSaved ? <Check aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
+              {detourSaved ? 'Pinned on desk' : 'Keep on desk'}
+            </button>
+          ) : (
+            <span />
+          )}
+          <button type="button" className="primary" disabled={locked} onClick={onClose}>
+            Done — back to work
+          </button>
+        </div>
+      )}
 
       {freeMode && !maximized && onStartResize && (
         <>

@@ -6,17 +6,27 @@ import {
   applyStruggles,
   noteHelp,
   parkStep,
+  recordBeatEvidence,
   recordStep,
   type Clock,
   type SavedChange,
   type StepAt,
   stepAt,
 } from './memory'
+import { beatBlockHelp, beatTaskKey, isBeatComplete } from './beat'
 import { holdBackSpoilers } from './spoilers'
 import { ensureWorkspace } from './workspace'
 import { applyWorkspaceTurn, type WorkspaceTurnResult } from './workspaceTurn'
 
-type Focus = { submission?: string; keyMatches?: boolean; answered?: boolean; request?: string; moduleId?: string }
+type Focus = {
+  submission?: string
+  keyMatches?: boolean
+  answered?: boolean
+  request?: string
+  moduleId?: string
+  beatBlockKey?: string
+  beatKeyed?: boolean
+}
 
 function keepActivity(update: ModuleUpdate): ModuleUpdate {
   const { tool: _tool, walkthrough: _walkthrough, ...rest } = update
@@ -97,7 +107,45 @@ export function finishTurn(
   if (share.check && at) {
     if (focus.request === 'hint') data = noteHelp(data, at, 'hint')
     else if (focus.request === 'walkthrough') data = noteHelp(data, at, 'walkthrough')
-    else if (focus.submission === 'exercise' && focus.answered !== false) {
+    else if (
+      focus.submission === 'exercise' &&
+      focus.answered !== false &&
+      targetModule?.kind === 'activity' &&
+      targetModule.tool.kind === 'beat' &&
+      focus.beatBlockKey
+    ) {
+      // Unkeyed Beat checkpoints record the teacher's continue/retry verdict; keyed Beat checkpoints
+      // already recorded local evidence on Check and never let the teacher override the local key.
+      if (focus.beatKeyed === false && (reply.move === 'continue' || reply.move === 'retry')) {
+        const [sStr, bStr] = focus.beatBlockKey.split(':')
+        const sIdx = Number(sStr)
+        const bIdx = Number(bStr)
+        const stage = Number.isInteger(sIdx) ? targetModule.tool.stages[sIdx] : undefined
+        const blk = Number.isInteger(bIdx) ? stage?.blocks[bIdx] : undefined
+        if (blk?.kind === 'checkpoint') {
+          const bw = targetModule.work.beat ?? { stage: sIdx }
+          const vIdx = bw.variantIndex?.[focus.beatBlockKey] ?? 0
+          const activePrompt = (vIdx > 0 ? blk.variants?.[vIdx - 1]?.prompt : undefined) ?? blk.prompt
+          const nextBeat =
+            reply.move === 'continue'
+              ? { ...bw, completed: { ...(bw.completed ?? {}), [focus.beatBlockKey]: 'assisted' as const } }
+              : bw
+          data = recordBeatEvidence(
+            data,
+            { ...at, step: sIdx },
+            {
+              taskKey: beatTaskKey(targetModule.tool, sIdx, bIdx, activePrompt),
+              result: reply.move,
+              keyed: false,
+              help: beatBlockHelp(bw, focus.beatBlockKey),
+              beatComplete: reply.move === 'continue' && isBeatComplete(targetModule.tool, nextBeat),
+              topicId: targetModule.topicId,
+            },
+            clock,
+          )
+        }
+      }
+    } else if (focus.submission === 'exercise' && focus.answered !== false) {
       // A local key match is recorded when it happens; only a miss or the
       // teacher's judgement of an unkeyed step arrives here.
       const result: EvidenceRecord['result'] | undefined =
@@ -111,8 +159,9 @@ export function finishTurn(
   }
 
   const entry = mainThread(data).entries.at(-1)
-  const visual = entry?.help?.action.kind
+  const visual = entry?.help?.action.kind ?? held.reply.explanation?.kind
   if (boardAt && (visual === 'demonstrate' || visual === 'compare')) data = noteHelp(data, boardAt, 'visual')
+  if (boardAt && held.reply.walkthrough) data = noteHelp(data, boardAt, 'walkthrough')
 
   if (reply.park && boardAt) {
     const parked = parkStep(data, boardAt, reply.park, clock)

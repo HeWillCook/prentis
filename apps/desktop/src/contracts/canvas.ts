@@ -3,6 +3,41 @@ import { z } from 'zod'
 const number = z.number().min(-10000).max(10000)
 const label = z.string().trim().min(1).max(120)
 const text = z.string().trim().min(1).max(1200)
+const mathExpr = z.string().trim().min(1).max(400)
+
+export const symbolicTrap = z.strictObject({
+  expr: mathExpr,
+  cue: z.string().trim().min(1).max(300),
+})
+export type SymbolicTrapContract = z.infer<typeof symbolicTrap>
+
+export const propertyCheck = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('orthogonal'),
+    vector: z.array(number).min(2).max(6),
+    hint: label.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('ode2'),
+    a: number,
+    b: number,
+    c: number,
+    rhs: mathExpr.optional(),
+    variable: z.enum(['t', 'x']).optional(),
+    nontrivial: z.boolean().optional(),
+    hint: label.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('derivativeAt'),
+    variable: z.enum(['x', 't']),
+    at: number,
+    value: number,
+    tolerance: z.number().min(0).max(10).optional(),
+    hint: label.optional(),
+  }),
+])
+export type PropertyCheck = z.infer<typeof propertyCheck>
+
 export const answerCheck = z.union([
   z.strictObject({
     value: z.number(),
@@ -10,10 +45,21 @@ export const answerCheck = z.union([
     hint: label.optional(),
   }),
   z.strictObject({ rate: number, variable: z.enum(['t', 'x']), hint: label.optional() }),
+  z.strictObject({
+    expr: mathExpr,
+    form: z.enum(['factored', 'expanded']).optional(),
+    traps: z.array(symbolicTrap).max(6).optional(),
+    tolerance: z.number().min(0).max(100).optional(),
+    hint: label.optional(),
+  }),
+  z.strictObject({
+    property: propertyCheck,
+    hint: label.optional(),
+  }),
 ])
 
 // Short postfix expressions: no source strings, variable lookup, recursion or loops.
-const formula = z
+export const formula = z
   .array(z.union([number, z.enum(['t', 'x', '+', '-', '*', '/', '^', 'sin', 'cos', 'sqrt', 'abs', 'exp', 'ln'])]))
   .min(1)
   .max(48)
@@ -26,8 +72,15 @@ const formula = z
     }
     return depth === 1
   })
-const scalar = formula.refine((tokens) => !tokens.includes('x'))
+export const scalar = formula.refine((tokens) => !tokens.includes('x'))
 const bounds = z.tuple([number, number]).refine(([lo, hi]) => hi - lo >= 0.0001)
+export const sliderControl = z.strictObject({
+  label,
+  min: number,
+  max: number,
+  start: number,
+  step: z.number().min(0.0001).max(10000),
+})
 // A drawing is a bounded set of native marks on a 480 × 260 sheet.
 // Coordinates are scalar expressions in the single shared control.
 const coordinate = z.union([number,scalar])
@@ -49,7 +102,7 @@ const sketch = z.strictObject({
   ])).min(1).max(48),
 })
 const stop=z.strictObject({at:number,cue:label,target:z.int().positive().max(7).optional(),mark:z.int().positive().max(48).optional(),notice:z.string().trim().min(1).max(240).optional()})
-const block = z.discriminatedUnion('kind', [
+export const canvasBlock = z.discriminatedUnion('kind', [
   sketch,
   z.strictObject({ kind: z.literal('note'), text }),
   z.strictObject({ kind: z.literal('value'), label, formula: scalar }),
@@ -82,20 +135,15 @@ const block = z.discriminatedUnion('kind', [
     start: z.tuple([coordinate, coordinate]).optional(),
   }),
 ])
+export type CanvasBlock = z.infer<typeof canvasBlock>
 export const canvas = z
   .strictObject({
     kind: z.literal('canvas'),
     version: z.literal(1),
     title: z.string().trim().min(1).max(300),
-    control: z.strictObject({
-      label,
-      min: number,
-      max: number,
-      start: number,
-      step: z.number().min(0.0001).max(10000),
-    }),
+    control: sliderControl,
     stops:z.array(stop).min(1).max(5).optional(),
-    blocks: z.array(block).min(1).max(7),
+    blocks: z.array(canvasBlock).min(1).max(7),
     question: z.strictObject({ ask: text, why: text, check: answerCheck.optional() }).optional(),
   })
   .refine(({ control: c, blocks, stops }) => {

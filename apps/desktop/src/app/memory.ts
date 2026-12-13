@@ -27,27 +27,57 @@ export function stepAt(data: Subject, module?: WorkspaceModule): StepAt | undefi
   const thread = mainThread(data)
   if (module) {
     if (module.kind !== 'activity' || module.entryIndex === undefined || !thread.entries[module.entryIndex]?.tool) return
-    return { thread: thread.id, board: module.entryIndex, step: module.work.index }
+    const step = module.tool.kind === 'beat' ? (module.work.beat?.stage ?? 0) : module.work.index
+    return { thread: thread.id, board: module.entryIndex, step }
   }
   const board = thread.entries[thread.current]
   if (!board?.tool) return
-  return { thread: thread.id, board: thread.current, step: board.work.index }
+  const step = board.tool.kind === 'beat' ? (board.work.beat?.stage ?? 0) : board.work.index
+  return { thread: thread.id, board: thread.current, step }
 }
 
 function boardOf(data: Subject, at: StepAt) {
   return data.threads.find((t) => t.id === at.thread)?.entries[at.board]
 }
 
+function activityAt(data: Subject, at: StepAt) {
+  const entry = boardOf(data, at)
+  if (at.thread === data.active) {
+    const wsMod = data.workspace?.modules.find(
+      (m) => m.kind === 'activity' && (m.entryIndex === at.board || (!entry?.tool && m.id === data.workspace?.focused)),
+    )
+    if (wsMod?.kind === 'activity') {
+      return { tool: wsMod.tool, work: wsMod.work }
+    }
+  }
+  return entry?.tool ? { tool: entry.tool, work: entry.work } : undefined
+}
+
 function stepCount(data: Subject, at: StepAt) {
-  const tool = boardOf(data, at)?.tool
+  const tool = activityAt(data, at)?.tool
   if (tool?.kind === 'steps') return tool.steps.length
   if (tool?.kind === 'cards') return tool.cards.length
+  if (tool?.kind === 'beat') return tool.stages.length
   return 1
 }
 
 export function taskOf(data: Subject, at: StepAt) {
-  const tool = boardOf(data, at)?.tool
+  const active = activityAt(data, at)
+  const tool = active?.tool
   if (!tool) return taskHash(at.thread + ':' + at.board + ':' + at.step)
+  const beatVariantTag =
+    tool.kind === 'beat'
+      ? (() => {
+          const st = tool.stages[at.step]
+          const vi = active.work.beat?.variantIndex
+          if (!st || !vi) return ''
+          const tags = Object.entries(vi)
+            .filter(([k, v]) => (k.startsWith(at.step + ':') || k.startsWith(st.id + ':')) && v > 0)
+            .map(([k, v]) => `${k}=${v}`)
+            .sort()
+          return tags.length ? '\n' + tags.join(',') : ''
+        })()
+      : ''
   const prompt =
     tool.kind === 'steps'
       ? tool.steps[at.step]?.ask
@@ -55,7 +85,9 @@ export function taskOf(data: Subject, at: StepAt) {
         ? tool.cards[at.step]?.ask
         : tool.kind === 'canvas'
           ? tool.question?.ask
-          : undefined
+          : tool.kind === 'beat'
+            ? (tool.stages[at.step]?.label ?? '') + beatVariantTag
+            : undefined
   return taskHash(tool.title + '\n' + (prompt ?? ''))
 }
 
@@ -112,6 +144,63 @@ export function recordStep(
   // Only finishing the path's current step moves the path; an older board doesn't.
   const finished = at.step + 1 >= stepCount(data, at) && !!topicId && topicId === data.journey?.next
   return finished ? advancePath(next, clock.now) : next
+}
+
+// Explicit per-block Beat evidence recording: never relies on the single shared pendingHelp slot,
+// keys by the exact problem/variant prompt, and advances the path only when the entire Beat completes.
+export function clearBoardPendingHelp(data: Subject, thread: string, board: number): Subject {
+  if (!data.pendingHelp || data.pendingHelp.thread !== thread || data.pendingHelp.board !== board) return data
+  return { ...data, pendingHelp: undefined }
+}
+
+export function recordBeatEvidence(
+  data: Subject,
+  at: StepAt,
+  opts: {
+    taskKey: string
+    result: EvidenceRecord['result']
+    keyed: boolean
+    help: EvidenceRecord['help']
+    beatComplete: boolean
+    topicId?: string
+  },
+  clock: Clock,
+): Subject {
+  const task = taskHash(opts.taskKey)
+  const evidence = data.evidence ?? []
+  const seen = evidence.some((r) => r.task === task && (r.result === 'revealed' || r.help.revealed))
+  const pending =
+    data.pendingHelp && data.pendingHelp.thread === at.thread && data.pendingHelp.board === at.board
+      ? data.pendingHelp
+      : undefined
+  const topicId = opts.topicId ?? boardOf(data, at)?.topicId
+  const record: EvidenceRecord = {
+    id: clock.id(),
+    thread: at.thread,
+    at: clock.now,
+    day: clock.day,
+    ...(topicId ? { topicId } : {}),
+    board: at.board,
+    step: Math.min(30, Math.max(0, at.step)),
+    task,
+    result: opts.result,
+    keyed: opts.keyed,
+    help: {
+      hint: Math.min(3, Math.max(0, opts.help.hint, pending?.hint ?? 0)),
+      walkthrough: opts.help.walkthrough || !!pending?.walkthrough,
+      visual: opts.help.visual || !!pending?.visual,
+      revealed: seen || opts.help.revealed || opts.result === 'revealed',
+    },
+  }
+  const solved = opts.result === 'match' || opts.result === 'continue'
+  const next: Subject = {
+    ...data,
+    evidence: [...evidence, record].slice(-maxEvidence),
+    // Keep teacher help active across all blocks of a Beat until the whole Beat completes (or a fresh variant resets it).
+    pendingHelp: solved && opts.beatComplete && pending ? undefined : data.pendingHelp,
+  }
+  if (!solved || !opts.beatComplete) return next
+  return topicId && topicId === data.journey?.next ? advancePath(next, clock.now) : next
 }
 
 // Move to the next path step that still needs work. Never asks the teacher.

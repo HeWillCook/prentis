@@ -3,6 +3,7 @@ import { ArrowRight, ChevronLeft, GripHorizontal, Pencil, RotateCcw, Sparkles } 
 import { MathText } from './MathText'
 export { MathText } from './MathText'
 import { MathEntry, formatMath } from './MathEntry'
+import { BeatView } from './BeatView'
 import { CanvasView,CanvasGuide } from './CanvasView'
 import { useCheckpoint } from './Practice'
 import { checkpoint, navigateWork, plotValues, trajectory } from '../app'
@@ -385,6 +386,35 @@ export function MathBench({
     ;(work.shown || practice.advance ? advanceRef.current : field.current)?.focus()
   }, [canHint, work.shown, practice.advance])
   const hideExercise = !!walking && !separateWalkthrough
+  if (tool.kind === 'beat') {
+    return (
+      <section className={'math-tool' + (spatial ? ' spatial-problem' : '')} data-tool="beat">
+        {!hideTitle && (
+          <div className="problem-head">
+            <h2>
+              <MathText>{tool.title}</MathText>
+            </h2>
+          </div>
+        )}
+        <BeatView
+          identity={identity}
+          tool={tool}
+          work={work}
+          topic={topic}
+          point={point}
+          mark={mark}
+          temporary={temporary || review}
+          canEscalate={false}
+          change={change}
+          ask={(q) => ask?.(q)}
+          onPinReference={() => {}}
+          onEvidence={() => {}}
+          onEscalate={() => {}}
+          onNextBeat={nextExercise ? () => nextExercise() : undefined}
+        />
+      </section>
+    )
+  }
   return (
     <section className={'math-tool' + (spatial ? ' spatial-problem' : '')} data-tool={tool.kind}>
       <div className="problem-head">

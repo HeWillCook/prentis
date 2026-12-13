@@ -1,0 +1,292 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { addModule, createActivityModule, newSubject } from '../src/app'
+import { activity, subject, type StudioPort, type Subject } from '../src/contracts'
+import { StudyRoom } from '../src/ui/StudyRoom'
+
+const diffEqBeat = activity.parse({
+  kind: 'beat',
+  version: 1,
+  title: 'Damped Harmonic Oscillators',
+  archetype: 'intuition',
+  control: { label: 'Damping c', min: 0, max: 6, start: 2, step: 0.5 },
+  stages: [
+    {
+      id: 'explore',
+      label: 'Formula & Regime',
+      blocks: [
+        {
+          kind: 'formula',
+          id: 'eq1',
+          title: 'Spring-mass equation',
+          latex: "m y'' + c y' + k y = 0",
+          parts: [
+            { symbol: 'c', label: 'Damping', role: 'Opposes velocity', color: 'gold', note: 'Controls decay vs oscillation.' },
+          ],
+          readout: { label: 'Discriminant', formula: ['t', 2, '^', 16, '-'] },
+        },
+        {
+          kind: 'table',
+          id: 'regimes',
+          title: 'Damping regimes',
+          columns: ['Regime', 'Condition'],
+          rows: [
+            { cells: ['Underdamped', 'c < 4'], activeWhen: { formula: ['t'], min: 0, max: 3.99 } },
+            { cells: ['Critically damped', 'c = 4'], activeWhen: { formula: ['t'], min: 4, max: 4 } },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'diagnose',
+      label: 'Method & Error',
+      blocks: [
+        {
+          kind: 'classify',
+          id: 'cls1',
+          prompt: 'Pick the right method.',
+          categories: ['Separable', 'Characteristic eq'],
+          items: [
+            { id: 'i1', text: "y' = 2xy", category: 'Separable', cue: 'Variables separate cleanly.' },
+          ],
+        },
+        {
+          kind: 'spot-error',
+          id: 'err1',
+          prompt: 'Tap the broken line.',
+          lines: [
+            { expr: "x y' + 2y = x^3", label: 'Given' },
+            { expr: 'P(x) = 2', label: 'Read P(x)' },
+          ],
+          errorLine: 2,
+          explanation: 'Divide by x first so P(x) = 2/x.',
+        },
+      ],
+    },
+    {
+      id: 'solve',
+      label: 'Solve on Paper',
+      blocks: [
+        {
+          kind: 'checkpoint',
+          id: 'cp1',
+          prompt: "Solve $y'' + 4y' + 4y = 0, y(0)=1, y'(0)=0$.",
+          answerExpr: '(1 + 2*t)*exp(-2*t)',
+          hints: ['Write the characteristic equation r^2 + 4r + 4 = 0.'],
+          traps: [
+            { expr: 'exp(-2*t)', cue: 'Include the C_2 t e^{-2t} term for repeated roots.' },
+          ],
+          milestones: [
+            {
+              label: 'Repeated root',
+              ask: 'What root solves r^2 + 4r + 4 = 0?',
+              answerExpr: '-2',
+              why: '(r+2)^2 = 0 gives r = -2.',
+            },
+          ],
+          why: 'Repeated root r = -2 gives y(t) = (1 + 2t)e^{-2t}.',
+          variants: [
+            {
+              prompt: "Solve $y'' + 6y' + 9y = 0, y(0)=1, y'(0)=0$.",
+              answerExpr: '(1 + 3*t)*exp(-3*t)',
+              why: 'Repeated root r = -3 gives y(t) = (1 + 3t)e^{-3t}.',
+              milestones: [
+                {
+                  label: 'Repeated root',
+                  ask: 'What root solves r^2 + 6r + 9 = 0?',
+                  answerExpr: '-3',
+                  why: 'NEW_VARIANT_WHY: (r+3)^2 = 0 gives r = -3.',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+})
+
+function makePort(teachImpl: StudioPort['teach'], onSave?: (s: Subject) => void): StudioPort {
+  let rev = 1
+  return {
+    list: async () => [],
+    load: async () => {
+      throw new Error('unused')
+    },
+    save: async (s) => {
+      onSave?.(s)
+      return ++rev
+    },
+    findMaterials: async () => [],
+    readMaterial: async () => [],
+    setup: async () => 'ready',
+    preview: async (_share) => JSON.stringify({ subject: 'Diff Eq', question: 'preview' }),
+    teach: teachImpl,
+    cancel: async () => {},
+  }
+}
+
+function makeSubjectWithBeat(): Subject {
+  let data = newSubject('ode-1', 'Differential Equations')
+  const mod = createActivityModule('beat-1', diffEqBeat, 10, [], 'agent', undefined, 0, { role: 'primary' })
+  data = addModule(data, mod)
+  return data
+}
+
+describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
+  it('runs a full multi-stage math Beat locally at 0ms, preserves hint != independence, and supports Pin-to-Desk + Sidecar Detour', async () => {
+    const user = userEvent.setup()
+    let lastSaved: Subject | undefined
+    const teach = vi.fn(async (_share, approved) => {
+      if (approved.includes('next adaptive Beat') || _share.check === undefined) {
+        return JSON.stringify({
+          text: 'Here is the next adaptive Beat.',
+          tool: {
+            kind: 'beat',
+            version: 1,
+            title: 'Overdamped Oscillators',
+            archetype: 'fluency',
+            stages: [
+              {
+                id: 's1',
+                label: 'Formula',
+                blocks: [{ kind: 'formula', id: 'f1', title: 'Overdamped', latex: 'y = C_1 e^{r_1 t} + C_2 e^{r_2 t}' }],
+              },
+            ],
+          },
+        })
+      }
+      return JSON.stringify({
+        text: 'Try this quick repeated-root warm-up.',
+        explanation: {
+          kind: 'demonstrate',
+          version: 1,
+          label: 'Mini repeated root',
+          tool: { kind: 'steps', title: 'Mini repeated root', steps: [{ ask: 'Solve r^2 + 2r + 1 = 0', why: 'r = -1' }] },
+        },
+      })
+    })
+    const port = makePort(teach, (s) => {
+      lastSaved = s
+    })
+    const initial = makeSubjectWithBeat()
+    const saves = new Map<string, () => Promise<number | null>>()
+
+    render(
+      <StudyRoom
+        port={port}
+        saves={saves}
+        working={() => {}}
+        visible
+        notify={() => {}}
+        initial={{ data: initial, revision: 1 }}
+        model="gemini-4-neon-medium"
+        install="local"
+        setup={() => {}}
+        home={() => {}}
+      />,
+    )
+
+    // Stage 1: Formula anatomy term click & Pin to desk (zero LLM calls)
+    await user.click(screen.getByRole('button', { name: /c — Damping/i }))
+    expect(screen.getByText(/Opposes velocity/i)).toBeInTheDocument()
+
+    const pinButtons = screen.getAllByRole('button', { name: /Pin to desk/i })
+    await user.click(pinButtons[0]!)
+    expect(screen.getByRole('article', { name: 'Spring-mass equation' })).toBeInTheDocument()
+
+    // Navigate to Stage 2 via Beat Rail (0ms)
+    const beatRail = screen.getByRole('navigation', { name: 'Beat stages' })
+    await user.click(within(beatRail).getByRole('button', { name: /Method & Error/i }))
+    await user.click(screen.getByRole('button', { name: 'Separable' }))
+    expect(screen.getByText(/Variables separate cleanly/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Read P\(x\)/i }))
+    expect(screen.getByText(/Line 2 is the break/i)).toBeInTheDocument()
+
+    // Navigate to Stage 3: Paper-first checkpoint
+    await user.click(within(beatRail).getByRole('button', { name: /Solve on Paper/i }))
+    const answerBox = screen.getByLabelText('Final answer')
+
+    // Trigger concept trap at 0ms
+    await user.type(answerBox, 'exp(-2t)')
+    await user.click(screen.getByRole('button', { name: /^Check$/i }))
+    expect(screen.getByText(/Include the/i)).toBeInTheDocument()
+
+    // Open 0ms Hint and intermediate milestone accordion
+    await user.click(screen.getByRole('button', { name: /^Hint$/i }))
+    expect(screen.getByText(/characteristic equation/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Check intermediate steps/i }))
+    const msInput = screen.getByLabelText('Repeated root')
+    const msItem = msInput.closest('li')!
+    // Typing unparseable prose on a keyed milestone must NOT reveal why for free
+    await user.type(msInput, 'no idea at all')
+    await user.click(within(msItem).getByRole('button', { name: /^Check$/i }))
+    expect(within(msItem).queryByText(/gives r = -2/i)).not.toBeInTheDocument()
+    await user.clear(msInput)
+    await user.type(msInput, '-2')
+    await user.click(within(msItem).getByRole('button', { name: /^Check$/i }))
+    expect(within(msItem).getByText(/Matches the key/i)).toBeInTheDocument()
+
+    // Submit equivalent algebraic form after hint via Enter -> "With help" (never Independent!)
+    await user.clear(answerBox)
+    await user.type(answerBox, 'e^(-2t) + 2*t*e^(-2t){Enter}')
+    expect(screen.getByText(/^With help$/i)).toBeInTheDocument()
+    expect(screen.getByText(/Solved with help/i)).toBeInTheDocument()
+
+    // Zero teacher turns were needed for the entire Beat so far!
+    expect(teach).not.toHaveBeenCalled()
+
+    // Try a fresh one unaided -> verify old milestone state and NEW_VARIANT_WHY do NOT leak!
+    const freshBtns = screen.getAllByRole('button', { name: /Try a fresh one unaided/i })
+    await user.click(freshBtns[0]!)
+    await user.click(screen.getByRole('button', { name: /Check intermediate steps/i }))
+    expect(screen.getByLabelText('Repeated root')).toHaveValue('')
+    expect(screen.queryByText(/NEW_VARIANT_WHY/i)).not.toBeInTheDocument()
+
+    // Solve Variant 1 cleanly -> "Unaided" and verify persisted evidence integrity
+    const freshInput = screen.getByLabelText('Final answer')
+    await user.type(freshInput, '(1 + 3t)e^(-3t){Enter}')
+    expect(screen.getByText(/^Unaided$/i)).toBeInTheDocument()
+    expect(screen.getByText(/Solved cleanly unaided/i)).toBeInTheDocument()
+    expect(teach).not.toHaveBeenCalled()
+
+    await saves.get(initial.id)?.()
+    const stage2Matches = (lastSaved?.evidence ?? []).filter((r) => r.step === 2 && r.result === 'match')
+    expect(stage2Matches).toHaveLength(2)
+    expect(stage2Matches[0]!.help.hint).toBeGreaterThan(0)
+    expect(stage2Matches[1]!.help.hint).toBe(0)
+    expect(stage2Matches[1]!.task).not.toBe(stage2Matches[0]!.task)
+
+    // Now test Point-to-Ask -> Sidecar Detour pull-in -> Done — back to work!
+    const beatTile = screen.getByRole('article', { name: 'Damped Harmonic Oscillators' })
+    const askBtns = within(beatTile).getAllByRole('button', { name: /Ask about/i })
+    await user.click(askBtns[0]!)
+    const inlineAsk = screen.getByLabelText('Question for Damped Harmonic Oscillators')
+    await user.type(inlineAsk, 'Why do repeated roots need a t factor?')
+    await user.click(screen.getByRole('button', { name: 'Send module question' }))
+
+    expect(teach).toHaveBeenCalledTimes(1)
+    const detourTile = await screen.findByRole('article', { name: 'Mini repeated root' })
+    expect(within(detourTile).getByText(/From Stage 3/i)).toBeInTheDocument()
+    expect(within(detourTile).getByRole('button', { name: /Done — back to work/i })).toBeInTheDocument()
+
+    // Interacting inside the detour must keep the saved Subject schema-valid (never corrupting entry.work)
+    const detourInput = within(detourTile).getByLabelText(/Your reasoning/i)
+    await user.type(detourInput, 'r = -1')
+    await saves.get(initial.id)?.()
+    expect(subject.safeParse(lastSaved).success).toBe(true)
+
+    // Close the detour -> Beat stays intact with its completed state
+    await user.click(within(detourTile).getByRole('button', { name: /Done — back to work/i }))
+    expect(screen.queryByRole('article', { name: 'Mini repeated root' })).not.toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Damped Harmonic Oscillators' })).toBeInTheDocument()
+
+    // Click Next beat -> spawns the new Beat on the desk (even a pure visual/formula Beat shows its wrap-up footer!)
+    await user.click(screen.getByRole('button', { name: /Next beat/i }))
+    const nextBeatTile = await screen.findByRole('article', { name: 'Overdamped Oscillators' })
+    expect(within(nextBeatTile).getByText(/Ready for the next step/i)).toBeInTheDocument()
+  }, 15_000)
+})

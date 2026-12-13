@@ -25,6 +25,10 @@ A named part of a subject that groups related exercises, artifacts and past work
 **Activity**:
 A particular opportunity to explore, practice, or demonstrate a competency with the teacher.
 
+**Beat**:
+A bounded, self-contained 3–8 minute learning module composed of declarative blocks (equation anatomy, linked visuals, classification, error-spotting, predictions, and paper-first checkpoints) that runs locally at zero latency and hands a compact evidence summary back to the teacher for adaptation.
+_Avoid_: Course, chapter, static worksheet
+
 **Artifact**:
 A reusable piece of learning material, such as a simulation or annotated diagram. The same artifact can support many activities.
 

@@ -35,7 +35,9 @@ export function holdBackSpoilers(
   const keys = fresh
     ? answerKeys(fresh, 0)
     : board && !board.work.shown
-      ? answerKeys(board.tool, checkpointStep !== undefined ? checkpointStep + 1 : board.work.index)
+      ? board.tool.kind === 'beat'
+        ? answerKeys(board.tool, 0, board.work.beat?.completed ?? {})
+        : answerKeys(board.tool, checkpointStep !== undefined ? checkpointStep + 1 : board.work.index)
       : []
   if (!keys.length) return { reply, held: false }
   let held = false

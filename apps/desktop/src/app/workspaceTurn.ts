@@ -1,5 +1,5 @@
-import type { AnchorTarget, ModuleNote, Share, Subject, TeacherReply } from '../contracts'
-import { mainThread } from './guidance'
+import { workMatchesTool, type AnchorTarget, type ModuleNote, type Share, type Subject, type TeacherReply } from '../contracts'
+import { changeMain, mainThread } from './guidance'
 import type { Clock, SavedChange } from './memory'
 import {
   addModule,
@@ -15,6 +15,7 @@ import {
   resolveDocumentSource,
   setModuleIntro,
   setWorkspaceStatus,
+  updateModuleWork,
   withWorkspace,
 } from './workspace'
 
@@ -92,9 +93,10 @@ export function applyWorkspaceTurn(
   // A checkpoint may give feedback, a walkthrough, or an example, never spawn a replacement tool.
   if (!share.check && reply.tool && (!reply.plan || !entry?.plan || data.journey?.accepted === landed)) {
     const id = `act-${landed}-${clock.now}`
+    const role = reply.tool.kind === 'beat' ? ('primary' as const) : undefined
     next = addModule(
       next,
-      createActivityModule(id, reply.tool, clock.now, share.refs, 'agent', topicId, landed),
+      createActivityModule(id, reply.tool, clock.now, share.refs, 'agent', topicId, landed, role ? { role } : undefined),
     )
     spawned.push(id)
   }
@@ -114,8 +116,23 @@ export function applyWorkspaceTurn(
     const id = `demo-${landed}-${clock.now}`
     const tool = reply.explanation.tool
     const title = reply.explanation.label || tool.title
+    const wsBefore = ensureWorkspace(next)
+    const originMod =
+      (targetModuleId ? wsBefore.modules.find((m) => m.id === targetModuleId) : undefined) ??
+      wsBefore.modules.find((m) => m.open && !m.minimized && (m.role === 'primary' || (m.kind === 'activity' && m.tool.kind === 'beat')))
+    const rawOriginLabel =
+      originMod?.kind === 'activity' && originMod.tool.kind === 'beat'
+        ? `From Stage ${(originMod.work.beat?.stage ?? 0) + 1}`
+        : originMod
+          ? `From ${originMod.title}`
+          : 'Temporary example'
+    const originLabel = rawOriginLabel.slice(0, 280)
     const mod = {
-      ...createActivityModule(id, tool, clock.now, share.refs, 'agent', topicId, landed),
+      ...createActivityModule(id, tool, clock.now, share.refs, 'agent', topicId, landed, {
+        role: 'detour',
+        ...(originMod ? { originModuleId: originMod.id } : {}),
+        originLabel,
+      }),
       title,
     }
     next = addModule(next, mod)
@@ -162,6 +179,44 @@ export function applyWorkspaceTurn(
   }
 
   // 7. Anchored in-module reply (for module-scoped questions, point explanations, or explicit anchors).
+  // Only truly unkeyed Beat checkpoints can be settled by teacher "move":"continue" (keyed truth stays local).
+  if (reply.move === 'continue' && targetModuleId) {
+    try {
+      const parsedFocus = JSON.parse(share.focus) as { beatBlockKey?: string }
+      const bKey = parsedFocus.beatBlockKey
+      if (typeof bKey === 'string' && bKey.length <= 64) {
+        const mod = ensureWorkspace(next).modules.find((m) => m.id === targetModuleId)
+        if (mod?.kind === 'activity' && mod.tool.kind === 'beat' && !mod.work.beat?.completed?.[bKey]) {
+          const [sStr, bStr] = bKey.split(':')
+          const blk = mod.tool.stages[Number(sStr)]?.blocks[Number(bStr)]
+          const bw = mod.work.beat ?? { stage: 0 }
+          const vIdx = bw.variantIndex?.[bKey] ?? 0
+          const activeVar = blk?.kind === 'checkpoint' && vIdx > 0 ? blk.variants?.[vIdx - 1] : undefined
+          const isUnkeyed = blk?.kind === 'checkpoint' && !activeVar?.answerExpr && !blk.answerExpr && !blk.check
+          if (isUnkeyed) {
+            const nextWork = {
+              ...mod.work,
+              beat: { ...bw, completed: { ...(bw.completed ?? {}), [bKey]: 'assisted' as const } },
+            }
+            next = updateModuleWork(next, mod.id, nextWork)
+            if (mod.entryIndex !== undefined && mod.role !== 'detour' && mod.role !== 'saved-detour') {
+              const curr = mainThread(next)
+              const targetEntry = curr.entries[mod.entryIndex]
+              const entryTool =
+                targetEntry?.help?.action.kind === 'demonstrate' ? targetEntry.help.action.tool : targetEntry?.tool
+              if (targetEntry && workMatchesTool(entryTool, nextWork)) {
+                next = changeMain(next, {
+                  entries: curr.entries.map((e, i) => (i === mod.entryIndex ? { ...e, work: nextWork } : e)),
+                })
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore non-JSON focus strings.
+    }
+  }
   const focusedActivityId =
     reply.explanation?.kind === 'point'
       ? (ensureWorkspace(next).modules.find((m) => m.id === ensureWorkspace(next).focused && m.open)?.id ??

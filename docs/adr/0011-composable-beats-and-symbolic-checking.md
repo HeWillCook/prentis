@@ -1,0 +1,35 @@
+---
+status: accepted
+---
+
+# Composable Learning Beats, local symbolic checking, and Primary/Sidecar desk roles
+
+Using a bring-your-own-subscription (BYOS) reasoning model behind a local agent harness makes per-step conversational feedback take 15–30 seconds. In math and STEM practice, that wait interrupts working memory on every algebraic step, every hint, and every routine slip. Meanwhile, rigid single-purpose activity templates (`steps`, `quiz`, `canvas`, `ode`, `plot`) make modules feel repetitive and unable to pair distinct equation anatomy, live visuals, method classification, and paper-friendly checkpoints in one cohesive task.
+
+## Decision
+
+**Bounded Composable Beats (`activity.kind = "beat"`).** Instead of chatting through one step at a time or pre-building a rigid multi-lesson syllabus, the teacher compiles one self-contained **Beat** (roughly 3–8 minutes of local work) composed of 1–5 stages and safe, declarative blocks:
+
+- **Structure & math blocks:** `formula` (color-coded equation anatomy with optional live parameter readout), `table` (structured lookup or live regime grid), `derivation` (annotated worked lines with clickable rule tags), and `note`.
+- **Visual blocks:** the existing safe `canvas` blocks (`curve`, `field`, `sketch`, `pulse`, `bars`, `value`) bound to an optional shared `control` slider across stages.
+- **Zero-latency interaction blocks:** paper-first `checkpoint` (final answer upfront + expandable intermediate milestones, pre-authored 3-tier hints, concept traps, analogous walkthrough, and optional fresh-numbers variants), `classify` (method recognition), `spot-error` (tap-the-broken-line debugging), and `predict` (commit before visual reveal).
+
+Every Beat must contain at least one non-note block (interactive, visual, or structured); prose-only Beats are rejected by schema validation. Model output remains strictly untrusted declarative data—no generated code or HTML.
+
+**Deterministic local symbolic math engine.** `teaching-tools/` provides a zero-dependency, pure TypeScript symbolic expression parser and deterministic multi-point equivalence checker (fixed irrational sample points, bounded tokens/depth, zero `eval` or `Math.random`). It verifies algebraic equivalence across natural keyboard and LaTeX notation, equations, tuples/vectors, unordered root sets, and calculus/ODE properties—and diagnoses mechanical slips locally (sign flip, constant factor, missing `+ C`, unsimplified form) alongside teacher-authored concept traps. The BYOS teacher is reserved for conceptual questions, novel cache misses, and adaptive Beat transitions.
+
+**Paper-first checkpoints and honest evidence.** Math checkpoints default to a single Final Answer input with collapsible intermediate milestone checkpoints so learners can work on paper and only inspect intermediate steps when debugging a mistake. Pre-authored hints, analogous walkthroughs, and local slip cues run at 0ms while recording help locally under [ADR 8](0008-learner-memory.md): a hint or reveal still prevents an attempt from counting as Independent.
+
+**Primary / Sidecar desk roles and clean Beat turnover.** Extending [ADR 10](0010-tiled-workspace.md), workspace modules carry optional `role: "primary" | "detour"` and `originModuleId`:
+
+- A lone `primary` Beat opens at a comfortable centerpiece width (~76%).
+- Stopping mid-Beat to ask a question either pins an anchored note beside the pointed block/term or pulls in a temporary `detour` Sidecar card in a 60% / 38% Primary/Sidecar split—without resetting or hiding the learner's Beat. Dismissing the detour smoothly restores the centerpiece width.
+- Any `formula` or `table` block inside a Beat can be pinned out to the desk as a persistent `reference` card.
+- Advancing to the next `primary` Beat automatically tucks the finished Beat into the minimized Shelf tray and closes its temporary detours while preserving pinned `reference` and `document` cards.
+
+## Consequences
+
+- Routine math checks, mechanical slip cues, 3-tier hints, method classification, error-spotting, and analogous walkthroughs drop from ~20s to <5ms with zero extra BYOS quota.
+- Existing `steps`, `canvas`, `ode`, `plot`, `quiz`, and `cards` activities remain supported for backward compatibility, and `localCheck` automatically gains symbolic equivalence wherever `check.expr` or `check.property` is supplied (while Beat checkpoints also support shorthand `answerExpr` via `checkBeatCheckpoint`).
+- The teacher's brief carries recent Beat archetypes so lessons vary naturally across `intuition`, `fluency`, `diagnosis`, `repair`, and `synthesis`.
+- Numeric/symbolic multi-point checking cannot grade open-ended prose proofs; those still escalate cleanly to the teacher.

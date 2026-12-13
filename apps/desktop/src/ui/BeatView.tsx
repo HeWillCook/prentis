@@ -1,0 +1,1402 @@
+import { useRef, useState, type KeyboardEvent } from 'react'
+import {
+  AlertTriangle,
+  ArrowRight,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  HelpCircle,
+  Lightbulb,
+  MessageSquare,
+  Pin,
+  RefreshCw,
+  Send,
+  Sparkles,
+} from 'lucide-react'
+import type {
+  Beat,
+  BeatBlock,
+  BeatWork,
+  CheckpointBlock,
+  EvidenceRecord,
+  ReferenceSection,
+  Work,
+} from '../contracts'
+import {
+  beatBlockHelp,
+  beatBlockKey,
+  beatSummary,
+  beatTaskKey,
+  interactiveBeatEntries,
+  isBeatComplete,
+  isInteractiveBeatBlock,
+} from '../app'
+import {
+  calculate,
+  checkBeatCheckpoint,
+  checkBeatMilestone,
+  type LocalCheckResult,
+} from '../teaching-tools'
+import { CanvasBlockView } from './CanvasView'
+import { MathEntry, formatMath } from './MathEntry'
+import { MathText } from './MathText'
+import './beat.css'
+
+export type BeatEvidenceEvent = {
+  step: number
+  taskKey: string
+  result: EvidenceRecord['result']
+  keyed: boolean
+  help: EvidenceRecord['help']
+  beatComplete: boolean
+}
+
+type Props = {
+  identity: string
+  tool: Beat
+  work: Work
+  topic?: string
+  point?: string | number
+  mark?: number
+  busy?: boolean
+  temporary?: boolean
+  canEscalate?: boolean
+  teacherHelp?: { hint?: number; walkthrough?: boolean; visual?: boolean }
+  change: (patch: Partial<Work>) => void
+  ask: (prefill: string) => void
+  onPinReference: (title: string, sections: ReferenceSection[]) => void
+  onEvidence: (event: BeatEvidenceEvent) => void
+  onCompleteBeat?: () => void
+  onFreshVariant?: () => void
+  onEscalate: (prompt: string, blockId: string, keyed: boolean) => void
+  onNextBeat?: (summary: string) => void
+  onPracticeSimilar?: (summary: string) => void
+  onChangeTopic?: () => void
+}
+
+const fmt = (n?: number) => (n === undefined ? '—' : String(+n.toPrecision(5)))
+const clampMiss = (n: number) => Math.min(50, Math.max(0, n))
+const clampMsg = (msg: string) => msg.slice(0, 400)
+
+function CheckpointInput({
+  label,
+  value,
+  readOnly,
+  fieldRef,
+  set,
+  onKeyDown,
+}: {
+  label: string
+  value: string
+  readOnly: boolean
+  fieldRef?: (el: HTMLTextAreaElement | null) => void
+  set: (val: string) => void
+  onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void
+}) {
+  const localRef = useRef<HTMLTextAreaElement>(null)
+  const latestCb = useRef(fieldRef)
+  latestCb.current = fieldRef
+  const stableRef = useRef<{ current: HTMLTextAreaElement | null } | null>(null)
+  if (!stableRef.current) {
+    stableRef.current = {
+      get current() {
+        return localRef.current
+      },
+      set current(el: HTMLTextAreaElement | null) {
+        localRef.current = el
+        latestCb.current?.(el)
+      },
+    }
+  }
+  return (
+    <MathEntry
+      field={stableRef.current}
+      rows={1}
+      aria-label={label}
+      placeholder="Type your final answer (e.g. (1 + 2t)e^(-2t)) · Enter to check"
+      maxLength={1000}
+      value={value}
+      readOnly={readOnly}
+      set={set}
+      onKeyDown={onKeyDown}
+    />
+  )
+}
+
+// Uses portable beatBlockKey / isInteractiveBeatBlock from ../app.
+function stageUsesSlider(stage: Beat['stages'][number]) {
+  return stage.blocks.some(
+    (b) =>
+      b.kind === 'curve' ||
+      b.kind === 'field' ||
+      b.kind === 'pulse' ||
+      b.kind === 'bars' ||
+      b.kind === 'value' ||
+      b.kind === 'sketch' ||
+      (b.kind === 'formula' && !!b.readout) ||
+      (b.kind === 'table' && b.rows.some((r) => !!r.activeWhen)),
+  )
+}
+
+export function BeatView({
+  identity,
+  tool,
+  work,
+  topic,
+  point,
+  mark,
+  busy,
+  temporary,
+  canEscalate = true,
+  teacherHelp,
+  change,
+  ask,
+  onPinReference,
+  onEvidence,
+  onCompleteBeat,
+  onFreshVariant,
+  onEscalate,
+  onNextBeat,
+  onPracticeSimilar,
+  onChangeTopic,
+}: Props) {
+  const bw: BeatWork = work.beat ?? { stage: 0 }
+  const stageIdx = Math.min(bw.stage, tool.stages.length - 1)
+  const stage = tool.stages[stageIdx]!
+  const sliderValue = tool.control ? (work.value ?? tool.control.start) : 0
+
+  const [activeFormulaPart, setActiveFormulaPart] = useState<Record<string, number>>({})
+  const [openDerivationLine, setOpenDerivationLine] = useState<Record<string, number | null>>({})
+  const [milestoneFeedback, setMilestoneFeedback] = useState<Record<string, LocalCheckResult | undefined>>({})
+  const [openMilestonesLocal, setOpenMilestonesLocal] = useState<Record<string, boolean>>({})
+  const checkpointFields = useRef<Map<string, HTMLTextAreaElement>>(new Map())
+  const solutionRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+
+  const updateBeat = (patch: Partial<BeatWork>, extra?: Partial<Work>) => {
+    const nextBeat: BeatWork = { ...bw, ...patch }
+    change({ ...extra, index: nextBeat.stage, beat: nextBeat })
+  }
+
+  const completedMap = bw.completed ?? {}
+  const inputsMap = bw.inputs ?? {}
+  const hintsMap = bw.hints ?? {}
+  const missesMap = bw.misses ?? {}
+  const walkthroughOpenMap = bw.walkthroughOpen ?? {}
+  const walkthroughSeenMap = bw.walkthroughSeen ?? {}
+  const milestoneRevealedMap = bw.milestoneRevealed ?? {}
+  const classificationsMap = bw.classifications ?? {}
+  const predictionsMap = bw.predictions ?? {}
+  const spottedMap = bw.spotted ?? {}
+  const variantMap = bw.variantIndex ?? {}
+
+  const stageDone = (sIdx: number) => {
+    const s = tool.stages[sIdx]!
+    const interactive = s.blocks
+      .map((b, i) => ({ b, key: beatBlockKey(sIdx, i) }))
+      .filter(({ b }) => isInteractiveBeatBlock(b))
+    if (!interactive.length) return sIdx < stageIdx
+    return interactive.every(({ key }) => !!completedMap[key])
+  }
+
+  const allInteractive = interactiveBeatEntries(tool)
+  const beatComplete = isBeatComplete(tool, bw)
+  const anyAssisted = allInteractive.some(({ key }) => completedMap[key] === 'assisted' || completedMap[key] === 'revealed')
+  const anyRevealed = allInteractive.some(({ key }) => completedMap[key] === 'revealed')
+  const checkpointsInStage = stage.blocks.filter((b) => b.kind === 'checkpoint').length
+
+  const emitEvidence = (event: BeatEvidenceEvent) => {
+    // Temporary sidecar detours never record subject evidence or advance the learning path.
+    if (temporary) return
+    onEvidence(event)
+  }
+
+  const firstCheckpointWithVariants = allInteractive.find(
+    ({ block, key }) =>
+      block.kind === 'checkpoint' &&
+      !!block.variants?.length &&
+      (variantMap[key] ?? 0) < block.variants.length &&
+      (completedMap[key] === 'assisted' || completedMap[key] === 'revealed'),
+  )
+
+  const startFreshVariant = (sIdx: number, key: string, nextVariant: number) => {
+    const nextCompleted = { ...completedMap }
+    delete nextCompleted[key]
+    const nextInputs = { ...inputsMap, [key]: '' }
+    const nextHints = { ...hintsMap, [key]: 0 }
+    const nextMisses = { ...missesMap }
+    delete nextMisses[key]
+    const nextWalkOpen = { ...walkthroughOpenMap }
+    delete nextWalkOpen[key]
+    const nextWalkSeen = { ...walkthroughSeenMap }
+    delete nextWalkSeen[key]
+    const nextMileRev = { ...milestoneRevealedMap }
+    delete nextMileRev[key]
+    setOpenMilestonesLocal((prev) => ({ ...prev, [key]: false }))
+    updateBeat({
+      stage: sIdx,
+      completed: nextCompleted,
+      inputs: nextInputs,
+      hints: nextHints,
+      misses: nextMisses,
+      walkthroughOpen: nextWalkOpen,
+      walkthroughSeen: nextWalkSeen,
+      milestoneRevealed: nextMileRev,
+      variantIndex: { ...variantMap, [key]: nextVariant },
+    })
+    onFreshVariant?.()
+    queueMicrotask(() => checkpointFields.current.get(key)?.focus())
+  }
+
+  const renderCheckpoint = (block: CheckpointBlock, key: string, idx: number) => {
+    const vIdx = variantMap[key] ?? 0
+    const variant = vIdx > 0 ? block.variants?.[vIdx - 1] : undefined
+    const prompt = variant?.prompt ?? block.prompt
+    const why = variant?.why ?? block.why
+    const hints = variant?.hints ?? block.hints ?? []
+    const milestones = variant?.milestones ?? block.milestones ?? []
+    const input = inputsMap[key] ?? ''
+    const hintCount = hintsMap[key] ?? 0
+    const missInfo = missesMap[key]
+    const status = completedMap[key]
+    const showMilestones = !!openMilestonesLocal[key]
+    const walkPart = walkthroughOpenMap[key]
+    const hasKey = !!(variant?.answerExpr || block.answerExpr || block.check)
+    const hasMoreVariants = !!block.variants?.length && vIdx < block.variants.length
+    const answerLabel =
+      checkpointsInStage > 1 ? `Final answer · ${prompt.slice(0, 60)}` : 'Final answer'
+
+    const submitCheckpoint = () => {
+      const trimmed = input.trim()
+      // Never re-grade or overwrite evidence once this checkpoint attempt is already settled.
+      if (!trimmed || status) return
+      const taskKey = beatTaskKey(tool, stageIdx, idx, prompt)
+      const milestoneHintUsed = milestones.some((_, mi) => (hintsMap[`${key}:v${vIdx}:m${mi}`] ?? 0) > 0)
+      const help = beatBlockHelp(bw, key, { milestoneHintUsed, teacherHelp })
+      const res = checkBeatCheckpoint(block, trimmed, vIdx)
+      if (!res) {
+        const nextMiss = {
+          count: clampMiss((missInfo?.count ?? 0) + 1),
+          unrecognized: clampMiss((missInfo?.unrecognized ?? 0) + 1),
+          lastKind: 'abstain',
+          lastMessage: clampMsg(
+            hasKey
+              ? 'Could not parse that expression locally. Check notation or ask your teacher to review it.'
+              : 'Open response ready for your teacher to review.',
+          ),
+        }
+        updateBeat({ misses: { ...missesMap, [key]: nextMiss } })
+        return
+      }
+      if (res.matches) {
+        const usedHelp = help.hint > 0 || help.walkthrough || help.visual || help.revealed
+        const nextStatus = usedHelp ? 'assisted' : 'clean'
+        const nextCompleted = { ...completedMap, [key]: nextStatus as 'clean' | 'assisted' }
+        const nextBeatState: BeatWork = {
+          ...bw,
+          completed: nextCompleted,
+          misses: {
+            ...missesMap,
+            [key]: { count: clampMiss(missInfo?.count ?? 0), unrecognized: 0, lastKind: 'exact', lastMessage: clampMsg(res.message) },
+          },
+        }
+        updateBeat({ completed: nextCompleted, misses: nextBeatState.misses })
+        emitEvidence({
+          step: stageIdx,
+          taskKey,
+          result: 'match',
+          keyed: true,
+          help,
+          beatComplete: isBeatComplete(tool, nextBeatState),
+        })
+        queueMicrotask(() => solutionRefs.current.get(key)?.focus())
+        return
+      }
+      const unrecognized =
+        res.kind === 'mismatch' ? clampMiss((missInfo?.unrecognized ?? 0) + 1) : clampMiss(missInfo?.unrecognized ?? 0)
+      updateBeat({
+        misses: {
+          ...missesMap,
+          [key]: {
+            count: clampMiss((missInfo?.count ?? 0) + 1),
+            unrecognized,
+            lastKind: res.kind,
+            lastMessage: clampMsg(res.message),
+          },
+        },
+      })
+      emitEvidence({
+        step: stageIdx,
+        taskKey,
+        result: 'mismatch',
+        keyed: true,
+        help,
+        beatComplete: false,
+      })
+    }
+
+    const revealHint = () => {
+      if (hintCount >= hints.length || status) return
+      const next = Math.min(3, hintCount + 1)
+      updateBeat({ hints: { ...hintsMap, [key]: next } })
+    }
+
+    const toggleWalkthrough = () => {
+      if (!block.walkthrough) return
+      if (walkPart === undefined) {
+        updateBeat({
+          walkthroughOpen: { ...walkthroughOpenMap, [key]: 0 },
+          walkthroughSeen: { ...walkthroughSeenMap, [key]: true },
+        })
+      } else {
+        const next = { ...walkthroughOpenMap }
+        delete next[key]
+        updateBeat({ walkthroughOpen: next })
+      }
+    }
+
+    const revealAnswer = () => {
+      if (status) return
+      const taskKey = beatTaskKey(tool, stageIdx, idx, prompt)
+      const milestoneHintUsed = milestones.some((_, mi) => (hintsMap[`${key}:v${vIdx}:m${mi}`] ?? 0) > 0)
+      const help = { ...beatBlockHelp(bw, key, { milestoneHintUsed, teacherHelp }), revealed: true }
+      updateBeat({ completed: { ...completedMap, [key]: 'revealed' } })
+      emitEvidence({
+        step: stageIdx,
+        taskKey,
+        result: 'revealed',
+        keyed: false,
+        help,
+        beatComplete: false,
+      })
+      queueMicrotask(() => solutionRefs.current.get(key)?.focus())
+    }
+
+    const pointed = point === idx + 1 || point === block.id || point === 'step'
+    const shouldEscalate =
+      !status &&
+      ((missInfo?.unrecognized ?? 0) >= 2 || (!hasKey && !!missInfo?.count) || missInfo?.lastKind === 'abstain')
+
+    return (
+      <div
+        key={key}
+        className={'beat-block beat-checkpoint' + (pointed ? ' teacher-point' : '') + (status ? ' is-done' : '')}
+        tabIndex={pointed ? -1 : undefined}
+        data-beat-block={block.id ?? String(idx + 1)}
+      >
+        <div className="beat-block-head">
+          <span className="beat-block-tag">
+            {vIdx > 0 ? `Fresh try #${vIdx}` : 'Solve on paper · Final answer'}
+          </span>
+          <div className="beat-block-tools">
+            {status && (
+              <span className={'beat-status-pill ' + status}>
+                <CheckCircle2 aria-hidden="true" />
+                {status === 'clean' ? 'Unaided' : status === 'assisted' ? 'With help' : 'Revealed'}
+              </span>
+            )}
+            <button
+              type="button"
+              className="beat-mini-btn"
+              aria-label={`Ask about ${prompt.slice(0, 60)}`}
+              onClick={() => ask(`About "${prompt.slice(0, 80)}": `)}
+            >
+              <MessageSquare aria-hidden="true" /> Ask
+            </button>
+          </div>
+        </div>
+
+        <div className="beat-prompt">
+          <MathText>{prompt}</MathText>
+        </div>
+
+        <div className="beat-answer-row">
+          <CheckpointInput
+            label={answerLabel}
+            value={input}
+            readOnly={!!status}
+            fieldRef={(el) => {
+              if (el) checkpointFields.current.set(key, el)
+              else checkpointFields.current.delete(key)
+            }}
+            set={(val) => updateBeat({ inputs: { ...inputsMap, [key]: val } })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                submitCheckpoint()
+              }
+            }}
+          />
+          {!status && (
+            <button
+              type="button"
+              className="primary"
+              disabled={!input.trim()}
+              onClick={submitCheckpoint}
+            >
+              <Check aria-hidden="true" /> Check
+            </button>
+          )}
+        </div>
+
+        {missInfo?.lastMessage && (
+          <div
+            className={'beat-feedback ' + (missInfo.lastKind === 'exact' ? 'is-ok' : 'is-cue')}
+            role="status"
+          >
+            {missInfo.lastKind === 'exact' ? (
+              <CheckCircle2 aria-hidden="true" />
+            ) : (
+              <AlertTriangle aria-hidden="true" />
+            )}
+            <span>
+              <MathText>{missInfo.lastMessage}</MathText>
+            </span>
+          </div>
+        )}
+
+        {shouldEscalate && canEscalate && (
+          <div className="beat-escalate">
+            <span>Want your teacher to inspect your answer directly?</span>
+            <button
+              type="button"
+              className="suggestion"
+              disabled={busy}
+              onClick={() =>
+                onEscalate(
+                  `Check my answer on "${prompt}": My answer is ${input.trim() || '(blank)'}.`,
+                  key,
+                  hasKey,
+                )
+              }
+            >
+              <Send aria-hidden="true" /> Ask teacher to check
+            </button>
+          </div>
+        )}
+        {shouldEscalate && !canEscalate && (
+          <small className="beat-private-note" role="status">
+            Uses material outside the current sharing selection.
+          </small>
+        )}
+
+        <div className="beat-action-bar">
+          {!status && hints.length > 0 && hintCount < hints.length && (
+            <button type="button" className="suggestion" onClick={revealHint}>
+              <Lightbulb aria-hidden="true" /> {hintCount === 0 ? 'Hint' : `Another hint (${hintCount}/${hints.length})`}
+            </button>
+          )}
+          {milestones.length > 0 && (
+            <button
+              type="button"
+              className="suggestion"
+              aria-expanded={showMilestones}
+              onClick={() => setOpenMilestonesLocal((prev) => ({ ...prev, [key]: !showMilestones }))}
+            >
+              {showMilestones ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+              Check intermediate steps ({milestones.length})
+            </button>
+          )}
+          {block.walkthrough && (
+            <button type="button" className="suggestion" aria-expanded={walkPart !== undefined} onClick={toggleWalkthrough}>
+              <BookOpen aria-hidden="true" /> {walkPart === undefined ? 'Walk through similar' : 'Hide walkthrough'}
+            </button>
+          )}
+          {!status && (
+            <button type="button" className="text-link" onClick={revealAnswer}>
+              Show answer
+            </button>
+          )}
+          {(status === 'assisted' || status === 'revealed') && hasMoreVariants && (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => startFreshVariant(stageIdx, key, vIdx + 1)}
+            >
+              <RefreshCw aria-hidden="true" /> Try a fresh one unaided
+            </button>
+          )}
+        </div>
+
+        {hintCount > 0 && (
+          <ol className="beat-hints" aria-label="Hints" aria-live="polite">
+            {hints.slice(0, hintCount).map((h, hi) => (
+              <li key={hi}>
+                <small>Hint {hi + 1}</small>
+                <span>
+                  <MathText>{h}</MathText>
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {block.walkthrough && walkPart !== undefined && (
+          <div className="beat-inline-walkthrough" role="region" aria-label={block.walkthrough.title}>
+            <div className="beat-walk-head">
+              <strong>
+                <MathText>{block.walkthrough.title}</MathText>
+              </strong>
+              <small>
+                Part {walkPart + 1} of {block.walkthrough.steps.length}
+              </small>
+            </div>
+            <div className="beat-walk-step">
+              <p className="beat-walk-how">
+                <MathText>{block.walkthrough.steps[walkPart]!.how}</MathText>
+              </p>
+              <p className="beat-walk-why">
+                <MathText>{block.walkthrough.steps[walkPart]!.why}</MathText>
+              </p>
+            </div>
+            <div className="beat-walk-nav">
+              {walkPart > 0 && (
+                <button
+                  type="button"
+                  className="outline"
+                  onClick={() => updateBeat({ walkthroughOpen: { ...walkthroughOpenMap, [key]: walkPart - 1 } })}
+                >
+                  Previous
+                </button>
+              )}
+              {walkPart + 1 < block.walkthrough.steps.length && (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => updateBeat({ walkthroughOpen: { ...walkthroughOpenMap, [key]: walkPart + 1 } })}
+                >
+                  Next part <ArrowRight aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {showMilestones && milestones.length > 0 && (
+          <ol className="beat-milestones" aria-label="Intermediate checkpoints">
+            {milestones.map((m, mi) => {
+              // Namespaced by variant so switching to a fresh variant never leaks prior milestone work or explanations.
+              const mk = `${key}:v${vIdx}:m${mi}`
+              const mIn = inputsMap[mk] ?? ''
+              const mFb = milestoneFeedback[mk]
+              const mH = hintsMap[mk] ?? 0
+              const mStatus = completedMap[mk]
+              const mShow = mStatus === 'revealed' || mStatus === 'clean' || mStatus === 'assisted'
+              const hasMKey = !!(m.answerExpr || m.check)
+              const checkM = () => {
+                const res = checkBeatMilestone(m, mIn)
+                if (!res) {
+                  if (hasMKey) {
+                    // Never reveal the explanation for free when a keyed milestone cannot be parsed.
+                    setMilestoneFeedback((prev) => ({
+                      ...prev,
+                      [mk]: {
+                        matches: false,
+                        message: 'Could not parse that expression locally. Check notation or tap Show to see this step.',
+                      },
+                    }))
+                    return
+                  }
+                  setMilestoneFeedback((prev) => ({
+                    ...prev,
+                    [mk]: {
+                      matches: false,
+                      message: 'Compare your work with the step explanation below.',
+                    },
+                  }))
+                  updateBeat({
+                    completed: { ...completedMap, [mk]: 'revealed' },
+                    milestoneRevealed: { ...milestoneRevealedMap, [key]: true },
+                  })
+                  return
+                }
+                setMilestoneFeedback((prev) => ({ ...prev, [mk]: res }))
+                if (res.matches) {
+                  updateBeat({ completed: { ...completedMap, [mk]: mH > 0 ? 'assisted' : 'clean' } })
+                }
+              }
+              return (
+                <li key={mk} className={'beat-milestone' + (mFb?.matches || mStatus === 'clean' ? ' is-ok' : '')}>
+                  <div className="beat-milestone-head">
+                    <strong>
+                      Step {mi + 1} · <MathText>{m.label}</MathText>
+                    </strong>
+                    <button
+                      type="button"
+                      className="beat-mini-btn"
+                      aria-label={`Ask about ${m.label}`}
+                      onClick={() => ask(`About milestone "${m.label}": `)}
+                    >
+                      <MessageSquare aria-hidden="true" /> Ask
+                    </button>
+                  </div>
+                  <p>
+                    <MathText>{m.ask}</MathText>
+                  </p>
+                  <div className="beat-milestone-row">
+                    <input
+                      type="text"
+                      aria-label={m.label}
+                      placeholder="Copy your intermediate result from paper…"
+                      maxLength={1000}
+                      value={mIn}
+                      onChange={(e) => updateBeat({ inputs: { ...inputsMap, [mk]: e.target.value.slice(0, 2000) } })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                          e.preventDefault()
+                          checkM()
+                        }
+                      }}
+                    />
+                    <button type="button" className="outline" disabled={!mIn.trim()} onClick={checkM}>
+                      Check
+                    </button>
+                    {m.hints && mH < m.hints.length && !mShow && !status && (
+                      <button
+                        type="button"
+                        className="text-link"
+                        onClick={() => {
+                          updateBeat({ hints: { ...hintsMap, [mk]: Math.min(3, mH + 1) } })
+                        }}
+                      >
+                        Hint
+                      </button>
+                    )}
+                    {!mShow && !status && (
+                      <button
+                        type="button"
+                        className="text-link"
+                        onClick={() =>
+                          updateBeat({
+                            completed: { ...completedMap, [mk]: 'revealed' },
+                            milestoneRevealed: { ...milestoneRevealedMap, [key]: true },
+                          })
+                        }
+                      >
+                        Show
+                      </button>
+                    )}
+                  </div>
+                  {mIn.trim() && (
+                    <div className="beat-milestone-preview">
+                      <MathText>{formatMath(mIn)}</MathText>
+                    </div>
+                  )}
+                  {mFb && (
+                    <p className={'beat-milestone-fb ' + (mFb.matches ? 'is-ok' : 'is-cue')} role="status">
+                      <MathText>{mFb.message}</MathText>
+                    </p>
+                  )}
+                  {m.hints && mH > 0 && (
+                    <p className="beat-milestone-hint">
+                      <MathText>{m.hints[mH - 1]!}</MathText>
+                    </p>
+                  )}
+                  {mShow && (
+                    <p className="beat-milestone-why">
+                      <MathText>{m.why}</MathText>
+                    </p>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        )}
+
+        {(status === 'clean' || status === 'assisted' || status === 'revealed') && (
+          <div
+            ref={(el) => {
+              if (el) solutionRefs.current.set(key, el)
+              else solutionRefs.current.delete(key)
+            }}
+            tabIndex={-1}
+            className="beat-solution"
+          >
+            <strong>{status === 'revealed' ? 'Worked solution' : 'Why it works'}</strong>
+            <p>
+              <MathText>{why}</MathText>
+            </p>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const renderBlock = (block: BeatBlock, idx: number) => {
+    const key = beatBlockKey(stageIdx, idx)
+    const pointed = point === idx + 1 || ('id' in block && block.id && point === block.id)
+
+    if (
+      block.kind === 'sketch' ||
+      block.kind === 'curve' ||
+      block.kind === 'field' ||
+      block.kind === 'pulse' ||
+      block.kind === 'bars' ||
+      block.kind === 'value' ||
+      block.kind === 'note'
+    ) {
+      return (
+        <div
+          key={key}
+          className={'beat-block beat-visual kind-' + block.kind + (pointed ? ' teacher-point' : '')}
+          tabIndex={pointed ? -1 : undefined}
+        >
+          {pointed && <Sparkles className="pointer-star" aria-hidden="true" />}
+          <CanvasBlockView
+            block={block}
+            identity={`${identity}:${stage.id}:${idx}`}
+            value={sliderValue}
+            control={tool.control}
+            highlighted={pointed ? mark : undefined}
+            change={tool.control ? (v) => change({ value: v }) : undefined}
+            ask={ask}
+          />
+        </div>
+      )
+    }
+
+    if (block.kind === 'formula') {
+      const selPart = activeFormulaPart[key]
+      const readoutVal = block.readout ? calculate(block.readout.formula, sliderValue) : undefined
+      const pinFormula = () => {
+        const bodyParts = [
+          `$$${block.latex}$$`,
+          ...(block.caption ? [block.caption] : []),
+          ...(block.parts?.map((p) => `- **$${p.symbol}$ (${p.label})**: ${p.role}${p.note ? ' — ' + p.note : ''}`) ?? []),
+        ]
+        onPinReference(block.title ?? tool.title + ' · Formula', [
+          { id: 's1', heading: block.title ?? 'Key Formula', body: bodyParts.join('\n\n') },
+        ])
+      }
+      return (
+        <div key={key} className={'beat-block beat-formula' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
+          <div className="beat-block-head">
+            <span className="beat-block-tag">{block.title ?? 'Key Formula'}</span>
+            <div className="beat-block-tools">
+              <button type="button" className="beat-mini-btn" title="Pin formula card to desk" onClick={pinFormula}>
+                <Pin aria-hidden="true" /> Pin to desk
+              </button>
+              <button
+                type="button"
+                className="beat-mini-btn"
+                aria-label={`Ask about ${block.title ?? 'formula'}`}
+                onClick={() => ask(`About formula ${block.title ?? ''}: `)}
+              >
+                <MessageSquare aria-hidden="true" /> Ask
+              </button>
+            </div>
+          </div>
+          <div className="beat-formula-hero">
+            <MathText>{`$$${block.latex}$$`}</MathText>
+          </div>
+          {block.caption && (
+            <p className="beat-formula-caption">
+              <MathText>{block.caption}</MathText>
+            </p>
+          )}
+          {block.readout && (
+            <div className="beat-formula-readout">
+              <span>
+                <MathText>{block.readout.label}</MathText>
+              </span>
+              <strong>{fmt(readoutVal)}</strong>
+            </div>
+          )}
+          {block.parts && block.parts.length > 0 && (
+            <div className="beat-formula-parts">
+              <div className="beat-part-pills" role="group" aria-label="Equation terms">
+                {block.parts.map((p, pi) => (
+                  <button
+                    key={pi}
+                    type="button"
+                    aria-label={`${p.symbol} — ${p.label}`}
+                    aria-pressed={selPart === pi}
+                    className={'beat-part-pill pigment-' + (p.color ?? 'mint') + (selPart === pi ? ' active' : '')}
+                    onClick={() => setActiveFormulaPart((prev) => ({ ...prev, [key]: selPart === pi ? -1 : pi }))}
+                  >
+                    <MathText>{`$${p.symbol}$`}</MathText>
+                    <span>{p.label}</span>
+                  </button>
+                ))}
+              </div>
+              {selPart !== undefined && selPart >= 0 && block.parts[selPart] && (
+                <div className="beat-part-detail" role="region" aria-label={`Details for ${block.parts[selPart]!.label}`}>
+                  <div>
+                    <p>
+                      <strong>
+                        <MathText>{`$${block.parts[selPart]!.symbol}$`}</MathText> · {block.parts[selPart]!.label}:
+                      </strong>{' '}
+                      <MathText>{block.parts[selPart]!.role}</MathText>
+                    </p>
+                    {block.parts[selPart]!.note && (
+                      <small>
+                        <MathText>{block.parts[selPart]!.note!}</MathText>
+                      </small>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="beat-mini-btn"
+                    onClick={() => ask(`About term ${block.parts![selPart]!.symbol} (${block.parts![selPart]!.label}): `)}
+                  >
+                    <MessageSquare aria-hidden="true" /> Ask about this term
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    if (block.kind === 'table') {
+      const pinTable = () => {
+        const header = '| ' + block.columns.join(' | ') + ' |'
+        const sep = '| ' + block.columns.map(() => '---').join(' | ') + ' |'
+        const body = block.rows.map((r) => '| ' + r.cells.join(' | ') + ' |').join('\n')
+        onPinReference(block.title ?? tool.title + ' · Reference Table', [
+          { id: 's1', heading: block.title ?? 'Reference Table', body: [header, sep, body].join('\n') },
+        ])
+      }
+      return (
+        <div key={key} className={'beat-block beat-table' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
+          <div className="beat-block-head">
+            <span className="beat-block-tag">{block.title ?? 'Reference Table'}</span>
+            <div className="beat-block-tools">
+              <button type="button" className="beat-mini-btn" onClick={pinTable}>
+                <Pin aria-hidden="true" /> Pin to desk
+              </button>
+              <button
+                type="button"
+                className="beat-mini-btn"
+                aria-label={`Ask about ${block.title ?? 'table'}`}
+                onClick={() => ask(`About table "${block.title ?? ''}": `)}
+              >
+                <MessageSquare aria-hidden="true" /> Ask
+              </button>
+            </div>
+          </div>
+          <div className="beat-table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  {block.columns.map((col, ci) => (
+                    <th key={ci}>
+                      <MathText>{col}</MathText>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {block.rows.map((row, ri) => {
+                  let active = false
+                  if (row.activeWhen) {
+                    const val = calculate(row.activeWhen.formula, sliderValue)
+                    if (val !== undefined) {
+                      const geMin = row.activeWhen.min === undefined || val >= row.activeWhen.min - 1e-7
+                      const leMax = row.activeWhen.max === undefined || val <= row.activeWhen.max + 1e-7
+                      active = geMin && leMax
+                    }
+                  }
+                  return (
+                    <tr key={ri} className={active ? 'is-active-row' : undefined}>
+                      {row.cells.map((cell, ci) => (
+                        <td key={ci}>
+                          <MathText>{cell}</MathText>
+                        </td>
+                      ))}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )
+    }
+
+    if (block.kind === 'derivation') {
+      const openIdx = openDerivationLine[key]
+      return (
+        <div key={key} className={'beat-block beat-derivation' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
+          <div className="beat-block-head">
+            <span className="beat-block-tag">{block.title ?? 'Worked Derivation'}</span>
+            <button
+              type="button"
+              className="beat-mini-btn"
+              aria-label={`Ask about ${block.title ?? 'derivation'}`}
+              onClick={() => ask(`About derivation "${block.title ?? ''}": `)}
+            >
+              <MessageSquare aria-hidden="true" /> Ask
+            </button>
+          </div>
+          <ol className="beat-deriv-lines">
+            {block.lines.map((line, li) => {
+              const isOpen = openIdx === li
+              return (
+                <li key={li}>
+                  <div className="beat-deriv-row">
+                    <span className="beat-deriv-num">{li + 1}</span>
+                    <div className="beat-deriv-expr">
+                      <MathText>{line.expr.includes('$') ? line.expr : `$${line.expr}$`}</MathText>
+                    </div>
+                    <button
+                      type="button"
+                      className={'beat-rule-tag' + (isOpen ? ' active' : '')}
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenDerivationLine((prev) => ({ ...prev, [key]: isOpen ? null : li }))}
+                    >
+                      {line.rule}
+                    </button>
+                    <button
+                      type="button"
+                      className="beat-mini-btn"
+                      aria-label={`Ask about line ${li + 1}`}
+                      onClick={() => ask(`About line ${li + 1} (${line.rule}): `)}
+                    >
+                      <HelpCircle aria-hidden="true" />
+                    </button>
+                  </div>
+                  {isOpen && line.why && (
+                    <p className="beat-deriv-why">
+                      <MathText>{line.why}</MathText>
+                    </p>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      )
+    }
+
+    if (block.kind === 'classify') {
+      const picks = classificationsMap[key] ?? {}
+      const status = completedMap[key]
+      const pickCategory = (itemId: string, cat: string) => {
+        const nextPicks = { ...picks, [itemId]: cat }
+        const allCorrect = block.items.every((it) => nextPicks[it.id] === it.category)
+        const item = block.items.find((it) => it.id === itemId)!
+        const wrongNow = cat !== item.category
+        const nextMisses =
+          wrongNow && !status
+            ? {
+                ...missesMap,
+                [key]: {
+                  count: clampMiss((missesMap[key]?.count ?? 0) + 1),
+                  lastKind: 'classify',
+                  lastMessage: clampMsg(item.cue),
+                },
+              }
+            : missesMap
+        const hadMiss = (nextMisses[key]?.count ?? 0) > 0
+        const help = beatBlockHelp(bw, key, { hadPriorMiss: hadMiss, teacherHelp })
+        const usedHelp = help.hint > 0 || help.walkthrough || help.visual || help.revealed
+        const nextCompleted =
+          allCorrect && !status
+            ? { ...completedMap, [key]: (usedHelp ? 'assisted' : 'clean') as 'clean' | 'assisted' }
+            : completedMap
+        const nextBeatState: BeatWork = {
+          ...bw,
+          classifications: { ...classificationsMap, [key]: nextPicks },
+          misses: nextMisses,
+          completed: nextCompleted,
+        }
+        updateBeat({
+          classifications: nextBeatState.classifications,
+          misses: nextMisses,
+          ...(allCorrect && !status ? { completed: nextCompleted } : {}),
+        })
+        if (allCorrect && !status) {
+          emitEvidence({
+            step: stageIdx,
+            taskKey: beatTaskKey(tool, stageIdx, idx, block.prompt),
+            result: 'match',
+            keyed: true,
+            help,
+            beatComplete: isBeatComplete(tool, nextBeatState),
+          })
+        }
+      }
+      return (
+        <div key={key} className={'beat-block beat-classify' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
+          <div className="beat-block-head">
+            <span className="beat-block-tag">Classify · Method recognition</span>
+            <div className="beat-block-tools">
+              {status && (
+                <span className={'beat-status-pill ' + status}>
+                  <CheckCircle2 aria-hidden="true" /> Done
+                </span>
+              )}
+              <button
+                type="button"
+                className="beat-mini-btn"
+                aria-label={`Ask about ${block.prompt.slice(0, 60)}`}
+                onClick={() => ask(`About classification "${block.prompt.slice(0, 60)}": `)}
+              >
+                <MessageSquare aria-hidden="true" /> Ask
+              </button>
+            </div>
+          </div>
+          <p className="beat-prompt">
+            <MathText>{block.prompt}</MathText>
+          </p>
+          <ul className="beat-classify-list">
+            {block.items.map((item) => {
+              const chosen = picks[item.id]
+              const correct = chosen === item.category
+              return (
+                <li key={item.id} className={'beat-classify-item' + (chosen ? (correct ? ' is-ok' : ' is-cue') : '')}>
+                  <div className="beat-classify-text">
+                    <MathText>{item.text}</MathText>
+                  </div>
+                  <div className="beat-classify-cats" role="group" aria-label={`Category for ${item.text}`}>
+                    {block.categories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        aria-pressed={chosen === cat}
+                        className={'beat-cat-chip' + (chosen === cat ? (correct ? ' ok' : ' wrong') : '')}
+                        onClick={() => pickCategory(item.id, cat)}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                  {chosen && (
+                    <small className="beat-classify-cue" role="status">
+                      <MathText>{correct ? `Right — ${item.cue}` : item.cue}</MathText>
+                    </small>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )
+    }
+
+    if (block.kind === 'spot-error') {
+      const pickedLine = spottedMap[key]
+      const found = pickedLine === block.errorLine
+      const status = completedMap[key]
+      const pickLine = (lineNum: number) => {
+        const isBug = lineNum === block.errorLine
+        const nextMisses =
+          !isBug && !status
+            ? {
+                ...missesMap,
+                [key]: {
+                  count: clampMiss((missesMap[key]?.count ?? 0) + 1),
+                  lastKind: 'spot-error',
+                  lastMessage: clampMsg(block.cue ?? 'Look closer—that line follows validly from the previous one.'),
+                },
+              }
+            : missesMap
+        const hadMiss = (nextMisses[key]?.count ?? 0) > 0
+        const help = beatBlockHelp(bw, key, { hadPriorMiss: hadMiss, teacherHelp })
+        const usedHelp = help.hint > 0 || help.walkthrough || help.visual || help.revealed
+        const nextCompleted =
+          isBug && !status
+            ? { ...completedMap, [key]: (usedHelp ? 'assisted' : 'clean') as 'clean' | 'assisted' }
+            : completedMap
+        const nextBeatState: BeatWork = {
+          ...bw,
+          spotted: { ...spottedMap, [key]: lineNum },
+          misses: nextMisses,
+          completed: nextCompleted,
+        }
+        updateBeat({
+          spotted: nextBeatState.spotted,
+          misses: nextMisses,
+          ...(isBug && !status ? { completed: nextCompleted } : {}),
+        })
+        if (isBug && !status) {
+          emitEvidence({
+            step: stageIdx,
+            taskKey: beatTaskKey(tool, stageIdx, idx, block.prompt),
+            result: 'match',
+            keyed: true,
+            help,
+            beatComplete: isBeatComplete(tool, nextBeatState),
+          })
+        }
+      }
+      return (
+        <div key={key} className={'beat-block beat-spot-error' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
+          <div className="beat-block-head">
+            <span className="beat-block-tag">Spot the mistake</span>
+            <div className="beat-block-tools">
+              {status && (
+                <span className={'beat-status-pill ' + status}>
+                  <CheckCircle2 aria-hidden="true" /> Found
+                </span>
+              )}
+              <button
+                type="button"
+                className="beat-mini-btn"
+                aria-label={`Ask about ${block.prompt.slice(0, 60)}`}
+                onClick={() => ask(`About spot-the-error "${block.prompt.slice(0, 60)}": `)}
+              >
+                <MessageSquare aria-hidden="true" /> Ask
+              </button>
+            </div>
+          </div>
+          <p className="beat-prompt">
+            <MathText>{block.prompt}</MathText>
+          </p>
+          <ol className="beat-error-lines">
+            {block.lines.map((line, li) => {
+              const num = li + 1
+              const selected = pickedLine === num
+              const isBug = num === block.errorLine
+              return (
+                <li key={num}>
+                  <button
+                    type="button"
+                    aria-label={`Line ${num}${line.label ? ` · ${line.label}` : ''}: ${line.expr}`}
+                    aria-pressed={selected}
+                    className={
+                      'beat-error-line' +
+                      (selected ? (isBug ? ' is-found' : ' is-wrong') : '')
+                    }
+                    onClick={() => pickLine(num)}
+                  >
+                    <span className="beat-deriv-num">{num}</span>
+                    <span className="beat-deriv-expr">
+                      <MathText>{line.expr.includes('$') ? line.expr : `$${line.expr}$`}</MathText>
+                    </span>
+                    {line.label && <small>{line.label}</small>}
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
+          {pickedLine !== undefined && (
+            <div className={'beat-feedback ' + (found ? 'is-ok' : 'is-cue')} role="status">
+              {found ? <CheckCircle2 aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
+              <span>
+                <MathText>
+                  {found
+                    ? `Line ${block.errorLine} is the break. ${block.explanation}`
+                    : (block.cue ?? `Line ${pickedLine} is valid—check where an assumption or sign slipped.`)}
+                </MathText>
+              </span>
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    if (block.kind === 'predict') {
+      const picked = predictionsMap[key]
+      const correct = picked === block.answer
+      const pickChoice = (choice: string) => {
+        if (picked) return
+        const extra: Partial<Work> =
+          block.revealAt !== undefined &&
+          tool.control &&
+          block.revealAt >= tool.control.min &&
+          block.revealAt <= tool.control.max
+            ? { value: block.revealAt }
+            : {}
+        const wasComplete = isBeatComplete(tool, bw)
+        const nextBeatState: BeatWork = {
+          ...bw,
+          predictions: { ...predictionsMap, [key]: choice },
+          // Pre-reveal predictions test intuition before seeing the answer; a different guess is not "help".
+          completed: { ...completedMap, [key]: 'clean' },
+        }
+        updateBeat(
+          {
+            predictions: nextBeatState.predictions,
+            completed: nextBeatState.completed,
+          },
+          extra,
+        )
+        // Advance the path if this prediction was the final interactive block completing the Beat,
+        // without recording synthetic mastery evidence for a guess.
+        if (!wasComplete && isBeatComplete(tool, nextBeatState)) {
+          onCompleteBeat?.()
+        }
+      }
+      return (
+        <div key={key} className={'beat-block beat-predict' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
+          <div className="beat-block-head">
+            <span className="beat-block-tag">Predict before reveal</span>
+            <button
+              type="button"
+              className="beat-mini-btn"
+              aria-label={`Ask about ${block.prompt.slice(0, 60)}`}
+              onClick={() => ask(`About prediction "${block.prompt.slice(0, 60)}": `)}
+            >
+              <MessageSquare aria-hidden="true" /> Ask
+            </button>
+          </div>
+          <p className="beat-prompt">
+            <MathText>{block.prompt}</MathText>
+          </p>
+          <div className="beat-predict-choices" role="group" aria-label="Prediction choices">
+            {block.choices.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={c}
+                disabled={!!picked}
+                aria-pressed={picked === c}
+                className={
+                  'beat-cat-chip' +
+                  (picked
+                    ? c === block.answer
+                      ? ' ok'
+                      : picked === c
+                        ? ' wrong'
+                        : ''
+                    : '')
+                }
+                onClick={() => pickChoice(c)}
+              >
+                <MathText>{c}</MathText>
+              </button>
+            ))}
+          </div>
+          {picked && (
+            <div className={'beat-feedback ' + (correct ? 'is-ok' : 'is-cue')} role="status">
+              {correct ? <CheckCircle2 aria-hidden="true" /> : <Lightbulb aria-hidden="true" />}
+              <span>
+                <MathText>{block.why}</MathText>
+              </span>
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    if (block.kind === 'checkpoint') return renderCheckpoint(block, key, idx)
+    return null
+  }
+
+  return (
+    <section className="beat-view" data-beat-archetype={tool.archetype}>
+      <div className="beat-meta-strip">
+        {topic && <small className="beat-topic-pill">{topic}</small>}
+        <span className="beat-archetype-pill">{tool.archetype}</span>
+      </div>
+
+      {tool.stages.length > 1 && (
+        <nav className="beat-rail" aria-label="Beat stages">
+          {tool.stages.map((s, i) => {
+            const done = stageDone(i)
+            const active = i === stageIdx
+            return (
+              <button
+                key={s.id}
+                type="button"
+                aria-label={`Stage ${i + 1}: ${s.label}${done ? ' (completed)' : ''}`}
+                className={'beat-rail-step' + (active ? ' active' : '') + (done ? ' done' : '')}
+                aria-current={active ? 'step' : undefined}
+                onClick={() => updateBeat({ stage: i })}
+              >
+                <span className="beat-rail-num">{done ? <Check aria-hidden="true" /> : i + 1}</span>
+                <span>{s.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+      )}
+
+      {tool.control && stageUsesSlider(stage) && (
+        <div className="beat-shared-control">
+          <label className={point === 'control' ? 'teacher-point' : undefined}>
+            <span>
+              <MathText>{tool.control.label}</MathText> <strong>{fmt(sliderValue)}</strong>
+            </span>
+            <input
+              type="range"
+              aria-label={tool.control.label}
+              min={tool.control.min}
+              max={tool.control.max}
+              step={tool.control.step}
+              value={sliderValue}
+              onChange={(e) => change({ value: e.currentTarget.valueAsNumber })}
+            />
+          </label>
+        </div>
+      )}
+
+      <div className="beat-stage-body">{stage.blocks.map((block, idx) => renderBlock(block, idx))}</div>
+
+      {tool.stages.length > 1 && (
+        <div className="beat-stage-nav">
+          {stageIdx > 0 ? (
+            <button type="button" className="outline" onClick={() => updateBeat({ stage: stageIdx - 1 })}>
+              Back · {tool.stages[stageIdx - 1]!.label}
+            </button>
+          ) : (
+            <span />
+          )}
+          {stageIdx + 1 < tool.stages.length && (
+            <button
+              type="button"
+              className={stageDone(stageIdx) ? 'primary' : 'outline'}
+              onClick={() => updateBeat({ stage: stageIdx + 1 })}
+            >
+              {tool.stages[stageIdx + 1]!.label} <ArrowRight aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {beatComplete && !temporary && (
+        <footer className="beat-wrapup" role="region" aria-label="Beat summary">
+          <div className="beat-wrapup-copy">
+            <strong>
+              {!allInteractive.length
+                ? 'Ready for the next step when you are.'
+                : !anyAssisted
+                  ? 'Solved cleanly unaided.'
+                  : anyRevealed
+                    ? 'Worked through with a reveal — try a fresh example unaided before counting this independent.'
+                    : 'Solved with help — try a fresh unaided check to lock it in.'}
+            </strong>
+          </div>
+          <div className="beat-wrapup-actions">
+            {firstCheckpointWithVariants && (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  const nextV = (variantMap[firstCheckpointWithVariants.key] ?? 0) + 1
+                  startFreshVariant(firstCheckpointWithVariants.sIdx, firstCheckpointWithVariants.key, nextV)
+                }}
+              >
+                <RefreshCw aria-hidden="true" /> Try a fresh one unaided
+              </button>
+            )}
+            {onNextBeat && (
+              <button
+                type="button"
+                className={firstCheckpointWithVariants ? 'outline' : 'primary'}
+                disabled={busy}
+                onClick={() => onNextBeat(beatSummary(tool, bw))}
+              >
+                Next beat <ArrowRight aria-hidden="true" />
+              </button>
+            )}
+            {onPracticeSimilar && (
+              <button type="button" className="suggestion" disabled={busy} onClick={() => onPracticeSimilar(beatSummary(tool, bw))}>
+                Practice another like this
+              </button>
+            )}
+            {onChangeTopic && (
+              <button type="button" className="text-link" disabled={busy} onClick={onChangeTopic}>
+                Change topic
+              </button>
+            )}
+          </div>
+        </footer>
+      )}
+    </section>
+  )
+}

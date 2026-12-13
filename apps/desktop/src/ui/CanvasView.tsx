@@ -344,6 +344,50 @@ function Bars({ block, value }: { block: Extract<Block, { kind: 'bars' }>; value
   )
 }
 
+export function CanvasBlockView({
+  block,
+  identity,
+  value,
+  control,
+  highlighted,
+  change,
+  ask,
+}: {
+  block: Block
+  identity: string
+  value: number
+  control?: Canvas['control']
+  highlighted?: number
+  change?: (value: number) => void
+  ask?: (text: string) => void
+}) {
+  const c = control ?? { label: 't', min: 0, max: 10, start: value, step: 1 }
+  switch (block.kind) {
+    case 'note':
+      return (
+        <div className="canvas-block note">
+          <p><MathText>{block.text}</MathText></p>
+        </div>
+      )
+    case 'sketch':
+      return <Sketch highlighted={highlighted} control={c} change={change} block={block} identity={identity} value={value} ask={ask} />
+    case 'value':
+      return (
+        <div className="canvas-values">
+          <MathText>{block.label}</MathText> = {fmt(calculate(block.formula, value))}
+        </div>
+      )
+    case 'curve':
+      return <Curve identity={identity} block={block} value={value} />
+    case 'pulse':
+      return <Pulse identity={identity} value={value} area={block.area} control={c} />
+    case 'bars':
+      return <Bars block={block} value={value} />
+    case 'field':
+      return <Field identity={identity} block={block} value={value} />
+  }
+}
+
 export function CanvasView({
   tool,
   identity,

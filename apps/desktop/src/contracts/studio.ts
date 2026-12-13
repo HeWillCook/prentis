@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { canvas, answerCheck } from './canvas'
+import { beat, beatWork } from './beat'
 import { id } from './activity'
 import {
   evidenceRecord,
@@ -37,6 +38,7 @@ const pair = z.strictObject({ ask: prose, why: prose, check: answerCheck.optiona
 export const activity = z.discriminatedUnion('kind', [
   plot,
   canvas,
+  beat,
   z.strictObject({
     kind: z.literal('ode'),
     title,
@@ -151,6 +153,7 @@ const work = z.strictObject({
       z.strictObject({ input: z.string().max(2000), shown: z.boolean() }),
     )
     .optional(),
+  beat: beatWork.optional(),
 })
 export type Work = z.infer<typeof work>
 export const blankWork: Work = { index: 0, input: '', shown: false }
@@ -357,6 +360,9 @@ const moduleBase = {
   id,
   open: z.boolean(),
   minimized: z.boolean().optional(),
+  role: z.enum(['primary', 'detour', 'saved-detour']).optional(),
+  originModuleId: id.optional(),
+  originLabel: title.optional(),
   frame: moduleFrame.optional(),
   intro: moduleIntro.optional(),
   title,
@@ -424,9 +430,12 @@ export function workMatchesTool(tool: Activity | undefined, work: Work): boolean
   if (work.node !== undefined && (tool?.kind !== 'diagram' || !tool.nodes[work.node - 1])) return false
   if (
     work.value !== undefined &&
-    (tool?.kind !== 'canvas' || work.value < tool.control.min || work.value > tool.control.max)
+    ((tool?.kind === 'canvas' && (work.value < tool.control.min || work.value > tool.control.max)) ||
+      (tool?.kind === 'beat' && (!tool.control || work.value < tool.control.min || work.value > tool.control.max)) ||
+      (tool?.kind !== 'canvas' && tool?.kind !== 'beat'))
   )
     return false
+  if (work.beat && (tool?.kind !== 'beat' || work.beat.stage >= tool.stages.length)) return false
   if (!work.params) return true
   const [a, b, x] = work.params
   if (tool?.kind === 'plot') return plot.safeParse({ ...tool, a, b, x }).success

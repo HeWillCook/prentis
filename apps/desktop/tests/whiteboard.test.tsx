@@ -219,18 +219,23 @@ test('a conceptual question can open a standalone walkthrough, let the learner a
  expect(focus.walkthrough.why).toContain('2D version of a tangent slope')
 })
 
-test('every JSON reply and canvas example in lesson.txt passes the live parser without fallback',()=>{
+test('every JSON reply, canvas, and beat example in lesson.txt passes the live parser without fallback',()=>{
  const lines=lessonPrompt.split('\n')
  const replies=lines.filter(l=>l.startsWith('{"text":'))
  const canvases=lines.filter(l=>l.startsWith('{"kind":"canvas"'))
+ const beats=lines.filter(l=>l.startsWith('{"kind":"beat"'))
  expect(replies.length).toBeGreaterThanOrEqual(6)
  expect(canvases.length).toBeGreaterThanOrEqual(3)
+ expect(beats.length).toBeGreaterThanOrEqual(1)
  for(const line of replies){
   const parsed=parseLesson(line,true)
   expect(parsed.visualUnavailable).toBeUndefined()
  }
  for(const line of canvases){
   expect(activity.parse(JSON.parse(line)).kind).toBe('canvas')
+ }
+ for(const line of beats){
+  expect(activity.parse(JSON.parse(line)).kind).toBe('beat')
  }
 })
 
