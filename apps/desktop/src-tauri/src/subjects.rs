@@ -462,6 +462,10 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
     }
     let mut prompt = json!({"subject":string(&data["name"],300)?,"goal":string(&data["goal"],500)?,
         "exam":string(&data["deadline"],10)?,"question":question,"excerpts":excerpts});
+    // Once the subject has an overview, its dates travel in the learner brief instead.
+    if data["overview"].is_object() {
+        prompt.as_object_mut().ok_or(INVALID)?.remove("exam");
+    }
     if let Some(approach @ ("explain" | "practice")) = thread["approach"].as_str() {
         prompt["approach"] = json!(approach);
     }
@@ -516,6 +520,18 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
     let focus = string(&share["focus"], 12000)?;
     if !focus.is_empty() {
         prompt["visibleWork"] = serde_json::from_str(focus).map_err(|_| INVALID)?
+    }
+    // The app's own summary of this learner: bounded, and only ever an object.
+    match share.get("brief") {
+        None | Some(Value::Null) => {}
+        Some(brief) => {
+            let brief = brief.as_str().filter(|b| b.len() <= 4000).ok_or(INVALID)?;
+            let learner: Value = serde_json::from_str(brief).map_err(|_| INVALID)?;
+            if !learner.is_object() {
+                return Err(INVALID);
+            }
+            prompt["learner"] = learner;
+        }
     }
     if share["proposal"] == true {
         let accepted = data["journey"]["accepted"].as_u64();
@@ -596,6 +612,34 @@ fn planning_preview_uses_only_the_current_subject_catalog() {
     share["catalog"] = json!(false);
     let limited = preview(&db, &share).unwrap();
     assert!(!limited.contains("Old quiz") && !limited.contains("Notes"));
+}
+
+#[test]
+fn preview_includes_a_bounded_learner_brief() {
+    let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+    let data = json!({"version":1,"id":"s","name":"Math","goal":"","deadline":"","sources":[],
+       "active":"t","topics":[],"threads":[{"id":"t","draft":"Why?","entries":[]}]});
+    save(&db, 0, &data).unwrap();
+    let mut share =
+        json!({"id":"s","revision":1,"refs":[],"focus":"","brief":"{\"today\":\"2026-12-12\"}"});
+    let text = preview(&db, &share).unwrap();
+    assert!(text.contains("\"learner\"") && text.contains("2026-12-12"));
+    share["brief"] = json!(format!("{{\"a\":\"{}\"}}", "x".repeat(3993)));
+    assert_eq!(share["brief"].as_str().unwrap().len(), 4001);
+    assert!(preview(&db, &share).is_err());
+    share["brief"] = json!("[1]");
+    assert!(preview(&db, &share).is_err());
+    share.as_object_mut().unwrap().remove("brief");
+    assert!(!preview(&db, &share).unwrap().contains("learner"));
+    let mut dated = data.clone();
+    dated["deadline"] = json!("2026-12-18");
+    save(&db, 1, &dated).unwrap();
+    share["revision"] = json!(2);
+    assert!(preview(&db, &share).unwrap().contains("2026-12-18"));
+    dated["overview"] = json!({"kind":"exam","title":"Final","dates":[],"measures":[],"materials":[]});
+    save(&db, 2, &dated).unwrap();
+    share["revision"] = json!(3);
+    assert!(!preview(&db, &share).unwrap().contains("2026-12-18"));
 }
 
 #[test]

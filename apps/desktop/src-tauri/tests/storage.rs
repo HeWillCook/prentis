@@ -1,4 +1,4 @@
-use manywise::storage::{load, open, save};
+use manywise::storage::{load, load_profile, open, save, save_profile};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -131,4 +131,54 @@ fn migration_is_atomic_and_newer_versions_are_untouched() {
             .unwrap(),
         "keep"
     );
+}
+
+#[test]
+fn profile_round_trips_and_defaults_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir.path().join("study.db")).unwrap();
+    assert_eq!(load_profile(&db).unwrap(), json!({"version":1,"notes":[]}));
+    let profile = json!({"version":1,"notes":[{"id":"a","text":"Likes a worked example first","kind":"said","updated":1}]});
+    save_profile(&db, &profile).unwrap();
+    assert_eq!(load_profile(&db).unwrap(), profile);
+    let empty = json!({"version":1,"notes":[]});
+    save_profile(&db, &empty).unwrap();
+    assert_eq!(load_profile(&db).unwrap(), empty);
+}
+
+#[test]
+fn profile_rejects_markup_and_overlong_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir.path().join("study.db")).unwrap();
+    let note = |text: &str| json!({"id":"a","text":text,"kind":"said","updated":1});
+    for bad in [
+        json!({"version":2,"notes":[]}),
+        json!({"version":1,"notes":[note("Uses $x$")]}),
+        json!({"version":1,"notes":[note("Uses \\frac")]}),
+        json!({"version":1,"notes":[note(&"x".repeat(161))]}),
+        json!({"version":1,"notes":(0..25).map(|_| note("ok")).collect::<Vec<_>>()}),
+        json!({"version":1,"notes":[{"id":"a","text":"ok","kind":"said","updated":1,"subject":"secret"}]}),
+        json!({"version":1,"notes":[]," extra":true}),
+    ] {
+        assert!(save_profile(&db, &bad).is_err(), "{bad}");
+    }
+    assert_eq!(load_profile(&db).unwrap(), json!({"version":1,"notes":[]}));
+}
+
+#[test]
+fn older_databases_migrate_to_version_6() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("study.db");
+    drop(open(&path).unwrap());
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("DROP TABLE learner_profile; PRAGMA user_version=5")
+        .unwrap();
+    drop(db);
+    let db = open(&path).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        6
+    );
+    assert_eq!(load_profile(&db).unwrap()["notes"], json!([]));
 }

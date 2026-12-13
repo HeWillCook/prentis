@@ -12,11 +12,13 @@ import {
   ListTree,
   Map,
   PanelLeft,
+  Pause,
   Play,
   Route,
   Upload,
 } from 'lucide-react'
-import { guidance, mainThread, subjectHistory, type SavedItem } from '../app'
+import { guidance, mainThread, pathLevels, subjectHistory, type PathLevel, type SavedItem } from '../app'
+import { Overview } from './Overview'
 import { useMaterialSearch } from './useMaterialSearch'
 import {
   type StoredMaterial,
@@ -35,6 +37,14 @@ import { PathConnector } from './PathConnector'
 import { DraftingPrint } from './DraftingPrint'
 import { Modal } from './StudySetup'
 import { usePreference } from './usePreference'
+
+const levelNames: Record<PathLevel, string> = {
+  'not checked': 'Not checked',
+  'with help': 'With help',
+  reviewed: 'Reviewed by teacher',
+  independent: 'Independent',
+  parked: 'Parked',
+}
 
 const pages = [
   ['Progress', Route],
@@ -147,6 +157,9 @@ type Props = {
   ask: (text: string) => void
   open: (item: SavedItem) => void
   calibrate: () => void
+  edit: (patch: Partial<Subject>) => void
+  openParked: (parkId: string) => void
+  showProfile?: () => void
   materials: (r: Reference | null) => void
   start: () => void
   viewingFile?: StoredMaterial
@@ -164,6 +177,9 @@ export function SubjectViews({
   materials,
   start,
   calibrate,
+  edit,
+  openParked,
+  showProfile,
   viewingFile,
   onViewFile,
 }: Props) {
@@ -177,6 +193,7 @@ export function SubjectViews({
     onViewFile?.(f)
   }
   const { steps, next, pending } = guidance(data)
+  const levels = pathLevels(data, Date.now())
   const currentKey = useRef<HTMLLIElement>(null)
   useEffect(() => {
     const key = currentKey.current
@@ -402,24 +419,7 @@ export function SubjectViews({
                 revise={() => ask('I’d like to change ')}
               />
             ) : (
-              <section className="next-move">
-                <Activity />
-                <div>
-                  <h2>
-                    <MathText>{next?.task ?? 'Plan your first lesson'}</MathText>
-                  </h2>
-                  <p>
-                    <MathText>
-                      {next
-                        ? (data.journey?.reason ?? 'Pick up your saved work.') + ' · ' + next.minutes + ' min'
-                        : 'Tell your teacher what you want to be able to do.'}
-                    </MathText>
-                  </p>
-                </div>
-                <button className="primary" onClick={() => go('Learn')}>
-                  {next ? 'Continue' : 'Plan together'} <ArrowRight />
-                </button>
-              </section>
+              <Overview data={data} edit={edit} go={go} openParked={openParked} showProfile={showProfile} />
             )}
             {!!steps.length && !data.calibrating && (
               <>
@@ -446,7 +446,8 @@ export function SubjectViews({
                     const current = next === s
                     const topicEntries = topics.find((t) => t.id === s.id)?.items ?? []
                     const old = topicEntries.findLast((i) => i.entry.tool)
-                    const practiced = topicEntries.some((i) => i.entry.tool || i.entry.work.input.trim())
+                    const level = levels.get(s.id) ?? 'not checked'
+                    const practiced = level !== 'not checked'
                     return (
                       <li key={s.id} ref={current ? currentKey : null} data-current={current} data-practiced={practiced}>
                         {view === 'map' && index < steps.length - 1 && <PathConnector />}
@@ -466,7 +467,7 @@ export function SubjectViews({
                                   )
                           }
                         >
-                          {current ? <Play /> : practiced ? <Check /> : <BookOpen />}
+                          {current ? <Play /> : level === 'parked' ? <Pause /> : level === 'independent' ? <Check /> : <BookOpen />}
                         </button>
                         <button className="path-topic" onClick={() => pick(s.id)}>
                           <span className="topic-name">
@@ -474,11 +475,7 @@ export function SubjectViews({
                             <ChevronRight />
                           </span>
                           <span className="topic-status">
-                            {current
-                              ? (practiced ? 'In progress · ' : 'Up next · ') + s.minutes + ' min'
-                              : practiced
-                                ? 'Practiced'
-                                : 'Not started · ' + s.minutes + ' min'}
+                            {current ? 'Up next · ' + levelNames[level] + ' · ' + s.minutes + ' min' : levelNames[level]}
                           </span>
                         </button>
                       </li>

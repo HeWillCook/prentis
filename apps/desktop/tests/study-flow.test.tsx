@@ -1,11 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { test, expect, vi } from 'vitest'
 import { Shell } from '../src/ui/Shell'
 import { newSubject, starter, localEntry, mainThread, impulse } from '../src/app'
-import type { StudioPort, Subject } from '../src/contracts'
+import { activity, type StudioPort, type Subject } from '../src/contracts'
 
-function enter(initial?: Subject, folder?: StudioPort['folder'], stored?: string) {
+function enter(initial?: Subject, folder?: StudioPort['folder'], stored?: string, extra: Partial<StudioPort> = {}) {
   const user = userEvent.setup()
   let saved = initial
   const teach = vi.fn<StudioPort['teach']>()
@@ -24,6 +24,7 @@ function enter(initial?: Subject, folder?: StudioPort['folder'], stored?: string
     preview: async (share) => share.focus,
     teach,
     cancel,
+    ...extra,
   }
   const { unmount } = render(<Shell mode="local" studio={port} />)
   const click = async (name: string | RegExp) => user.click(await screen.findByRole('button', { name }))
@@ -89,7 +90,7 @@ test('connect, calibrate, start one lesson, and ask a side question without reve
   await click('List')
   await click('Continue')
   expect(screen.getByLabelText('Your reasoning')).toHaveValue('a function')
-  expect(screen.getByText('Reveal step')).toBeVisible()
+  expect(screen.getByText('Show step')).toBeVisible()
   await waitFor(() => expect(mainThread(saved()).entries).toHaveLength(4))
   expect(saved().threads).toHaveLength(1)
   expect(teach).toHaveBeenCalledTimes(3)
@@ -111,7 +112,7 @@ test('legacy activity, old thread, uploads, draft and step survive review withou
   await click('Legacy subject')
   await click('Continue')
   await user.type(screen.getByLabelText('Your reasoning'), 'product rule')
-  await click('Reveal step')
+  await click('Show step')
   await click('Next')
   await user.type(screen.getByLabelText('Your reasoning'), 'integration constant')
   await click('Back')
@@ -178,13 +179,13 @@ test('a revision keeps prior work, lets the learner revisit the old tool and ask
   await ask('I know calculus. Start now.')
   await click('Start this step')
   await ask('Shorten this and move to roots')
-  await screen.findByText('Predict decay')
-  expect(screen.getByRole('img')).toBeVisible()
-  await click('Start this step')
+  // A path revision while learning applies at once, so there is no second Start.
+  expect(await screen.findByText('Which roots give a decaying oscillation?')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Start this step' })).toBeNull()
   await user.click(screen.getByLabelText('−1 ± 2i'))
-  await click('Compare answer')
+  await click('Show step')
   teach.mockResolvedValueOnce('Great, next up is damping.')
-  await click('Plan my next step')
+  await click('Next exercise')
   await screen.findByText('Great, next up is damping.')
   expect(teach).toHaveBeenCalledTimes(3)
   await click('Artifacts')
@@ -520,7 +521,7 @@ test('a working teacher leaves navigation, practice, and a new draft alone when 
   expect(teach).toHaveBeenCalledOnce()
   await click('Learn')
   await user.type(screen.getByLabelText('Your reasoning'), 'product')
-  await click('Reveal step')
+  await click('Show step')
   await click('Next')
   await user.type(screen.getByLabelText('Ask the teacher'), 'My next question')
   await click('Artifacts')
@@ -1038,7 +1039,7 @@ test('a saved pointer shows the original prompt after moving on, without marking
   )
   await ask('Which rule?')
   await screen.findByText('Start here.')
-  await click('Reveal step')
+  await click('Show step')
   await click('Next')
   await click('Show again')
   expect(screen.getAllByText('What factor turns the left side into a product derivative?')[0]).toBeVisible()
@@ -1266,4 +1267,216 @@ test('stopping guided feedback preserves the answer and a retry cannot receive a
   finish('Stale hint')
   await waitFor(() => expect(screen.getByLabelText('Step feedback')).toHaveTextContent('New hint'))
   expect(screen.queryByText('Stale hint')).toBeNull()
+})
+
+const twoSteps = activity.parse({
+  kind: 'steps',
+  title: 'Difference of two means',
+  steps: [
+    { ask: 'Find the mean of $D$.', why: 'Subtract the means.', check: { value: 7 } },
+    { ask: 'Find the SD of $D$.', why: 'Add the variances.', check: { value: 3.4641, tolerance: 0.002 } },
+  ],
+})
+function keyedSubject() {
+  const data = newSubject('one', 'Stats')
+  mainThread(data).entries = [localEntry(twoSteps)]
+  return data
+}
+const records = (data: Subject) => data.evidence ?? []
+
+test('hint levels escalate and the third hides Hint', async () => {
+  const { click, teach } = enter(keyedSubject())
+  await click('Stats')
+  teach.mockResolvedValue(JSON.stringify({ text: 'Think about what the means do.' }))
+  await click('Hint')
+  await click('Another hint')
+  await click('Another hint')
+  await waitFor(() => expect(teach).toHaveBeenCalledTimes(3))
+  expect(teach.mock.calls.map((call) => JSON.parse(call[0].focus).hintLevel)).toEqual([1, 2, 3])
+  expect(teach.mock.calls[0]![0].check).toBe('Give me a level 1 hint (of 3) for this step without revealing the answer.')
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^(Hint|Another hint)$/ })).toBeNull())
+  expect(screen.getByRole('button', { name: 'Show step' })).toBeVisible()
+})
+
+test('Show step records a reveal and later independence is blocked', async () => {
+  const { user, click, saved } = enter(keyedSubject())
+  await click('Stats')
+  await click('Show step')
+  await waitFor(() => expect(records(saved()).at(-1)).toMatchObject({ result: 'revealed', step: 0 }))
+  await click('Reset')
+  await user.type(screen.getByLabelText('Your reasoning'), '7{Enter}')
+  await waitFor(() => expect(records(saved()).at(-1)).toMatchObject({ result: 'match', help: { revealed: true } }))
+})
+
+test('an Independent-mode local mismatch is recorded without calling teach', async () => {
+  const { user, click, teach, saved } = enter(keyedSubject())
+  await click('Stats')
+  await user.selectOptions(screen.getByLabelText('Practice mode'), 'Independent')
+  await user.type(screen.getByLabelText('Your reasoning'), '4{Enter}')
+  await waitFor(() => expect(records(saved()).at(-1)).toMatchObject({ result: 'mismatch', keyed: true, step: 0 }))
+  await user.keyboard('{Enter}')
+  expect(records(saved()).filter((r) => r.result === 'mismatch')).toHaveLength(1)
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test('a Guided miss is recorded once and its feedback holds back a later answer', async () => {
+  const { user, click, teach, saved } = enter(keyedSubject())
+  await click('Stats')
+  teach.mockResolvedValueOnce(JSON.stringify({ text: 'Not quite; later you will get 3.46.', move: 'retry' }))
+  await user.type(screen.getByLabelText('Your reasoning'), '4{Enter}')
+  await waitFor(() => expect(screen.getByLabelText('Step feedback')).toHaveTextContent('later you will get ▢.'))
+  await waitFor(() => expect(records(saved()).filter((r) => r.result === 'mismatch')).toHaveLength(1))
+})
+
+test('a held walkthrough step offers Show anyway, which records a reveal', async () => {
+  const { click, teach, saved } = enter(keyedSubject())
+  await click('Stats')
+  teach.mockResolvedValueOnce(
+    JSON.stringify({
+      text: 'Here is a nearby example.',
+      walkthrough: {
+        title: 'A nearby pair',
+        steps: [
+          { how: 'The mean difference is $20-14=6$.', why: 'Means subtract.' },
+          { how: 'The SD is about 3.46.', why: 'Variances add.' },
+        ],
+      },
+    }),
+  )
+  await click('Walk me through it')
+  await click(/Next part/)
+  expect(await screen.findByText('Hidden: this part would give away step 2.')).toBeVisible()
+  expect(screen.queryByText('The SD is about 3.46.')).toBeNull()
+  await click('Show anyway')
+  expect(await screen.findByText('The SD is about 3.46.')).toBeVisible()
+  await waitFor(() => expect(records(saved()).at(-1)).toMatchObject({ result: 'revealed', step: 1 }))
+})
+
+test('redacted hint text shows ▢ and Show anyway reveals the original', async () => {
+  const { click, teach, saved } = enter(keyedSubject())
+  await click('Stats')
+  teach.mockResolvedValueOnce(JSON.stringify({ text: 'You will land near 3.46 later.' }))
+  await click('Hint')
+  expect(await screen.findByText('You will land near ▢ later.')).toBeVisible()
+  await click('Show anyway')
+  expect(await screen.findByText('You will land near 3.46 later.')).toBeVisible()
+  await waitFor(() => expect(records(saved()).at(-1)).toMatchObject({ result: 'revealed', step: 1 }))
+})
+
+test('Next exercise appears only after the last step and sends request next', async () => {
+  const { user, click, teach } = enter(keyedSubject())
+  await click('Stats')
+  expect(screen.queryByRole('button', { name: /Next exercise/ })).toBeNull()
+  await user.type(screen.getByLabelText('Your reasoning'), '7{Enter}')
+  await click(/Next step/)
+  expect(screen.queryByRole('button', { name: /Next exercise/ })).toBeNull()
+  await user.type(screen.getByLabelText('Your reasoning'), '3.4641{Enter}')
+  teach.mockResolvedValueOnce(JSON.stringify({ text: 'Here is another one.' }))
+  await click(/Next exercise/)
+  await waitFor(() => expect(teach).toHaveBeenCalledOnce())
+  expect(JSON.parse(teach.mock.calls[0]![0].focus).request).toBe('next')
+  expect(teach).toHaveBeenCalledOnce()
+})
+
+function pathSubject(): Subject {
+  const data = newSubject('one', 'Stats')
+  mainThread(data).entries = [{ ...localEntry(twoSteps), topicId: 'sampling' }, localEntry(starter(true)[1])]
+  return {
+    ...data,
+    topics: ['Sampling', 'Intervals'],
+    journey: {
+      steps: [
+        { id: 'sampling', topic: 'Sampling', task: 'Means', minutes: 20 },
+        { id: 'intervals', topic: 'Intervals', task: 'CIs', minutes: 20 },
+      ],
+      next: 'sampling',
+      reason: 'Start with sampling.',
+      accepted: 0,
+      archived: [],
+    },
+  }
+}
+function record(data: Subject, id: string, topicId: string, hint: number) {
+  return {
+    id,
+    thread: mainThread(data).id,
+    at: 1,
+    day: '2026-12-11',
+    topicId,
+    board: 0,
+    step: 0,
+    task: '0123456789abcdef',
+    result: 'match' as const,
+    keyed: true,
+    help: { hint, walkthrough: false, visual: false, revealed: false },
+  }
+}
+
+test('overview shows the exam date and days left from a deadline-only subject', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 11, 12, 9))
+  try {
+    const data = { ...pathSubject(), deadline: '2026-12-18' }
+    const { click } = enter(data)
+    await click('Stats')
+    await click('Progress')
+    expect(await screen.findByText(/Deadline 2026-12-18 · 6 days left/)).toBeVisible()
+    expect(screen.getByLabelText('Deadline')).toHaveValue('2026-12-18')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('editing a date in the overview saves without calling teach', async () => {
+  const data = { ...pathSubject(), deadline: '2026-12-18' }
+  const { click, teach, saved } = enter(data)
+  await click('Stats')
+  await click('Progress')
+  fireEvent.change(await screen.findByLabelText('Deadline'), { target: { value: '2026-12-20' } })
+  await waitFor(() => expect(saved().overview?.dates).toEqual([{ label: 'Deadline', date: '2026-12-20' }]))
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test('path keys show With help and Independent from evidence', async () => {
+  const base = pathSubject()
+  const data = { ...base, evidence: [record(base, 'r1', 'sampling', 0), record(base, 'r2', 'intervals', 1)] }
+  const { click } = enter(data)
+  await click('Stats')
+  await click('Progress')
+  expect(await screen.findByText('Up next · Independent · 20 min')).toBeVisible()
+  expect(screen.getByText('With help')).toBeVisible()
+})
+
+test('Open on a come-back item unparks and opens its board in Learn', async () => {
+  const base = pathSubject()
+  mainThread(base).current = 1
+  const data: Subject = {
+    ...base,
+    parked: [{ id: 'p1', thread: mainThread(base).id, board: 0, step: 1, topicId: 'sampling', reason: 'Stuck for now.', returnBy: '2026-12-14' }],
+  }
+  const { click, teach, saved } = enter(data)
+  await click('Stats')
+  await click('Progress')
+  expect(await screen.findByText(/Stuck for now/)).toBeVisible()
+  await click('Open')
+  expect(await screen.findByText('Step 2 of 2')).toBeVisible()
+  await waitFor(() => expect(saved().parked).toEqual([]))
+  expect(mainThread(saved()).current).toBe(0)
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test('the profile modal removes a note through saveProfile', async () => {
+  const saveProfile = vi.fn(async () => {})
+  const loadProfile = async () => ({
+    version: 1 as const,
+    notes: [{ id: 'n1', text: 'Likes a worked example first', kind: 'said' as const, updated: 1 }],
+  })
+  const { click } = enter(pathSubject(), undefined, undefined, { loadProfile, saveProfile })
+  await click('Stats')
+  await click('Progress')
+  await click('Your profile')
+  expect(await screen.findByDisplayValue('Likes a worked example first')).toBeVisible()
+  await click('Remove')
+  await waitFor(() => expect(saveProfile).toHaveBeenCalledWith({ version: 1, notes: [] }))
+  expect(await screen.findByText(/Nothing yet/)).toBeVisible()
 })

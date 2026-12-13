@@ -48,7 +48,7 @@ export function currentMethod(thread:Subject['threads'][number]){
   (e===board||(!e.tool&&!e.sentWork&&e.boardAt===thread.current&&e.position?.index===board.work.index)))
 }
 
-export function lessonContext(data: Subject, since: number, refs: Reference[] = []) {
+export function lessonContext(data: Subject, since: number, refs: Reference[] = [], request?: 'next' | 'recall') {
   const thread = mainThread(data)
   const previous = thread.entries.length > since
   const context=canShareEntry(data,thread.entries[thread.current]!,refs) ? visibleLesson(thread, canShareHelp(data, refs)) : ''
@@ -72,6 +72,9 @@ export function lessonContext(data: Subject, since: number, refs: Reference[] = 
   const merged=base?{...base,revisit:revisit||undefined,...(walkthroughInfo??{})}:walkthroughInfo
   const enhanced=merged?JSON.stringify(merged):''
   const compact=base&&walkthroughInfo?JSON.stringify({...base,revisit:revisit||undefined,view:'walkthrough',part:walkthroughInfo.part}):context
+  const chosen=enhanced.length<=12000?enhanced:compact.length<=12000?compact:context
+  // A structured request rides on the visible work so the teacher can't mistake it for chat.
+  const focus=request?JSON.stringify({...(chosen?JSON.parse(chosen):{}),request}):chosen
   return {
     thread: thread.id,
     entryCount: thread.entries.length,
@@ -80,7 +83,7 @@ export function lessonContext(data: Subject, since: number, refs: Reference[] = 
     previous,
     proposal: guidance(data).pending >= 0,
     ...(previous ? { since } : {}),
-    focus: enhanced.length<=12000?enhanced:compact.length<=12000?compact:context,
+    focus: focus.length<=12000?focus:chosen,
   }
 }
 
@@ -164,7 +167,18 @@ export function addReply(
   requestedMethod=false,
 ): Subject {
   const thread = mainThread(data)
-  const { explanation, move: _suggestion, layout: _layout, ...content } = reply
+  // Memory fields are applied by finishTurn; only the conversation goes in the entry.
+  const {
+    explanation,
+    move: _suggestion,
+    layout: _layout,
+    overview: _overview,
+    struggle: _struggle,
+    profile: _profile,
+    park: _park,
+    pathStep: _pathStep,
+    ...content
+  } = reply
   const help = explanation && bindHelp(original, explanation)
   const sourceIds =
     library && (help || reply.tool || reply.insight||reply.walkthrough) ? data.sources.filter((s) => s.disk).map((s) => s.id) : undefined
@@ -219,7 +233,8 @@ export function finishLesson(sent: Subject, live: Subject, reply: TeacherReply, 
     original.id !== thread.id ||
     (!share.check && thread.draft !== original.draft) ||
     thread.entries.length >= 500 ||
-    sent.journey !== live.journey
+    // A revised path makes the reply stale; moving along the same path doesn't.
+    sent.journey?.steps !== live.journey?.steps
   )
     throw Error('Stale reply')
   const changed =
@@ -234,11 +249,15 @@ export function finishLesson(sent: Subject, live: Subject, reply: TeacherReply, 
   if (share.check) {
     const focus=JSON.parse(share.focus)
     const method=focus.request==='walkthrough'
-    const main = focus.submission === 'exercise'||method
-    const followUp=main&&!method&&!changed?(focus.keyMatches===false?'retry':reply.move??(focus.keyMatches===true?'continue':undefined)):undefined
+    // A hint or fresh-question request is help on the main step, not an attempt to check.
+    const hint=focus.request==='hint'||focus.request==='recall'
+    const main = focus.submission === 'exercise'||method||hint
+    const followUp=main&&!method&&!hint&&!changed?(focus.keyMatches===false?'retry':(reply.move==='park'?undefined:reply.move)??(focus.keyMatches===true?'continue':undefined)):undefined
     const feedback: TeacherReply = { text: reply.text, insight:reply.insight,
       walkthrough:method?reply.walkthrough:undefined,
-      explanation: main ? reply.explanation : undefined }
+      explanation: main ? reply.explanation : undefined,
+      ...(reply.spoiler?{spoiler:reply.spoiler}:{}),
+      ...(main&&reply.visualUnavailable?{visualUnavailable:true as const}:{}) }
     const submitted = changeMain(live, { draft: share.check })
     const checked = addReply(
       submitted,
@@ -248,7 +267,7 @@ export function finishLesson(sent: Subject, live: Subject, reply: TeacherReply, 
       share.folder,
       main ? sentWork : undefined,
       original,
-      !method,
+      !method&&!hint,
       followUp,
       method,
     )
@@ -310,6 +329,18 @@ export function acceptPlan(data: Subject, index: number): Subject {
     goal: plan.outcome,
     journey: { steps, next: next.id, reason: plan.reason, accepted: index, archived },
   }
+}
+
+// Undo a path revision. The reply that proposed it stays in the conversation,
+// and the plan is marked handled so it doesn't come back as pending.
+export function revertPath(
+  data: Subject,
+  before: Pick<Subject, 'journey' | 'topics' | 'goal'>,
+  planIndex: number,
+): Subject {
+  // An older subject had no journey: its plan goes back to waiting for Start.
+  const journey = before.journey && { ...before.journey, accepted: Math.max(before.journey.accepted, planIndex) }
+  return { ...data, topics: before.topics, goal: before.goal, journey }
 }
 
 export function planOlderSubject(data: Subject): Subject {

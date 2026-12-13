@@ -1,0 +1,111 @@
+import { z } from 'zod'
+import { id } from './activity'
+
+// App-owned record of what the learner did at a checked step. Teacher output
+// never writes these; it can only cite them.
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const board = z.int().min(0).max(499)
+const step = z.int().min(0).max(30)
+
+export const evidenceRecord = z.strictObject({
+  id,
+  thread: id,
+  at: z.int().nonnegative(),
+  day,
+  topicId: id.optional(),
+  board,
+  step,
+  task: z.string().regex(/^[0-9a-f]{16}$/),
+  result: z.enum(['match', 'mismatch', 'continue', 'retry', 'revealed', 'parked']),
+  keyed: z.boolean(),
+  help: z.strictObject({
+    hint: z.int().min(0).max(3),
+    walkthrough: z.boolean(),
+    visual: z.boolean(),
+    revealed: z.boolean(),
+  }),
+})
+export type EvidenceRecord = z.infer<typeof evidenceRecord>
+
+export const pendingHelp = z.strictObject({
+  thread: id,
+  board,
+  step,
+  hint: z.int().min(0).max(3),
+  walkthrough: z.boolean(),
+  visual: z.boolean(),
+})
+export type PendingHelp = z.infer<typeof pendingHelp>
+
+export const overview = z.strictObject({
+  kind: z.enum(['exam', 'test', 'course', 'skill', 'interest']),
+  title: z.string().trim().min(1).max(120),
+  dates: z.array(z.strictObject({ label: z.string().trim().min(1).max(60), date: day })).max(6),
+  measures: z
+    .array(
+      z.strictObject({
+        label: z.string().trim().min(1).max(60),
+        target: z.string().trim().max(20).optional(),
+        best: z.string().trim().max(20).optional(),
+      }),
+    )
+    .max(12),
+  materials: z.array(z.strictObject({ label: z.string().trim().min(1).max(80), have: z.boolean() })).max(16),
+  notes: z.string().trim().max(400).optional(),
+})
+export type Overview = z.infer<typeof overview>
+export const overviewPatch = overview.partial()
+export type OverviewPatch = z.infer<typeof overviewPatch>
+
+const struggleText = z.string().trim().min(1).max(200)
+export const struggle = z.strictObject({
+  id,
+  text: struggleText,
+  topicId: id.optional(),
+  evidence: z.array(id).min(1).max(8),
+  status: z.enum(['active', 'resolved', 'dismissed']),
+})
+export type Struggle = z.infer<typeof struggle>
+export const strugglePatch = z.strictObject({
+  add: z
+    .array(z.strictObject({ text: struggleText, topicId: id.optional(), evidence: z.array(id).min(1).max(8) }))
+    .max(3)
+    .optional(),
+  resolve: z.array(id).max(12).optional(),
+})
+export type StrugglePatch = z.infer<typeof strugglePatch>
+
+const reason = z.string().trim().min(1).max(160)
+export const parked = z.strictObject({
+  id,
+  thread: id,
+  board,
+  step,
+  topicId: id.optional(),
+  reason,
+  returnBy: day,
+})
+export type Parked = z.infer<typeof parked>
+export const parkRequest = z.strictObject({ reason, returnBy: day })
+export type ParkRequest = z.infer<typeof parkRequest>
+
+// How this learner learns, shared across subjects. Never course content.
+const noteText = z.string().trim().min(1).max(160)
+const noteKind = z.enum(['said', 'observed'])
+const basis = z.string().trim().min(1).max(60)
+export const profileNote = z.strictObject({
+  id,
+  text: noteText,
+  kind: noteKind,
+  basis: basis.optional(),
+  updated: z.int().nonnegative(),
+})
+export type ProfileNote = z.infer<typeof profileNote>
+export const learnerProfile = z.strictObject({ version: z.literal(1), notes: z.array(profileNote).max(24) })
+export type LearnerProfile = z.infer<typeof learnerProfile>
+export const emptyProfile: LearnerProfile = { version: 1, notes: [] }
+export const profilePatch = z.strictObject({
+  add: z.array(z.strictObject({ text: noteText, kind: noteKind, basis: basis.optional() })).max(3).optional(),
+  remove: z.array(id).max(24).optional(),
+})
+export type ProfilePatch = z.infer<typeof profilePatch>

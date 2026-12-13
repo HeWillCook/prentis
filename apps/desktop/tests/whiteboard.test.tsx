@@ -2,7 +2,7 @@ import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { changeMain, finishLesson, lessonContext, localEntry, mainThread, newSubject, parseLesson, starter, impulse, continueBoard, returnToWork } from '../src/app'
-import { activity, subject, type StudioPort } from '../src/contracts'
+import { activity, subject, type StudioPort, type Subject } from '../src/contracts'
 import { Shell } from '../src/ui/Shell'
 import { MathText } from '../src/ui/MathText'
 import lessonPrompt from '../src-tauri/src/lesson.txt?raw'
@@ -234,6 +234,12 @@ test('every JSON reply and canvas example in lesson.txt passes the live parser w
  }
 })
 
+test('the lesson prompt documents memory fields',()=>{
+ for(const field of ['"overview"','"struggle"','"profile"','"park"','"pathStep"','hintLevel','"recall"','"learner"'])
+  expect(lessonPrompt).toContain(field)
+ expect(lessonPrompt.length).toBeLessThan(26500)
+})
+
 test('walkthrough steps synchronize the canvas slider and spotlight mark while preserving manual control',async()=>{
  const user=userEvent.setup()
  const linked={
@@ -424,15 +430,16 @@ test('finishing a conceptual walkthrough offers a direct bridge to practice, and
  await waitFor(()=>expect(teach).toHaveBeenCalledOnce())
  expect(mainThread(data).entries.at(-1)?.question).toMatch(/practice problem/i)
 
- // Switch to quiz entry (final step), answer correctly in Independent/Guided without clicking Compare answer
+ // Switch to quiz entry (final step), answer correctly in Independent/Guided without clicking Show step
  data=changeMain(data,{current:1,draft:''})
  await user.click(screen.getByRole('button',{name:'Progress'}))
  expect(screen.getByText('Up next')).toBeVisible()
- expect(screen.getByText('In progress · 5 min')).toBeVisible()
- expect(screen.getByText('Practiced')).toBeVisible()
+ // Path status comes from checked evidence, not from an activity merely existing.
+ expect(screen.getByText('Up next · Not checked · 5 min')).toBeVisible()
+ expect(screen.getByText('Not checked')).toBeVisible()
 })
 
-test('answering a final guided exercise step correctly unlocks Plan my next step immediately locally without calling the teacher',async()=>{
+test('answering a final guided exercise step correctly unlocks Next exercise immediately locally without calling the teacher',async()=>{
  const user=userEvent.setup()
  const quiz=activity.parse({
   kind:'quiz',title:'Pick the right height',choices:['10','20'],answer:'20',why:'1 / 0.05 = 20.'
@@ -446,10 +453,10 @@ test('answering a final guided exercise step correctly unlocks Plan my next step
  await user.click(screen.getByLabelText('20'))
  await user.click(screen.getByRole('button',{name:'Send step'}))
  expect(teach).not.toHaveBeenCalled()
- expect(await screen.findByRole('button',{name:'Plan my next step'})).toBeVisible()
+ expect(await screen.findByRole('button',{name:'Next exercise'})).toBeVisible()
  await user.click(screen.getByRole('button',{name:'Progress'}))
  await user.click(screen.getByRole('button',{name:'Learn'}))
- expect(screen.getByRole('button',{name:'Plan my next step'})).toBeVisible()
+ expect(screen.getByRole('button',{name:'Next exercise'})).toBeVisible()
  expect(screen.getByText('Matches the key.')).toBeVisible()
 })
 
@@ -659,4 +666,146 @@ test('Artifacts Uploads renders compact extension badges and opens files in the 
  expect(screen.getByText(/# Impulse Notes/)).toBeVisible()
  await user.click(screen.getByRole('button',{name:'Ask teacher'}))
  expect((screen.getByLabelText('Ask the teacher') as HTMLTextAreaElement).value).toBe('In Lecture_1.md, ')
+})
+
+const meanSteps = activity.parse({
+ kind:'steps',title:'Difference of two means',
+ steps:[{ask:'Find the mean of $D$.',why:'Subtract the means.',check:{value:7}},
+  {ask:'Find the SD of $D$.',why:'Add the variances.',check:{value:3.4641,tolerance:0.002}}],
+})
+function onPathSubject():Subject{
+ const data=changeMain(newSubject('one','Stats'),{entries:[{...localEntry(meanSteps),topicId:'sampling'}]})
+ return {...data,topics:['Sampling','Intervals'],journey:{steps:[
+  {id:'sampling',topic:'Sampling',task:'Means',minutes:20},{id:'intervals',topic:'Intervals',task:'CIs',minutes:20}],
+  next:'sampling',reason:'Start with sampling.',accepted:0,archived:[]}}
+}
+function room(initial:Subject,extra:Partial<StudioPort>={}){
+ const user=userEvent.setup()
+ let data=initial
+ const teach=vi.fn<StudioPort['teach']>()
+ const port:StudioPort={list:async()=>[data],load:async()=>({data,revision:1}),save:async(s,r)=>{data=subject.parse(s);return r+1},
+  findMaterials:async()=>[],readMaterial:async()=>[],preview:async s=>s.focus,teach,setup:async()=>'ready',cancel:async()=>{},...extra}
+ render(<Shell mode="local" studio={port}/>)
+ const click=async(name:string|RegExp)=>user.click(await screen.findByRole('button',{name}))
+ const ask=async(text:string)=>{await user.type(screen.getByLabelText('Ask the teacher'),text);await click('Send')}
+ return {user,teach,click,ask,saved:()=>data}
+}
+
+test('an overview reply shows a chip and Undo removes the field',async()=>{
+ const {teach,click,ask,saved}=room(onPathSubject())
+ await click('Stats')
+ teach.mockResolvedValueOnce(JSON.stringify({text:'Noted the final.',overview:{kind:'exam',title:'Final',dates:[{label:'Final',date:'2026-12-18'}]}}))
+ await ask('My final is on the 18th')
+ expect(await screen.findByText('Saved to overview')).toBeVisible()
+ await waitFor(()=>expect(saved().overview?.title).toBe('Final'))
+ await click('Undo')
+ await waitFor(()=>expect(saved().overview).toBeUndefined())
+ expect(screen.queryByText('Saved to overview')).toBeNull()
+ expect(screen.getByText('Noted the final.')).toBeVisible()
+})
+
+test('Path updated Undo keeps the reply visible',async()=>{
+ const {teach,click,ask,saved}=room(onPathSubject())
+ await click('Stats')
+ teach.mockResolvedValueOnce(JSON.stringify({text:'Intervals first; they are quicker points.',tool:starter(true)[1],
+  plan:{outcome:'Pass the final',reason:'Quicker points.',next:1,steps:[{topic:'Intervals',task:'CIs',minutes:20},{topic:'Sampling',task:'Means',minutes:20}]}}))
+ await ask('What should I do first?')
+ expect(await screen.findByText('Path updated')).toBeVisible()
+ await waitFor(()=>expect(saved().journey?.next).toBe('intervals'))
+ await click('Undo')
+ await waitFor(()=>expect(saved().journey?.next).toBe('sampling'))
+ expect(saved().topics).toEqual(['Sampling','Intervals'])
+ expect(screen.getByText('Intervals first; they are quicker points.')).toBeVisible()
+ expect(screen.queryByRole('button',{name:'Start this step'})).toBeNull()
+})
+
+test('Stay on this returns to the parked board with zero teach calls',async()=>{
+ const {teach,click,ask,saved}=room(onPathSubject())
+ await click('Stats')
+ teach.mockResolvedValueOnce(JSON.stringify({text:'Let’s set this aside and score some interval points.',move:'park',
+  park:{reason:'Stuck after three tries.',returnBy:'2026-12-14'},tool:starter(true)[1],pathStep:'intervals'}))
+ await ask('I keep missing this')
+ await waitFor(()=>expect(saved().parked).toHaveLength(1))
+ expect(mainThread(saved()).current).toBe(1)
+ await click('Stay on this')
+ await waitFor(()=>expect(saved().parked).toEqual([]))
+ expect(mainThread(saved()).current).toBe(0)
+ expect((await screen.findAllByText(/Find the mean of/)).length).toBeGreaterThan(0)
+ expect(teach).toHaveBeenCalledOnce()
+})
+
+function yesterday(){
+ const data=onPathSubject()
+ return {...data,evidence:[{id:'r1',thread:mainThread(data).id,at:1,day:'2026-12-11',topicId:'sampling',board:0,step:0,
+  task:'0123456789abcdef',result:'match' as const,keyed:true,help:{hint:2,walkthrough:false,visual:false,revealed:false}}]}
+}
+
+test('reopening the next day shows the offer and Try one sends request recall',async()=>{
+ vi.useFakeTimers({toFake:['Date']})
+ vi.setSystemTime(new Date(2026,11,12,9))
+ try{
+  const {teach,click}=room(yesterday())
+  await click('Stats')
+  expect(await screen.findByText('Last time this took 2 hints. Try one fresh question first?')).toBeVisible()
+  teach.mockResolvedValueOnce(JSON.stringify({text:'Here is a fresh one.'}))
+  await click('Try one')
+  await waitFor(()=>expect(teach).toHaveBeenCalledOnce())
+  expect(JSON.parse(teach.mock.calls[0]![0].focus).request).toBe('recall')
+  expect(teach.mock.calls[0]![0].check).toBe('Give me one fresh question on what I needed help with last time.')
+  expect(screen.queryByText(/Try one fresh question first/)).toBeNull()
+ }finally{vi.useRealTimers()}
+})
+
+test('the next-day offer hides once the learner edits the board and never shows the same day',async()=>{
+ vi.useFakeTimers({toFake:['Date']})
+ vi.setSystemTime(new Date(2026,11,12,9))
+ try{
+  const {user,click}=room(yesterday())
+  await click('Stats')
+  expect(await screen.findByText(/Try one fresh question first/)).toBeVisible()
+  await user.type(screen.getByLabelText('Your reasoning'),'4')
+  expect(screen.queryByText(/Try one fresh question first/)).toBeNull()
+ }finally{vi.useRealTimers()}
+ vi.useFakeTimers({toFake:['Date']})
+ vi.setSystemTime(new Date(2026,11,11,18))
+ try{
+  const second=room(yesterday())
+  await second.click('Stats')
+  await screen.findAllByText(/Find the mean of/)
+  expect(screen.queryByText(/Try one fresh question first/)).toBeNull()
+ }finally{vi.useRealTimers()}
+})
+
+test('a profile reply saves through the port; a rejected note shows no chip; a failing save shows the failure chip',async()=>{
+ const saveProfile=vi.fn<NonNullable<StudioPort['saveProfile']>>().mockResolvedValueOnce(undefined).mockRejectedValueOnce(Error('disk'))
+ const {teach,click,ask}=room(onPathSubject(),{loadProfile:async()=>({version:1,notes:[]}),saveProfile})
+ await click('Stats')
+ teach.mockResolvedValueOnce(JSON.stringify({text:'I will start with a worked example.',profile:{add:[{text:'Likes a worked example first',kind:'said'}]}}))
+ await ask('Show me an example before I try')
+ expect(await screen.findByText('Saved to your profile')).toBeVisible()
+ expect(saveProfile).toHaveBeenCalledOnce()
+ expect(saveProfile.mock.calls[0]![0].notes.map(n=>n.text)).toEqual(['Likes a worked example first'])
+ teach.mockResolvedValueOnce(JSON.stringify({text:'Noted.',profile:{add:[{text:'Struggles with Sampling',kind:'observed'}]}}))
+ await ask('Thanks')
+ expect(await screen.findByText('Noted.')).toBeVisible()
+ expect(screen.queryByText('Saved to your profile')).toBeNull()
+ expect(saveProfile).toHaveBeenCalledOnce()
+ teach.mockResolvedValueOnce(JSON.stringify({text:'Short sessions it is.',profile:{add:[{text:'Prefers short sessions',kind:'said'}]}}))
+ await ask('I like short sessions')
+ expect(await screen.findByText('Couldn’t save to your profile')).toBeVisible()
+ expect(screen.getByText('Short sessions it is.')).toBeVisible()
+})
+
+test('a profile patch applies to the stored profile, keeping notes saved since the subject opened',async()=>{
+ let stored={version:1 as const,notes:[] as {id:string;text:string;kind:'said'|'observed';updated:number}[]}
+ const loadProfile=vi.fn(async()=>structuredClone(stored))
+ const saveProfile=vi.fn(async(p:typeof stored)=>{stored=p})
+ const {teach,click,ask}=room(onPathSubject(),{loadProfile,saveProfile})
+ await click('Stats')
+ await waitFor(()=>expect(loadProfile).toHaveBeenCalled())
+ stored={version:1,notes:[{id:'elsewhere',text:'Prefers diagrams first',kind:'said',updated:1}]}
+ teach.mockResolvedValueOnce(JSON.stringify({text:'Noted.',profile:{add:[{text:'Likes short sessions',kind:'said'}]}}))
+ await ask('Short sessions please')
+ expect(await screen.findByText('Saved to your profile')).toBeVisible()
+ expect(stored.notes.map(n=>n.text)).toEqual(['Prefers diagrams first','Likes short sessions'])
 })

@@ -37,5 +37,25 @@ A moment in an activity when the learner deliberately shares work with the teach
 **Evidence**:
 A record of what a learner demonstrated about a competency at a checkpoint, including the task and any help received.
 
+**Overview**:
+A subject's own page of what it's for: the kind of goal, dates, scores or materials that matter, and what's next. The teacher fills it through conversation, and the learner can edit it.
+_Avoid_: Dashboard, settings
+
+**Watch-for note**:
+A short note about something the learner tends to trip on, citing the evidence that shows it. It can be resolved or dismissed and never changes evidence.
+_Avoid_: Weakness, struggle label
+
+**Parked step**:
+A step set aside, with a reason and a return date, because the learner was stuck and other material was worth more before the deadline. It appears under Come back to, and **Stay on this** undoes it.
+_Avoid_: Skipped, failed
+
+**Learner profile**:
+Up to 24 short notes on how this learner learns best, shared across subjects, never what they studied. Each note is something the learner said or something that helped before later unaided success.
+_Avoid_: Learning style, personality
+
+**Brief**:
+The app's compact summary of the learner's record, sent with each teacher request so the teacher can resume and adapt without the history being retold.
+_Avoid_: Memory dump, transcript
+
 **Mastery**:
 A revisable judgment about what the learner can do independently, supported by evidence. Applying a skill in an unfamiliar situation (transfer) and showing it again after a delay (retention) are distinct claims.

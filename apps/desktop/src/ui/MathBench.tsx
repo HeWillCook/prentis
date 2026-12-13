@@ -319,7 +319,11 @@ export function MathBench({
   separateWalkthrough,
   temporary,
   review,
+  hint,
+  nextExercise,
 }: {
+  hint?: { level: number; request: () => void }
+  nextExercise?: () => void
   review?: boolean
   spatial?: boolean
   separateWalkthrough?: boolean
@@ -583,7 +587,7 @@ export function MathBench({
                 <ChevronLeft /> Back
               </button>
             )}
-            {!work.shown && practice.advance && list && work.index + 1 < list.length && (
+            {(work.shown || practice.advance) && list && work.index + 1 < list.length && (
               <button
                 className="primary"
                 onClick={() => {
@@ -591,70 +595,28 @@ export function MathBench({
                   field.current?.focus()
                 }}
               >
-                Next step <ArrowRight />
+                {work.shown ? 'Next' : 'Next step'} <ArrowRight />
               </button>
             )}
-            {!work.shown && practice.advance && (!list || work.index + 1 >= list.length) && ask && (
-              <button
-                className="primary"
-                onClick={() =>
-                  ask(
-                    'I completed this step.' +
-                      (answered ? ' My response was “' + work.input + '”.' : '') +
-                      ' Adapt our path and give me one next activity.',
-                  )
-                }
-              >
-                Plan my next step
+            {(work.shown || practice.advance) && (!list || work.index + 1 >= list.length) && nextExercise && (
+              <button className="primary" onClick={nextExercise}>
+                Next exercise <ArrowRight />
               </button>
             )}
-            {!work.shown ? (
+            {!work.shown && hint && hint.level < 3 && practice.mode === 'Guided' && !temporary && !review && (
+              <button className="request-hint" onClick={hint.request}>
+                {hint.level ? 'Another hint' : 'Hint'}
+              </button>
+            )}
+            {!work.shown && (
               <button
-                className={practice.mode === 'Explore' ? 'primary' : 'outline'}
+                className={practice.mode === 'Explore' ? 'primary' : 'text-link'}
                 onClick={() => change({ shown: true })}
               >
-                {quiz ? 'Compare answer' : tool.kind === 'cards' ? 'Flip card' : 'Reveal step'}
+                {tool.kind === 'cards' ? 'Flip card' : 'Show step'}
               </button>
-            ) : list && work.index + 1 < list.length ? (
-              <button
-                className="primary"
-                onClick={() => {
-                  change(navigateWork(work, work.index + 1))
-                  field.current?.focus()
-                }}
-              >
-                Next <ArrowRight />
-              </button>
-            ) : (
-              ask && (
-                <button
-                  className="primary"
-                  onClick={() =>
-                    ask(
-                      'I’ve seen the suggested answer.' +
-                        (answered ? ' My response was “' + work.input + '”.' : '') +
-                        ' Help me check my understanding, then adapt the path and give me one next activity.',
-                    )
-                  }
-                >
-                  Plan my next step
-                </button>
-              )
             )}
           </div>
-          {!answered&&ask&&!temporary&&!work.shown&&practice.mode==='Guided'&&(
-            <button className="request-hint" onClick={()=>ask('Give me one hint about this step without revealing the answer.')}>Give me a hint</button>
-          )}
-          {answered && ask && !work.shown && !practice.advance && (
-            <button
-              className="suggestion"
-              onClick={() =>
-                ask('Please look at my reasoning here and give one targeted hint. My work: ' + work.input)
-              }
-            >
-              Ask about my reasoning
-            </button>
-          )}
 
           {practice.mode === 'Explore' && <small>Explore privately. Reveal when ready.</small>}
         </>

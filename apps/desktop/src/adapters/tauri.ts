@@ -27,7 +27,7 @@ export const studyStore: StudyStore = {
   finishClose: () => invoke('finish_study'),
 }
 
-import { diskFile, folderReport, subject, reference, locatedPassage, type StudioPort } from '../contracts'
+import { diskFile, folderReport, learnerProfile, subject, reference, locatedPassage, type StudioPort } from '../contracts'
 function projectRow(row: { data: unknown; revision: number } | null) {
   return row && { data: subject.parse(row.data), revision: row.revision }
 }
@@ -97,6 +97,10 @@ export const studioPort: StudioPort = {
     warning: (id) => folderWarnings.get(id),
   },
   list: () => invoke('list_subjects'),
+  loadProfile: async () => learnerProfile.parse(await invoke('load_profile')),
+  async saveProfile(profile) {
+    await invoke('save_profile', { profile: learnerProfile.parse(profile) })
+  },
   async load(id) {
     const row = await invoke<{ data: unknown; revision: number }>('load_subject', { id })
     return { data: subject.parse(row.data), revision: row.revision }

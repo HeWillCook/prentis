@@ -62,7 +62,9 @@ export function Setup({
   connected,
   offline,
   close,
+  openProfile,
 }: {
+  openProfile?: () => void
   port: StudioPort
   install: Install
   choose: (i: Install) => void
@@ -173,6 +175,11 @@ export function Setup({
         <p role="alert">
           Couldn’t complete setup. Check your connection and try again. Local activities remain available.
         </p>
+      )}
+      {openProfile && (
+        <button className="suggestion" onClick={openProfile}>
+          Your profile
+        </button>
       )}
       <small>
         Messages include access to this subject’s files. Google may store and review interactions. Keep

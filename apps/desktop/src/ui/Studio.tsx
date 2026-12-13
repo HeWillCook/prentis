@@ -5,6 +5,7 @@ import { newSubject } from '../app'
 import { teacherModels, modelNames, type StudioPort, type StudyStore, type Subject } from '../contracts'
 import { Modal, Setup } from './StudySetup'
 import { StudyRoom } from './StudyRoom'
+import { ProfileView } from './ProfileView'
 import { usePreference } from './usePreference'
 import { DraftingPrint } from './DraftingPrint'
 import { DrawingSession } from './Illustration'
@@ -89,6 +90,7 @@ export function Studio({
   const [model, changeModel] = usePreference('teacherModel', teacherModels)
   const [onboarding, finish] = usePreference('teacherSetup', ['new', 'connected', 'local'])
   const [setup, show] = useState(false)
+  const [profile, showProfile] = useState(false)
   const [list, setList] = useState<{ id: string; name: string }[]>([])
   const [current, open] = useState<{ data: Subject; revision: number }>()
   const [working, setWorking] = useState<typeof current>()
@@ -292,8 +294,17 @@ export function Studio({
           offline={() => finish('local')}
           connected={() => finish('connected')}
           close={() => show(false)}
+          openProfile={
+            port.loadProfile
+              ? () => {
+                  show(false)
+                  showProfile(true)
+                }
+              : undefined
+          }
         />
       )}
+      {profile && <ProfileView port={port} close={() => showProfile(false)} />}
     </DrawingSession>
   )
 }

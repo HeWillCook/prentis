@@ -12,7 +12,7 @@ type Connection = {
   busy: boolean
   blocked?: string
   send: (request: Checkpoint) => Promise<TeacherReply | undefined>
-  recordLocal?: (request: Checkpoint) => void
+  recordLocal?: (request: Checkpoint, guided: boolean) => void
   stop: () => void
 }
 type Practice = Connection & {
@@ -89,7 +89,8 @@ export function useCheckpoint(
     if (!ready || unavailable || mode === 'Explore') return
     // Exact local match: confirm immediately without calling the teacher.
     if (!guided || request.local?.matches === true) {
-      if (guided && request.local?.matches === true) session.recordLocal?.(request)
+      // A Guided miss is recorded when the teacher's check returns; everything else here.
+      if (request.local) session?.recordLocal?.(request, guided)
       show({
         revision,
         mode,

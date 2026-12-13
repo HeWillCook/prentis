@@ -11,28 +11,43 @@ Manywise is a desktop learning workspace where you and a teacher plan a path tog
 1. Open **Set up my teacher** or **Teacher** and check the connection. Choose your existing official CLI at `~/.local/bin/agy` or install the pinned version in Manywise after reviewing [Google’s terms](https://antigravity.google/terms/). Use a personal Google account with Gemini quota. Google handles sign-in. Both choices run headlessly during lessons and share the CLI’s account. No Terminal session is required.
 2. Choose **New subject** and give it a name. Choose a private folder for its files and drafts. In **Learn**, tell your teacher what you want to do, what feels hard and any time constraints. For example, “I know z-scores but confuse standard deviation and standard error. Help me see how sample size changes a tail probability. I have 20 minutes.”
 3. Use **Add materials** to copy files or **Subject folder** to include files already there. Your teacher can consult them on every message in this subject, including after reopening. With files and an empty draft, **Plan my first lesson** can start the conversation. [How the folder works](#subject-folders).
-4. Press **Enter** or **Send** to message the teacher directly. **Shift+Enter** adds a line. **Stop** or **Escape** interrupts the reply and restores your question. Stopping cannot retract data already sent. The composer names the provider and shows how many files you added. Open **More → Preview message** to inspect a draft. While the teacher works, you can switch subjects, review artifacts, practice or type a follow-up. Press **Steer** or **Enter** to interrupt and resend the question with your new direction. Both requests can count toward quota. Leave the draft unsent to keep it for later.
+4. Press **Enter** or **Send** to message the teacher directly. **Shift+Enter** adds a line. **Stop** or **Escape** interrupts the reply and restores your question. Stopping cannot retract data already sent. The composer names the provider and shows how many files you added. While the teacher works, you can switch subjects, review artifacts, practice or type a follow-up. Press **Steer** or **Enter** to interrupt and resend the question with your new direction. Both requests can count toward quota. Leave the draft unsent to keep it for later.
 5. Answer the teacher’s follow-up or ask to start. Review the proposed path and choose **Start this step** or **Suggest a change**. Work on a single activity beside the conversation. Ask about a step, change a graph, or check your reasoning. The teacher can switch to a better example in the same chat. Reopen an earlier activity to recover its state. Generated math and answer keys can be wrong. Self-checks do not award mastery.
 
 **Ask while you work.** Try “Why does a larger sample make the average less spread out?” The teacher can point to a step, add a worked example or compare two curves on the same axes. In compact chat, choose **View explanation**. Try changing the comparison with the slider or number field. Your original exercise stays open.
 
 - Say what made sense and where you got lost. **Adjust this** and **Try another way** prepare an editable message. You decide when to send it.
 - **Dismiss** closes the explanation locally. **Show again** on the reply brings it back. After you move on, you can review it separately.
-- The next message can include the current step and visible explanation settings. Unsent answers stay local. **Include my work** or **Include example answer** copies that response into the message for review. Check **More → Preview message** before sending.
+- The next message can include the current step and visible explanation settings. Unsent answers stay local. **Include my work** or **Include example answer** copies that response into the message for review.
 
 **Check a step in the workbench.** Choose a mode in the workbench header or a practice copy.
 
-- **Guided** starts with a sharing review. Press Enter in the answer field or choose **Send step**. After you confirm, each submission sends the current answer, visible activity and normal subject context to Google. Each can use quota. Shift+Enter adds a line. Your chat draft and other answers stay out of the submission. **Discuss this view** sends the current settings or selected diagram step. Typing, dragging and redrawing alone send nothing.
+- **Guided**: press Enter in the answer field or choose **Send step**. An exact match with the answer key is confirmed locally without contacting Google. Any other submission sends the current answer, visible activity and normal subject context to Google. Each can use quota. Shift+Enter adds a line. Your chat draft and other answers stay out of the submission. **Discuss this view** sends the current settings or selected diagram step. Typing, dragging and redrawing alone send nothing.
 - **Independent** checks supported choices, numbers, fractions and simple exponentials locally. For open reasoning, reveal when ready to compare. **Explore** keeps the answer box free for notes without checks.
 - Feedback appears beside your work. Revise and press Enter again, or choose **Next step** when offered. A guided check is also saved in Learn, even from a practice copy. Stop leaves your answer editable. A check never changes mastery.
 
-**Try the Dirac delta offline.** Under **Learn → More → Offline math examples**, select **Dirac delta · Impulse**. Halve the width twice and check the area. Then try **Dirac delta · Sampling**. Move the probe from 1 to −1. Why does the integral have the same value at those positions? See the [guided practice review](docs/trials/guided-practice.md).
+**Get unstuck without the answer.** The problem card has these actions:
+
+- **Hint** asks for a nudge. **Another hint** names the method, then sets up the computation. No hint gives the result, and the button goes away after the third.
+- **Walk me through it** works a nearby example.
+- **Show step** reveals the worked answer.
+- **Next exercise** appears once the last step is done or shown, and asks for a fresh problem.
+
+If a reply would give away a later answer, the number shows as ▢ or the walkthrough part is hidden. **Show anyway** reveals it and is remembered as seeing the answer.
+
+**The teacher remembers.** Manywise keeps a private record of each checked step and the help it took. Your teacher sees a short summary of that record with every message. It uses the summary to:
+- resume where you left off;
+- avoid repeating what you already know;
+- offer one fresh question the next day when something took help;
+- set a step aside under **Come back to** when you're stuck and the deadline makes other topics worth more. **Stay on this** undoes that.
+
+When the teacher saves something, such as a date for your overview, a path change or a note about how you learn, the reply says so with **Undo**. Finishing an exercise moves your path along on its own. Only a clean match with the answer key counts as independent.
 
 Manywise keeps up to two recent subject conversations open in Antigravity while the app runs. One teacher can answer at a time. A new session starts after an interruption during generation, a change of account, model or materials, or when the process closes. A fresh session can receive up to three eligible turns from this visit. Your saved lessons and drafts stay in the project.
 
-**Progress** shows the next step and the path in map or list form. **Learn** keeps one conversation and your workbench. **Topics** includes past work even after a change of plan. **Artifacts** separates uploads and created activities. Opening an activity there makes a scratch copy. **Use in Learn** brings it into the conversation for fresh practice. Existing subjects retain their previously active conversation and older histories. Use **Plan with my teacher** to replace an earlier starter path.
+**Progress** is the subject's overview. It shows what you're preparing for, with dates and days left, plus the scores or materials that matter for that kind of goal. It also lists the next exercise, what to watch for, what to come back to, and the path in map or list form. Each path step is labelled from your checked work: Not checked, With help, Reviewed by teacher, Independent or Parked. Edit any date, score or material there without asking the teacher. **Your profile** lists the notes your teacher keeps on how you learn best. Those notes are shared across subjects but never include what you studied, and you can edit or remove any of them. **Learn** keeps one conversation and your workbench. **Topics** includes past work even after a change of plan. **Artifacts** separates uploads and created activities. Opening an activity there makes a scratch copy. **Use in Learn** brings it into the conversation for fresh practice. Existing subjects retain their previously active conversation and older histories. Use **Plan with my teacher** to replace an earlier starter path.
 
-Click the model name or the sliders icon in a narrow window to switch Gemini models. Antigravity is the only connected provider. Offline math examples are under **More**. You can use those and review saved activities without a Google connection.
+Click the model name or the sliders icon in a narrow window to switch Gemini models. Antigravity is the only connected provider. You can practice and review saved activities without a Google connection.
 
 The supported CLI is 1.5.30 on macOS. If your existing CLI updates, use the managed version. No automatic API key or AI credit fallback. Google may retain or review shared interactions. Removing a file reference leaves the original and any teacher notes on disk. It cannot retract sent prompts or erase saved conversations. See the [live trial and limitations](docs/trials/provider.md).
 
@@ -56,7 +71,7 @@ In saved practice, the subject navigation takes you to **Progress**, **Learn**, 
 
 ## Try the Drafting Room
 
-In a personal subject, open **Learn → More → Offline math examples**. Choose **Slope field**, change the starting value and select **Redraw**. The curve updates locally. Drag the divider or use its arrow keys to adjust the space for your work. In a narrow window use **Open workbench** and **Back to chat**. To see what a message would share with Google, choose **More → Preview message**.
+In a personal subject, each activity sits on the drafting canvas as its own card. In a narrow window use **Open workbench** and **Back to chat**.
 
 For the scripted lesson, expand **Operating Systems example** on the home screen. Choose **Try the demo** or **Open saved practice → Start timeline**. Mark step 3 and start typing a question. Try **What is a wait list?** above the composer. Your question stays put. Choose **B · Wait list** in the reply to inspect who is registered at this step.
 

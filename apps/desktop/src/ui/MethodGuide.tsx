@@ -12,9 +12,11 @@ type Props={
  ask?:(text:string)=>void
  request:()=>void
  update:(part:number,closed:boolean)=>void
+ held?:{part:number;step?:number}
+ showHeld?:(part:number)=>void
 }
 
-export function MethodGuide({method,retry,busy,shareable,provider,hasExercise=true,ask,request,update}:Props){
+export function MethodGuide({method,retry,busy,shareable,provider,hasExercise=true,ask,request,update,held,showHeld}:Props){
  const steps=method?.walkthrough?.steps
  const index=Math.min(method?.methodPart??0,(steps?.length??1)-1)
  const part=steps?.[index]
@@ -38,8 +40,13 @@ export function MethodGuide({method,retry,busy,shareable,provider,hasExercise=tr
     </div>}
    </div>
    <h3><MathText>{method.walkthrough!.title}</MathText></h3>
-   <div className="method-how"><MathText>{part.how}</MathText></div>
-   <div className="method-why"><strong>Why this works</strong> <MathText>{part.why}</MathText></div>
+   {part.held&&held?.part===index?<div className="method-held">
+    <p>Hidden: this part would give away {held.step?'step '+held.step:'an answer you haven’t reached'}.</p>
+    {showHeld&&<button type="button" className="suggestion" onClick={()=>showHeld(index)}>Show anyway</button>}
+   </div>:<>
+    <div className="method-how"><MathText>{part.how}</MathText></div>
+    <div className="method-why"><strong>Why this works</strong> <MathText>{part.why}</MathText></div>
+   </>}
   </div>}
   <div className="method-actions">
    {index>0&&<button type="button" onClick={()=>update(index-1,false)}><ArrowLeft/>Previous part</button>}

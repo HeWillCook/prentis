@@ -11,7 +11,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     db.execute_batch("PRAGMA foreign_keys=ON")?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version = tx.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
-    if !(0..=5).contains(&version) {
+    if !(0..=6).contains(&version) {
         return Err(INVALID);
     }
     if version == 0 {
@@ -30,8 +30,61 @@ pub fn open(path: &Path) -> Result<Connection> {
     if version < 5 {
         tx.execute_batch(include_str!("../migrations/005_folders.sql"))?;
     }
+    if version < 6 {
+        tx.execute_batch(include_str!("../migrations/006_profile.sql"))?;
+    }
     tx.commit()?;
     Ok(db)
+}
+
+// How this learner learns, shared across subjects. Never course content.
+pub fn load_profile(db: &Connection) -> Result<Value> {
+    let body: Option<String> = db
+        .query_row("SELECT body FROM learner_profile WHERE id=1", [], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    match body {
+        Some(body) => serde_json::from_str(&body).map_err(|_| INVALID),
+        None => Ok(json!({"version":1,"notes":[]})),
+    }
+}
+
+fn profile_note(note: &Value) -> bool {
+    let Some(fields) = note.as_object() else {
+        return false;
+    };
+    let short = |v: &Value, max: usize| {
+        v.as_str()
+            .is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= max)
+    };
+    fields
+        .keys()
+        .all(|k| matches!(k.as_str(), "id" | "text" | "kind" | "basis" | "updated"))
+        && short(&note["id"], 64)
+        && short(&note["text"], 160)
+        && note["text"]
+            .as_str()
+            .is_some_and(|t| !t.contains(['$', '\\']))
+        && matches!(note["kind"].as_str(), Some("said" | "observed"))
+        && (note["basis"].is_null() && !fields.contains_key("basis") || short(&note["basis"], 60))
+        && note["updated"].is_u64()
+}
+
+pub fn save_profile(db: &Connection, profile: &Value) -> Result<()> {
+    let valid = profile.as_object().is_some_and(|o| o.len() == 2)
+        && profile["version"] == 1
+        && profile["notes"]
+            .as_array()
+            .is_some_and(|notes| notes.len() <= 24 && notes.iter().all(profile_note));
+    if !valid {
+        return Err(INVALID);
+    }
+    db.execute(
+        "INSERT INTO learner_profile(id,body) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
+        params![profile.to_string()],
+    )?;
+    Ok(())
 }
 
 pub fn load(db: &Connection) -> Result<Value> {

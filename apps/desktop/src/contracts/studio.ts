@@ -1,6 +1,18 @@
 import { z } from 'zod'
 import { canvas, answerCheck } from './canvas'
 import { id } from './activity'
+import {
+  evidenceRecord,
+  overview,
+  parked,
+  pendingHelp,
+  struggle,
+  type LearnerProfile,
+  type OverviewPatch,
+  type ParkRequest,
+  type ProfilePatch,
+  type StrugglePatch,
+} from './memory'
 
 const title = z.string().trim().min(1).max(300)
 const prose = z.string().trim().min(1).max(2400)
@@ -254,6 +266,7 @@ export const walkthrough=z.strictObject({
   at:z.number().min(-10000).max(10000).optional(),
   target:z.int().positive().max(7).optional(),
   mark:z.int().positive().max(48).optional(),
+  held:z.literal(true).optional(),
  })).min(1).max(6)
 })
 export type Walkthrough=z.infer<typeof walkthrough>
@@ -262,7 +275,13 @@ export type CanvasLayout = 'center' | 'split' | 'visual-focus'
 export type TeacherReply = {
   walkthrough?:Walkthrough
   insight?: z.infer<typeof insight>
-  move?: 'continue' | 'retry'
+  move?: 'continue' | 'retry' | 'park'
+  overview?: OverviewPatch
+  struggle?: StrugglePatch
+  profile?: ProfilePatch
+  park?: ParkRequest
+  pathStep?: string
+  spoiler?: string
   layout?: CanvasLayout
   text: string
   tool?: Activity
@@ -288,6 +307,8 @@ const entry = z
     continuation:z.string().max(96).optional(),
     savedDirection:z.string().max(4000).optional(),
     savedQuestion:z.string().max(4000).optional(),
+    spoiler: z.string().max(16000).optional(),
+    parkId: id.optional(),
     help: savedHelp.optional(),
     visualUnavailable: z.literal(true).optional(),
     sentWork: z.string().max(500).optional(),
@@ -362,6 +383,11 @@ export const subject = z
     active: id,
     journey: journey.optional(),
     calibrating: z.boolean().optional(),
+    evidence: z.array(evidenceRecord).max(4000).optional(),
+    pendingHelp: pendingHelp.optional(),
+    overview: overview.optional(),
+    struggles: z.array(struggle).max(40).optional(),
+    parked: z.array(parked).max(30).optional(),
   })
   .refine(
     (s) =>
@@ -388,6 +414,7 @@ export type Share = {
   proposal: boolean
   since?: number
   folder?: boolean
+  brief?: string
 }
 export interface StudioPort {
   folder?: FolderPort
@@ -400,4 +427,6 @@ export interface StudioPort {
   preview(share: Share): Promise<string>
   teach(share: Share, approved: string, onStatus?: (stage: string) => void): Promise<string>
   cancel(): Promise<void>
+  loadProfile?(): Promise<LearnerProfile>
+  saveProfile?(profile: LearnerProfile): Promise<void>
 }

@@ -17,11 +17,17 @@ import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
 import {
   continueBoard,returnToWork,currentMethod,retries,
+  finishTurn,
+  learnerBrief,
+  applyProfile,
+  openingOffer,
+  unpark,
+  recordStep,
+  stepAt,
   activeExplanation,
   fitsWork,
   canShareHelp,
   canShareEntry,
-  finishLesson,
   steerQuestion,
   acceptPlan,
   guidance,
@@ -53,7 +59,12 @@ import {
   type StudioPort,
   type StudyThread,
   type Subject,
+  type LearnerProfile,
+  emptyProfile,
 } from '../contracts'
+import { answerKeys, findSpoiler } from '../teaching-tools'
+import { localClock, localDay } from './clock'
+import { ProfileView } from './ProfileView'
 import { Modal } from './StudySetup'
 import { ExplanationView, anotherWay } from './Explanation'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
@@ -93,6 +104,17 @@ function TeacherStatus({ stage }: { stage: string }) {
       </div>
     </div>
   )
+}
+
+// The same test the host uses to send a keyed submission to the short checkpoint prompt.
+function fastCheck(focus?: string) {
+  if (!focus) return false
+  try {
+    const work = JSON.parse(focus)
+    return typeof work.submission === 'string' && typeof work.keyMatches === 'boolean' && work.request === undefined
+  } catch {
+    return false
+  }
 }
 
 export function StudyRoom({
@@ -194,6 +216,23 @@ export function StudyRoom({
   const [sessionStart, resetContext] = useState(mainThread(initial.data).entries.length)
   const [unavailable, setUnavailable] = useState(0)
   const [review, preview] = useState<{ share: Share; approved: string }>()
+  const [profile, setProfile] = useState<LearnerProfile>()
+  // What the last reply saved, shown once under it with Undo. Cleared by the next reply.
+  const [chips, setChips] = useState<{ entry: number; items: { label: string; undo?: () => void }[] }>()
+  const [offerClosed, closeOffer] = useState(false)
+  const [profileView, showProfileView] = useState(false)
+  useEffect(() => {
+    let active = true
+    void port.loadProfile?.().then(
+      (loaded) => {
+        if (active) setProfile(loaded)
+      },
+      () => {},
+    )
+    return () => {
+      active = false
+    }
+  }, [port])
   const generation = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
   // Restore focus as the dialog or pane closes. A later animation frame could
@@ -321,6 +360,7 @@ export function StudyRoom({
     focusDraft.current = true
   }
   const currentRequest = useRef(false)
+  const lastLocal = useRef('')
   const [checking, checkStep] = useState<Checkpoint>()
   const sending = busy && !checking && stage !== 'Preparing preview'
   // A second draft can also survive a stop, failure or app restart.
@@ -351,6 +391,7 @@ export function StudyRoom({
     prepared?: { share: Share; approved: string },
     checkpoint?: Checkpoint,
     directQuestion?: string,
+    request?: 'next' | 'recall',
   ) {
     const steering = mode === 'steer'
     if (
@@ -377,6 +418,7 @@ export function StudyRoom({
       update({ draft: question, nextDraft: keepDraft })
     }
     const snapshot = journal.data
+    closeOffer(true)
     const id = ++generation.current
     currentRequest.current = true
     following.current = true
@@ -396,16 +438,16 @@ export function StudyRoom({
       if (!revision) throw Error()
       const reviewingStep=checkpoint?.location==='exercise'&&retries(mainThread(snapshot))
       const focus=checkpoint&&reviewingStep?JSON.stringify({...JSON.parse(checkpoint.focus),revisit:reviewingStep}):checkpoint?.focus
+      const sharedFocus = checkpoint ? (focus && focus.length <= 12000 ? focus : checkpoint.focus) : undefined
       const share: Share = prepared?.share ?? {
         id: data.id,
         revision,
         install,
         model,
         refs,
-        ...lessonContext(snapshot, sessionStart, refs),
-        ...(checkpoint
-          ? { check: checkpoint.check, focus: focus&&focus.length<=12000?focus:checkpoint.focus, catalog: false, proposal: false }
-          : {}),
+        ...lessonContext(snapshot, sessionStart, refs, request),
+        ...(checkpoint ? { check: checkpoint.check, focus: sharedFocus!, catalog: false, proposal: false } : {}),
+        brief: learnerBrief(snapshot, profile, Date.now(), localDay(), fastCheck(sharedFocus) ? 'check' : 'lesson'),
       }
       if (revision !== share.revision) throw Error()
       const approved = prepared?.approved ?? (await port.preview(share))
@@ -435,17 +477,54 @@ export function StudyRoom({
       }
       if (id !== generation.current) return
       const unchanged = mainThread(snapshot).entries[thread.current]?.work===mainThread(journal.data).entries[thread.current]?.work&&mainThread(journal.data).current===thread.current
-      edit(finishLesson(snapshot, journal.data, reply, share))
-      if (reply.layout === 'visual-focus') setExpandVisual(true)
-      else if (reply.layout === 'split' || reply.explanation?.kind === 'demonstrate' || reply.explanation?.kind === 'compare')
+      const turn = finishTurn(snapshot, journal.data, reply, share, localClock())
+      edit(turn.data)
+      const landed = mainThread(turn.data).entries.length - 1
+      const items: { label: string; undo?: () => void }[] = turn.saved.map((change) => ({
+        label: change.label,
+        undo: change.undo && (() => edit(change.undo!(journal.data))),
+      }))
+      setChips({ entry: landed, items })
+      if (turn.profile && port.saveProfile) {
+        const save = port.saveProfile
+        // Apply to the stored profile, never a stale or empty copy, so no note is lost.
+        let before: LearnerProfile | undefined
+        try {
+          before = port.loadProfile ? await port.loadProfile() : emptyProfile
+        } catch {
+          before = undefined
+        }
+        const applied = before && applyProfile(before, turn.profile, turn.data, Date.now(), () => crypto.randomUUID())
+        if (!before || !applied) items.push({ label: 'Couldn’t save to your profile' })
+        else if (JSON.stringify(applied.profile) !== JSON.stringify(before)) {
+          const previous = before
+          try {
+            await save(applied.profile)
+            setProfile(applied.profile)
+            items.push({
+              label: 'Saved to your profile',
+              undo: () => {
+                setProfile(previous)
+                void save(previous).catch(() => fail('Couldn’t undo the profile change. Open your profile to edit it.'))
+              },
+            })
+          } catch {
+            items.push({ label: 'Couldn’t save to your profile' })
+          }
+        }
+        if (id === generation.current) setChips({ entry: landed, items: [...items] })
+      }
+      const shown = turn.reply
+      if (shown.layout === 'visual-focus') setExpandVisual(true)
+      else if (shown.layout === 'split' || shown.explanation?.kind === 'demonstrate' || shown.explanation?.kind === 'compare')
         setExpandVisual(false)
-      if(reply.tool&&!reply.plan&&!checkpoint)showHistory(false)
+      if(shown.tool&&!shown.plan&&!checkpoint)showHistory(false)
       if((!checkpoint||checkpoint.location==='walkthrough')&&showBench&&unchanged&&location.current.visible&&location.current.page==="Learn"){
         requestAnimationFrame(()=>log.current?.scrollIntoView?.({block:'nearest'}))
       }
       if (!location.current.visible) notify('Reply ready')
       else if (location.current.page !== 'Learn') mark(true)
-      return reply
+      return shown
     } catch {
       if (id === generation.current && !location.current.visible) notify('No reply · Draft saved')
       if (id === generation.current)
@@ -509,7 +588,7 @@ export function StudyRoom({
   const previousBoard=thread.entries.findLastIndex((e,i)=>i<thread.current&&(!!e.tool||!!e.walkthrough)&&!e.continuation&&(!e.topicId||e.topicId===entry.topicId))
   const onBoard=(e:Entry)=>e.boardAt===thread.current&&(e.sentWork||!e.position||e.position.index===entry.work.index)
   const focusIndex=Math.max(thread.current,thread.entries.findLastIndex(e=>
-    onBoard(e)&&(!e.checkIn||e.sentWork||e.help)&&!e.plan))
+    onBoard(e)&&(!e.checkIn||e.sentWork||e.help||e.parkId)&&!e.plan))
   const olderHelp=thread.entries.findLastIndex((e,i)=>e.help?.at===thread.current&&i!==thread.activeHelp&&i!==focusIndex)
   function requestWalkthrough(){
     const context=lessonContext(journal.data,sessionStart,refs)
@@ -522,6 +601,93 @@ export function StudyRoom({
       check:'Walk me through this method before I try. Show how each step works and why, using a nearby example. Keep my current problem open.'
     })
   }
+  const here = stepAt(data)
+  const pendingHelp = data.pendingHelp
+  const hintLevel =
+    here && pendingHelp && pendingHelp.thread === here.thread && pendingHelp.board === here.board && pendingHelp.step === here.step
+      ? pendingHelp.hint
+      : 0
+  function requestHint() {
+    const context = lessonContext(journal.data, sessionStart, refs)
+    if (!context.focus || hintLevel >= 3) return
+    const visible = JSON.parse(context.focus)
+    delete visible.explanation
+    const level = hintLevel + 1
+    void submit('check', undefined, {
+      location: 'walkthrough',
+      focus: JSON.stringify({ ...visible, request: 'hint', hintLevel: level }),
+      check: 'Give me a level ' + level + ' hint (of 3) for this step without revealing the answer.',
+    })
+  }
+  const offer = !offerClosed && !busy && !thread.returnTo ? openingOffer(data, localDay()) : undefined
+  function tryOne() {
+    closeOffer(true)
+    const text = 'Give me one fresh question on what I needed help with last time.'
+    const context = lessonContext(journal.data, sessionStart, refs)
+    if (!entry.tool || !context.focus) {
+      void submit('send', undefined, undefined, text, 'recall')
+      return
+    }
+    const visible = JSON.parse(context.focus)
+    delete visible.explanation
+    void submit('check', undefined, { location: 'walkthrough', focus: JSON.stringify({ ...visible, request: 'recall' }), check: text })
+  }
+  function nextExercise() {
+    void submit('send', undefined, undefined, 'Give me the next exercise.', 'next')
+  }
+  // Seeing held material is a reveal for the step it belongs to.
+  function revealAt(base: Subject, boardAt: number | undefined, index: number | undefined) {
+    const current = mainThread(base)
+    const board = boardAt === undefined ? undefined : current.entries[boardAt]
+    if (!board?.tool || index === undefined) return base
+    return recordStep(base, { thread: current.id, board: boardAt!, step: index }, 'revealed', false, localClock())
+  }
+  // The step whose answer this text would give away, if any.
+  function spoiledStep(text: string, board: Entry | undefined) {
+    const hit = board?.tool && findSpoiler(text, answerKeys(board.tool, 0))[0]
+    return hit ? hit.step : undefined
+  }
+  function showSpoiler(index: number) {
+    const live = journal.data
+    const current = mainThread(live)
+    const reply = current.entries[index]
+    if (!reply?.spoiler) return
+    const { spoiler, ...rest } = reply
+    const opened = changeMain(live, {
+      entries: current.entries.map((e, i) => (i === index ? { ...rest, text: spoiler } : e)),
+    })
+    const boardAt = reply.boardAt ?? (reply.tool ? index : undefined)
+    const board = boardAt === undefined ? undefined : current.entries[boardAt]
+    edit(revealAt(opened, boardAt, spoiledStep(spoiler, board) ?? reply.position?.index))
+  }
+  function showHeldPart(part: number) {
+    if (!method?.walkthrough) return
+    const live = journal.data
+    const current = mainThread(live)
+    const at = current.entries.indexOf(method)
+    if (at < 0) return
+    const steps = method.walkthrough.steps.map((s, i) => {
+      if (i !== part) return s
+      const { held: _held, ...open } = s
+      return open
+    })
+    const opened = changeMain(live, {
+      entries: current.entries.map((e, i) => (i === at ? { ...e, walkthrough: { ...method.walkthrough!, steps } } : e)),
+    })
+    const boardAt = method.boardAt ?? (method.tool ? at : undefined)
+    const board = boardAt === undefined ? undefined : current.entries[boardAt]
+    const shown = method.walkthrough.steps[part]!
+    const index = spoiledStep(shown.how + '\n' + shown.why, board) ?? method.position?.index ?? board?.work.index
+    edit(revealAt(opened, boardAt, index))
+  }
+  const heldPart = (() => {
+    if (!walking || !method?.walkthrough) return undefined
+    const part = Math.min(method.methodPart ?? 0, method.walkthrough.steps.length - 1)
+    const step = method.walkthrough.steps[part]
+    if (!step?.held) return undefined
+    const found = spoiledStep(step.how + '\n' + step.why, method.tool ? method : entry)
+    return { part, step: found === undefined ? undefined : found + 1 }
+  })()
   const mainHasFigure =
     entry.tool?.kind === 'canvas' ||
     entry.tool?.kind === 'plot' ||
@@ -631,6 +797,36 @@ export function StudyRoom({
                                 <MathText>{e.text}</MathText>
                               )}
                             </p>
+                            {e.spoiler && (
+                              <button className="suggestion" disabled={locked} onClick={() => showSpoiler(i)}>
+                                Show anyway
+                              </button>
+                            )}
+                            {e.parkId && data.parked?.some((p) => p.id === e.parkId) && (
+                              <button className="suggestion" disabled={locked} onClick={() => edit(unpark(journal.data, e.parkId!))}>
+                                Stay on this
+                              </button>
+                            )}
+                            {chips?.entry === i &&
+                              chips.items.map((chip, c) => (
+                                <span className="saved-chip" key={c} role="status">
+                                  <span>{chip.label}</span>
+                                  {chip.undo && (
+                                    <>
+                                      {' · '}
+                                      <button
+                                        disabled={locked}
+                                        onClick={() => {
+                                          chip.undo!()
+                                          setChips({ ...chips, items: chips.items.filter((_, k) => k !== c) })
+                                        }}
+                                      >
+                                        Undo
+                                      </button>
+                                    </>
+                                  )}
+                                </span>
+                              ))}
                             {e.visualUnavailable && (
                               <small role="status">Couldn’t show that example. Your work is unchanged.</small>
                             )}
@@ -707,6 +903,21 @@ export function StudyRoom({
                       </article>
                     )
                   })}
+                  {offer && (
+                    <article className="opening-offer">
+                      <div className="teacher-turn">
+                        <span className="teacher-sprite" aria-hidden="true">
+                          <Sparkles />
+                        </span>
+                        <div className="teacher-bubble">
+                          <p>{offer.text}</p>
+                          <button className="suggestion" disabled={locked || !!otherTeacher || full} onClick={tryOne}>
+                            Try one
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  )}
                   {busy && (
                     <article>
                       {(sending || checking) && <p className="learner"><MathText>{checking?.check ?? thread.draft}</MathText></p>}
@@ -880,6 +1091,14 @@ export function StudyRoom({
             start={start}
             viewingFile={viewingFile}
             onViewFile={setViewingFile}
+            edit={edit}
+            openParked={(parkId) => {
+              stop()
+              edit(unpark(journal.data, parkId))
+              go('Learn')
+              showActivity()
+            }}
+            showProfile={port.loadProfile ? () => showProfileView(true) : undefined}
             calibrate={() => {
               stop()
               setDrawing(false)
@@ -944,12 +1163,12 @@ export function StudyRoom({
                     {lessonLog}
                     {method?.walkthrough&&<MethodGuide method={method} retry={false} busy={busy||!!otherTeacher||full}
                       shareable={canShareEntry(data,entry,refs)} provider={provider} hasExercise={false} ask={ask}
-                      request={requestWalkthrough} update={showMethod}/>}
+                      request={requestWalkthrough} update={showMethod} held={heldPart} showHeld={showHeldPart}/>}
                   </>:<>
                     {lessonLog}
                     <MethodGuide method={method} retry={false} busy={busy||!!otherTeacher||full}
                       shareable={canShareEntry(data,entry,refs)} provider={provider} hasExercise={false} ask={ask}
-                      request={requestWalkthrough} update={showMethod}/>
+                      request={requestWalkthrough} update={showMethod} held={heldPart} showHeld={showHeldPart}/>
                   </>}
                 </section>
               </div>}
@@ -975,6 +1194,8 @@ export function StudyRoom({
                   ask={ask}
                   request={requestWalkthrough}
                   update={showMethod}
+                  held={heldPart}
+                  showHeld={showHeldPart}
                 />
               )
               const visualNode = visualHelp ? (
@@ -1034,6 +1255,7 @@ export function StudyRoom({
               )
               const hasTeacher =
                 busy ||
+                !!offer ||
                 !!pointNode ||
                 !!thread.entries[focusIndex]?.text ||
                 olderHelp >= 0 ||
@@ -1113,13 +1335,25 @@ export function StudyRoom({
                           })()}
                           tool={entry.tool}
                           work={syncedValue !== entry.work.value ? { ...entry.work, value: syncedValue } : entry.work}
-                          change={(patch) =>
-                            update({
-                              entries: thread.entries.map((e) =>
-                                e === entry ? { ...e, work: { ...e.work, ...patch } } : e,
+                          change={(patch) => {
+                            closeOffer(true)
+                            const live = journal.data
+                            const current = mainThread(live)
+                            const board = current.entries[current.current]!
+                            const changed = changeMain(live, {
+                              entries: current.entries.map((e, i) =>
+                                i === current.current ? { ...e, work: { ...e.work, ...patch } } : e,
                               ),
                             })
-                          }
+                            // Only the learner choosing to see this step counts, not navigating back to one.
+                            const revealed =
+                              patch.shown === true &&
+                              !board.work.shown &&
+                              (patch.index === undefined || patch.index === board.work.index)
+                            edit(revealed ? revealAt(changed, current.current, board.work.index) : changed)
+                          }}
+                          hint={hasExercise && !thread.returnTo ? { level: hintLevel, request: requestHint } : undefined}
+                          nextExercise={!thread.returnTo ? nextExercise : undefined}
                           ask={ask}
                           diagramVisit={diagramVisit}
                           point={
@@ -1146,6 +1380,7 @@ export function StudyRoom({
           </section>
         )}
       </div>
+      {profileView && <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />}
       {book&&<Notebook data={data} busy={busy} close={()=>showBook(false)}
        write={(ti,i,annotation)=>edit({threads:journal.data.threads.map((t,j)=>j!==ti?t:{...t,entries:t.entries.map((e,k)=>k===i?{...e,annotation}:e)})})}
        open={(ti,i)=>{
@@ -1310,6 +1545,7 @@ export function StudyRoom({
             {review.share.previous ? ' · up to 3 recent turns' : ''}
             {review.share.proposal ? ' · proposed path' : ''}
             {review.share.catalog ? ' · artifact names' : ''}
+            {review.share.brief ? ' · your learning record' : ''}
           </small>
           {refs.map((ref) => {
             const f = data.sources.find((f) => f.id === ref.id)
@@ -1364,14 +1600,19 @@ export function StudyRoom({
       busy={busy}
       stop={stop}
       send={(request) => submit('check', undefined, request)}
-      recordLocal={(request) => {
-        if (request.location !== 'exercise' || !request.local?.matches) return
+      recordLocal={(request, guided) => {
+        if (request.location !== 'exercise' || !request.local) return
         const live = journal.data
         const current = mainThread(live)
-        if (current.entries.length >= 500) return
+        const at = stepAt(live)
+        if (!at || current.entries.length >= 500) return
         const board = current.entries[current.current]!
         const { index, value, node, params, sample, tail } = board.work
-        const already = current.entries.findLast(
+        const matched = request.local.matches
+        // One record per distinct submitted answer, so repeated Enter isn't a new attempt.
+        const attempt = [at.thread, at.board, at.step, board.work.input.trim(), matched].join('|')
+        if (lastLocal.current === attempt) return
+        const already = matched && current.entries.findLast(
           (e) =>
             e.checkIn &&
             e.boardAt === current.current &&
@@ -1381,6 +1622,12 @@ export function StudyRoom({
             e.followUp === 'continue',
         )
         if (already) return
+        lastLocal.current = attempt
+        const recorded = recordStep(live, at, matched ? 'match' : 'mismatch', true, localClock())
+        if (!guided || !matched) {
+          edit(recorded)
+          return
+        }
         const record: Entry = {
           checkIn: true,
           followUp: 'continue',
@@ -1393,7 +1640,8 @@ export function StudyRoom({
           refs: [],
           topicId: current.returnTo ? board.topicId : guidance(live).next?.id,
         }
-        edit(changeMain(live, { entries: [...current.entries, record] }))
+        const thread = mainThread(recorded)
+        edit(changeMain(recorded, { entries: [...thread.entries, record] }))
       }}
       blocked={
         otherTeacher

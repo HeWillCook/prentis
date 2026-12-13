@@ -5,6 +5,10 @@ import {
   activity,
   proposal,
   recall,
+  overviewPatch,
+  strugglePatch,
+  profilePatch,
+  parkRequest,
   type TeacherReply,
   type Activity,
   type Work,
@@ -260,6 +264,18 @@ export function parseLesson(raw: string, reportInvalidTool = false): TeacherRepl
   const note=insight.safeParse(data.insight)
   if(note.success)reply.insight=note.data
   if (data.move === 'continue' || data.move === 'retry') reply.move = data.move
+  // Memory fields are optional extras: a bad one is dropped, never the reply.
+  const overview = overviewPatch.safeParse(data.overview)
+  if (overview.success) reply.overview = overview.data
+  const struggle = strugglePatch.safeParse(data.struggle)
+  if (struggle.success) reply.struggle = struggle.data
+  const profile = profilePatch.safeParse(data.profile)
+  if (profile.success) reply.profile = profile.data
+  const park = parkRequest.safeParse(data.park)
+  if (park.success) reply.park = park.data
+  if (park.success && data.move === 'park') reply.move = 'park'
+  if (typeof data.pathStep === 'string' && data.pathStep.trim() && data.pathStep.length <= 96)
+    reply.pathStep = data.pathStep.trim()
   if (data.layout === 'center' || data.layout === 'split' || data.layout === 'visual-focus') reply.layout = data.layout
   if (data.explanation != null) {
     const action = explanation.safeParse(normalizeExplanation(data.explanation))

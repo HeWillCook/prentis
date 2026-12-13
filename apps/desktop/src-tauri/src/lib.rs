@@ -82,6 +82,8 @@ enum Operation {
     Copy(String, String, std::fs::File),
     ReadFile(String, String),
     Organize(String, i64, FilingTicket),
+    Profile,
+    WriteProfile(Value),
 }
 
 async fn database(window: WebviewWindow, operation: Operation) -> Result<Value, &'static str> {
@@ -147,6 +149,12 @@ async fn database(window: WebviewWindow, operation: Operation) -> Result<Value, 
                     .map_err(|_| "Not saved")
             }
             Operation::Load => storage::load(&db).map_err(|_| "Could not read study data"),
+            Operation::Profile => {
+                storage::load_profile(&db).map_err(|_| "Could not read your learning profile")
+            }
+            Operation::WriteProfile(profile) => storage::save_profile(&db, &profile)
+                .map(|_| Value::Null)
+                .map_err(|_| "Learning profile not saved"),
             Operation::Pdf(id) => storage::load_pdf(&db, &id)
                 .map(Value::String)
                 .map_err(|_| "Could not open PDF"),
@@ -297,6 +305,16 @@ async fn read_subject_file(
 #[tauri::command]
 async fn load_study(window: WebviewWindow) -> Result<Value, &'static str> {
     database(window, Operation::Load).await
+}
+
+#[tauri::command]
+async fn load_profile(window: WebviewWindow) -> Result<Value, &'static str> {
+    database(window, Operation::Profile).await
+}
+
+#[tauri::command]
+async fn save_profile(window: WebviewWindow, profile: Value) -> Result<Value, &'static str> {
+    database(window, Operation::WriteProfile(profile)).await
 }
 
 #[tauri::command]
@@ -579,6 +597,8 @@ pub fn run() {
             cancel_lesson,
             load_study,
             load_pdf,
+            load_profile,
+            save_profile,
             save_study,
             watch_study,
             finish_study

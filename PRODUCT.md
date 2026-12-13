@@ -27,7 +27,7 @@ The teacher and learner work on the same object. The learner can point to an eve
 1. **Ask without penalty.** Answer the question that was asked. Keep the unfinished problem in place. Curiosity and time away are not negative evidence.
 2. **Make the learner's reasoning matter.** Pause before a consequential reveal. Two different explanations of the same answer should be able to produce different follow-ups. Allow quiet exploration and direct answers too.
 3. **Show what supports a judgment.** Prefer “You found the gap after a hint. Try a new example unaided” to “80% mastered.” Link the attempt, show help received, and allow correction. Keep transfer and retention distinct.
-4. **Offer direction without taking control.** Suggest one useful next step, why now, and roughly how long it takes. Allow a shorter route, a different branch, or a break. Use goals, deadlines, explicit preferences and later performance, not a permanent learning-style label.
+4. **Offer direction without taking control.** Move to one useful next step, say why now and roughly how long it takes, and make every move undoable. When the learner is stuck and the deadline makes other material worth more, set the step aside with a reason and a return date. Allow a shorter route, a different branch, or a break. Use goals, deadlines, explicit preferences and later performance. Describe how this learner learns only in revisable notes backed by what they said or what helped, never a permanent learning-style label.
 5. **Respect attention and privacy.** Keep manipulation local. Show what will be sent and let the learner exclude material. No background observation of typing, cameras, or other apps.
 
 ## Starting a subject
@@ -43,11 +43,11 @@ Each personal subject has one main conversation. Bring the workbench in when the
 | Open a subject | What am I working toward? Why this suggestion? Where can I see the source or pick another route? |
 | Work through a problem | What can I try before the answer appears? How do I ask for help, replay, or submit? |
 | Receive feedback | Which step mattered? What was checked, what did the teacher infer, and how can I disagree? |
-| Return later | Can I resume my exact draft or start fresh without repeating my history or seeing the solution? |
+| Return later | Does the teacher know where I left off and what took help last time? Can I resume my exact draft, try one fresh question first, or start fresh without repeating my history or seeing the solution? |
 
 Keep navigation secondary and collapsible. In personal Learn, let the open 2D spatial drafting canvas fill the workspace edge-to-edge, with each activity in its own self-contained draggable card (header, title, and work inside one sheet), visual explanations and walkthroughs gliding into their own separate card to the right while the active problem moves left, a free-roaming teacher sprite and speech bubble moving smoothly around the board (outside any card), and a fixed frosted reply bubble floating over the bottom of the scrolling canvas, with the full transcript behind History. Keep the prompt, relevant state and next action together. A hint should point to the work, not bury it in a new transcript. Use shared typography, spacing, focus and control patterns across tools. Avoid a dashboard of competing actions or a wall of decorative progress indicators.
 
-In the personal study composer bubble, Enter sends the message with the subject context. Shift+Enter adds a line. Adding a file makes it available to the teacher on each message in this subject, including after reopening. Keep the floating composer bubble minimal with only the file count, model picker, and circular Send/Stop action. Let the learner remove files. Uploading alone starts no turn. When there are files and no question or plan yet, offer to plan a first lesson. Check the available materials before asking the learner for details. Handle large documents automatically and cite original pages. Show the outgoing message immediately and keep progress and Stop reachable during a turn. Click the roaming teacher bubble to expand and scroll past chat history right on the canvas. Keep the teacher connected to this subject across messages. Let learners navigate, practice and write while waiting. Preserve their place, work and unsent text when a reply arrives. Escape interrupts and restores the draft. Steer interrupts and sends the original question with the new direction. A learner who just types has shared nothing new. A teacher may change the active example to address the learner’s question. Keep earlier attempts accessible and ask before replacing the learning path.
+In the personal study composer bubble, Enter sends the message with the subject context. Shift+Enter adds a line. Adding a file makes it available to the teacher on each message in this subject, including after reopening. Keep the floating composer bubble minimal with only the file count, model picker, and circular Send/Stop action. Let the learner remove files. Uploading alone starts no turn. When there are files and no question or plan yet, offer to plan a first lesson. Check the available materials before asking the learner for details. Handle large documents automatically and cite original pages. Show the outgoing message immediately and keep progress and Stop reachable during a turn. Click the roaming teacher bubble to expand and scroll past chat history right on the canvas. Keep the teacher connected to this subject across messages. Let learners navigate, practice and write while waiting. Preserve their place, work and unsent text when a reply arrives. Escape interrupts and restores the draft. Steer interrupts and sends the original question with the new direction. A learner who just types has shared nothing new. A teacher may change the active example to address the learner’s question. Keep earlier attempts accessible. A path change while learning applies at once and names itself with Undo ([learner memory](docs/adr/0008-learner-memory.md)).
 
 In [Drafting Room](docs/superpowers/specs/2026-12-12-drafting-room.md), let the teacher point to a named part of the current drawing. Selecting the reference focuses that part. Choosing a label in the drawing attaches a removable, visible prefix to the next question. Keep that gesture separate from predicting an answer. Redraw repeats the artwork and Replay runs the exercise. Use the M/W book mark on both Paper and Blueprint.
 
@@ -55,9 +55,16 @@ In [Drafting Room](docs/superpowers/specs/2026-12-12-drafting-room.md), let the 
 
 In personal study, answer the question in the context of the unfinished step. Lead with an interactive step-by-step walkthrough (showing how and why one part at a time, with direct inquiry on any part) rather than a wall-of-text dump or premature drilling. Let the learner request **Walk me through it** at any time without losing their draft, and make calibration explicit (**Explain first** vs **Start with practice**). When seeing a relationship would help, show it in the same reply via an interactive canvas rather than decorative numbered boxes. Keep a quick definition short. Respect requests for a hint, an answer or quiet practice.
 
-Keep one explanation on the workbench. Preserve the learner’s answer, reveal state and place. Use what they say and the settings they share to revise the example or change the approach. Complete prompt buttons (**Give me a hint**, **Ask about my reasoning**, **Plan my next step**, **Try another way**, **Ready to try one**) send immediately while preserving any unsent draft; open-ended buttons (**Adjust this**, **Ask about this part**, **Suggest a change**) prepare an editable prefix in the composer. A dismissal sends nothing and says nothing about understanding. Keep earlier explanations with their replies. A late reply must never take over new work. A living, topic-grouped **Notebook** drawer preserves curated insights, walkthroughs, key drawings and personal Markdown/LaTeX notes; reopening a notebook entry uses a separate continuation copy and shows a clear **Return to my work** banner that restores the learner's exact step, answer, scroll position and unsent question.
+Keep one explanation on the workbench. Preserve the learner’s answer, reveal state and place. Use what they say and the settings they share to revise the example or change the approach. The problem card keeps a fixed, short set of actions:
+- the answer field;
+- **Hint**, which becomes **Another hint** and stops after three levels (a nudge, then the method, then the setup, never the result);
+- **Walk me through it**;
+- a quiet **Show step** link;
+- **Next exercise**, once the last step is done or shown.
 
-Show whether the active explanation is included in the next message. Leave typed answers out unless the learner chooses to share them. A temporary exercise has its own answers and earns no credit toward independence. See the [Blueprint experience review](docs/trials/adaptive-teaching.md).
+Complete prompt buttons (**Hint**, **Next exercise**, **Try another way**, **Ready to try one**) send immediately while preserving any unsent draft; open-ended buttons (**Adjust this**, **Ask about this part**, **Suggest a change**) prepare an editable prefix in the composer. A dismissal sends nothing and says nothing about understanding. Keep earlier explanations with their replies. A late reply must never take over new work. A living, topic-grouped **Notebook** drawer preserves curated insights, walkthroughs, key drawings and personal Markdown/LaTeX notes; reopening a notebook entry uses a separate continuation copy and shows a clear **Return to my work** banner that restores the learner's exact step, answer, scroll position and unsent question.
+
+Before a reply is shown, hold back anything that would give away an answer the learner hasn't reached: a number becomes ▢, a walkthrough part is hidden, a demonstration is dropped. **Show anyway** reveals it and counts as seeing the answer. Show whether the active explanation is included in the next message. Leave typed answers out unless the learner chooses to share them. A temporary exercise has its own answers and earns no credit toward independence. See the [Blueprint experience review](docs/trials/adaptive-teaching.md).
 
 ## Guided practice
 
@@ -73,7 +80,15 @@ Every essential action needs a keyboard path, visible focus, and an understandab
 
 Progress belongs to the whole subject. Lead with one useful next action and a connected path through the real topics. Use color, labels and icons to distinguish the suggested step, work in progress and demonstrated independence. Keep the visual language professional and functional. Leave out scenery, currencies and decorative badges.
 
-Use four destinations within a subject. Progress shows the path. Learn keeps the active session available during review. Topics opens the history of each topic. Artifacts collects the subject’s materials.
+Use four destinations within a subject. Progress is the subject's overview:
+- what it's for, with dates and days left;
+- the scores or materials that matter for this kind of goal;
+- the next exercise;
+- what to watch for;
+- what to come back to;
+- the path.
+
+The teacher fills the overview through conversation, one missing item at a time. The learner can edit it directly. A link opens the learner's cross-subject profile. Learn keeps the active session available during review. Topics opens the history of each topic. Artifacts collects the subject’s materials.
 
 Use the same topic order, suggested exercise and evidence in Map and List. A raised key opens the exercise. Its topic name opens the history. Use depth sparingly for actions, selected navigation and timeline steps. Pair color with a label or symbol. Use Drafting Room throughout Manywise. Start with Blueprint and raised keys. Let learners switch between Paper and Blueprint or change key height without leaving their work. Preserve those choices across upgrades.
 
@@ -81,7 +96,7 @@ Separate Uploads from Created in Manywise in both the library and individual top
 
 The path and the alphabetical topic index open the same topic page. Keep exercises, reusable artifacts, past answers and corrections there. Let the learner replay a checked exercise without seeing the old reasoning first. Changes to a practice copy only persist when explicitly saved as a new artifact.
 
-Count a topic as practiced after an answer submission. Derive skill milestones from the evidence across related topics. An explanation with help can earn recognition while independence still needs a separate demonstration. Never take away progress for missing a day or asking a question.
+Label each path step from its evidence: Not checked, With help, Reviewed by teacher, Independent or Parked. Only a clean local key match is independent. Derive skill milestones from the evidence across related topics. An explanation with help can earn recognition while independence still needs a separate demonstration. Never take away progress for missing a day or asking a question.
 
 ## Experience Review
 

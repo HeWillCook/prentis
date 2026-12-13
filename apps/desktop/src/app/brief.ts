@@ -1,0 +1,139 @@
+import { helpKinds, isStuck, stepProgress } from '../learning'
+import type { EvidenceRecord, LearnerProfile, Subject } from '../contracts'
+import { guidance, mainThread } from './guidance'
+import { overviewOf, stepAt } from './memory'
+
+const limit = 4000
+const encoder = new TextEncoder()
+const size = (text: string) => encoder.encode(text).length
+
+// Whole days from one YYYY-MM-DD date to another, without a clock.
+export function daysBetween(from: string, to: string) {
+  return dayNumber(to) - dayNumber(from)
+}
+function dayNumber(date: string) {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number]
+  const year = m <= 2 ? y - 1 : y
+  const era = Math.floor(year / 400)
+  const yoe = year - era * 400
+  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+  return era * 146097 + yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy
+}
+
+function helpList(record: EvidenceRecord) {
+  const { help } = record
+  return [
+    ...(help.hint ? ['hint ' + help.hint] : []),
+    ...(help.walkthrough ? ['walkthrough'] : []),
+    ...(help.visual ? ['visual'] : []),
+    ...(help.revealed ? ['saw answer'] : []),
+  ]
+}
+
+const solved = (r: EvidenceRecord) => r.result === 'match' || r.result === 'continue'
+const independent = (r: EvidenceRecord) => r.result === 'match' && r.keyed && !helpKinds(r.help) && !r.help.revealed
+
+// What the teacher needs to know about this learner right now, as data the
+// app recorded. The teacher interprets it; it never sets mastery from it.
+export function learnerBrief(
+  data: Subject,
+  profile: LearnerProfile | undefined,
+  now: number,
+  today: string,
+  mode: 'lesson' | 'check',
+): string {
+  const evidence = data.evidence ?? []
+  const at = stepAt(data)
+  const stuck = !!at && isStuck(evidence, at)
+  const notes = (profile?.notes ?? []).map((n) => n.text)
+  if (mode === 'check') return fit({ stuck, profile: notes }, [['profile', 'list']])
+
+  const overview = overviewOf(data)
+  const progress = stepProgress(evidence, now)
+  const parkedTopics = new Set((data.parked ?? []).map((p) => p.topicId).filter(Boolean))
+  const steps = guidance(data).steps
+  const topicName = (id?: string) => steps.find((s) => s.id === id)?.topic
+  const byId = new Map(evidence.map((r) => [r.id, r]))
+  const board = at ? mainThread(data).entries[at.board] : undefined
+  const before = evidence.filter((r) => r.day < today).at(-1)?.day
+  const thatDay = before ? evidence.filter((r) => r.day === before) : []
+
+  const brief = {
+    today,
+    ...(overview
+      ? {
+          overview: {
+            ...overview,
+            dates: overview.dates.map((d) =>
+              d.date >= today ? { ...d, daysLeft: daysBetween(today, d.date) } : d,
+            ),
+          },
+        }
+      : {}),
+    path: steps.map((s) => ({
+      id: s.id,
+      topic: s.topic,
+      level: progress.get(s.id)?.level ?? 'not checked',
+      ...(parkedTopics.has(s.id) ? { parked: true } : {}),
+    })),
+    ...(at && board?.tool
+      ? { at: { ...(board.topicId ? { topicId: board.topicId } : {}), title: board.tool.title, step: at.step + 1 } }
+      : {}),
+    stuck,
+    watchFor: (data.struggles ?? [])
+      .filter((s) => s.status === 'active')
+      .map((s) => {
+        const newest = Math.max(...s.evidence.map((id) => byId.get(id)?.at ?? 0))
+        const maybeResolved =
+          !!s.topicId && evidence.some((r) => r.topicId === s.topicId && r.at > newest && independent(r))
+        return { id: s.id, text: s.text, evidence: s.evidence, maybeResolved }
+      }),
+    comeBack: (data.parked ?? []).map((p) => ({
+      id: p.id,
+      topic: topicName(p.topicId) ?? mainThread(data).entries[p.board]?.tool?.title ?? 'Step ' + (p.step + 1),
+      reason: p.reason,
+      returnBy: p.returnBy,
+    })),
+    recent: evidence.slice(-8).map((r) => ({
+      id: r.id,
+      ...(r.topicId ? { topicId: r.topicId } : {}),
+      step: r.step + 1,
+      result: r.result,
+      help: helpList(r),
+    })),
+    ...(before
+      ? {
+          lastDay: {
+            day: before,
+            checked: thatDay.filter((r) => r.result !== 'parked' && r.result !== 'revealed').length,
+            unaided: thatDay.filter((r) => solved(r) && !helpKinds(r.help) && !r.help.revealed).length,
+            assisted: thatDay.filter((r) => helpKinds(r.help) > 0 || r.help.revealed || r.result === 'revealed').length,
+          },
+        }
+      : {}),
+    profile: notes,
+  }
+  return fit(brief, [
+    ['lastDay', 'all'],
+    ['recent', 'list'],
+    ['comeBack', 'all'],
+    ['watchFor', 'list'],
+    ['profile', 'list'],
+    ['path', 'all'],
+  ])
+}
+
+// Drop optional parts in priority order until the brief fits. `at` and
+// `overview` are never dropped; both are bounded by their schemas.
+function fit(brief: Record<string, unknown>, order: [string, 'all' | 'list'][]) {
+  let text = JSON.stringify(brief)
+  for (const [key, how] of order) {
+    while (size(text) > limit && brief[key] !== undefined) {
+      const value = brief[key]
+      if (how === 'list' && Array.isArray(value) && value.length) brief[key] = value.slice(1)
+      else delete brief[key]
+      text = JSON.stringify(brief)
+    }
+  }
+  return text
+}

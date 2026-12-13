@@ -72,6 +72,7 @@
  & .canvas-guide{margin:12px 0}
  & .canvas-guide .cue-list{margin:16px 0}
  & .math-tool .request-hint{color:var(--ochre);padding-left:0}
+ & .math-tool .text-link{background:none;border:0;box-shadow:none;color:var(--muted,inherit);text-decoration:underline;text-underline-offset:3px;padding-left:0;padding-right:0}
  & .canvas-block.note p{margin:4px 0;font-size:1rem;line-height:1.45}
 
  & .canvas-values{color:var(--mint);margin:6px 0}
@@ -418,6 +419,8 @@
  & .walkthrough{margin:15px 0;line-height:1.55;font-size:1.12rem}
  & .walkthrough h3{font-size:1.36rem;margin:6px 0 14px}
  & .walkthrough .method-why{margin-top:16px}
+ & .walkthrough .method-held{margin:10px 0;padding:12px 14px;border:1px dashed currentColor;border-radius:10px;opacity:.85}
+ & .walkthrough .method-held p{margin:0 0 8px}
  & .walkthrough .method-why>strong:first-child{color:var(--mint);display:block;font-size:.92rem;margin-bottom:5px}
  & .board-instruction .study-log .teacher-name{color:var(--ochre)}
  & .step-scratchpad{list-style:none;margin:0 0 18px;padding:0;display:flex;flex-direction:column;gap:10px}

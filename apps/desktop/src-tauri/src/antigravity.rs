@@ -35,7 +35,8 @@ pub const FAST_MODEL: &str = "gemini-4-hydrogen-medium";
 
 pub fn is_fast_check(payload: &Value) -> bool {
     let work = &payload["visibleWork"];
-    work["submission"].is_string() && work["keyMatches"].is_boolean()
+    // A hint or walkthrough request needs the full lesson prompt, even with a typed answer.
+    work["submission"].is_string() && work["keyMatches"].is_boolean() && work["request"].is_null()
 }
 
 pub fn effective_model<'a>(payload: &Value, requested: &'a str) -> &'a str {
@@ -80,6 +81,8 @@ mod tests {
             assert_eq!(effective_model(&check, "gemini-4-neon-medium"), FAST_MODEL);
         }
         assert!(!is_fast_check(&json!({})));
+        let hint = json!({"visibleWork":{"submission":"exercise","keyMatches":false,"request":"hint"}});
+        assert!(!is_fast_check(&hint));
         assert_eq!(effective_model(&json!({}), "gemini-4-neon-medium"), "gemini-4-neon-medium");
         assert_eq!(turn_instructions(&json!({}), true, false), lesson_instructions(true, false));
     }
@@ -101,6 +104,8 @@ mod tests {
                 assert!(prompt.contains(r#""move":"retry""#));
             }
         }
+        // Parking needs a next exercise and a date, which only the lesson lane has.
+        assert!(!include_str!("checkpoint.txt").contains(r#""park""#));
     }
     #[test]
     fn reject_billing_fallback_and_failed_or_partial_events() {

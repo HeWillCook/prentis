@@ -99,6 +99,8 @@ nav { display: flex; flex-direction: column; padding: 0 12px; gap: 9px; backgrou
 .history p { margin: 14px 0; line-height: 1.66; }
 .history .prompt { font-weight: 520; }
 .suggestion { color: var(--accent); margin: 3px 0 0 -8px; padding: 6px; }
+.saved-chip { display: inline-flex; align-items: center; gap: 2px; margin: 6px 8px 0 0; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: .82rem; color: var(--muted); }
+.saved-chip button { padding: 2px 4px; min-height: 0; color: var(--accent); background: none; border: 0; text-decoration: underline; text-underline-offset: 2px; }
 .learner { margin: 24px 0 24px auto; padding: 10px 15px; background: var(--bubble); border-radius: 15px 15px 3px 15px; width: fit-content; max-width: 93%; }
 .learner p { margin: 0; font-size: .94rem; }
 .streaming { color: var(--muted); }
