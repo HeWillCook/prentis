@@ -9,6 +9,7 @@ import {
   Square,
 } from 'lucide-react'
 import { BeatView } from './BeatView'
+import { BankAnswer } from './BankAnswer'
 import { ComposerDock } from './ComposerDock'
 import { CommandPalette, SaveDialog } from './CommandPalette'
 import { FileViewer } from './FileViewer'
@@ -52,6 +53,8 @@ import {
   type SavedItem,
   type KeyDisputeResult,
   localEntry,
+  localAnswer,
+  type BankAnswer as BankMatch,
   parseLesson,
   parseFiling,
   lessonContext,
@@ -435,6 +438,42 @@ export function StudyRoom({
     go('Learn')
     showActivity()
   }
+  // A lookup the bank already answers never reaches the teacher. The question stays in
+  // the thread with a local card, and nothing is recorded: asking is not an attempt.
+  function answerLocally(question: string, answer: BankMatch) {
+    const live = journal.data
+    const current = mainThread(live)
+    const record: Entry = {
+      question,
+      // The body is what the thread still reads if the entry leaves the bank later.
+      text: answer.entry.body,
+      work: blankWork,
+      origin: 'local',
+      refs: [],
+      ...(next ? { topicId: next.id } : {}),
+    }
+    edit(changeMain(live, { entries: [...current.entries, record], current: current.entries.length, draft: '' }))
+    following.current = true
+    input.current?.focus({ preventScroll: true })
+    fail('')
+    say('Answered from your bank · nothing was sent.')
+  }
+  // The card steps aside so the question appears once, above the teacher's own answer.
+  function askTeacherInstead(asked: Entry) {
+    const live = journal.data
+    const current = mainThread(live)
+    const at = current.entries.indexOf(asked)
+    if (at >= 0) {
+      const entries = current.entries.filter((_, index) => index !== at)
+      edit(
+        changeMain(live, {
+          entries,
+          current: Math.max(0, Math.min(current.current > at ? current.current - 1 : current.current, entries.length - 1)),
+        }),
+      )
+    }
+    void submit('send', undefined, asked.question)
+  }
   function ask(text: string) {
     setDrawing(false)
     go('Learn')
@@ -736,6 +775,15 @@ export function StudyRoom({
     if (question.length > 4000) {
       fail('Shorten your direction to fit the 4,000 character message limit.')
       return
+    }
+    // A clearly lookup-shaped question with a confirmed entry behind it is answered
+    // here, without preparing or sending anything.
+    if (!checkpoint && !directQuestion && mode === 'send') {
+      const answer = localAnswer(question, journal.data.bank ?? [])
+      if (answer) {
+        answerLocally(question, answer)
+        return
+      }
     }
     if (!checkpoint && (question !== thread.draft || thread.nextDraft !== undefined)) {
       const keepDraft =
@@ -1236,6 +1284,11 @@ export function StudyRoom({
                     const recalled = candidate?.entry.tool ? candidate : undefined
                     const file = data.sources.find((f) => 'source-' + f.id === e.recall?.key)
                     const isLiveSprite = !busy && (showBench ? i === focusIndex : i === thread.entries.length - 1)
+                    // A local card the bank wrote, found again from the question it kept.
+                    const bankAnswer =
+                      e.origin === 'local' && !e.checkIn && e.question.trim()
+                        ? localAnswer(e.question, data.bank ?? [])
+                        : undefined
                     return (
                       <article key={i}>
                         {!showBench&&e.question && <p className="learner"><MathText>{e.question}</MathText></p>}
@@ -1254,15 +1307,23 @@ export function StudyRoom({
                                     : modelNames[e.model ?? teacherModels[0]]}
                               </small>
                             )}
-                            <p>
-                              {library && thread.entries.length === 1 && e.origin === 'local' && !e.tool ? (
-                                'Your teacher can use the ' +
-                                (rawFiles.length === 1 ? 'file' : 'files') +
-                                ' you added. What would you like to be ready for?'
-                              ) : (
-                                <MathText>{e.text}</MathText>
-                              )}
-                            </p>
+                            {bankAnswer ? (
+                              <BankAnswer
+                                entry={bankAnswer.entry}
+                                disabled={locked || !!otherTeacher || full}
+                                askTeacher={() => askTeacherInstead(e)}
+                              />
+                            ) : (
+                              <p>
+                                {library && thread.entries.length === 1 && e.origin === 'local' && !e.tool ? (
+                                  'Your teacher can use the ' +
+                                  (rawFiles.length === 1 ? 'file' : 'files') +
+                                  ' you added. What would you like to be ready for?'
+                                ) : (
+                                  <MathText>{e.text}</MathText>
+                                )}
+                              </p>
+                            )}
                             {e.spoiler && (
                               <button className="suggestion" disabled={locked} onClick={() => showSpoiler(i)}>
                                 Show anyway
