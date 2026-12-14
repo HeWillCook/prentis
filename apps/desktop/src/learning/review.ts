@@ -66,6 +66,13 @@ export function addDays(day: string, days: number) {
   return dayOfCivil(civilDays(day) + days)
 }
 
+// A park is a pause until the day it names, and the day it names is the day it comes back.
+// The review queue and Today both read this one boundary, so a park returning today is served
+// again and offered again rather than waiting one more day in each place differently.
+export function parkReturned(returnBy: string, today: string) {
+  return dayNumber(returnBy) <= dayNumber(today)
+}
+
 function dayOfCivil(number: number) {
   const era = Math.floor(number / 146097)
   const dayOfEra = number - era * 146097

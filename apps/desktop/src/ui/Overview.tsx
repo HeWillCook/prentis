@@ -11,9 +11,12 @@ import {
   neverSuggestSlip,
   notNowSlipDraft,
   overviewOf,
+  reviewCountLabel,
   slipDraftFor,
   slipLedgerOf,
+  todayLeadLabel,
   watchForFull,
+  type TodayPlan,
   type WatchForDraft,
 } from '../app'
 import type { Overview as OverviewData, SlipClass, Subject } from '../contracts'
@@ -36,8 +39,8 @@ type Props = {
   // Fills the composer with a request; it never sends one.
   ask?: (text: string) => void
   showProfile?: () => void
-  // /errors and /watch land here, without a pop-up.
-  focus?: { kind: 'ledger' | 'watch'; nonce: number }
+  // /errors, /watch and /today land here, without a pop-up.
+  focus?: { kind: 'ledger' | 'watch' | 'today'; nonce: number }
   // Keeping a draft goes through the room's saved change and Undo.
   keepDraft?: (draft: WatchForDraft) => void
   // At most one watch-for draft is offered per session. The room holds the class already
@@ -45,6 +48,10 @@ type Props = {
   draftOffer?: DraftOffer
   // The Practice card, opened from the due line. Without it the line is not shown at all.
   openReview?: () => void
+  // Today's derived plan and the lead's own button. Progress borrows one line from it: when
+  // the desk has work, Today never takes the desk, so this line is where /today lands.
+  today?: TodayPlan
+  startToday?: () => void
 }
 
 function countdown(date: string, today: string) {
@@ -53,7 +60,7 @@ function countdown(date: string, today: string) {
 }
 
 // What this subject is for and what's next, kept by the app and the teacher together.
-export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile, focus, keepDraft, draftOffer, openReview }: Props) {
+export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile, focus, keepDraft, draftOffer, openReview, today: plan, startToday }: Props) {
   const today = localDay()
   // The day's review queue, derived once per subject change. It is the same count the card
   // serves, and the estimate is deliberately rough.
@@ -74,12 +81,15 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
   const [draftAttempts, setDraftAttempts] = useState(false)
   const watchSection = useRef<HTMLElement>(null)
   const ledgerSection = useRef<HTMLElement | null>(null)
+  const todayLine = useRef<HTMLButtonElement>(null)
   const openedFor = useRef<number | undefined>(undefined)
-  // /errors opens the ledger and /watch brings the Watch for section into view. The
-  // nonce makes a second command run even while the same section is already open.
+  // /errors opens the ledger, /watch brings Watch for into view, and /today focuses the line
+  // that names the same lead the card would. The nonce makes a second command run even while
+  // the same section is already open.
   useEffect(() => {
     if (!focus) return
     if (focus.kind === 'ledger') setLedgerOpen(true)
+    else if (focus.kind === 'today') todayLine.current?.focus()
     else watchSection.current?.scrollIntoView?.({ block: 'nearest' })
   }, [focus])
   // The ledger's chunk arrives after the command, so the section itself scrolls into view the
@@ -199,13 +209,18 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
           ))}
         </ul>
       )}
+      {plan && startToday && (
+        <p className="today-line">
+          Today:{' '}
+          <button ref={todayLine} className="suggestion" onClick={startToday}>
+            {todayLeadLabel(plan)}
+          </button>
+        </p>
+      )}
       {openReview && due.backlog > 0 && (
         <p className="review-due">
           <button className="suggestion" onClick={openReview}>
-            Review ·{' '}
-            {due.backlog > due.dueToday
-              ? `${due.dueToday} today · ${due.backlog - due.dueToday} waiting`
-              : `${due.dueToday} due`}
+            Review · {reviewCountLabel(due)}
             <span data-time> · ~{due.estimateMinutes} min</span>
           </button>
         </p>

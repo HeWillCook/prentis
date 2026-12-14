@@ -10,6 +10,7 @@ import {
   pathLevels,
   reviewCheckpoint,
   searchBank,
+  today,
 } from '../src/app'
 import { effectiveEvidence, rollupEvidence } from '../src/learning'
 import {
@@ -183,6 +184,29 @@ test('path levels derive in 50 ms or less at the 4,000-record cap', () => {
   const ms = fastest(() => pathLevels(data, now))
   console.info(`pathLevels: ${ms.toFixed(1)} ms`)
   expect(ms).toBeLessThanOrEqual(50)
+})
+
+// Today on the same subject, with an exam three days out so the exam branch and its reason
+// are part of what is timed. The card opens on this call, so it has to be quick.
+const todayData: Subject = {
+  ...data,
+  overview: {
+    kind: 'exam',
+    title: 'Synthetic midterm',
+    dates: [{ label: 'Midterm', date: '2025-06-03' }],
+    measures: [],
+    materials: [],
+  },
+}
+const todayDay = '2025-06-01'
+const todayDayOf = (at: number) => day(Math.floor(at / hour))
+
+test('deriving Today costs 30 ms or less at the capacity fixture', () => {
+  const plan = today(todayData, now, todayDay, todayDayOf)
+  expect(plan.lead.kind).toBe('step')
+  const ms = fastest(() => today(todayData, now, todayDay, todayDayOf))
+  console.info(`today: ${ms.toFixed(1)} ms`)
+  expect(ms).toBeLessThanOrEqual(30)
 })
 
 test('advancing the path costs 50 ms or less', () => {

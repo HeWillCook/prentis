@@ -43,3 +43,18 @@ test('/errors and /watch open local views and never ask the teacher', () => {
   expect(matchCommands('mistake').map((c) => c.id)).toContain('errors')
   expect(matchCommands('watch').map((c) => c.id)).toContain('watch')
 })
+
+test('/today opens the Today card locally, and its slash prefix wins over a title match', () => {
+  const today = commands.find((c) => c.id === 'today')
+  expect(today).toMatchObject({ slash: 'today', title: 'Today: your next step', uses: 'local' })
+  // "Start today's review" contains the word "today", so the prefix match must come first.
+  expect(matchCommands('today')[0]!.id).toBe('today')
+})
+
+test('a slash prefix still wins over a word in a title', () => {
+  // "ba" also appears in "Find in your bank", but /back is a prefix match, and the slash
+  // prefix rule (added with /today) ranks prefixes first. So "ba" reaches /back first; this
+  // is the only place the pre-/today answer "find" changed, and the rule is the requirement.
+  expect(matchCommands('ba')[0]!.id).toBe('back')
+  expect(matchCommands('ba').map((c) => c.id)).toContain('find')
+})

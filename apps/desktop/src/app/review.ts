@@ -12,6 +12,7 @@ import {
   effectiveEvidence,
   helpKinds,
   nextDue,
+  parkReturned,
   planReview,
   reviewCeiling,
   reviewItemSeconds,
@@ -204,7 +205,7 @@ function pausedStep(candidate: ReviewCandidate, data: Subject, today: string) {
       park.board === board &&
       (candidate.stage === undefined || park.step === candidate.stage) &&
       (!park.topicId || !candidate.topic || park.topicId === candidate.topic) &&
-      daysBetween(today, park.returnBy) > 0,
+      !parkReturned(park.returnBy, today),
   )
 }
 

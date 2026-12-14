@@ -1,4 +1,4 @@
-import { effectiveEvidence, helpKinds, isStuck, stepProgress, taskHash } from '../learning'
+import { effectiveEvidence, helpKinds, isStuck, stepProgress, taskHash, type PathLevel } from '../learning'
 import type {
   Beat,
   BeatBlock,
@@ -581,7 +581,8 @@ export function settleCorrectedKeys(
   }
 }
 
-export type PathLevel = 'not checked' | 'with help' | 'reviewed' | 'independent' | 'parked' | 'retained'
+// Today and the path view share one vocabulary for what the evidence says about a step.
+export type { PathLevel } from '../learning'
 
 // What the evidence says about each path step, for the learner's own view. A step whose
 // latest clean success was a retention one keeps its independence and takes the retention
@@ -614,6 +615,9 @@ function describeHelp(record: EvidenceRecord) {
   return parts.join(' and ')
 }
 
+// The teacher bubble's own nudge for the board in front of the learner: the last attempt on
+// this topic took help, and it was not today. Today (app/today.ts) is this rule grown into the
+// card's whole ranking; it supersedes the bubble while an empty desk shows the card.
 export function openingOffer(data: Subject, today: string): { topicId?: string; text: string } | undefined {
   const evidence = data.evidence ?? []
   const at = stepAt(data)
