@@ -102,6 +102,9 @@ import {
   findMentions,
   lookupCountsAsHelp,
   setPacks,
+  setAccess,
+  accessData,
+  type Access,
   updateContract,
   confirmBankEntry,
   editBankEntry,
@@ -148,6 +151,7 @@ import { isMac } from './platform'
 import { ProfileView } from './ProfileView'
 import { SubjectSettings } from './SubjectSettings'
 import type { ContractSaveOutcome } from './ContractSettings'
+import './access.css'
 import { Modal } from './StudySetup'
 import { ExplanationView, anotherWay } from './Explanation'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
@@ -345,6 +349,18 @@ export function StudyRoom({
     edit(result.data)
     const item = { label: change.label, ...(undo ? { undo: () => edit(undo(journal.data)) } : {}) }
     pushChip(item)
+  }
+  // Accessibility belongs to this subject like packs: one saved change, Undo in History,
+  // and it never reaches the teacher payload. `false` tells the panel nothing changed.
+  function saveAccess(access: Access | undefined): boolean {
+    const result = setAccess(journal.data, access, localClock())
+    const change = result.saved
+    if (!change) return false
+    const undo = change.undo
+    edit(result.data)
+    const item = { label: change.label, ...(undo ? { undo: () => edit(undo(journal.data)) } : {}) }
+    pushChip(item)
+    return true
   }
   // The contract editor saves the learner's whole contract, so a removed convention
   // stays removed. Like packs, it is one saved change with Undo in History. A save that
@@ -630,6 +646,36 @@ export function StudyRoom({
   })
   const log = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
+  const roomRoot = useRef<HTMLElement>(null)
+  // Line focus is a reading aid, not decoration: with it on, each reading paragraph is a
+  // keyboard stop, so Tab moves the highlight the pointer can make. Never an answer field.
+  const lineFocus = data.access?.lineFocus === true
+  useEffect(() => {
+    const room = roomRoot.current
+    if (!room || !lineFocus) return
+    const selector = [
+      '.study-log article p',
+      '.study-log article .md-paragraph',
+      '.beat-explain-say p',
+      '.beat-explain-say .md-paragraph',
+      '.beat-block p',
+      '.beat-block .md-paragraph',
+    ].join(', ')
+    const mark = () => {
+      for (const node of room.querySelectorAll<HTMLElement>(selector)) {
+        // A markdown paragraph inside a real <p> is the same reading line, not a second stop.
+        if (node.matches('.md-paragraph') && node.closest('p')) continue
+        node.tabIndex = 0
+      }
+    }
+    mark()
+    const observer = new MutationObserver(mark)
+    observer.observe(room, { childList: true, subtree: true })
+    return () => {
+      observer.disconnect()
+      for (const node of room.querySelectorAll<HTMLElement>(selector)) node.removeAttribute('tabindex')
+    }
+  }, [lineFocus])
 
   const [diagramVisit, revisitDiagram] = useState(0)
   const focusHelp = useRef(false)
@@ -1882,7 +1928,7 @@ export function StudyRoom({
                 </div>
   )
   const room = (
-    <main className="study-room" data-folder={folderColor(data.id)}>
+    <main className="study-room" data-folder={folderColor(data.id)} {...accessData(data.access)} ref={roomRoot}>
       <div className="study-top">
         <button
           className="subjects-back"
@@ -2892,7 +2938,7 @@ export function StudyRoom({
       </div>
       {profileView && <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />}
       {subjectSettings && (
-        <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} />
+        <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} saveAccess={saveAccess} />
       )}
       {sheetOpen && (
         <Suspense fallback={null}>

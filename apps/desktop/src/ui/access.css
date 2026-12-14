@@ -1,0 +1,97 @@
+/* This subject's accessibility choices, read from the study room root. An absent attribute
+   leaves the room exactly as it was, so every rule here is opt-in. */
+
+/* Text size raises the room's base text, never the app chrome around it. Reading blocks
+   that set their own rem size are scaled with it. */
+.study-room[data-text-size='large'] { --access-type: 1.08; }
+.study-room[data-text-size='larger'] { --access-type: 1.16; }
+.study-room[data-text-size] { font-size: calc(1rem * var(--access-type)); }
+.study-room[data-text-size] :is(.study-log, .beat-explain-say, .beat-block) {
+  font-size: calc(1rem * var(--access-type));
+}
+
+/* Roomy spacing changes the rhythm of prose, not its typeface. */
+.study-room[data-spacing='roomy']
+  :is(.study-log article, .beat-explain-say, .beat-block)
+  :is(p, .md-paragraph:not(p *)) {
+  line-height: 1.85;
+  letter-spacing: 0.012em;
+  word-spacing: 0.06em;
+}
+
+/* Narrow measure keeps explanations and Beat text to a comfortable reading line. */
+.study-room[data-measure='narrow']
+  :is(.study-log article, .beat-explain-say, .beat-block)
+  :is(p, .md-paragraph:not(p *)) {
+  max-width: 60ch;
+}
+
+/* Line focus dims every reading paragraph except the one under the pointer or keyboard
+   focus. Answer fields and card controls are never part of this; paragraphs in the
+   reading blocks become keyboard stops only while this is on. */
+.study-room[data-line-focus='on']
+  :is(.study-log article, .beat-explain-say, .beat-block)
+  :is(p, .md-paragraph:not(p *)) {
+  opacity: 0.45;
+  transition: opacity 0.15s ease;
+  border-radius: 3px;
+}
+.study-room[data-line-focus='on']
+  :is(.study-log article, .beat-explain-say, .beat-block)
+  :is(p, .md-paragraph:not(p *)):is(:hover, :focus, :focus-visible) {
+  opacity: 1;
+}
+.study-room[data-line-focus='on'] :is(p, .md-paragraph):is(:focus, :focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* Reduced motion stills the room. It follows the learner's explicit choice, or the Mac
+   setting while motion is left on "Follow the system". */
+.study-room[data-motion='reduced'],
+.study-room[data-motion='reduced'] *,
+.study-room[data-motion='reduced'] *::before,
+.study-room[data-motion='reduced'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .study-room,
+  .study-room *,
+  .study-room *::before,
+  .study-room *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clock off hides every time estimate and timer that carries the shared hook, in this
+   room now and in future cards (Today, Practice) that use it. */
+.study-room[data-clock='off'] [data-time] {
+  display: none !important;
+}
+
+/* The live sample in Settings. It reads the same attributes as the room so the choice is
+   visible before it is saved. */
+.access-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--surface);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+.access-preview p { margin: 0; max-width: none; }
+.access-preview[data-text-size='large'] { font-size: 1.08rem; }
+.access-preview[data-text-size='larger'] { font-size: 1.16rem; }
+.access-preview[data-spacing='roomy'] p {
+  line-height: 1.85;
+  letter-spacing: 0.012em;
+  word-spacing: 0.06em;
+}
+.access-preview[data-measure='narrow'] p { max-width: 60ch; }

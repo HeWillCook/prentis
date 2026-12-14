@@ -1464,7 +1464,9 @@ test('path keys show With help and Independent from evidence', async () => {
   const { click } = enter(data)
   await click('Stats')
   await click('Progress')
-  expect(await screen.findByText('Up next · Independent · 20 min')).toBeVisible()
+  expect(
+    await screen.findByText((_, element) => element?.className === 'topic-status' && element.textContent === 'Up next · Independent · 20 min'),
+  ).toBeVisible()
   expect(screen.getByText('With help')).toBeVisible()
 })
 

@@ -580,6 +580,20 @@ const thread = z
       (t.activeHelp === undefined || t.entries[t.activeHelp]?.help?.at === t.current) &&
       t.entries.every((e, i) => !e.help || (e.help.at < i && !!t.entries[e.help.at]?.tool)),
   )
+// How this subject's desk looks and moves. Every field is optional and absent means today's
+// behaviour, so a subject saved before accessibility existed parses unchanged.
+export const access = z
+  .strictObject({
+    textSize: z.enum(['standard', 'large', 'larger']).optional(),
+    spacing: z.enum(['standard', 'roomy']).optional(),
+    measure: z.enum(['standard', 'narrow']).optional(),
+    lineFocus: z.boolean().optional(),
+    motion: z.enum(['system', 'reduced']).optional(),
+    // False hides clocks, timers and time estimates; true and absent both show them.
+    clock: z.boolean().optional(),
+  })
+  .optional()
+export type Access = NonNullable<z.infer<typeof access>>
 export const subject = z
   .strictObject({
     version: z.literal(1),
@@ -614,6 +628,8 @@ export const subject = z
     packs: z.array(packId).max(12).optional(),
     // The class's own conventions. Absent on subjects saved before there was a contract.
     contract: classContract.optional(),
+    // Look and motion choices for this subject only. Absent keeps today's desk exactly.
+    access,
   })
   .refine(
     (s) =>
