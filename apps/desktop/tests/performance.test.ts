@@ -206,3 +206,39 @@ test('searching the full bank for two words costs 10 ms or less', () => {
   console.info(`searchBank (2,000 entries, 2 words): ${ms.toFixed(2)} ms`)
   expect(ms).toBeLessThanOrEqual(10)
 })
+
+// A real bank's bodies are prose, tables and worked steps, not one short line. These
+// bodies span 100 to 2,200 characters, the length range the editor allows in practice.
+const phrase = (i: number) =>
+  `Step ${i}: substitute y_${i} = ${i} x + e^{${i % 7} t} sin(${i} x) / (n - ${i % 9}) into the residual sum of squares, then simplify the gradient before expanding the squared term. `
+function realisticBody(i: number): string {
+  const target = 100 + ((i * 137) % 2101)
+  let body = ''
+  while (body.length < target) body += phrase(i)
+  return body.slice(0, target).trimEnd()
+}
+
+const realisticBank: BankEntry[] = bank.map((item, i) => ({ ...item, body: realisticBody(i) }))
+
+// A cold search builds every entry's index, as a reload does. Each run gets fresh entry
+// objects, so nothing can be reused from the previous run.
+function medianCold(fresh: () => BankEntry[], run: (entries: BankEntry[]) => void, runs = 7): number {
+  const samples: number[] = []
+  for (let i = 0; i < runs; i++) {
+    const entries = fresh()
+    const began = performance.now()
+    run(entries)
+    samples.push(performance.now() - began)
+  }
+  return samples.sort((a, b) => a - b)[Math.floor(runs / 2)]!
+}
+
+test('a cold search over 2,000 realistic entries costs 25 ms or less', () => {
+  expect(realisticBank.every((item) => item.body.length >= 100 && item.body.length <= 2200)).toBe(true)
+  const ms = medianCold(
+    () => realisticBank.map((item) => ({ ...item })),
+    (entries) => searchBank(entries, 'integrating factor'),
+  )
+  console.info(`cold searchBank (2,000 entries, 100–2,200-char bodies): ${ms.toFixed(2)} ms`)
+  expect(ms).toBeLessThanOrEqual(25)
+})

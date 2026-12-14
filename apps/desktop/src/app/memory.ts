@@ -18,12 +18,12 @@ import { changeMain, guidance, mainThread } from './guidance'
 export type Clock = { now: number; day: string; id: () => string }
 export type StepAt = { thread: string; board: number; step: number }
 export type SavedChange = {
-  kind: 'overview' | 'struggle' | 'park' | 'path' | 'profile' | 'module' | 'dispute'
+  kind: 'overview' | 'struggle' | 'park' | 'path' | 'profile' | 'module' | 'dispute' | 'bank'
   label: string
   undo?: (data: Subject) => Subject
   // Undo does nothing when the record has moved on since. This says why, in the same words a
   // refused change uses, so the learner is told instead of left guessing.
-  refusal?: (data: Subject) => KeyDisputeRefusal | undefined
+  refusal?: (data: Subject) => string | undefined
 }
 // A refused change says why, so the learner can be told instead of left guessing.
 export type KeyDisputeRefusal =

@@ -4,6 +4,7 @@ import {
   bankEntryWarnings,
   confirmBankEntry,
   editBankEntry,
+  maxBankEntries,
   newSubject,
   proposeBankEntries,
   removeBankEntry,
@@ -11,6 +12,7 @@ import {
   usableBankEntries,
   type BankCandidate,
   type Clock,
+  type SavedChange,
 } from '../src/app'
 import { bankEntry, subject, type BankEntry, type Subject } from '../src/contracts'
 
@@ -74,8 +76,30 @@ test('a bank entry refuses values past its limits', () => {
       entry({ symbols: Array.from({ length: 25 }, (_, i) => ({ symbol: 's' + i, meaning: 'a meaning' })) }),
     ).success,
   ).toBe(false)
-  expect(bankEntry.safeParse(entry({ source: { kind: 'upload', label: 'page zero', page: 0 } })).success).toBe(false)
+  expect(
+    bankEntry.safeParse(entry({ source: { kind: 'upload', label: 'page zero', uploadId: 'u1', page: 0 } })).success,
+  ).toBe(false)
   expect(bankEntry.safeParse({ ...entry(), kind: 'poem' }).success).toBe(false)
+})
+
+test('a source names what it points at, and only that', () => {
+  // An upload must name its upload; a page is optional.
+  expect(bankEntry.safeParse({ ...entry(), source: { kind: 'upload', label: 'Lecture 6' } }).success).toBe(false)
+  expect(bankEntry.safeParse({ ...entry(), source: { kind: 'upload', label: 'Lecture 6', uploadId: 'u1' } }).success).toBe(
+    true,
+  )
+  expect(
+    bankEntry.safeParse({ ...entry(), source: { kind: 'upload', label: 'Lecture 6', uploadId: 'u1', page: 41 } }).success,
+  ).toBe(true)
+  // A Beat may name its module; nothing else may.
+  expect(bankEntry.safeParse({ ...entry(), source: { kind: 'beat', label: 'Limits', moduleId: 'm1' } }).success).toBe(true)
+  expect(bankEntry.safeParse({ ...entry(), source: { kind: 'beat', label: 'Limits', uploadId: 'u1' } }).success).toBe(
+    false,
+  )
+  expect(
+    bankEntry.safeParse({ ...entry(), source: { kind: 'learner', label: 'Typed it in', moduleId: 'm1' } }).success,
+  ).toBe(false)
+  expect(bankEntry.safeParse({ ...entry(), source: { kind: 'teacher', label: 'From Mr Lee' } }).success).toBe(true)
 })
 
 test('a subject keeps a full bank of distinct ids and no more', () => {
@@ -100,7 +124,9 @@ test('a subject saved before the bank existed parses unchanged', () => {
 test('teacher and import candidates arrive unverified and can be undone', () => {
   const result = proposeBankEntries(withBank(undefined), [importCandidate], at(5))
   expect(result.added).toBe(1)
-  expect(result.skipped).toBe(0)
+  expect(result.duplicates).toBe(0)
+  expect(result.invalid).toBe(0)
+  expect(result.overCap).toBe(0)
   const saved = result.data.bank![0]!
   expect(saved).toMatchObject({
     status: 'unverified',
@@ -126,14 +152,48 @@ test('a near-duplicate is skipped instead of kept twice', () => {
     at(),
   )
   expect(result.added).toBe(1)
-  expect(result.skipped).toBe(2)
+  expect(result.duplicates).toBe(2)
+  expect(result.reason).toMatch(/2 were already in your bank/)
   expect(result.data.bank!.map((item) => item.title)).toEqual(['MSE', 'Integrating factor'])
+})
+
+test('dedupe keeps formulas that differ only by an operator', () => {
+  const result = proposeBankEntries(
+    withBank([]),
+    [
+      { ...importCandidate, title: 'Subtraction', body: 'a = b - c' },
+      { ...importCandidate, title: 'Addition', body: 'a = b + c' },
+      { ...importCandidate, title: 'Division', body: 'a = b / c' },
+      { ...importCandidate, title: 'Multiplication', body: 'a = b * c' },
+      { ...importCandidate, title: 'Subtraction again', body: 'a  =  b - c' },
+    ],
+    at(),
+  )
+  expect(result.added).toBe(4)
+  expect(result.duplicates).toBe(1)
+  expect(result.data.bank!.map((item) => item.title)).toEqual([
+    'Subtraction',
+    'Addition',
+    'Division',
+    'Multiplication',
+  ])
+})
+
+test('a title dedupes on the same word-collapsing key search uses', () => {
+  const result = proposeBankEntries(
+    withBank([entry({ id: 'e1', title: 'M S E', body: 'y = 1' })]),
+    [{ ...importCandidate, title: 'MSE', body: 'z = 2' }],
+    at(),
+  )
+  expect(result.added).toBe(0)
+  expect(result.duplicates).toBe(1)
 })
 
 test('a candidate the schema refuses is skipped, not stored', () => {
   const result = proposeBankEntries(withBank(undefined), [{ ...importCandidate, title: '' }], at())
   expect(result.added).toBe(0)
-  expect(result.skipped).toBe(1)
+  expect(result.invalid).toBe(1)
+  expect(result.reason).toMatch(/1 did not have everything/)
   expect(result.data.bank).toBeUndefined()
 })
 
@@ -149,7 +209,7 @@ test('the bank refuses to grow past 2,000 entries in plain words', () => {
     at(),
   )
   expect(result.added).toBe(1)
-  expect(result.skipped).toBe(2)
+  expect(result.overCap).toBe(2)
   expect(result.reason).toMatch(/2,000/)
   expect(result.data.bank).toHaveLength(2000)
 })
@@ -203,6 +263,43 @@ test('an edit that would leave the entry incomplete is refused', () => {
   expect(result.reason).toBeTruthy()
 })
 
+test('editing a confirmed entry makes the learner confirm it again', () => {
+  const confirmed = entry({ id: 'e1', status: 'confirmed', updatedAt: 5 })
+  const result = editBankEntry(withBank([confirmed]), 'e1', { body: 'MSE = SSE / (n - p + 1)' }, at(60))
+  expect(result.data.bank![0]!.status).toBe('unverified')
+  expect(usableBankEntries(result.data.bank!)).toEqual([])
+
+  // A changed symbol list or applicability is a content change too.
+  expect(editBankEntry(withBank([confirmed]), 'e1', { appliesWhen: 'Only with an intercept' }, at(61)).data.bank![0]!.status).toBe(
+    'unverified',
+  )
+  expect(
+    editBankEntry(withBank([confirmed]), 'e1', { symbols: [{ symbol: 'n', meaning: 'sample size' }] }, at(62)).data.bank![0]!
+      .status,
+  ).toBe('unverified')
+
+  // The learner's own note about a mistake and its topic are not the fact itself.
+  expect(editBankEntry(withBank([confirmed]), 'e1', { mistake: 'I dropped a sign' }, at(63)).data.bank![0]!.status).toBe(
+    'confirmed',
+  )
+  expect(editBankEntry(withBank([confirmed]), 'e1', { topic: 'Simple regression' }, at(64)).data.bank![0]!.status).toBe(
+    'confirmed',
+  )
+})
+
+test('two edits in one clock tick leave the older undo refused', () => {
+  const start = withBank([entry({ id: 'e1', body: 'MSE = SSE / (n - p)', updatedAt: 1 })])
+  const first = editBankEntry(start, 'e1', { body: 'MSE = SSE / n' }, at(60))
+  const second = editBankEntry(first.data, 'e1', { body: 'MSE = SSE / (n - 1)' }, at(60))
+  expect(second.data.bank![0]!.body).toBe('MSE = SSE / (n - 1)')
+  // The same updatedAt is not enough: the live entry is the second edit, so the first
+  // chip must not quietly revert it.
+  expect(first.saved!.refusal?.(second.data)).toBeTruthy()
+  expect(first.saved!.undo!(second.data).bank![0]!.body).toBe('MSE = SSE / (n - 1)')
+  const change: SavedChange = first.saved!
+  expect(change.kind).toBe('bank')
+})
+
 test('a removed entry comes back in its place on undo', () => {
   const start = withBank([
     entry({ id: 'a', title: 'First' }),
@@ -214,6 +311,38 @@ test('a removed entry comes back in its place on undo', () => {
   expect(result.saved?.label).toBe('Bank entry removed')
   expect(result.saved!.undo!(result.data).bank!.map((item) => item.id)).toEqual(['a', 'b', 'c'])
   expect(removeBankEntry(start, 'missing').data).toBe(start)
+})
+
+test('removing the last entry leaves the bank unset', () => {
+  const start = withBank([entry({ id: 'only' })])
+  const result = removeBankEntry(start, 'only')
+  expect(result.data.bank).toBeUndefined()
+  expect(result.saved!.undo!(result.data).bank!.map((item) => item.id)).toEqual(['only'])
+})
+
+test('undoing a removal into a full bank is refused in plain words', () => {
+  const full = Array.from({ length: maxBankEntries }, (_, i) =>
+    entry({ id: 'e' + i, title: 'Entry ' + i, body: 'x = ' + i }),
+  )
+  const removed = removeBankEntry(withBank(full), 'e200')
+  expect(removed.data.bank).toHaveLength(maxBankEntries - 1)
+  const refilled = addBankEntry(
+    removed.data,
+    {
+      kind: 'formula',
+      title: 'An extra one',
+      body: 'a = b + c',
+      source: { kind: 'learner', label: 'Typed it in' },
+      by: 'learner',
+    },
+    at(),
+  )
+  expect(refilled.data.bank).toHaveLength(maxBankEntries)
+  const change = removed.saved!
+  expect(change.refusal?.(refilled.data)).toBeTruthy()
+  const undone = change.undo!(refilled.data)
+  expect(undone.bank).toHaveLength(maxBankEntries)
+  expect(undone.bank!.some((item) => item.id === 'e200')).toBe(false)
 })
 
 test('the bank never writes evidence and never moves the path', () => {
@@ -291,6 +420,20 @@ test('search can be narrowed to unverified entries and keeps stored order for an
   expect(searchBank(shelf, 'nothing matches this')).toEqual([])
 })
 
+test('search finds the learner’s note about a mistake, below a formula match', () => {
+  const bodyHit = entry({ id: 'body', title: 'Slope', body: 'the gradient of a line', status: 'confirmed' })
+  const mistakeHit = entry({
+    id: 'mistake',
+    title: 'Intercepts',
+    body: 'y = m x + b',
+    mistake: 'I confused the gradient with the intercept',
+    status: 'confirmed',
+  })
+  expect(searchBank([mistakeHit], 'gradient').map((hit) => hit.id)).toEqual(['mistake'])
+  // Stored mistake first, but a body match weighs more than a note about a mistake.
+  expect(searchBank([mistakeHit, bodyHit], 'gradient').map((hit) => hit.id)).toEqual(['body', 'mistake'])
+})
+
 // Warnings
 
 test('a malformed formula warns without blocking the save', () => {
@@ -323,4 +466,21 @@ test('a formula, constant or LaTeX equation that parses does not warn', () => {
   expect(
     bankEntryWarnings(entry({ kind: 'definition', body: 'The mean squared error averages squared residuals.' })),
   ).toEqual([])
+})
+
+test('an equation with an empty side warns', () => {
+  for (const body of ['= x + 1', 'a = = b', 'a =', 'a = b =']) {
+    const warnings = bankEntryWarnings(entry({ body }))
+    expect(warnings, body).toHaveLength(1)
+    expect(warnings[0]!.kind).toBe('syntax')
+  }
+})
+
+test('a body past the symbolic engine’s input limit does not claim it fails to parse', () => {
+  // Longer than parseMath reads, so a parse warning would be a false accusation.
+  const long = 'x = ' + 'a + '.repeat(100) + 'b'
+  expect(long.length).toBeGreaterThan(400)
+  expect(bankEntryWarnings(entry({ kind: 'formula', body: long }))).toEqual([])
+  // An empty side is a structural fault, not a parse limit, so it still warns.
+  expect(bankEntryWarnings(entry({ kind: 'formula', body: long + ' =' }))).toHaveLength(1)
 })

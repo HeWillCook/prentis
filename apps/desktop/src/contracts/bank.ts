@@ -23,14 +23,25 @@ export const bankSymbol = z.strictObject({
 export type BankSymbol = z.infer<typeof bankSymbol>
 
 // Where the entry came from, in the learner's own terms: a page of an upload, a Beat's
-// module, the learner typing it, or the teacher proposing it.
-export const bankSource = z.strictObject({
-  kind: z.enum(['upload', 'beat', 'learner', 'teacher']),
-  label: z.string().trim().min(1).max(200),
-  uploadId: id.optional(),
-  page: z.int().positive().optional(),
-  moduleId: id.optional(),
-})
+// module, the learner typing it, or the teacher proposing it. Each kind names only what it
+// actually points at, so an upload cannot lose the file it came from.
+const sourceLabel = z.string().trim().min(1).max(200)
+
+export const bankSource = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('upload'),
+    label: sourceLabel,
+    uploadId: id,
+    page: z.int().positive().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('beat'),
+    label: sourceLabel,
+    moduleId: id.optional(),
+  }),
+  z.strictObject({ kind: z.literal('learner'), label: sourceLabel }),
+  z.strictObject({ kind: z.literal('teacher'), label: sourceLabel }),
+])
 export type BankSource = z.infer<typeof bankSource>
 
 export const bankEntry = z.strictObject({
