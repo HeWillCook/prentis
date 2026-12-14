@@ -1,5 +1,5 @@
 import { folderColor } from './folderColor'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   FolderOpen,
   ArrowLeft,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { BeatView, type BeatBankBlock, type BeatBankOutcome } from './BeatView'
 import { BankLookup } from './BankLookup'
+import { BankAnswer } from './BankAnswer'
 import { ComposerDock } from './ComposerDock'
 import { CommandPalette, SaveDialog } from './CommandPalette'
 import { FileViewer } from './FileViewer'
@@ -55,6 +56,8 @@ import {
   type SavedItem,
   type KeyDisputeResult,
   localEntry,
+  localAnswer,
+  type BankLookupMatch,
   parseLesson,
   parseFiling,
   lessonContext,
@@ -236,6 +239,12 @@ export function StudyRoom({
   const [topic, pick] = useState<string>()
   const [item, open] = useState<SavedItem>()
   const entry = thread.entries[thread.current]!
+  // Confirmed bank entries by id: a thread full of cards reads each live entry once per
+  // render instead of scanning the bank for every card.
+  const confirmedBank = useMemo(
+    () => new Map((data.bank ?? []).filter((item) => item.status === 'confirmed').map((item) => [item.id, item])),
+    [data.bank],
+  )
   const view = useWorkbenchView({ inLesson: visible && page === 'Learn', guided: !!entry.tool })
   const { narrow, setDrawing, reveal } = view
   const [book,showBook]=useState(false)
@@ -275,6 +284,8 @@ export function StudyRoom({
   const [busyModuleId, setBusyModuleId] = useState<string | null>(null)
   const [tileUndo, setTileUndo] = useState<Record<string, { label: string; undo: () => void }>>({})
   const [arrivalNote, announceArrival] = useState('')
+  // A bank answer arrives where a reply would; this region is already mounted, so it speaks.
+  const [bankNote, announceBank] = useState('')
   // Saved changes are named for assistive technology; their Undo lives in History.
   const [changeNote, announceChanges] = useState('')
   const sayChanges = (items: { label: string; undo?: () => void }[]) => announceChanges(changesNote(items))
@@ -630,6 +641,68 @@ export function StudyRoom({
     go('Learn')
     showActivity()
   }
+  // A lookup the bank already answers never reaches the teacher. The question stays in
+  // the thread with a local card, and nothing is recorded: asking is not an attempt.
+  function answerLocally(question: string, answer: BankLookupMatch) {
+    const live = journal.data
+    const current = mainThread(live)
+    // The same question asked again focuses the card it already has rather than stacking
+    // a second copy in the thread.
+    const asked = current.entries.findIndex(
+      (e) => e.bankAnswer && e.bankId === answer.entry.id && e.question === question,
+    )
+    if (asked >= 0) {
+      edit(changeMain(live, { draft: '' }))
+      focusBankAnswer(answer.entry.id)
+      say('Answered from your bank · nothing was sent.')
+      return
+    }
+    const record: Entry = {
+      question,
+      // The body is what the thread still reads if the entry leaves the bank later.
+      text: answer.entry.body,
+      work: blankWork,
+      origin: 'local',
+      refs: [],
+      // The live entry is read again on each render; the snapshot keeps this answer readable
+      // once that entry is edited away or removed.
+      bankId: answer.entry.id,
+      bankAnswer: { title: answer.entry.title, body: answer.entry.body, source: answer.entry.source },
+      ...(next ? { topicId: next.id } : {}),
+    }
+    // The card sits after the learner's work without moving them off it: `current` stays.
+    edit(changeMain(live, { entries: [...current.entries, record], current: current.current, draft: '' }))
+    following.current = true
+    input.current?.focus({ preventScroll: true })
+    fail('')
+    announceBank('Answered from your bank: ' + answer.entry.title + '. Nothing was sent.')
+    say('Answered from your bank · nothing was sent.')
+  }
+  // Point at the card a repeated lookup already has, rather than adding another.
+  function focusBankAnswer(id: string) {
+    const cards = log.current?.querySelectorAll<HTMLElement>('[data-bank-id]')
+    const card = cards ? [...cards].find((node) => node.dataset.bankId === id) : undefined
+    card?.focus({ preventScroll: true })
+    card?.scrollIntoView?.({ block: 'nearest' })
+  }
+  // The card steps aside so the question appears once, above the teacher's own answer.
+  // It never steps aside mid-reply: the streaming turn already owns the question.
+  function askTeacherInstead(asked: Entry) {
+    if (busy || otherTeacher || full) return
+    const live = journal.data
+    const current = mainThread(live)
+    const at = current.entries.indexOf(asked)
+    if (at >= 0) {
+      const entries = current.entries.filter((_, index) => index !== at)
+      edit(
+        changeMain(live, {
+          entries,
+          current: Math.max(0, Math.min(current.current > at ? current.current - 1 : current.current, entries.length - 1)),
+        }),
+      )
+    }
+    void submit('send', undefined, asked.question)
+  }
   function ask(text: string) {
     setDrawing(false)
     go('Learn')
@@ -932,15 +1005,26 @@ export function StudyRoom({
       fail('Shorten your direction to fit the 4,000 character message limit.')
       return
     }
-    if (!checkpoint && (question !== thread.draft || thread.nextDraft !== undefined)) {
-      const keepDraft =
-        directQuestion && (thread.nextDraft?.trim() || thread.draft.trim()) ? (thread.nextDraft ?? thread.draft) : undefined
-      update({ draft: question, nextDraft: keepDraft })
-    }
+    // A mentioned card is opened before anything else: the question is about it, so it
+    // belongs to the teacher rather than a bank lookup.
     if (!checkpoint && !directQuestion && mode === 'send' && !targetModuleId) {
       const mentioned = findMentions(question, quickItems(journal.data))
       const opened = mentioned.map((item) => openQuickItem(item)).filter((id): id is string => !!id)
       if (opened.length) targetModuleId = opened[0]
+    }
+    // A clearly lookup-shaped question with a confirmed entry behind it is answered
+    // here, without preparing or sending anything.
+    if (!checkpoint && !directQuestion && mode === 'send' && !targetModuleId) {
+      const answer = localAnswer(question, journal.data.bank ?? [])
+      if (answer) {
+        answerLocally(question, answer)
+        return
+      }
+    }
+    if (!checkpoint && (question !== thread.draft || thread.nextDraft !== undefined)) {
+      const keepDraft =
+        directQuestion && (thread.nextDraft?.trim() || thread.draft.trim()) ? (thread.nextDraft ?? thread.draft) : undefined
+      update({ draft: question, nextDraft: keepDraft })
     }
     const rawSnapshot = journal.data
     const snapshot: Subject = rawSnapshot.workspace
@@ -1486,6 +1570,13 @@ export function StudyRoom({
                     const recalled = candidate?.entry.tool ? candidate : undefined
                     const file = data.sources.find((f) => 'source-' + f.id === e.recall?.key)
                     const isLiveSprite = !busy && (showBench ? i === focusIndex : i === thread.entries.length - 1)
+                    // A local card the bank wrote: the live entry while that is still confirmed,
+                    // otherwise the snapshot it kept so the answer never depends on the bank.
+                    const snapshot = e.bankAnswer
+                    const live = snapshot && e.bankId ? confirmedBank.get(e.bankId) : undefined
+                    const bankAnswer = snapshot
+                      ? { entry: live ?? { id: e.bankId ?? '', ...snapshot }, stale: !live }
+                      : undefined
                     return (
                       <article key={i}>
                         {!showBench&&e.question && <p className="learner"><MathText>{e.question}</MathText></p>}
@@ -1504,15 +1595,24 @@ export function StudyRoom({
                                     : modelNames[e.model ?? teacherModels[0]]}
                               </small>
                             )}
-                            <p>
-                              {library && thread.entries.length === 1 && e.origin === 'local' && !e.tool ? (
-                                'Your teacher can use the ' +
-                                (rawFiles.length === 1 ? 'file' : 'files') +
-                                ' you added. What would you like to be ready for?'
-                              ) : (
-                                <MathText>{e.text}</MathText>
-                              )}
-                            </p>
+                            {bankAnswer ? (
+                              <BankAnswer
+                                entry={bankAnswer.entry}
+                                stale={bankAnswer.stale}
+                                disabled={busy || !!otherTeacher || full}
+                                askTeacher={() => askTeacherInstead(e)}
+                              />
+                            ) : (
+                              <p>
+                                {library && thread.entries.length === 1 && e.origin === 'local' && !e.tool ? (
+                                  'Your teacher can use the ' +
+                                  (rawFiles.length === 1 ? 'file' : 'files') +
+                                  ' you added. What would you like to be ready for?'
+                                ) : (
+                                  <MathText>{e.text}</MathText>
+                                )}
+                              </p>
+                            )}
                             {e.spoiler && (
                               <button className="suggestion" disabled={locked} onClick={() => showSpoiler(i)}>
                                 Show anyway
@@ -1743,6 +1843,7 @@ export function StudyRoom({
         )}
       </div>
       <p className="arrival-announce" aria-live="polite">{arrivalNote}</p>
+      <p className="arrival-announce" aria-live="polite">{bankNote}</p>
       <p className="arrival-announce" aria-live="polite">{changeNote}</p>
       <div className="workspace guide-workspace">
         <SubjectNav data={data} page={page} go={go} disabled={locked}>{page==="Learn"&&showBench&&(                <div className="board-tools">

@@ -516,6 +516,24 @@
 .teacher-bubble .teacher-name{display:block;font-size:.76rem;font-weight:600;color:var(--ochre);margin:0 0 4px;letter-spacing:.01em}
 .teacher-bubble p:last-child{margin-bottom:0}
 .teacher-bubble .suggestion+.suggestion{margin-left:6px}
+/* A lookup the bank answered: local, and visibly not a teacher turn. */
+.bank-answer{
+  border:1px dashed color-mix(in srgb,var(--ochre) 50%,var(--line));
+  border-radius:12px;
+  padding:11px 14px;
+  background:color-mix(in srgb,var(--ochre) 6%,transparent);
+}
+.bank-answer .bank-answer-from{display:block;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ochre);margin:0 0 4px}
+.bank-answer .bank-answer-title{font-size:1rem;font-weight:600;margin:0 0 2px}
+.bank-answer .bank-answer-stale{display:block;font-size:.78rem;opacity:.75;margin:0 0 6px}
+.bank-answer .bank-answer-body{margin:0 0 6px}
+.bank-answer .bank-answer-symbols{display:grid;gap:2px;margin:0 0 6px;font-size:.86rem}
+.bank-answer .bank-answer-symbols div{display:flex;gap:8px}
+.bank-answer .bank-answer-symbols dt{font-weight:600;min-width:38px;margin:0}
+.bank-answer .bank-answer-symbols dd{margin:0;opacity:.85}
+.bank-answer .bank-answer-when{font-size:.86rem;margin:0 0 6px}
+.bank-answer .bank-answer-note{font-size:.8rem;opacity:.8;margin:0 0 8px}
+.bank-answer .suggestion{margin:0}
 .teacher-bubble.teacher-status{
   display:flex;align-items:center;gap:12px;width:fit-content;min-width:160px;
   border-left:1px solid color-mix(in srgb,var(--ochre) 45%,var(--line));

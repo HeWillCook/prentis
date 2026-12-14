@@ -54,7 +54,7 @@ export function usableBankEntries(entries: BankEntry[]): BankEntry[] {
 
 // Normalise both the query and the stored text the same way, so "MS_E", "mse" and
 // "M S E" meet, and LaTeX ("\mu(x)") meets the typed symbol ("μ(x)").
-const greek: Record<string, string> = {
+export const greek: Record<string, string> = {
   α: 'alpha',
   β: 'beta',
   γ: 'gamma',
@@ -81,7 +81,7 @@ const greek: Record<string, string> = {
   ω: 'omega',
 }
 
-function normalize(text: string): string {
+export function normalize(text: string): string {
   return text
     .normalize('NFKC')
     .toLowerCase()

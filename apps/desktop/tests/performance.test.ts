@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { advancePath, learnerBrief, localEntry, pathLevels, searchBank } from '../src/app'
+import { advancePath, learnerBrief, localAnswer, localEntry, pathLevels, searchBank } from '../src/app'
 import { effectiveEvidence, rollupEvidence } from '../src/learning'
 import { subject, type BankEntry, type EvidenceRecord, type KeyDispute, type SavedArtifact, type Subject } from '../src/contracts'
 
@@ -207,6 +207,28 @@ test('searching the full bank for two words costs 10 ms or less', () => {
   const ms = fastest(() => searchBank(bank, 'integrating factor'))
   console.info(`searchBank (2,000 entries, 2 words): ${ms.toFixed(2)} ms`)
   expect(ms).toBeLessThanOrEqual(10)
+})
+
+// The bank as a learner would meet it through the composer: one entry holds the name
+// asked for, and 1,999 others share its opening or its Greek symbols.
+const lookupBank: BankEntry[] = bank.map((item, i) => (i === 1999 ? { ...item, title: 'MSE' } : item))
+
+test('answering a lookup costs 2 ms or less at the 2,000-entry cap', () => {
+  // A cold read has never seen these entry objects, as after a reload. Each run gets
+  // fresh entries, so nothing is reused from the previous run.
+  const ms = fastestCold(
+    () => lookupBank.map((item) => ({ ...item })),
+    (entries) => {
+      expect(localAnswer('what is the formula for MSE', entries)?.entry.title).toBe('MSE')
+    },
+  )
+  console.info(`localAnswer (2,000 entries, cold): ${ms.toFixed(2)} ms`)
+  expect(ms).toBeLessThanOrEqual(2)
+  // A later render reuses the names it has already parsed.
+  expect(localAnswer('what is the formula for MSE', lookupBank)?.entry.title).toBe('MSE')
+  const warm = fastest(() => localAnswer('what is the formula for MSE', lookupBank))
+  console.info(`localAnswer (2,000 entries, warm): ${warm.toFixed(2)} ms`)
+  expect(warm).toBeLessThanOrEqual(2)
 })
 
 // A real bank's bodies are prose, tables and worked steps, not one short line. These
