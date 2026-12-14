@@ -1,6 +1,5 @@
 import { ArrowRight, CalendarDays, Activity as Pulse } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Ref } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   applyOverview,
   daysBetween,
@@ -20,9 +19,8 @@ import type { Overview as OverviewData, SlipClass, Subject } from '../contracts'
 import { MathText } from './MathText'
 import { localClock, localDay } from './clock'
 
-// The ledger the app derives from evidence. Named from the app function so this module
-// reads it without depending on the learning layer.
-type SlipLedger = ReturnType<typeof slipLedgerOf>
+// /errors opens the ledger on purpose; its rows and attempts arrive in their own chunk.
+const MistakeLedger = lazy(() => import('./MistakeLedger').then((module) => ({ default: module.MistakeLedger })))
 
 // Which watch-for class this session has offered, if any. The room owns it; Overview reads it.
 export type DraftOffer = { slip?: SlipClass; offer: (slip: SlipClass) => void }
@@ -55,56 +53,6 @@ function countdown(date: string, today: string) {
   return days === 0 ? 'Today' : days === 1 ? '1 day left' : days + ' days left'
 }
 
-// The mistake ledger: one row per slip class and topic, with the attempts behind it.
-// It is derived on demand, so a closed ledger costs nothing.
-export function MistakeLedger({
-  ledger,
-  steps,
-  hide,
-  ref,
-}: {
-  ledger: SlipLedger
-  steps: readonly { id: string; topic: string }[]
-  hide?: () => void
-  ref?: Ref<HTMLElement>
-}) {
-  return (
-    <section className="overview-notes" aria-label="Mistake ledger" ref={ref}>
-      <h2>
-        Mistakes{' '}
-        {hide && (
-          <button className="suggestion" onClick={hide}>
-            Hide
-          </button>
-        )}
-      </h2>
-      {ledger.groups.length ? (
-        <ul>
-          {ledger.groups.map((group) => (
-            <li key={group.slip + '|' + (group.topicId ?? '')}>
-              <details>
-                <summary>
-                  {group.label} · {steps.find((step) => step.id === group.topicId)?.topic ?? 'Step'} ·{' '}
-                  {group.attempts.length}
-                </summary>
-                <small className="overview-attempts">
-                  {group.attempts.map((attempt) => (
-                    <span key={attempt.id}>
-                      {weekday(attempt.day)} · step {attempt.step + 1}
-                    </span>
-                  ))}
-                </small>
-              </details>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>No named mistakes yet.</p>
-      )}
-    </section>
-  )
-}
-
 // What this subject is for and what's next, kept by the app and the teacher together.
 export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile, focus, keepDraft, draftOffer }: Props) {
   const today = localDay()
@@ -123,7 +71,7 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
   const ledger = useMemo(() => (ledgerOpen ? slipLedgerOf(data) : undefined), [ledgerOpen, data])
   const [draftAttempts, setDraftAttempts] = useState(false)
   const watchSection = useRef<HTMLElement>(null)
-  const ledgerSection = useRef<HTMLElement>(null)
+  const ledgerSection = useRef<HTMLElement | null>(null)
   const openedFor = useRef<number | undefined>(undefined)
   // /errors opens the ledger and /watch brings the Watch for section into view. The
   // nonce makes a second command run even while the same section is already open.
@@ -132,7 +80,17 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
     if (focus.kind === 'ledger') setLedgerOpen(true)
     else watchSection.current?.scrollIntoView?.({ block: 'nearest' })
   }, [focus])
-  // The ledger mounts on the next render, so /errors brings it into view then, once.
+  // The ledger's chunk arrives after the command, so the section itself scrolls into view the
+  // moment it mounts; a cached chunk mounts in the same commit and takes the same path.
+  const bringLedgerIntoView = useCallback(
+    (node: HTMLElement | null) => {
+      ledgerSection.current = node
+      if (!node || focus?.kind !== 'ledger' || openedFor.current === focus.nonce) return
+      openedFor.current = focus.nonce
+      node.scrollIntoView?.({ block: 'nearest' })
+    },
+    [focus],
+  )
   useEffect(() => {
     if (!ledger || focus?.kind !== 'ledger' || openedFor.current === focus.nonce) return
     openedFor.current = focus.nonce
@@ -326,7 +284,11 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
           {!draft && !watch.length && <p>Nothing yet. Repeated named mistakes will show up here.</p>}
         </section>
       )}
-      {ledger && <MistakeLedger ledger={ledger} steps={steps} hide={() => setLedgerOpen(false)} ref={ledgerSection} />}
+      {ledger && (
+        <Suspense fallback={null}>
+          <MistakeLedger ledger={ledger} steps={steps} hide={() => setLedgerOpen(false)} ref={bringLedgerIntoView} />
+        </Suspense>
+      )}
       {(!!parked.length || !!disputes.length) && (
         <section className="overview-notes">
           <h2>Come back to</h2>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Activity,
   ArrowLeft,
@@ -18,7 +18,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { guidance, mainThread, overviewOf, pathLevels, slipLedgerOf, subjectHistory, type PathLevel, type SavedItem, type WatchForDraft } from '../app'
-import { MistakeLedger, Overview, type DraftOffer } from './Overview'
+import { Overview, type DraftOffer } from './Overview'
 import { useMaterialSearch } from './useMaterialSearch'
 import {
   type StoredMaterial,
@@ -30,14 +30,19 @@ import {
   type Work,
 } from '../contracts'
 import { ActivityBadge, FileBadge, folderLabel, formatFileSize } from './FileBadge'
-import { FileViewer } from './FileViewer'
-import { BankView, type BankActions } from './BankView'
+import type { BankActions } from './BankView'
 import { PracticeMode } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { PathConnector } from './PathConnector'
 import { DraftingPrint } from './DraftingPrint'
 import { Modal } from './StudySetup'
 import { usePreference } from './usePreference'
+
+// A whole Artifacts section, the bank, arrives only when the learner opens its tab. Its
+// SourceChip and CSS move with it.
+const BankView = lazy(() => import('./BankView').then((module) => ({ default: module.BankView })))
+const FileViewer = lazy(() => import('./FileViewer').then((module) => ({ default: module.FileViewer })))
+const MistakeLedger = lazy(() => import('./MistakeLedger').then((module) => ({ default: module.MistakeLedger })))
 
 const levelNames: Record<PathLevel, string> = {
   'not checked': 'Not checked',
@@ -250,7 +255,9 @@ export function SubjectViews({
         )}
       </div>
       {section === 'Bank' && bank ? (
-        <BankView {...bank} />
+        <Suspense fallback={<p className="viewer-loading" role="status">Opening bank…</p>}>
+          <BankView {...bank} />
+        </Suspense>
       ) : (
         <>
           <input
@@ -330,17 +337,19 @@ export function SubjectViews({
   if (activeFile && (page === 'Artifacts' || detail)) {
     return (
       <section className="study-view course-view viewer-view" key={page + ':file:' + activeFile.id}>
-        <FileViewer
-          subjectId={data.id}
-          port={port}
-          file={activeFile}
-          backLabel={detail ? detail.name : 'Artifacts'}
-          close={() => setActiveFile(undefined)}
-          ask={(q) => {
-            setActiveFile(undefined)
-            ask(q)
-          }}
-        />
+        <Suspense fallback={<p className="viewer-loading" role="status">Opening file…</p>}>
+          <FileViewer
+            subjectId={data.id}
+            port={port}
+            file={activeFile}
+            backLabel={detail ? detail.name : 'Artifacts'}
+            close={() => setActiveFile(undefined)}
+            ask={(q) => {
+              setActiveFile(undefined)
+              ask(q)
+            }}
+          />
+        </Suspense>
         {onOpenDocument && (
           <div style={{ padding: '8px 16px' }}>
             <button
@@ -464,7 +473,11 @@ export function SubjectViews({
                   revise={() => ask('I’d like to change ')}
                 />
                 {/* /errors still lands on the ledger while a plan waits for its answer. */}
-                {focus?.kind === 'ledger' && <MistakeLedger ledger={slipLedgerOf(data)} steps={steps} />}
+                {focus?.kind === 'ledger' && (
+                  <Suspense fallback={null}>
+                    <MistakeLedger ledger={slipLedgerOf(data)} steps={steps} />
+                  </Suspense>
+                )}
               </>
             ) : (
               <Overview
