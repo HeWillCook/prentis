@@ -746,10 +746,13 @@ export function openDocumentSource(
   now = 1,
 ): { data: Subject; moduleId: string } {
   const ws = ensureWorkspace(data)
+  // One bound for both paths: a source chip or a saved view can ask for any page, and the
+  // card must never sit past the reader's own cap.
+  const bounded = Math.max(1, Math.min(2000, Math.round(page)))
   const existing = ws.modules.find((m) => m.kind === 'document' && m.sourceId === source.id)
   if (existing && existing.kind === 'document') {
     let next = openModule(data, existing.id)
-    if (page !== existing.page) next = updateModuleDocument(next, existing.id, { page })
+    if (bounded !== existing.page) next = updateModuleDocument(next, existing.id, { page: bounded })
     return { data: next, moduleId: existing.id }
   }
   const moduleId = `doc-${source.id}`
@@ -763,7 +766,7 @@ export function openDocumentSource(
     refs: [],
     sourceIds: [source.id],
     sourceId: source.id,
-    page: Math.max(1, Math.min(2000, Math.round(page))),
+    page: bounded,
     zoom: 1,
     notes: [],
   }

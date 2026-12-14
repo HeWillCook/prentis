@@ -22,6 +22,7 @@ import { TiledWorkspace, type PulseTarget } from './TiledWorkspace'
 import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
+import type { BankActions } from './BankView'
 import {
   continueBoard,returnToWork,currentMethod,retries,
   advancePath,
@@ -95,6 +96,10 @@ import {
   findMentions,
   setPacks,
   updateContract,
+  confirmBankEntry,
+  editBankEntry,
+  removeBankEntry,
+  type BankResult,
   type Command,
   type CommandId,
   type QuickItem,
@@ -331,6 +336,54 @@ export function StudyRoom({
     return { changed: true }
   }
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
+  // The bank's verify queue is subject data like packs: one change, one History chip,
+  // one announcement, and the bank's own words when it refuses.
+  function saveBank(result: BankResult) {
+    const change = result.saved
+    if (!change?.undo) return result.reason
+    const undo = change.undo
+    edit(result.data)
+    const item = {
+      label: change.label,
+      undo: () => {
+        const refusal = change.refusal?.(journal.data)
+        if (refusal) {
+          announceChanges(refusal)
+          return
+        }
+        edit(undo(journal.data))
+      },
+    }
+    setChips((prev) => ({
+      entry: thread.current,
+      items: [...(prev?.entry === thread.current ? prev.items : []), item],
+    }))
+    sayChanges([item])
+    return undefined
+  }
+  const bank: BankActions = {
+    entries: data.bank ?? [],
+    moduleExists: (id) => ensureWorkspace(data).modules.some((m) => m.id === id),
+    uploadExists: (id) => data.sources.some((s) => s.id === id),
+    openUpload: (uploadId, page = 1) => {
+      const source = journal.data.sources.find((s) => s.id === uploadId)
+      if (!source) return
+      const opened = openDocumentSource(journal.data, source, page, Date.now())
+      edit(opened.data)
+      setTileArrivals((prev) => [...prev, opened.moduleId])
+      showTiles([opened.moduleId])
+      go('Learn')
+    },
+    openModule: (moduleId) => {
+      if (!ensureWorkspace(journal.data).modules.some((m) => m.id === moduleId)) return
+      edit(openModule(journal.data, moduleId))
+      go('Learn')
+      showHistory(false)
+    },
+    confirm: (id) => saveBank(confirmBankEntry(journal.data, id, localClock())),
+    edit: (id, patch) => saveBank(editBankEntry(journal.data, id, patch, localClock())),
+    remove: (id) => saveBank(removeBankEntry(journal.data, id)),
+  }
   const active = activeExplanation(thread)
   const method=currentMethod(thread)
   const walking=!!method?.walkthrough&&!method.methodClosed
@@ -1582,6 +1635,7 @@ export function StudyRoom({
             start={start}
             viewingFile={viewingFile}
             onViewFile={setViewingFile}
+            bank={bank}
             edit={edit}
             openParked={(parkId) => {
               stop()

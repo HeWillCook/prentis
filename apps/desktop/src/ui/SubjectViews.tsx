@@ -31,6 +31,7 @@ import {
 } from '../contracts'
 import { ActivityBadge, FileBadge, folderLabel, formatFileSize } from './FileBadge'
 import { FileViewer } from './FileViewer'
+import { BankView, type BankActions } from './BankView'
 import { PracticeMode } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { PathConnector } from './PathConnector'
@@ -166,6 +167,7 @@ type Props = {
   viewingFile?: StoredMaterial
   onViewFile?: (file?: StoredMaterial) => void
   onOpenDocument?: (file: StoredMaterial) => void
+  bank?: BankActions
 }
 export function SubjectViews({
   port,
@@ -186,9 +188,10 @@ export function SubjectViews({
   viewingFile,
   onViewFile,
   onOpenDocument,
+  bank,
 }: Props) {
   const [view, setView] = usePreference('pathView', ['map', 'list'])
-  const [section, setSection] = useState<'Created in Prentis' | 'Uploads'>('Created in Prentis')
+  const [section, setSection] = useState<'Created in Prentis' | 'Uploads' | 'Bank'>('Created in Prentis')
   const [search, query] = useState('')
   const [localFile, setLocalFile] = useState<StoredMaterial>()
   const activeFile = viewingFile ?? localFile
@@ -226,80 +229,93 @@ export function SubjectViews({
               {name}
             </button>
           ))}
+          {bank && (
+            <button aria-pressed={section === 'Bank'} onClick={() => setSection('Bank')}>
+              Bank{bank.entries.length ? ' · ' + bank.entries.length : ''}
+            </button>
+          )}
         </div>
-        <button onClick={() => materials(null)}>
-          <Upload /> Add files
-        </button>
+        {section !== 'Bank' && (
+          <button onClick={() => materials(null)}>
+            <Upload /> Add files
+          </button>
+        )}
       </div>
-      <input
-        type="search"
-        placeholder="Search materials"
-        aria-label="Search artifacts"
-        maxLength={300}
-        value={search}
-        onChange={(e) => query(e.target.value)}
-      />
-      {result.status && <small role="status">{result.status}</small>}
-      {section === 'Uploads' ? (
-        files.length ? (
-          <div className="artifact-compact-list">
-            {files.map((f) => (
-              <button
-                key={f.id}
-                className="artifact-row compact"
-                title={f.disk ? f.name + ' · ' + f.disk.path : f.name}
-                onClick={() => {
-                  if (f.disk && port.folder?.readFile) {
-                    setActiveFile(f)
-                  } else {
-                    materials({ id: f.id, page: result.hits?.get(f.id) ?? 0 })
-                  }
-                }}
-              >
-                <FileBadge name={f.name} compact />
-                <span className="artifact-row-text">
-                  <span className="artifact-row-name">{f.name}</span>
-                  <small>
-                    {f.disk ? formatFileSize(f.disk.size) + ' · ' + folderLabel(f.disk.path) : 'Saved text'}
-                  </small>
-                </span>
-                <ChevronRight />
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p>{search ? 'No matching files.' : 'No uploads here yet.'}</p>
-        )
-      ) : created.length ? (
-        <div className="artifact-compact-list">
-          {created
-            .toSorted(
-              (a, b) =>
-                Number(b.threadId === data.active) - Number(a.threadId === data.active) || b.index - a.index,
-            )
-            .map((item) => (
-              <button className="artifact-row compact" key={item.key} onClick={() => open(item)}>
-                <ActivityBadge kind={item.entry.tool!.kind} />
-                <span className="artifact-row-text">
-                  <span className="artifact-row-name">
-                    <MathText>{item.entry.tool!.title}</MathText>
-                  </span>
-                  <small>
-                    <MathText>{item.topic}</MathText> ·{' '}
-                    {item.entry.origin === 'agent'
-                      ? 'Teacher'
-                      : item.entry.origin === 'folder'
-                        ? 'Subject folder'
-                        : 'Prentis'}{' '}
-                    · {item.entry.tool!.kind}
-                  </small>
-                </span>
-                <ChevronRight />
-              </button>
-            ))}
-        </div>
+      {section === 'Bank' && bank ? (
+        <BankView {...bank} />
       ) : (
-        <p>{search ? 'No matching activities.' : 'Activities your teacher makes will appear here.'}</p>
+        <>
+          <input
+            type="search"
+            placeholder="Search materials"
+            aria-label="Search artifacts"
+            maxLength={300}
+            value={search}
+            onChange={(e) => query(e.target.value)}
+          />
+          {result.status && <small role="status">{result.status}</small>}
+          {section === 'Uploads' ? (
+            files.length ? (
+              <div className="artifact-compact-list">
+                {files.map((f) => (
+                  <button
+                    key={f.id}
+                    className="artifact-row compact"
+                    title={f.disk ? f.name + ' · ' + f.disk.path : f.name}
+                    onClick={() => {
+                      if (f.disk && port.folder?.readFile) {
+                        setActiveFile(f)
+                      } else {
+                        materials({ id: f.id, page: result.hits?.get(f.id) ?? 0 })
+                      }
+                    }}
+                  >
+                    <FileBadge name={f.name} compact />
+                    <span className="artifact-row-text">
+                      <span className="artifact-row-name">{f.name}</span>
+                      <small>
+                        {f.disk ? formatFileSize(f.disk.size) + ' · ' + folderLabel(f.disk.path) : 'Saved text'}
+                      </small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p>{search ? 'No matching files.' : 'No uploads here yet.'}</p>
+            )
+          ) : created.length ? (
+            <div className="artifact-compact-list">
+              {created
+                .toSorted(
+                  (a, b) =>
+                    Number(b.threadId === data.active) - Number(a.threadId === data.active) || b.index - a.index,
+                )
+                .map((item) => (
+                  <button className="artifact-row compact" key={item.key} onClick={() => open(item)}>
+                    <ActivityBadge kind={item.entry.tool!.kind} />
+                    <span className="artifact-row-text">
+                      <span className="artifact-row-name">
+                        <MathText>{item.entry.tool!.title}</MathText>
+                      </span>
+                      <small>
+                        <MathText>{item.topic}</MathText> ·{' '}
+                        {item.entry.origin === 'agent'
+                          ? 'Teacher'
+                          : item.entry.origin === 'folder'
+                            ? 'Subject folder'
+                            : 'Prentis'}{' '}
+                        · {item.entry.tool!.kind}
+                      </small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                ))}
+            </div>
+          ) : (
+            <p>{search ? 'No matching activities.' : 'Activities your teacher makes will appear here.'}</p>
+          )}
+        </>
       )}
     </section>
   )

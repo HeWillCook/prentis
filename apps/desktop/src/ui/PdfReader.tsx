@@ -43,9 +43,17 @@ export async function importPdf(file: File) {
   return btoa(binary)
 }
 
-export function PdfReader({ id, store }: { id: string; store?: StudyStore }) {
+// A page request is held inside the document: the first page exists, and nothing past
+// the last page does. The reader is the only place that knows how many pages there are.
+export function pageWithin(page: number, total: number) {
+  const last = Math.max(1, Math.round(total))
+  const wanted = Number.isFinite(page) ? Math.round(page) : 1
+  return Math.max(1, Math.min(wanted, last))
+}
+
+export function PdfReader({ id, store, page: requested = 1 }: { id: string; store?: StudyStore; page?: number }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>()
-  const [page, setPage] = useState(1)
+  const [page, setPage] = useState(() => pageWithin(requested, Number.MAX_SAFE_INTEGER))
   const [error, setError] = useState(false)
   const [text, setText] = useState('')
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -53,14 +61,20 @@ export function PdfReader({ id, store }: { id: string; store?: StudyStore }) {
     let cancelled = false
     let loaded: PDFDocumentProxy | undefined
     setPdf(undefined)
-    setPage(1)
+    setPage(pageWithin(requested, Number.MAX_SAFE_INTEGER))
     setError(false)
     async function read() {
       const source = await store?.readPdf?.(id)
       if (!source || source.length > 16000000) throw Error()
       loaded = await openPdf(Uint8Array.from(atob(source), (char) => char.charCodeAt(0)))
       if (cancelled) await loaded.loadingTask.destroy()
-      else setPdf(loaded)
+      else {
+        const opened = loaded
+        setPdf(opened)
+        // The page count is known only now, so a request for page 400 of a 12 page paper
+        // lands on page 12 rather than rendering a page that does not exist.
+        setPage((current) => pageWithin(current, opened.numPages))
+      }
     }
     void read().catch(() => {
       if (!cancelled) setError(true)
@@ -69,7 +83,7 @@ export function PdfReader({ id, store }: { id: string; store?: StudyStore }) {
       cancelled = true
       void loaded?.loadingTask.destroy()
     }
-  }, [store, id])
+  }, [store, id, requested])
   useEffect(() => {
     if (!pdf) return
     let cancelled = false

@@ -1,72 +1,498 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
-import { changeMain, localEntry, newSubject, starter } from '../src/app'
-import { subject, type StudioPort, type Subject } from '../src/contracts'
-import { Shell } from '../src/ui/Shell'
+import { describe, expect, test, vi } from 'vitest'
+import { newSubject } from '../src/app'
+import { teacherModels, type BankEntry, type StudioPort, type Subject } from '../src/contracts'
+import { BankView, type BankActions } from '../src/ui/BankView'
+import { StudyRoom } from '../src/ui/StudyRoom'
 
-function room(initial: Subject) {
-  const user = userEvent.setup()
-  let data = initial
-  const teach = vi.fn<StudioPort['teach']>()
-  const port: StudioPort = {
-    list: async () => [data],
-    load: async () => ({ data, revision: 1 }),
-    save: async (s, r) => {
-      data = subject.parse(s)
-      return r + 1
-    },
-    findMaterials: async () => [],
-    readMaterial: async () => [],
-    preview: async (s) => s.focus,
-    teach,
-    setup: async () => 'ready',
-    cancel: async () => {},
+function entry(over: Partial<BankEntry> = {}): BankEntry {
+  return {
+    id: 'e1',
+    kind: 'formula',
+    title: 'MSE',
+    body: 'MSE = SSE / (n - p)',
+    symbols: [{ symbol: 'MSE', meaning: 'mean squared error' }],
+    appliesWhen: 'Simple linear regression',
+    mistake: 'Used n - 1 for the degrees of freedom',
+    source: { kind: 'upload', label: 'Lecture 6', uploadId: 'u1', page: 41 },
+    status: 'confirmed',
+    by: 'learner',
+    createdAt: 1,
+    updatedAt: 1,
+    ...over,
   }
-  render(<Shell mode="local" studio={port} />)
-  const click = async (name: string | RegExp) => user.click(await screen.findByRole('button', { name }))
-  const ask = async (text: string) => {
-    await user.type(screen.getByLabelText('Ask the teacher'), text)
-    await click('Send')
-  }
-  return { teach, click, ask, saved: () => data }
 }
 
-function desk(): Subject {
-  return changeMain(newSubject('bank', 'Diff Eq'), { entries: [localEntry(starter(true)[0])] })
+function actions(entries: BankEntry[], over: Partial<BankActions> = {}): BankActions {
+  return {
+    entries,
+    moduleExists: vi.fn(() => true),
+    uploadExists: vi.fn(() => true),
+    openUpload: vi.fn(),
+    openModule: vi.fn(),
+    confirm: vi.fn(() => undefined),
+    edit: vi.fn(() => undefined),
+    remove: vi.fn(() => undefined),
+    ...over,
+  }
 }
 
-test('one bank chip names what was added, and its Undo removes exactly those entries', async () => {
-  const { teach, click, ask, saved } = room(desk())
-  await click('Diff Eq')
-  teach.mockResolvedValueOnce(
-    JSON.stringify({
-      text: 'Here is the integrating factor.',
-      bankCandidates: [{ kind: 'formula', title: 'Integrating factor', body: '\\mu(x) = e^{\\int P\\,dx}' }],
-    }),
-  )
-  await ask('What is the integrating factor?')
-  // Saved changes and their Undo live in History, not under the bubble.
-  await click('Hide workbench')
-  expect(await screen.findByText('Bank: 1 added, not yet confirmed')).toBeVisible()
-  await click('Undo')
-  await waitFor(() => expect(saved().bank).toBeUndefined())
+describe('the bank inside Artifacts', () => {
+  test('groups entries by kind with their fact, symbols, when, mistake and status', () => {
+    const entries = [
+      entry(),
+      entry({ id: 'e2', kind: 'constant', title: 'Boltzmann', body: 'k_B = 1.38\\times10^{-23}', status: 'unverified' }),
+      entry({ id: 'e3', kind: 'table', title: 't-table', body: '| df | t |' }),
+      entry({ id: 'e4', kind: 'definition', title: 'Power', body: 'The chance of rejecting a false null.' }),
+      entry({ id: 'e5', kind: 'rule', title: 'Chain rule', body: 'd/dx f(g(x)) = f\'(g(x))g\'(x)' }),
+    ]
+    render(<BankView {...actions(entries)} />)
+    for (const name of ['Formulas', 'Constants', 'Tables', 'Definitions', 'Rules']) {
+      expect(screen.getByRole('region', { name })).toBeVisible()
+    }
+    const formula = screen.getByRole('region', { name: 'Formulas' })
+    expect(within(formula).getByRole('article', { name: 'MSE' })).toBeVisible()
+    expect(within(formula).getByText(/MSE = SSE/)).toBeVisible()
+    expect(within(formula).getByText('mean squared error')).toBeVisible()
+    expect(within(formula).getByText(/Simple linear regression/)).toBeVisible()
+    expect(within(formula).getByText(/Used n - 1/)).toBeVisible()
+    expect(within(formula).getByText('Confirmed')).toBeVisible()
+    const constants = screen.getByRole('region', { name: 'Constants' })
+    expect(within(constants).getByText('Not yet confirmed')).toBeVisible()
+  })
+
+  test('counts the verify queue, shows warnings plainly and filters to unconfirmed entries', async () => {
+    const user = userEvent.setup()
+    const broken = entry({
+      id: 'e2',
+      title: 'Interaction F',
+      body: 'F = MS_AB / (MS_E',
+      status: 'unverified',
+      source: { kind: 'learner', label: 'Typed it in' },
+    })
+    render(<BankView {...actions([entry(), broken])} />)
+    expect(screen.getByText('1 entry waiting for you to confirm')).toBeVisible()
+    expect(
+      screen.getByText('This does not parse as an equation or expression. Check its brackets, signs and operators.'),
+    ).toBeVisible()
+    expect(screen.getByText('Unconfirmed entries are never used to check your answers.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Show them' }))
+    expect(screen.getByRole('article', { name: 'Interaction F' })).toBeVisible()
+    expect(screen.queryByRole('article', { name: 'MSE' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show all' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(screen.getByRole('article', { name: 'MSE' })).toBeVisible()
+  })
+
+  test('shows at most 200 entries, newest first, and says how many it is holding back', () => {
+    const entries = Array.from({ length: 2000 }, (_, index) =>
+      entry({
+        id: 'e' + index,
+        title: 'Formula ' + index,
+        body: 'x' + index + ' = ' + index,
+        createdAt: index + 1,
+        status: 'confirmed',
+      }),
+    )
+    render(<BankView {...actions(entries)} />)
+    const articles = screen.getAllByRole('article')
+    expect(articles).toHaveLength(200)
+    expect(within(articles[0]!).getByRole('heading', { name: 'Formula 1999' })).toBeVisible()
+    expect(screen.queryByRole('article', { name: 'Formula 0' })).not.toBeInTheDocument()
+    expect(screen.getByText('Showing 200 of 2000. Keep typing to narrow.')).toBeVisible()
+  })
+
+  test('moves focus to the next entry after Confirm, Remove and Save, and to the search box when none', async () => {
+    const user = userEvent.setup()
+    const pair = [
+      entry({ status: 'unverified', createdAt: 2 }),
+      entry({ id: 'e2', title: 'Integrating factor', body: 'mu(x) = 1', createdAt: 1 }),
+    ]
+
+    const confirmed = render(<BankView {...actions(pair)} />)
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(screen.getByRole('heading', { name: 'Integrating factor' })).toHaveFocus()
+    confirmed.unmount()
+
+    const removed = render(<BankView {...actions(pair)} />)
+    await user.click(within(screen.getByRole('article', { name: 'MSE' })).getByRole('button', { name: 'Remove' }))
+    expect(screen.getByRole('heading', { name: 'Integrating factor' })).toHaveFocus()
+    removed.unmount()
+
+    const saved = render(<BankView {...actions(pair)} />)
+    const saving = screen.getByRole('article', { name: 'MSE' })
+    await user.click(within(saving).getByRole('button', { name: 'Edit' }))
+    const title = within(saving).getByLabelText('Title')
+    await user.clear(title)
+    await user.type(title, 'MSE, corrected')
+    await user.click(within(saving).getByRole('button', { name: 'Save' }))
+    expect(screen.getByRole('heading', { name: 'Integrating factor' })).toHaveFocus()
+    saved.unmount()
+
+    render(<BankView {...actions([entry({ status: 'unverified' })])} />)
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(screen.getByLabelText('Search the bank')).toHaveFocus()
+  })
+
+  test('the queue button clears the search and kind so the count matches what is shown', async () => {
+    const user = userEvent.setup()
+    const entries = [
+      entry(),
+      entry({
+        id: 'e2',
+        kind: 'constant',
+        title: 'Integrating factor',
+        body: 'mu(x) = 1',
+        symbols: undefined,
+        status: 'unverified',
+      }),
+    ]
+    render(<BankView {...actions(entries)} />)
+    await user.type(screen.getByLabelText('Search the bank'), 'mse')
+    await user.selectOptions(screen.getByLabelText('Filter by kind'), 'formula')
+    expect(screen.getByRole('article', { name: 'MSE' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Show them' }))
+    expect(screen.getByLabelText('Search the bank')).toHaveValue('')
+    expect(screen.getByLabelText('Filter by kind')).toHaveValue('')
+    expect(screen.getByRole('article', { name: 'Integrating factor' })).toBeVisible()
+    expect(screen.queryByRole('article', { name: 'MSE' })).not.toBeInTheDocument()
+  })
+
+  test('confirms, edits and removes through the room and shows its refusals verbatim', async () => {
+    const user = userEvent.setup()
+    const on = actions([entry({ status: 'unverified' })], {
+      confirm: vi.fn(() => 'That entry is already confirmed.'),
+      edit: vi.fn(() => undefined),
+      remove: vi.fn(() => 'That entry is no longer in the bank.'),
+    })
+    render(<BankView {...on} />)
+    const article = screen.getByRole('article', { name: 'MSE' })
+    await user.click(within(article).getByRole('button', { name: 'Confirm' }))
+    expect(on.confirm).toHaveBeenCalledWith('e1')
+    expect(screen.getByRole('alert')).toHaveTextContent('That entry is already confirmed.')
+
+    await user.click(within(article).getByRole('button', { name: 'Edit' }))
+    const title = within(article).getByLabelText('Title')
+    await user.clear(title)
+    await user.type(title, 'MSE, corrected')
+    const symbols = within(article).getByLabelText(/Symbols, one per line/)
+    await user.clear(symbols)
+    await user.type(symbols, 'MSE: mean squared error')
+    await user.click(within(article).getByRole('button', { name: 'Save' }))
+    expect(on.edit).toHaveBeenCalledWith('e1', {
+      kind: 'formula',
+      title: 'MSE, corrected',
+      body: 'MSE = SSE / (n - p)',
+      symbols: [{ symbol: 'MSE', meaning: 'mean squared error' }],
+      appliesWhen: 'Simple linear regression',
+      mistake: 'Used n - 1 for the degrees of freedom',
+      topic: null,
+    })
+
+    await user.click(within(article).getByRole('button', { name: 'Remove' }))
+    expect(on.remove).toHaveBeenCalledWith('e1')
+    expect(screen.getByRole('alert')).toHaveTextContent('That entry is no longer in the bank.')
+  })
+
+  test('searches the bank and filters by kind and by unconfirmed', async () => {
+    const user = userEvent.setup()
+    const entries = [
+      entry(),
+      entry({
+        id: 'e2',
+        kind: 'constant',
+        title: 'Integrating factor',
+        body: 'mu(x) = e^{\\int P dx}',
+        symbols: undefined,
+        status: 'unverified',
+      }),
+    ]
+    render(<BankView {...actions(entries)} />)
+    const search = screen.getByLabelText('Search the bank')
+    await user.type(search, 'mse')
+    expect(screen.getByRole('article', { name: 'MSE' })).toBeVisible()
+    expect(screen.queryByRole('article', { name: 'Integrating factor' })).not.toBeInTheDocument()
+    await user.clear(search)
+    await user.selectOptions(screen.getByLabelText('Filter by kind'), 'constant')
+    expect(screen.getByRole('article', { name: 'Integrating factor' })).toBeVisible()
+    expect(screen.queryByRole('article', { name: 'MSE' })).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Filter by kind'), '')
+    await user.click(screen.getByRole('button', { name: 'Not yet confirmed' }))
+    expect(screen.getByRole('article', { name: 'Integrating factor' })).toBeVisible()
+    expect(screen.queryByRole('article', { name: 'MSE' })).not.toBeInTheDocument()
+  })
+
+  test('names every source and opens an upload page or a Beat that is still on the desk', async () => {
+    const user = userEvent.setup()
+    const on = actions(
+      [
+        entry(),
+        entry({ id: 'e2', title: 'Integrating factor', source: { kind: 'beat', label: 'First-order ODEs', moduleId: 'm1' } }),
+        entry({ id: 'e3', title: 'Old formula', source: { kind: 'beat', label: 'Closed Beat', moduleId: 'm2' } }),
+        entry({ id: 'e4', title: 'My note', source: { kind: 'learner', label: 'Typed it in' } }),
+        entry({ id: 'e5', title: 'Taught fact', source: { kind: 'teacher', label: 'Teacher' } }),
+      ],
+      { moduleExists: vi.fn((id: string) => id === 'm1') },
+    )
+    render(<BankView {...on} />)
+    const upload = screen.getByRole('button', { name: 'From Lecture 6 · p.41, open' })
+    expect(upload).toHaveTextContent('From Lecture 6 · p.41')
+    await user.click(upload)
+    expect(on.openUpload).toHaveBeenCalledWith('u1', 41)
+
+    const beat = screen.getByRole('button', { name: 'From First-order ODEs · Beat, open' })
+    expect(beat).toHaveTextContent('From First-order ODEs · Beat')
+    await user.click(beat)
+    expect(on.openModule).toHaveBeenCalledWith('m1')
+
+    expect(screen.getByText('From Closed Beat · Beat (no longer on the desk)')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Closed Beat/ })).not.toBeInTheDocument()
+    expect(screen.getByText('You')).toBeVisible()
+    expect(screen.getByText('Teacher')).toBeVisible()
+  })
+
+  test('names a Beat with no module as plain text rather than a closed card', () => {
+    render(<BankView {...actions([entry({ source: { kind: 'beat', label: 'Typed Beat' } })], { moduleExists: vi.fn(() => false) })} />)
+    expect(screen.getByText('From Typed Beat · Beat')).toBeVisible()
+    expect(screen.queryByText(/no longer on the desk/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Typed Beat/ })).not.toBeInTheDocument()
+  })
+
+  test('leaves a plain source chip when the upload was removed from the subject', () => {
+    render(<BankView {...actions([entry()], { uploadExists: vi.fn(() => false) })} />)
+    expect(screen.getByText('From Lecture 6 · p.41 (no longer in your files)')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Lecture 6/ })).not.toBeInTheDocument()
+  })
+
+  test('says what the bank is for when it is empty', () => {
+    render(<BankView {...actions([])} />)
+    expect(screen.getByRole('heading', { name: 'Nothing in your bank yet' })).toBeVisible()
+    expect(screen.getByText(/Add a formula from a Beat with Add to bank/)).toBeVisible()
+    expect(screen.queryByText(/waiting for you to confirm/)).not.toBeInTheDocument()
+  })
+
+  test('keeps the answer-key rule out of view when nothing is waiting', () => {
+    render(<BankView {...actions([entry()])} />)
+    expect(screen.queryByText('Unconfirmed entries are never used to check your answers.')).not.toBeInTheDocument()
+  })
+
+  test('warns only on unconfirmed entries and not on a confirmed one', () => {
+    render(
+      <BankView
+        {...actions([
+          entry({ status: 'confirmed', body: 'MSE = SSE / (n - p' }),
+          entry({ id: 'e2', title: 'Interaction F', status: 'unverified', body: 'F = MS_AB / (MS_E' }),
+        ])}
+      />,
+    )
+    expect(screen.getAllByText(/does not parse as an equation/)).toHaveLength(1)
+  })
+
+  test('bounds the symbols field to 24 lines and a 160 character meaning', async () => {
+    const user = userEvent.setup()
+    const on = actions([entry()])
+    render(<BankView {...on} />)
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    const symbols = screen.getByLabelText(/Symbols, one per line/)
+    expect(symbols).toHaveAttribute('maxLength')
+    await user.clear(symbols)
+    await user.type(symbols, Array.from({ length: 25 }, (_, index) => 's' + index + ': meaning ' + index).join('\n'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(on.edit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Keep symbols to 24 lines at most, one symbol a line.')
+
+    await user.clear(symbols)
+    await user.type(symbols, 'μ(x): ' + 'x'.repeat(161))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(on.edit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('A meaning is too long (160 characters at most).')
+  })
+
+  test('reads a symbol and its meaning from the earliest marker on the line', async () => {
+    const user = userEvent.setup()
+    const on = actions([entry()])
+    render(<BankView {...on} />)
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    const symbols = screen.getByLabelText(/Symbols, one per line/)
+    await user.clear(symbols)
+    await user.type(symbols, 'a = b — c')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(on.edit).toHaveBeenCalledWith(
+      'e1',
+      expect.objectContaining({ symbols: [{ symbol: 'a', meaning: 'b — c' }] }),
+    )
+  })
+
+  test('says a confirmed entry returns to unconfirmed when its fact is saved', async () => {
+    const user = userEvent.setup()
+    render(<BankView {...actions([entry({ status: 'confirmed' })])} />)
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByText('Saving a change to the fact returns it to Not yet confirmed.')).toBeVisible()
+  })
+
+  test('edits the kind of an entry through the form', async () => {
+    const user = userEvent.setup()
+    const on = actions([entry()])
+    render(<BankView {...on} />)
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.selectOptions(screen.getByLabelText('Kind'), 'definition')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(on.edit).toHaveBeenCalledWith('e1', expect.objectContaining({ kind: 'definition' }))
+  })
+
+  test('an unchanged Save writes nothing and says so', async () => {
+    const user = userEvent.setup()
+    const on = actions([entry({ status: 'confirmed' })])
+    render(<BankView {...on} />)
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(on.edit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Nothing changed.')
+  })
 })
 
-test('a turn that kept no proposal still says so and promises no Undo', async () => {
-  const { teach, click, ask } = room(desk())
-  await click('Diff Eq')
-  teach.mockResolvedValueOnce(
-    JSON.stringify({
-      text: 'Let me keep that formula for you.',
-      bankCandidates: [{ kind: 'formula', title: '' }],
-    }),
+// The room owns the bank: it applies each change, keeps one History chip with Undo and
+// announces it. These tests drive the real Artifacts section the learner reaches.
+function room(data: Subject) {
+  const saved = vi.fn(async (_data: Subject, revision: number) => revision + 1)
+  const teacher = vi.fn(async () => {
+    throw Error('The teacher must not be contacted.')
+  })
+  const port: StudioPort = {
+    list: vi.fn(async () => []),
+    load: vi.fn(async () => ({ data, revision: 0 })),
+    save: saved,
+    findMaterials: vi.fn(async () => []),
+    readMaterial: vi.fn(async () => []),
+    setup: vi.fn(async () => 'ready' as const),
+    preview: teacher,
+    teach: teacher,
+    cancel: vi.fn(async () => {}),
+  }
+  render(
+    <StudyRoom
+      port={port}
+      saves={new Map()}
+      working={vi.fn()}
+      visible
+      notify={vi.fn()}
+      initial={{ data, revision: 0 }}
+      model={teacherModels[0]}
+      install="local"
+      setup={vi.fn()}
+      home={vi.fn()}
+    />,
   )
-  await ask('Save that formula.')
-  await click('Hide workbench')
-  // The announcement repeats the chip's words; the chip itself is in the transcript.
-  const notes = await screen.findAllByText('Bank: nothing added · 1 left out')
-  expect(notes.some((node) => !!node.closest('.saved-chip'))).toBe(true)
-  expect(screen.queryByText(/Undo is in History/)).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  return { saved, teacher }
+}
+
+async function openBank(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Artifacts' }))
+  await user.click(screen.getByRole('button', { name: /^Bank/ }))
+}
+
+test('the Artifacts Bank confirms an entry, announces it and keeps an Undo in History', async () => {
+  const user = userEvent.setup()
+  const data: Subject = {
+    ...newSubject('s1', 'Differential equations'),
+    bank: [entry({ status: 'unverified' })],
+  }
+  const { saved, teacher } = room(data)
+  await openBank(user)
+  expect(screen.getByText('1 entry waiting for you to confirm')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].bank?.[0]?.status).toBe('confirmed'))
+  expect(screen.getByText('Bank entry confirmed. Undo is in History.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Learn' }))
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].bank?.[0]?.status).toBe('unverified'))
+  expect(teacher).not.toHaveBeenCalled()
+})
+
+test('editing a confirmed entry in place returns it to Not yet confirmed', async () => {
+  const user = userEvent.setup()
+  const data: Subject = {
+    ...newSubject('s1', 'Differential equations'),
+    bank: [entry({ status: 'confirmed' })],
+  }
+  const { saved, teacher } = room(data)
+  await openBank(user)
+  const article = screen.getByRole('article', { name: 'MSE' })
+  await user.click(within(article).getByRole('button', { name: 'Edit' }))
+  const title = within(article).getByLabelText('Title')
+  await user.clear(title)
+  await user.type(title, 'MSE, corrected')
+  await user.click(within(article).getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(saved.mock.calls.at(-1)?.[0].bank?.[0]).toMatchObject({ title: 'MSE, corrected', status: 'unverified' }),
+  )
+  expect(within(screen.getByRole('article', { name: 'MSE, corrected' })).getByText('Not yet confirmed')).toBeVisible()
+  expect(screen.getByText('Bank entry edited. Undo is in History.')).toBeVisible()
+  expect(teacher).not.toHaveBeenCalled()
+})
+
+test('an upload source chip opens that upload at its page in the room', async () => {
+  const user = userEvent.setup()
+  const data: Subject = {
+    ...newSubject('s1', 'Differential equations'),
+    sources: [{ id: 'u1', name: 'Lecture 6.pdf', disk: { path: 'Uploads/Lecture 6.pdf', size: 10, stamp: '1' } }],
+    bank: [entry()],
+  }
+  const { saved, teacher } = room(data)
+  await openBank(user)
+  await user.click(screen.getByRole('button', { name: 'From Lecture 6 · p.41, open' }))
+  await waitFor(() => {
+    const document = saved.mock.calls.at(-1)?.[0].workspace?.modules.find((module) => module.kind === 'document')
+    expect(document).toMatchObject({ sourceId: 'u1', page: 41 })
+  })
+  expect(teacher).not.toHaveBeenCalled()
+})
+
+test('removing an entry through the bank saves the smaller bank and offers Undo', async () => {
+  const user = userEvent.setup()
+  const data: Subject = {
+    ...newSubject('s1', 'Differential equations'),
+    bank: [entry({ status: 'confirmed' })],
+  }
+  const { saved, teacher } = room(data)
+  await openBank(user)
+  await user.click(screen.getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].bank).toBeUndefined())
+  expect(screen.getByText('Bank entry removed. Undo is in History.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Learn' }))
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].bank).toHaveLength(1))
+  expect(teacher).not.toHaveBeenCalled()
+})
+
+test('undoing a confirm after the entry changed refuses and leaves the bank alone', async () => {
+  const user = userEvent.setup()
+  const data: Subject = {
+    ...newSubject('s1', 'Differential equations'),
+    bank: [entry({ status: 'unverified' })],
+  }
+  const { saved, teacher } = room(data)
+  await openBank(user)
+  const article = screen.getByRole('article', { name: 'MSE' })
+  await user.click(within(article).getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].bank?.[0]?.status).toBe('confirmed'))
+  await user.click(within(article).getByRole('button', { name: 'Edit' }))
+  const title = within(article).getByLabelText('Title')
+  await user.clear(title)
+  await user.type(title, 'MSE, corrected')
+  await user.click(within(article).getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(saved.mock.calls.at(-1)?.[0].bank?.[0]).toMatchObject({ title: 'MSE, corrected', status: 'unverified' }),
+  )
+  const writes = saved.mock.calls.length
+  await user.click(screen.getByRole('button', { name: 'Learn' }))
+  const undos = await screen.findAllByRole('button', { name: 'Undo' })
+  await user.click(undos[0]!)
+  expect(
+    await screen.findByText('That bank entry changed since, so this can no longer be undone.'),
+  ).toBeVisible()
+  expect(saved.mock.calls.length).toBe(writes)
+  expect(saved.mock.calls.at(-1)?.[0].bank?.[0]).toMatchObject({ title: 'MSE, corrected' })
+  expect(teacher).not.toHaveBeenCalled()
 })

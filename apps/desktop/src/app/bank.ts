@@ -238,6 +238,18 @@ export function searchBank(
 
 export type BankWarning = { kind: 'syntax' | 'dimension'; message: string }
 
+// Warnings are per entry object and only for an unconfirmed entry, so the list can ask
+// 2,000 of them on every render without re-parsing an unchanged formula.
+const verification = new WeakMap<BankEntry, BankWarning[]>()
+
+export function verificationWarnings(entry: BankEntry): BankWarning[] {
+  const cached = verification.get(entry)
+  if (cached) return cached
+  const built = entry.status === 'unverified' ? bankEntryWarnings(entry) : []
+  verification.set(entry, built)
+  return built
+}
+
 // A cheap sanity check for a formula or constant, shown later in the verify queue.
 // It never blocks saving: a warning means "look at this", not "this is wrong".
 //
