@@ -14,7 +14,7 @@ import type { StoredMaterial, StudioPort } from '../contracts'
 import { FileBadge, fileExtension, folderLabel, formatFileSize } from './FileBadge'
 import { MathText } from './MathText'
 import { openPdf } from './PdfReader'
-import { pdfPageLayout } from './pdfLayout'
+import { usePdfCanvas } from './usePdfCanvas'
 
 function decodeBase64Bytes(encoded: string) {
   const binary = atob(encoded)
@@ -110,27 +110,9 @@ function PdfCanvasViewer({
   const [pdf, setPdf] = useState<PDFDocumentProxy>()
   const [error, setError] = useState('')
   const [text, setText] = useState('')
-  const [metrics, setMetrics] = useState({ width: 0, dpr: typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1 })
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const element = stageRef.current
-    if (!element) return
-    const measure = () => {
-      const width = element.clientWidth
-      const dpr = window.devicePixelRatio || 1
-      setMetrics((current) => (current.width === width && current.dpr === dpr ? current : { width, dpr }))
-    }
-    measure()
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
-    observer?.observe(element)
-    window.addEventListener('resize', measure)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-  }, [])
+  const { failed } = usePdfCanvas({ pdf, page, zoom, stageRef, canvasRef })
 
   useEffect(() => {
     let cancelled = false
@@ -175,46 +157,12 @@ function PdfCanvasViewer({
     }
   }, [pdf, page])
 
-  useEffect(() => {
-    if (!pdf || metrics.width <= 0) return
-    let cancelled = false
-    let stop: (() => void) | undefined
-    setError('')
-    const safePage = Math.max(1, Math.min(page, pdf.numPages))
-    void pdf
-      .getPage(safePage)
-      .then(async (item) => {
-        const element = canvasRef.current
-        if (cancelled || !element) return
-        const base = item.getViewport({ scale: 1 })
-        const layout = pdfPageLayout({
-          pageWidth: base.width,
-          pageHeight: base.height,
-          viewportWidth: metrics.width,
-          zoom,
-          devicePixelRatio: metrics.dpr,
-        })
-        const renderViewport = item.getViewport({ scale: layout.scale * layout.devicePixelRatio })
-        element.width = layout.backingWidth
-        element.height = layout.backingHeight
-        element.style.width = layout.cssWidth + 'px'
-        element.style.height = layout.cssHeight + 'px'
-        const task = item.render({ canvas: element, viewport: renderViewport })
-        stop = () => task.cancel()
-        await task.promise
-      })
-      .catch(() => {
-        if (!cancelled) setError('Could not render page ' + safePage + '.')
-      })
-    return () => {
-      cancelled = true
-      stop?.()
-    }
-  }, [pdf, page, zoom, metrics.width, metrics.dpr])
-
+  const message =
+    error ||
+    (failed && pdf ? 'Could not render page ' + Math.max(1, Math.min(page, pdf.numPages)) + '.' : '')
   return (
     <div className="viewer-pdf-stage" ref={stageRef}>
-      {error && <p role="alert">{error}</p>}
+      {message && <p role="alert">{message}</p>}
       {!pdf && !error && (
         <p className="viewer-loading" role="status">
           <Loader2 className="spin" aria-hidden="true" /> Rendering PDF…
@@ -224,7 +172,7 @@ function PdfCanvasViewer({
         <>
           <canvas
             ref={canvasRef}
-            style={error ? { display: 'none' } : undefined}
+            style={message ? { display: 'none' } : undefined}
             aria-label={'PDF page ' + page + ' of ' + pdf.numPages}
           />
           {text && (

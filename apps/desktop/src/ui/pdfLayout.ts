@@ -1,13 +1,20 @@
 // One PDF page's on-screen and backing-store sizes. A page is always fit to the
 // available width by default (zoom 1) and every zoom scales both axes by the same
-// factor, so the canvas is never stretched. The backing store multiplies the CSS
-// size by the device pixel ratio so Retina displays stay crisp when zooming or
-// resizing; the CSS size is what keeps the page's aspect ratio.
+// factor, so the canvas is never stretched. The CSS size follows that zoom exactly.
+// WebKit goes blank for oversized canvases, so the backing store is clamped separately
+// (area, side and device pixel ratio) while keeping the page's shape.
+export const PDF_MAX_BACKING_AREA = 16_000_000
+export const PDF_MAX_BACKING_SIDE = 4096
+export const PDF_MAX_DEVICE_PIXEL_RATIO = 2
+
 export type PdfPageLayout = {
   /** PDF units → CSS pixels (already includes fit-to-width and zoom). */
   scale: number
+  /** PDF units → backing-store pixels, clamped so the canvas stays inside the cap. */
+  renderScale: number
   cssWidth: number
   cssHeight: number
+  /** The effective device pixel ratio before the canvas cap is applied. */
   devicePixelRatio: number
   backingWidth: number
   backingHeight: number
@@ -35,12 +42,24 @@ export function pdfPageLayout({
   const scale = (available / width) * safeZoom
   const cssWidth = width * scale
   const cssHeight = height * scale
+  const effectiveDpr = Math.min(dpr, PDF_MAX_DEVICE_PIXEL_RATIO)
+  const limit = Math.min(
+    PDF_MAX_BACKING_SIDE / width,
+    PDF_MAX_BACKING_SIDE / height,
+    Math.sqrt(PDF_MAX_BACKING_AREA / (width * height)),
+  )
+  const wanted = scale * effectiveDpr
+  const renderScale = Math.min(wanted, limit)
+  const clamped = wanted > limit
+  const backingWidth = Math.max(1, clamped ? Math.floor(width * renderScale) : Math.round(width * renderScale))
+  const backingHeight = Math.max(1, clamped ? Math.floor(height * renderScale) : Math.round(height * renderScale))
   return {
     scale,
+    renderScale,
     cssWidth,
     cssHeight,
-    devicePixelRatio: dpr,
-    backingWidth: Math.max(1, Math.round(cssWidth * dpr)),
-    backingHeight: Math.max(1, Math.round(cssHeight * dpr)),
+    devicePixelRatio: effectiveDpr,
+    backingWidth,
+    backingHeight,
   }
 }

@@ -154,7 +154,7 @@ test('the stylesheets carry the gates, root type factor and reading-focus rules'
   expect(read('module-chat.css')).toMatch(/\.module-chat-text \{[^}]*font-size: \.95rem;/)
   expect(read('whiteboard.css')).toMatch(/\.reference h4\{font:600 1\.24rem/)
   expect(read('studio.css')).toMatch(/\.math-graph text \{[^}]*font-size:\.8rem;/)
-  expect(read('studio-drafting.css')).toMatch(/\.math-graph text \{ font: \.87rem var\(--mono\)/)
+  expect(read('studio-drafting.css')).toMatch(/\.math-graph text \{ font: calc\(13px \* var\(--access-type, 1\)\) var\(--mono\)/)
   // Stats SVG labels are CSS pixels, so they keep the factor directly.
   expect(read('stats.css')).toMatch(/\.stats-sheet svg text \{[\s\S]*?font-size: calc\(11px \* var\(--access-type, 1\)\)/)
   // Line focus is drawn from the reading-focus hook's data attributes and the line band.

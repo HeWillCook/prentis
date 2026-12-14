@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import type { StudyStore } from '../contracts'
-import { pdfPageLayout } from './pdfLayout'
+import { usePdfCanvas } from './usePdfCanvas'
 
 export async function openPdf(data: Uint8Array) {
   const pdf = await import('pdfjs-dist/legacy/build/pdf.mjs')
@@ -58,9 +58,9 @@ export function PdfReader({ id, store, page: requested = 1 }: { id: string; stor
   const [error, setError] = useState(false)
   const [text, setText] = useState('')
   const [zoom, setZoom] = useState(1)
-  const [metrics, setMetrics] = useState({ width: 0, dpr: typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1 })
   const canvas = useRef<HTMLCanvasElement>(null)
   const stage = useRef<HTMLDivElement>(null)
+  const { failed: renderFailed } = usePdfCanvas({ pdf, page, zoom, stageRef: stage, canvasRef: canvas })
   useEffect(() => {
     let cancelled = false
     let loaded: PDFDocumentProxy | undefined
@@ -90,24 +90,6 @@ export function PdfReader({ id, store, page: requested = 1 }: { id: string; stor
   }, [store, id, requested])
   useEffect(() => {
     if (!pdf) return
-    const element = stage.current
-    if (!element) return
-    const measure = () => {
-      const width = element.clientWidth
-      const dpr = window.devicePixelRatio || 1
-      setMetrics((current) => (current.width === width && current.dpr === dpr ? current : { width, dpr }))
-    }
-    measure()
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
-    observer?.observe(element)
-    window.addEventListener('resize', measure)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-  }, [pdf])
-  useEffect(() => {
-    if (!pdf) return
     let cancelled = false
     let stop: (() => void) | undefined
     setText('')
@@ -122,41 +104,7 @@ export function PdfReader({ id, store, page: requested = 1 }: { id: string; stor
       cancelled = true
     }
   }, [pdf, page])
-  useEffect(() => {
-    if (!pdf || metrics.width <= 0) return
-    let cancelled = false
-    let stop: (() => void) | undefined
-    setError(false)
-    void pdf
-      .getPage(page)
-      .then(async (item) => {
-        const element = canvas.current
-        if (cancelled || !element) return
-        const base = item.getViewport({ scale: 1 })
-        const layout = pdfPageLayout({
-          pageWidth: base.width,
-          pageHeight: base.height,
-          viewportWidth: metrics.width,
-          zoom,
-          devicePixelRatio: metrics.dpr,
-        })
-        const viewport = item.getViewport({ scale: layout.scale * layout.devicePixelRatio })
-        element.width = layout.backingWidth
-        element.height = layout.backingHeight
-        element.style.width = layout.cssWidth + 'px'
-        element.style.height = layout.cssHeight + 'px'
-        const render = item.render({ canvas: element, viewport })
-        stop = () => render.cancel()
-        await render.promise
-      })
-      .catch(() => {
-        if (!cancelled) setError(true)
-      })
-    return () => {
-      cancelled = true
-      stop?.()
-    }
-  }, [pdf, page, zoom, metrics.width, metrics.dpr])
+  const failed = error || renderFailed
   if (!pdf) {
     return error ? (
       <p role="alert">This PDF couldn’t be displayed. Your original file is unchanged.</p>
@@ -166,7 +114,7 @@ export function PdfReader({ id, store, page: requested = 1 }: { id: string; stor
   }
   return (
     <div className="pdf-reader">
-      {error && <p role="alert">This PDF couldn’t be displayed. Your original file is unchanged.</p>}
+      {failed && <p role="alert">This PDF couldn’t be displayed. Your original file is unchanged.</p>}
       <div className="playback">
         <button className="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>
           Previous
@@ -188,7 +136,7 @@ export function PdfReader({ id, store, page: requested = 1 }: { id: string; stor
         </button>
       </div>
       <div className="pdf-reader-stage" ref={stage}>
-        <canvas ref={canvas} style={error ? { display: 'none' } : undefined} aria-label={'PDF page ' + page} />
+        <canvas ref={canvas} style={failed ? { display: 'none' } : undefined} aria-label={'PDF page ' + page} />
       </div>
       {text && (
         <details>

@@ -36,8 +36,31 @@ test('the backing store scales with device pixel ratio and never stretches', () 
     zoom: 1,
     devicePixelRatio: 3,
   })
-  expect(threeX.backingWidth).toBe(Math.round(threeX.cssWidth * 3))
-  expect(threeX.backingHeight).toBe(Math.round(threeX.cssHeight * 3))
+  // Very high DPR is clamped to 2 so the backing store stays inside WebKit's canvas cap.
+  expect(threeX.devicePixelRatio).toBe(2)
+  expect(threeX.backingWidth).toBe(Math.round(threeX.cssWidth * 2))
+  expect(threeX.backingHeight).toBe(Math.round(threeX.cssHeight * 2))
+})
+
+test('a wide stage zoomed to 250% keeps the backing store inside the canvas cap and its aspect ratio at DPR 2 and 3', () => {
+  for (const devicePixelRatio of [2, 3]) {
+    const layout = pdfPageLayout({
+      pageWidth: 612,
+      pageHeight: 792,
+      viewportWidth: 1400,
+      zoom: 2.5,
+      devicePixelRatio,
+    })
+    expect(layout.cssWidth).toBeCloseTo(3500, 6)
+    expect(layout.cssHeight).toBeCloseTo((3500 * 792) / 612, 6)
+    expect(layout.cssWidth / layout.cssHeight).toBeCloseTo(612 / 792, 10)
+    expect(layout.backingWidth).toBeLessThanOrEqual(4096)
+    expect(layout.backingHeight).toBeLessThanOrEqual(4096)
+    expect(layout.backingWidth * layout.backingHeight).toBeLessThanOrEqual(16_000_000)
+    expect(layout.backingWidth / layout.backingHeight).toBeCloseTo(612 / 792, 2)
+    expect(layout.renderScale).toBeLessThan(layout.scale * layout.devicePixelRatio)
+    expect(layout.backingHeight).toBeLessThanOrEqual(Math.round(792 * layout.renderScale))
+  }
 })
 
 test('zooming scales both axes uniformly and grows the backing store for a crisp render', () => {

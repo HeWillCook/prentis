@@ -1,20 +1,23 @@
 import { useEffect, type RefObject } from 'react'
 
-// Readable blocks the line-focus setting can walk. Outer blocks win over their nested
-// text spans so a step is one Tab stop, not one per Markdown span. Understanding
-// questions, answers and status feedback are excluded on purpose: they stay fully visible.
+// Readable blocks the line-focus setting can walk. This is an explicit allow-list of prose
+// containers: Markdown paragraphs are scoped to them rather than matching every `.md-paragraph`
+// (which would also catch equations and tooltips). Outer blocks win over their nested text
+// spans so a step is one Tab stop, not one per Markdown span. Understanding questions, Beat
+// prompts, equations, answers and status feedback are excluded on purpose: they stay visible.
 export const READING_BLOCK_SELECTOR = [
   '.study-log article p',
+  '.study-log article .md-paragraph',
   '.beat-explain-say',
   '.beat-milestone p',
   '.beat-walk-why',
   '.beat-block > p',
-  '.md-paragraph',
   '.bank-fact',
   '.bank-note',
   '.bank-answer-body',
   '.bank-answer-when',
   '.bank-lookup-body p',
+  '.bank-lookup-body .md-paragraph',
   '.module-chat-text p',
   '.module-chat-text .math-copy',
   '.reference .math-copy',
@@ -24,14 +27,31 @@ export const READING_BLOCK_SELECTOR = [
   '.practice-note',
   '.practice-item h3',
   '.viewer-prose p',
+  '.viewer-prose .md-paragraph',
   '.reading p',
+  '.reading .md-paragraph',
   '.explanation .help-label',
   '.figure-note',
   '[data-reading-block]',
 ].join(',')
 
-const EXCLUDED_ANCESTOR =
-  "[role='status'], [aria-live], label, .beat-explain-ask, [data-answer-block]"
+const EXCLUDED_ANCESTOR = [
+  "[role='status']",
+  '[aria-live]',
+  'label',
+  '.beat-explain-ask',
+  '[data-answer-block]',
+  '.beat-prompt',
+  '.eq-annotated',
+  '.eq-tip',
+  '.eq-math',
+  '.formula',
+  '.katex',
+  '.katex-display',
+  '.beat-deriv-expr',
+  '.beat-error-line',
+  '.math-entry',
+].join(',')
 
 type LineBox = { left: number; top: number; right: number; bottom: number }
 
@@ -81,6 +101,36 @@ function linesOf(block: HTMLElement): LineBox[] {
   return boxes
 }
 
+function scrollContainerFor(block: HTMLElement): HTMLElement | null {
+  for (let node = block.parentElement; node; node = node.parentElement) {
+    if (node === document.body || node === document.documentElement) break
+    const overflow = window.getComputedStyle?.(node).overflowY || node.style.overflowY
+    if ((overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay') && node.scrollHeight > node.clientHeight) {
+      return node
+    }
+  }
+  return null
+}
+
+const SCROLL_MARGIN = 8
+
+function ensureLineVisible(block: HTMLElement, line: LineBox) {
+  const scroller = scrollContainerFor(block)
+  const top = scroller ? scroller.getBoundingClientRect().top : 0
+  const bottom = scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight
+  let delta = 0
+  if (line.top < top + SCROLL_MARGIN) delta = line.top - (top + SCROLL_MARGIN)
+  else if (line.bottom > bottom - SCROLL_MARGIN) delta = line.bottom - (bottom - SCROLL_MARGIN)
+  if (!delta) return
+  if (scroller) {
+    scroller.scrollTop += delta
+    return
+  }
+  const root = document.scrollingElement
+  if (root) root.scrollTop += delta
+  else if (typeof window.scrollBy === 'function') window.scrollBy(0, delta)
+}
+
 /**
  * Makes reading blocks keyboard reachable and tracks the line under the pointer or the
  * focused block. Listeners live only while `enabled` is true. Pointer movement is
@@ -99,9 +149,11 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
     const cancelFrame = (id: number) => (hasRaf ? cancelAnimationFrame(id) : window.clearTimeout(id))
 
     const marked = new Map<HTMLElement, string | null>()
+    let focusedBlock: HTMLElement | null = null
+    let focusedLine = 0
+    let hoveredBlock: HTMLElement | null = null
     let activeBlock: HTMLElement | null = null
     let activeLine = 0
-    let lineBoxes: LineBox[] = []
     let cacheEpoch = 0
     let cachedBlock: HTMLElement | null = null
     let cachedEpoch = -1
@@ -121,8 +173,36 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       block.tabIndex = 0
     }
 
+    function unmark(block: HTMLElement) {
+      const previous = marked.get(block)
+      if (previous === undefined) return
+      marked.delete(block)
+      block.removeAttribute('data-reading-block')
+      block.removeAttribute('data-reading-current')
+      if (previous === null) block.removeAttribute('tabindex')
+      else block.setAttribute('tabindex', previous)
+      if (activeBlock === block) {
+        activeBlock = null
+        activeLine = 0
+        hideOverlay()
+      }
+      if (focusedBlock === block) {
+        focusedBlock = null
+        focusedLine = 0
+      }
+      if (hoveredBlock === block) hoveredBlock = null
+    }
+
     function scan() {
-      for (const block of readingBlocks(host)) mark(block)
+      const blocks = new Set(readingBlocks(host))
+      for (const block of Array.from(marked.keys())) {
+        if (blocks.has(block) && host.contains(block) && !isExcluded(block)) continue
+        unmark(block)
+      }
+      for (const block of blocks) {
+        if (isExcluded(block)) unmark(block)
+        else mark(block)
+      }
     }
 
     function getLines(block: HTMLElement, force = false) {
@@ -156,7 +236,6 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
         block.setAttribute('data-reading-current', '')
       }
       activeLine = clamped
-      lineBoxes = lines
       const rect = lines[clamped]
       if (!rect) {
         hideOverlay()
@@ -174,13 +253,24 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       band.style.height = rect.bottom - rect.top + 'px'
     }
 
-    function clearActive(force = false) {
+    function activeElementBlock(): HTMLElement | null {
+      const active = document.activeElement
+      if (!(active instanceof Element)) return null
+      const block = active.closest<HTMLElement>('[data-reading-block]')
+      return block && host.contains(block) ? block : null
+    }
+
+    function fallbackBlock(): HTMLElement | null {
+      const active = activeElementBlock()
+      if (active) return active
+      return focusedBlock && host.contains(focusedBlock) ? focusedBlock : null
+    }
+
+    function clearActive() {
       if (!activeBlock) return
-      if (!force && document.activeElement === activeBlock) return
       activeBlock.removeAttribute('data-reading-current')
       activeBlock = null
       activeLine = 0
-      lineBoxes = []
       hideOverlay()
     }
 
@@ -199,6 +289,16 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       return best
     }
 
+    function restoreFocused() {
+      const block = fallbackBlock()
+      if (!block) {
+        clearActive()
+        return
+      }
+      const line = block === focusedBlock ? focusedLine : 0
+      showLine(block, line, getLines(block))
+    }
+
     function processPointer() {
       pointerFrame = 0
       const point = pendingPoint
@@ -212,9 +312,11 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
             : null
       const block = target instanceof Element ? target.closest<HTMLElement>('[data-reading-block]') : null
       if (!block || !host.contains(block)) {
-        if (document.activeElement !== activeBlock) clearActive()
+        hoveredBlock = null
+        restoreFocused()
         return
       }
+      hoveredBlock = block
       const lines = getLines(block)
       showLine(block, pointerLine(block, point.y, lines), lines)
     }
@@ -227,7 +329,8 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
 
     function onPointerLeave() {
       pendingPoint = null
-      if (document.activeElement !== activeBlock) clearActive()
+      hoveredBlock = null
+      restoreFocused()
     }
 
     function onFocusIn(event: FocusEvent) {
@@ -239,10 +342,15 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       if (!(target instanceof HTMLElement)) return
       const block = target.closest<HTMLElement>('[data-reading-block]')
       if (!block || !host.contains(block)) {
-        if (activeBlock && !host.contains(document.activeElement)) clearActive(true)
-        else if (activeBlock && document.activeElement !== activeBlock) clearActive(true)
+        focusedBlock = null
+        focusedLine = 0
+        if (hoveredBlock) return
+        restoreFocused()
         return
       }
+      focusedBlock = block
+      focusedLine = 0
+      hoveredBlock = null
       showLine(block, 0, getLines(block, true))
     }
 
@@ -251,29 +359,38 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       if (focusTimer) window.clearTimeout(focusTimer)
       focusTimer = window.setTimeout(() => {
         focusTimer = 0
-        if (document.activeElement === activeBlock) return
-        if (!document.activeElement || !document.activeElement.closest('[data-reading-block]')) clearActive(true)
+        if (activeElementBlock()) return
+        focusedBlock = null
+        focusedLine = 0
+        if (hoveredBlock) return
+        restoreFocused()
       }, 0)
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (!activeBlock || event.target !== activeBlock) return
       if (event.altKey || event.ctrlKey || event.metaKey) return
-      const lines = getLines(activeBlock)
+      const target = event.target
+      const block = target instanceof Element ? target.closest<HTMLElement>('[data-reading-block]') : null
+      if (!block || !host.contains(block)) return
+      const lines = getLines(block)
       if (!lines.length) return
-      let next = activeLine
-      if (event.key === 'ArrowDown') next = Math.min(lines.length - 1, activeLine + 1)
-      else if (event.key === 'ArrowUp') next = Math.max(0, activeLine - 1)
+      const currentLine = focusedBlock === block ? focusedLine : activeBlock === block ? activeLine : 0
+      let next = currentLine
+      if (event.key === 'ArrowDown') next = Math.min(lines.length - 1, currentLine + 1)
+      else if (event.key === 'ArrowUp') next = Math.max(0, currentLine - 1)
       else if (event.key === 'Home') next = 0
       else if (event.key === 'End') next = lines.length - 1
       else return
       event.preventDefault()
-      if (next === activeLine) return
-      showLine(activeBlock, next, lines)
-      const line = lines[next]!
-      if (line.top < 8 || line.bottom > window.innerHeight - 8) {
-        activeBlock.scrollIntoView?.({ block: 'nearest' })
+      if (next === currentLine) {
+        if (activeBlock !== block) showLine(block, next, lines)
+        return
       }
+      focusedBlock = block
+      focusedLine = next
+      hoveredBlock = null
+      showLine(block, next, lines)
+      ensureLineVisible(block, lines[next]!)
     }
 
     function onScroll() {
@@ -298,20 +415,26 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
         : new MutationObserver((records) => {
             // New or changed text invalidates cached line rects for the hovered block only.
             cacheEpoch++
-            if (!records.some((record) => record.type === 'childList')) return
-            if (scanFrame) return
+            const structural = records.some((record) => record.type === 'childList' || record.type === 'attributes')
+            if (!structural || scanFrame) return
             scanFrame = nextFrame(() => {
               scanFrame = 0
               scan()
             })
           })
-    observer?.observe(host, { childList: true, subtree: true, characterData: true })
+    observer?.observe(host, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['class', 'role', 'aria-live', 'aria-hidden'],
+    })
     host.addEventListener('pointermove', onPointerMove, { passive: true })
     host.addEventListener('pointerleave', onPointerLeave)
     host.addEventListener('focusin', onFocusIn, true)
     host.addEventListener('focusout', onFocusOut, true)
     host.addEventListener('keydown', onKeyDown)
-    host.addEventListener('scroll', onScroll, true)
+    window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', onResize)
 
     return () => {
@@ -325,7 +448,7 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       host.removeEventListener('focusin', onFocusIn, true)
       host.removeEventListener('focusout', onFocusOut, true)
       host.removeEventListener('keydown', onKeyDown)
-      host.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onResize)
       for (const [block, previous] of marked) {
         block.removeAttribute('data-reading-block')

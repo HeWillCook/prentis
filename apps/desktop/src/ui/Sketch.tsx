@@ -8,6 +8,19 @@ import { placeSketchLabels, type LabelRequest, type SketchBox } from './sketchLa
 
 type SketchBlock = Extract<Canvas['blocks'][number], { kind: 'sketch' }>
 type Handle = { value: number; x: number; y: number }
+
+// HaloText renders labels at 12px × --access-type; label placement must use the same scale.
+function accessTypeFactor() {
+  if (typeof document === 'undefined') return 1
+  const inline = document.documentElement.style.getPropertyValue('--access-type')
+  const raw =
+    inline ||
+    (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+      ? window.getComputedStyle(document.documentElement).getPropertyValue('--access-type')
+      : '')
+  const value = Number.parseFloat(raw)
+  return Number.isFinite(value) && value > 0 ? value : 1
+}
 type Props = {
   block: SketchBlock
   value: number
@@ -175,7 +188,7 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
 
   if (prepared.some((m) => m === null)) return <p role="status">The drawing is undefined here. Try another setting.</p>
   const valid = prepared as PreparedMark[]
-  const placedLabels = placeSketchLabels(labelRequests, obstacles)
+  const placedLabels = placeSketchLabels(labelRequests, obstacles, accessTypeFactor())
 
   const ariaLabel = positions.length > 0 ? block.label + ' — ' + positions.join('; ') : block.label
 

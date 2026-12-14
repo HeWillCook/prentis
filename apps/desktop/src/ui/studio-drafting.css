@@ -129,7 +129,7 @@
   & .math-tool .study-stat { font: 1rem/1.5 var(--mono); margin-block: 4px; }
   & .math-tool .drawing-sheet { margin-inline: -16px; padding-inline: 10px; }
   & .math-graph .illustration { --plot-fill: var(--paint-mint); --plot-point: var(--paint-clay); }
-  & .math-graph text { font: .87rem var(--mono); fill: var(--ink); }
+  & .math-graph text { font: calc(13px * var(--access-type, 1)) var(--mono); fill: var(--ink); }
   & .math-option { border-radius: 4px; }
   & .math-tool textarea { display: block; line-height: 1.55rem; padding-top: 0; }
   & .math-tool[data-tool=cards] > p:first-of-type {
