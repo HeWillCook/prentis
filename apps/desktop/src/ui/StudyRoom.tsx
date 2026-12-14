@@ -8,7 +8,7 @@ import {
   Sparkles,
   Square,
 } from 'lucide-react'
-import { BeatView } from './BeatView'
+import { BeatView, type BeatBankBlock, type BeatBankOutcome } from './BeatView'
 import { ComposerDock } from './ComposerDock'
 import { CommandPalette, SaveDialog } from './CommandPalette'
 import { FileViewer } from './FileViewer'
@@ -94,6 +94,7 @@ import {
   searchWithPage,
   findMentions,
   setPacks,
+  addBankEntry,
   type Command,
   type CommandId,
   type QuickItem,
@@ -273,6 +274,59 @@ export function StudyRoom({
       items: [...(prev?.entry === thread.current ? prev.items : []), item],
     }))
     sayChanges([item])
+  }
+  // A formula or table block kept from the card. It stays unverified until the learner checks
+  // it in the Bank, records no evidence, and the card's pin still happens either way.
+  function addBlockToBank(block: BeatBankBlock, mod: WorkspaceModule): { data: Subject; outcome: BeatBankOutcome } {
+    const live = journal.data
+    // The bank dedupes on the fact itself, ignoring case and spacing. Same title or same
+    // body is the same entry, matching what a teacher proposal would skip.
+    const fact = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
+    const title = block.title.trim().slice(0, 120) || 'Untitled'
+    const body = block.body.trim().slice(0, 4000)
+    if ((live.bank ?? []).some((entry) => fact(entry.title) === fact(title) || fact(entry.body) === fact(body))) {
+      say('Already in your bank.')
+      return { data: live, outcome: 'already' }
+    }
+    const step = mod.topicId ? live.journey?.steps.find((s) => s.id === mod.topicId) : undefined
+    const result = addBankEntry(
+      live,
+      {
+        kind: block.kind,
+        title,
+        body,
+        ...(block.symbols?.length ? { symbols: block.symbols } : {}),
+        ...(step?.topic ? { topic: step.topic } : {}),
+        source: { kind: 'beat', label: mod.title.trim().slice(0, 200), moduleId: mod.id },
+        by: 'learner',
+      },
+      localClock(),
+    )
+    if (result.reason) {
+      say(result.reason)
+      return { data: live, outcome: 'refused' }
+    }
+    const change = result.saved
+    if (!change?.undo) {
+      say('That entry could not be added to your bank.')
+      return { data: live, outcome: 'refused' }
+    }
+    const undo = change.undo
+    const entry = mod.entryIndex ?? thread.current
+    const item = {
+      label: 'Added to bank: ' + title,
+      undo: () => {
+        const refusal = change.refusal?.(journal.data)
+        if (refusal) {
+          announceChanges(refusal)
+          return
+        }
+        edit(undo(journal.data))
+      },
+    }
+    setChips((prev) => ({ entry, items: [...(prev?.entry === entry ? prev.items : []), item] }))
+    sayChanges([item])
+    return { data: result.data, outcome: 'added' }
   }
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   const active = activeExplanation(thread)
@@ -1903,18 +1957,22 @@ export function StudyRoom({
                             edit(changed)
                           }}
                           ask={(q) => openChat(mod.id, q)}
-                          onPinReference={(title, sections) => {
+                          onAddToBank={(block) => {
+                            const result = addBlockToBank(block, mod)
+                            // Add to bank also pins, even when the entry was already there or
+                            // the bank refused it: the learner still keeps the card.
                             const pinned = pinBlockAsReference(
-                              journal.data,
+                              result.data,
                               mod.id,
-                              title,
-                              sections,
+                              block.pin.title,
+                              block.pin.sections,
                               Date.now(),
                               mod.topicId,
                             )
                             edit(pinned.data)
                             setTileArrivals((prev) => [...prev, pinned.moduleId])
                             showTiles([pinned.moduleId])
+                            return result.outcome
                           }}
                           onEvidence={(ev) => {
                             if (isDetourLike) return

@@ -10,7 +10,6 @@ import {
   HelpCircle,
   Lightbulb,
   MessageSquare,
-  Pin,
   RefreshCw,
   Send,
   Sparkles,
@@ -68,6 +67,18 @@ export type BeatEvidenceEvent = {
 export type BeatDisputeEvent = { taskKey: string; note?: string }
 export type BeatDisputeResolution = { taskKey: string; outcome: 'key-stands' }
 
+/** A formula or table block the learner wants kept in the bank. */
+export type BeatBankBlock = {
+  kind: 'formula' | 'table'
+  title: string
+  /** LaTeX for a formula, markdown table text for a table, as stored in the block. */
+  body: string
+  symbols?: { symbol: string; meaning: string }[]
+  /** The reference card this block becomes on the desk. Add to bank also pins. */
+  pin: { title: string; sections: ReferenceSection[] }
+}
+export type BeatBankOutcome = 'added' | 'already' | 'refused'
+
 type Props = {
   identity: string
   tool: Beat
@@ -83,7 +94,8 @@ type Props = {
   ask: (prefill: string) => void
   /** Puts a check request in the message box. Never sends it. */
   onCheckKey?: (prefix: string) => void
-  onPinReference: (title: string, sections: ReferenceSection[]) => void
+  /** Keeps a formula or table block in the bank and pins it to the desk. */
+  onAddToBank: (block: BeatBankBlock) => BeatBankOutcome
   onEvidence: (event: BeatEvidenceEvent) => void
   onCompleteBeat?: () => void
   onFreshVariant?: () => void
@@ -197,7 +209,7 @@ export function BeatView({
   change,
   ask,
   onCheckKey,
-  onPinReference,
+  onAddToBank,
   onEvidence,
   onCompleteBeat,
   onFreshVariant,
@@ -213,6 +225,27 @@ export function BeatView({
   const stageIdx = Math.min(bw.stage, tool.stages.length - 1)
   const stage = tool.stages[stageIdx]!
   const sliderValue = tool.control ? (work.value ?? tool.control.start) : 0
+
+  // Formula and table blocks added in this session say so, so the learner is not offered
+  // the same entry twice. A reopened card starts again and dedupe answers for it.
+  const [banked, setBanked] = useState<Record<string, true>>({})
+  // ⌘S and ⌘⇧A belong to the formula or table block that has focus. Anywhere else ⌘S
+  // still saves the card, so a block stops the event before StudyRoom sees it.
+  const bankKeys = (e: KeyboardEvent<HTMLElement>, add: () => void, done: boolean) => {
+    if (!(e.metaKey || (!mac && e.ctrlKey)) || e.altKey || e.nativeEvent.isComposing || e.repeat) return
+    const key = e.key.toLowerCase()
+    if (key === 's' ? e.shiftKey : !(key === 'a' && e.shiftKey)) return
+    if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (!done) add()
+  }
+  const markBanked = (key: string, outcome: BeatBankOutcome) => {
+    if (outcome !== 'refused') setBanked((previous) => ({ ...previous, [key]: true }))
+  }
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+  const keyNames = mac ? 'Meta+S Meta+Shift+A' : 'Control+S Control+Shift+A'
+  const shortKeys = mac ? '⌘S or ⌘⇧A' : 'Ctrl+S or Ctrl+Shift+A'
 
   // The block a guided explanation is currently talking about (1-based, in the current stage).
   const [spot, setSpot] = useState<{ stage: number; target: number }>()
@@ -1003,25 +1036,63 @@ export function BeatView({
 
     if (block.kind === 'formula') {
       const readoutVal = block.readout ? calculate(block.readout.formula, sliderValue) : undefined
-      const pinFormula = () => {
-        const bodyParts = [
-          `$$${block.latex}$$`,
-          ...(block.caption ? [block.caption] : []),
-          ...(block.parts?.map((p) => `- **$${p.symbol}$ (${p.label})**: ${p.role}${p.note ? ' — ' + p.note : ''}`) ?? []),
+      const formulaTitle = block.title ?? tool.title + ' · Formula'
+      const addFormula = () => {
+        const sections: ReferenceSection[] = [
+          {
+            id: 's1',
+            heading: block.title ?? 'Key Formula',
+            body: [
+              `$$${block.latex}$$`,
+              ...(block.caption ? [block.caption] : []),
+              ...(block.parts?.map((p) => `- **$${p.symbol}$ (${p.label})**: ${p.role}${p.note ? ' — ' + p.note : ''}`) ?? []),
+            ].join('\n\n'),
+          },
         ]
-        onPinReference(block.title ?? tool.title + ' · Formula', [
-          { id: 's1', heading: block.title ?? 'Key Formula', body: bodyParts.join('\n\n') },
-        ])
+        markBanked(
+          key,
+          onAddToBank({
+            kind: 'formula',
+            title: formulaTitle.trim().slice(0, 120),
+            body: `$$${block.latex}$$`,
+            ...(block.parts?.length
+              ? {
+                  symbols: block.parts.map((p) => ({
+                    symbol: p.symbol.trim().slice(0, 60),
+                    meaning: (p.role ? `${p.label} — ${p.role}` : p.label).trim().slice(0, 160),
+                  })),
+                }
+              : {}),
+            pin: { title: formulaTitle, sections },
+          }),
+        )
       }
+      const isBanked = !!banked[key]
       return (
-        <div key={key} className={'beat-block beat-formula' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
+        <div
+          key={key}
+          role="group"
+          aria-label={formulaTitle}
+          className={'beat-block beat-formula' + (pointed ? ' teacher-point' : '')}
+          tabIndex={pointed ? -1 : 0}
+          onKeyDown={(e) => bankKeys(e, addFormula, isBanked)}
+        >
           <div className="beat-block-head">
             <span className="beat-block-tag">
               <MathText>{block.title ?? 'Key Formula'}</MathText>
             </span>
             <div className="beat-block-tools">
-              <button type="button" className="beat-mini-btn" title="Pin formula card to desk" onClick={pinFormula}>
-                <Pin aria-hidden="true" /> Pin to desk
+              <button
+                type="button"
+                className="beat-mini-btn"
+                title={isBanked ? 'Already in your bank' : `Add to bank and pin it to the desk (${shortKeys})`}
+                aria-label={(isBanked ? 'In your bank: ' : 'Add to bank: ') + formulaTitle}
+                aria-keyshortcuts={keyNames}
+                disabled={isBanked}
+                onClick={addFormula}
+              >
+                {isBanked ? <Check aria-hidden="true" /> : <BookOpen aria-hidden="true" />}
+                {isBanked ? 'In your bank' : 'Add to bank'}
               </button>
             </div>
           </div>
@@ -1051,23 +1122,50 @@ export function BeatView({
     }
 
     if (block.kind === 'table') {
-      const pinTable = () => {
+      const tableTitle = block.title ?? tool.title + ' · Reference Table'
+      const tableBody = (() => {
         const header = '| ' + block.columns.join(' | ') + ' |'
         const sep = '| ' + block.columns.map(() => '---').join(' | ') + ' |'
         const body = block.rows.map((r) => '| ' + r.cells.join(' | ') + ' |').join('\n')
-        onPinReference(block.title ?? tool.title + ' · Reference Table', [
-          { id: 's1', heading: block.title ?? 'Reference Table', body: [header, sep, body].join('\n') },
-        ])
+        return [header, sep, body].join('\n')
+      })()
+      const addTable = () => {
+        markBanked(
+          key,
+          onAddToBank({
+            kind: 'table',
+            title: tableTitle.trim().slice(0, 120),
+            body: tableBody,
+            pin: { title: tableTitle, sections: [{ id: 's1', heading: block.title ?? 'Reference Table', body: tableBody }] },
+          }),
+        )
       }
+      const isBanked = !!banked[key]
       return (
-        <div key={key} className={'beat-block beat-table' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
+        <div
+          key={key}
+          role="group"
+          aria-label={tableTitle}
+          className={'beat-block beat-table' + (pointed ? ' teacher-point' : '')}
+          tabIndex={pointed ? -1 : 0}
+          onKeyDown={(e) => bankKeys(e, addTable, isBanked)}
+        >
           <div className="beat-block-head">
             <span className="beat-block-tag">
               <MathText>{block.title ?? 'Reference Table'}</MathText>
             </span>
             <div className="beat-block-tools">
-              <button type="button" className="beat-mini-btn" onClick={pinTable}>
-                <Pin aria-hidden="true" /> Pin to desk
+              <button
+                type="button"
+                className="beat-mini-btn"
+                title={isBanked ? 'Already in your bank' : `Add to bank and pin it to the desk (${shortKeys})`}
+                aria-label={(isBanked ? 'In your bank: ' : 'Add to bank: ') + tableTitle}
+                aria-keyshortcuts={keyNames}
+                disabled={isBanked}
+                onClick={addTable}
+              >
+                {isBanked ? <Check aria-hidden="true" /> : <BookOpen aria-hidden="true" />}
+                {isBanked ? 'In your bank' : 'Add to bank'}
               </button>
             </div>
           </div>

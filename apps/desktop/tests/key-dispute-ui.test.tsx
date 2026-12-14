@@ -96,7 +96,7 @@ it('offers the key dispute only after a mismatched keyed answer, never before or
         work = { ...work, ...patch }
       },
       ask: () => {},
-      onPinReference: () => {},
+      onAddToBank: () => 'refused' as const,
       onEvidence: () => {},
       onEscalate: () => {},
       disputeFor: () => undefined,
@@ -190,7 +190,7 @@ it('offers the same claim on a wrong classify pick and a wrong spot-the-error li
         work = { ...work, ...patch }
       },
       ask: () => {},
-      onPinReference: () => {},
+      onAddToBank: () => 'refused' as const,
       onEvidence: () => {},
       onEscalate: () => {},
       disputeFor: () => undefined,
@@ -338,7 +338,7 @@ it('offers no claim on a practice copy or detour', async () => {
       work = { ...work, ...patch }
     },
     ask: () => {},
-    onPinReference: () => {},
+    onAddToBank: () => 'refused' as const,
     onEvidence: () => {},
     onEscalate: () => {},
     temporary: true,
