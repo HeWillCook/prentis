@@ -1,10 +1,20 @@
-import { useId, useState, type RefObject } from 'react'
+import { useId, useMemo, useRef, useState, type RefObject } from 'react'
 import { ArrowUp, FileText, Settings2, Sparkles, Square } from 'lucide-react'
-import { matchCommands, parseSlash, searchQuick, type Command, type CommandId, type QuickItem } from '../app'
-import type { Reference } from '../contracts'
+import {
+  bankEntryDetail,
+  bankLookupItems,
+  matchCommands,
+  parseSlash,
+  searchQuick,
+  type Command,
+  type CommandId,
+  type QuickItem,
+} from '../app'
+import type { BankEntry, Reference } from '../contracts'
 import { MathText } from './MathText'
+import './composer.css'
 
-type Suggestion = { key: string; command?: Command; item?: QuickItem; disabled?: string }
+type Suggestion = { key: string; command?: Command; item?: QuickItem; entry?: BankEntry; disabled?: string }
 
 type Props = {
   input: RefObject<HTMLTextAreaElement | null>
@@ -33,13 +43,18 @@ type Props = {
   openModel: () => void
   submit: (mode: 'send' | 'start' | 'steer') => void
   stop: () => void
-  // Slash commands and @mentions. Both are optional so other hosts of the dock keep working.
+  // Slash commands, bank matches and @mentions. All are optional so other hosts of the dock keep working.
   items?: QuickItem[]
   // The commands this subject can see, so a pack that is off is never suggested. Absent
   // keeps the whole list, which is what a host outside a subject wants.
   commands?: readonly Command[]
   runCommand?: (command: Command, arg: string) => void
   unavailableCommand?: (id: CommandId) => string | undefined
+  // The confirmed bank entries `/f <query>` searches, and the path that opens the chosen one.
+  bank?: readonly BankEntry[]
+  openBankEntry?: (entry: BankEntry, query: string) => void
+  // Why a `/f` match cannot be opened right now, shown on each row like an unavailable command.
+  bankUnavailable?: string
   // What the last local command did. Shown under the box, where it stays visible during a reply.
   notice?: string
 }
@@ -99,25 +114,67 @@ export function ComposerDock({
   commands,
   runCommand,
   unavailableCommand,
+  bank,
+  openBankEntry,
+  bankUnavailable,
   notice,
 }: Props) {
   const list = useId()
   const [caret, setCaret] = useState(0)
   const [active, setActive] = useState(0)
   const [dismissed, dismiss] = useState('')
+  const [focused, setFocused] = useState(false)
+  const composing = useRef(false)
   const before = draft.slice(0, caret)
   const mention = items && /(?:^|\s)@([^@\n]{0,40})$/.exec(before)
-  const slashName = runCommand && /^\/([a-zA-Z]*)$/.exec(draft)?.[1]
-  const context = slashName !== undefined ? 'slash:' + draft : mention ? 'at:' + (caret - mention[1]!.length) : ''
-  const suggestions: Suggestion[] =
-    !context || context === dismissed || locked
-      ? []
+  const slash = runCommand ? parseSlash(draft) : undefined
+  const slashName = runCommand && /^\/([a-zA-Z]*)$/.exec(draft)?.[1]?.toLowerCase()
+  const findQuery =
+    slash?.kind === 'command' && slash.command.id === 'find' && slash.arg ? slash.arg : undefined
+  const bankMatches = useMemo(
+    () => (findQuery && bank ? bankLookupItems(bank, findQuery).slice(0, 5) : []),
+    [bank, findQuery],
+  )
+  const context =
+    findQuery !== undefined
+      ? 'find:' + draft
       : slashName !== undefined
-        ? matchCommands(slashName, commands).map((c) => ({ key: c.id, command: c, disabled: unavailableCommand?.(c.id) }))
-        : mentionMatches(items!, mention![1]!).map((i) => ({ key: i.key, item: i }))
+        ? 'slash:' + draft
+        : mention
+          ? 'at:' + (caret - mention[1]!.length)
+          : ''
+  const suggestions: Suggestion[] =
+    !focused || !context || context === dismissed || locked || /[\r\n]/.test(draft)
+      ? []
+      : findQuery !== undefined
+        ? bankMatches.map((entry) => ({ key: 'b:' + entry.id, entry, disabled: bankUnavailable }))
+        : slashName !== undefined
+          ? matchCommands(slashName, commands).map((c) => ({
+              key: c.id,
+              command: c,
+              disabled: unavailableCommand?.(c.id),
+            }))
+          : mentionMatches(items!, mention![1]!).map((i) => ({ key: i.key, item: i }))
   const current = Math.min(active, Math.max(0, suggestions.length - 1))
+  const bankList = findQuery !== undefined
+  const listLabel = bankList ? 'Bank matches' : slashName !== undefined ? 'Commands' : 'Mention a file or saved item'
+  const announcement = suggestions.length
+    ? bankList
+      ? `${suggestions.length} bank ${suggestions.length === 1 ? 'match' : 'matches'} shown.`
+      : slashName !== undefined
+        ? `${suggestions.length} ${suggestions.length === 1 ? 'command' : 'commands'} shown.`
+        : `${suggestions.length} ${suggestions.length === 1 ? 'suggestion' : 'suggestions'} shown.`
+    : ''
   // A local command's result stays until the learner starts typing again.
   const note = commandNote(draft, unavailableCommand) ?? (draft.trim() ? undefined : notice || undefined)
+  const placeholder =
+    (sending
+      ? 'Steer your teacher…'
+      : hasNext || hasBoard
+        ? 'Ask for formulas, a PDF, a visual, or practice…'
+        : library
+          ? 'What would you like to work on?'
+          : 'I’d like to learn…') + ' · / for commands'
   function place(value: string, at: number) {
     compose(value)
     requestAnimationFrame(() => {
@@ -125,15 +182,22 @@ export function ComposerDock({
       setCaret(at)
     })
   }
-  function choose(s: Suggestion | undefined) {
+  function choose(s: Suggestion | undefined, key: 'enter' | 'tab' = 'enter') {
     if (!s || s.disabled) return
     setActive(0)
     if (s.command) {
       if (s.command.arg) place('/' + s.command.slash + ' ', s.command.slash.length + 2)
+      else if (key === 'tab') place('/' + s.command.slash, s.command.slash.length + 1)
       else {
         compose('')
         runCommand?.(s.command, '')
       }
+      return
+    }
+    if (s.entry) {
+      // Tab only moves through the bar; opening a bank entry is Enter or click.
+      if (key === 'tab') return
+      if (findQuery) openBankEntry?.(s.entry, findQuery)
       return
     }
     const start = caret - mention![1]!.length - 1
@@ -142,8 +206,11 @@ export function ComposerDock({
   }
   return (
     <div className="study-compose">
+      <span className="composer-suggest-count" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </span>
       {suggestions.length > 0 && (
-        <ul className="composer-suggest" role="listbox" id={list} aria-label={slashName !== undefined ? 'Commands' : 'Mention a file or saved item'}>
+        <ul className="composer-suggest" role="listbox" id={list} aria-label={listLabel}>
           {suggestions.map((s, index) => (
             <li
               key={s.key}
@@ -152,20 +219,37 @@ export function ComposerDock({
               aria-selected={index === current}
               aria-disabled={s.disabled ? true : undefined}
               className={index === current ? 'active' : undefined}
-              onMouseDown={(e) => {
-                e.preventDefault()
-                choose(s)
-              }}
+              onMouseMove={() => setActive(index)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(s)}
             >
               {s.command ? (
                 <>
-                  <span className="slash">/{s.command.slash}{s.command.arg ? ' ‹' + s.command.arg + '›' : ''}</span>
-                  <span>{s.command.title}</span>
-                  <small>{s.disabled ?? (s.command.uses === 'teacher' ? 'asks your teacher' : s.command.keys ?? 'local')}</small>
+                  <span className="slash">
+                    /{s.command.slash}
+                    {s.command.arg ? ' ‹' + s.command.arg + '›' : ''}
+                  </span>
+                  <span className="suggest-title">{s.command.title}</span>
+                  {s.disabled ? (
+                    <small>{s.disabled}</small>
+                  ) : s.command.keys ? (
+                    <kbd>{s.command.keys}</kbd>
+                  ) : (
+                    <small>{s.command.uses === 'teacher' ? 'asks your teacher' : 'local'}</small>
+                  )}
+                </>
+              ) : s.entry ? (
+                <>
+                  <span className="suggest-title">
+                    <MathText>{s.entry.title}</MathText>
+                  </span>
+                  <small>{s.disabled ?? bankEntryDetail(s.entry)}</small>
                 </>
               ) : (
                 <>
-                  <MathText>{s.item!.label}</MathText>
+                  <span className="suggest-title">
+                    <MathText>{s.item!.label}</MathText>
+                  </span>
                   <small>{s.item!.detail}</small>
                 </>
               )}
@@ -187,18 +271,12 @@ export function ComposerDock({
               : 'Enter to send · Shift+Enter for a new line'
           }
           maxLength={4000}
-          placeholder={
-            sending
-              ? 'Steer your teacher…'
-              : hasNext || hasBoard
-                ? 'Ask for formulas, a PDF, a visual, or practice…'
-                : library
-                  ? 'What would you like to work on?'
-                  : 'I’d like to learn…'
-          }
+          placeholder={placeholder}
           value={draft}
-          role={suggestions.length ? 'combobox' : undefined}
-          aria-expanded={suggestions.length ? true : undefined}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-haspopup="listbox"
+          aria-expanded={suggestions.length > 0}
           aria-controls={suggestions.length ? list : undefined}
           aria-activedescendant={suggestions.length ? list + '-' + current : undefined}
           onChange={(e) => {
@@ -206,17 +284,27 @@ export function ComposerDock({
             setActive(0)
             compose(e.target.value)
           }}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+          onCompositionStart={() => {
+            composing.current = true
+          }}
+          onCompositionEnd={() => {
+            composing.current = false
+          }}
           onKeyDown={(e) => {
-            if (suggestions.length && !e.nativeEvent.isComposing) {
+            const inComposition =
+              composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229
+            if (suggestions.length && !inComposition) {
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault()
                 setActive((current + (e.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length)
                 return
               }
-              if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+              if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey)) {
                 e.preventDefault()
-                choose(suggestions[current])
+                choose(suggestions[current], e.key === 'Tab' ? 'tab' : 'enter')
                 return
               }
               if (e.key === 'Escape') {
@@ -226,12 +314,7 @@ export function ComposerDock({
                 return
               }
             }
-            if (
-              e.key === 'Enter' &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing &&
-              e.nativeEvent.keyCode !== 229
-            ) {
+            if (e.key === 'Enter' && !e.shiftKey && !inComposition) {
               e.preventDefault()
               if (!e.repeat && !locked) submit(sending ? 'steer' : 'send')
             }

@@ -918,7 +918,7 @@ export function StudyRoom({
       (e) => e.bankAnswer && e.bankId === entry.id && e.question === question,
     )
     if (asked >= 0) {
-      edit(counted(changeMain(live, { draft: '' })))
+      edit(counted(changeMain(live, { draft: '', nextDraft: undefined })))
       focusBankAnswer(entry.id)
       say('Answered from your bank · nothing was sent.')
       return
@@ -937,7 +937,16 @@ export function StudyRoom({
       ...(next ? { topicId: next.id } : {}),
     }
     // The card sits after the learner's work without moving them off it: `current` stays.
-    edit(counted(changeMain(live, { entries: [...current.entries, record], current: current.current, draft: '' })))
+    edit(
+      counted(
+        changeMain(live, {
+          entries: [...current.entries, record],
+          current: current.current,
+          draft: '',
+          nextDraft: undefined,
+        }),
+      ),
+    )
     following.current = true
     input.current?.focus({ preventScroll: true })
     fail('')
@@ -1863,6 +1872,24 @@ export function StudyRoom({
   function closeLookup() {
     setLookup(undefined)
     if (answerTarget.current?.isConnected) answerTarget.current.focus()
+  }
+  // Why a `/f` bank match cannot become a local answer yet, in the same wording as unavailable commands.
+  function bankEntryBlocked() {
+    if (busy || locked) return 'Wait for the current reply to finish.'
+    if (full) return 'This subject has reached its limit of 500 entries. Your work is saved.'
+    return undefined
+  }
+  // Choosing a `/f` bank match in the chat bar is the same open path as ⌘K from the
+  // composer: there is no answer field being read, so the entry becomes a local answer.
+  function openBankEntryFromComposer(entry: BankEntry, query: string) {
+    answerTarget.current = null
+    const blocked = bankEntryBlocked()
+    if (blocked) {
+      say(blocked)
+      return
+    }
+    dismissToday()
+    pickBankEntry(entry, query)
   }
   const offer = !offerClosed && !busy && !thread.returnTo && !todayOpen ? openingOffer(data, localDay()) : undefined
   function tryOne() {
@@ -3188,6 +3215,9 @@ export function StudyRoom({
                 items={quickItems(data)}
                 commands={commandsFor(data)}
                 runCommand={runAfterClear}
+                bank={data.bank}
+                openBankEntry={openBankEntryFromComposer}
+                bankUnavailable={bankEntryBlocked()}
                 notice={notice}
                 unavailableCommand={unavailableCommand}
               />
@@ -3232,6 +3262,9 @@ export function StudyRoom({
                   items={quickItems(data)}
                   commands={commandsFor(data)}
                   runCommand={runAfterClear}
+                  bank={data.bank}
+                  openBankEntry={openBankEntryFromComposer}
+                  bankUnavailable={bankEntryBlocked()}
                 notice={notice}
                   unavailableCommand={unavailableCommand}
                 />

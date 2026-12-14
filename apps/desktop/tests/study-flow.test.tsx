@@ -352,7 +352,7 @@ test('Enter sends once, Shift Enter adds a line, and Escape stops a working teac
   await user.keyboard('{Enter}')
   await waitFor(() => expect(teach).toHaveBeenCalledTimes(1))
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(await screen.findByRole('status')).toHaveTextContent('Thinking')
+  expect(await screen.findByText('Thinking…')).toHaveAttribute('role', 'status')
   expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible()
   expect(screen.getByText(/A question about slopes/)).toBeVisible()
   expect(input).toHaveValue('')

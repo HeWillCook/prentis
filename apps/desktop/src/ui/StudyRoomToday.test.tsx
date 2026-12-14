@@ -242,6 +242,21 @@ test('typing in the composer keeps Today standing, and sending dismisses it', as
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument())
 })
 
+test('choosing a /f bank match dismisses Today on an empty desk', async () => {
+  const user = userEvent.setup()
+  const { teacher } = room({ ...subject(), bank: [confirmed(Date.now())] })
+  await screen.findByRole('region', { name: 'Today' })
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.click(composer)
+  await user.keyboard('/f mse')
+  expect(screen.getByRole('listbox', { name: 'Bank matches' })).toBeVisible()
+  await user.keyboard('{Enter}')
+  const answer = await screen.findByRole('region', { name: 'From your bank' })
+  expect(within(answer).getByText('MSE = SSE / (n - p)')).toBeVisible()
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument())
+  expect(teacher).not.toHaveBeenCalled()
+})
+
 test('reopening Today over a saved draft keeps the composer, and Enter sends that draft', async () => {
   const user = userEvent.setup()
   const data: Subject = {
