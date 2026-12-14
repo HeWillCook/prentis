@@ -142,6 +142,7 @@ test('adding entries yields one Bank module containing both, and adding more kee
   expect(workspace.modules.filter((m) => m.kind === 'reference' && !m.bankModule && m.id.startsWith('pin-'))).toHaveLength(0)
   expect(data!.bank?.map((b) => b.title)).toEqual(['Standard error', 'Interval table'])
   expect(data!.bank?.every((b) => b.pinned)).toBe(true)
+  expect(data!.bank?.every((b) => b.status === 'confirmed')).toBe(true)
 
   const module = document.querySelector('[data-tile-id="' + bankModules[0]!.id + '"]') as HTMLElement
   expect(module).toBeTruthy()
@@ -288,27 +289,37 @@ test('the Bank module debounces search input by about 120 ms', () => {
   }
 })
 
-test('unconfirmed entries sit in a separate To confirm group below confirmed ones', async () => {
+test('suggestions sit in a separate Suggested group below kept entries, and kept entries carry no badge', async () => {
   const user = userEvent.setup()
   const data: Subject = {
     ...newSubject('stats-1', 'Statistics'),
     bank: [
       entry({ id: 'b-confirmed', title: 'MSE', body: 'MSE = SSE / (n - p)', status: 'confirmed' }),
-      entry({ id: 'b-unconfirmed', title: 'MSE rule of thumb', body: 'MSE usually lands under 5.', status: 'unverified' }),
+      entry({
+        id: 'b-unconfirmed',
+        title: 'MSE rule of thumb',
+        body: 'MSE usually lands under 5.',
+        source: { kind: 'teacher', label: 'From the teacher' },
+        status: 'unverified',
+        by: 'teacher',
+      }),
     ],
   }
   room(data)
   await user.type(screen.getByLabelText('Ask the teacher'), '/f *{ArrowUp}{Enter}')
   const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
   const module = search.closest('[data-tile-id]') as HTMLElement
-  const group = await within(module).findByRole('region', { name: 'To confirm' })
+  const group = await within(module).findByRole('region', { name: 'Suggested — keep or remove' })
   expect(within(group).getByRole('article', { name: 'MSE rule of thumb' })).toBeVisible()
   expect(within(group).queryByRole('article', { name: 'MSE' })).not.toBeInTheDocument()
-  expect(within(module).getByRole('article', { name: 'MSE' })).toBeVisible()
-  expect(group.compareDocumentPosition(within(module).getByRole('article', { name: 'MSE' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  const kept = within(module).getByRole('article', { name: 'MSE' })
+  expect(kept).toBeVisible()
+  expect(within(kept).queryByText('Confirmed')).not.toBeInTheDocument()
+  expect(within(kept).queryByText('Suggested')).not.toBeInTheDocument()
+  expect(group.compareDocumentPosition(kept) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
 })
 
-test('To confirm stays reachable when 200 confirmed entries fill the first page', () => {
+test('suggestions stay reachable when 200 kept entries fill the first page', () => {
   const confirmed = Array.from({ length: 201 }, (_, i) =>
     entry({ id: 'c' + i, title: 'Confirmed ' + i, body: 'x' + i + ' = ' + i, status: 'confirmed', createdAt: i + 2 }),
   )
@@ -317,10 +328,11 @@ test('To confirm stays reachable when 200 confirmed entries fill the first page'
     title: 'Waiting',
     body: 'y = 1',
     status: 'unverified',
+    by: 'teacher',
     createdAt: 1,
   })
   render(<BankModule entries={[...confirmed, unconfirmed]} onClose={() => {}} />)
-  const group = screen.getByRole('region', { name: 'To confirm' })
+  const group = screen.getByRole('region', { name: 'Suggested — keep or remove' })
   expect(within(group).getByRole('article', { name: 'Waiting' })).toBeVisible()
 })
 
@@ -411,4 +423,215 @@ test('Escape closing the Bank module returns focus to the composer that opened i
   await user.keyboard('{Escape}{Escape}')
   await waitFor(() => expect(screen.queryByRole('searchbox', { name: 'Search the bank' })).toBeNull())
   expect(composer).toHaveFocus()
+})
+
+
+test('every entry has a visible Remove action, and a suggestion has Keep next to it', async () => {
+  const user = userEvent.setup()
+  const onRemove = vi.fn(() => undefined)
+  const onConfirm = vi.fn(() => undefined)
+  render(
+    <BankModule
+      entries={[
+        entry({ id: 'b-kept', title: 'MSE', body: 'MSE = SSE / (n - p)', status: 'confirmed' }),
+        entry({
+          id: 'b-suggested',
+          title: 'MSE rule of thumb',
+          body: 'MSE usually lands under 5.',
+          source: { kind: 'teacher', label: 'From the teacher' },
+          status: 'unverified',
+          by: 'teacher',
+        }),
+      ]}
+      onClose={() => {}}
+      onRemove={onRemove}
+      onConfirm={onConfirm}
+    />,
+  )
+  const kept = screen.getByRole('article', { name: 'MSE' })
+  expect(within(kept).getByRole('button', { name: 'Remove' })).toBeVisible()
+  expect(within(kept).queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument()
+  expect(within(kept).queryByText('Confirmed')).not.toBeInTheDocument()
+  const suggested = screen.getByRole('article', { name: 'MSE rule of thumb' })
+  expect(within(suggested).getByText('Suggested')).toBeVisible()
+  expect(within(suggested).getByRole('button', { name: 'Keep' })).toBeVisible()
+  expect(within(suggested).getByRole('button', { name: 'Remove' })).toBeVisible()
+  await user.click(within(suggested).getByRole('button', { name: 'Keep' }))
+  expect(onConfirm).toHaveBeenCalledWith('b-suggested')
+  await user.click(within(kept).getByRole('button', { name: 'Remove' }))
+  expect(onRemove).toHaveBeenCalledWith('b-kept')
+})
+
+test('removing an entry from the Desk Bank saves, announces Undo in History and Undo puts it back', async () => {
+  const user = userEvent.setup()
+  const data: Subject = {
+    ...newSubject('stats-1', 'Statistics'),
+    bank: [entry({ id: 'b1', title: 'MSE', body: 'MSE = SSE / (n - p)', status: 'confirmed' })],
+  }
+  const { flush, teach } = room(data)
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = within(module).getByRole('article', { name: 'MSE' })
+  await user.click(within(article).getByRole('button', { name: 'Remove' }))
+  await waitFor(async () => expect((await flush())?.bank).toBeUndefined())
+  expect(screen.getByText('Bank entry removed. Undo is in History.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: /Hide workbench|Back to chat/ }))
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(async () => expect((await flush())?.bank).toHaveLength(1))
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test('keeping a suggestion from the Desk Bank saves it as confirmed with Undo in History', async () => {
+  const user = userEvent.setup()
+  const old = entry({
+    id: 'b-suggested',
+    title: 'MSE rule of thumb',
+    body: 'MSE usually lands under 5.',
+    source: { kind: 'teacher', label: 'From the teacher' },
+    status: 'unverified',
+    by: 'teacher',
+    updatedAt: 3,
+  })
+  const { flush, teach } = room({ ...newSubject('stats-1', 'Statistics'), bank: [old] })
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'MSE rule of thumb' })
+  await user.click(within(article).getByRole('button', { name: 'Keep' }))
+  await waitFor(async () => {
+    const saved = await flush()
+    expect(saved?.bank?.[0]).toMatchObject({ status: 'confirmed', updatedAt: expect.any(Number) })
+  })
+  expect(screen.getByText('Bank entry confirmed. Undo is in History.')).toBeVisible()
+  await waitFor(() => expect(within(module).queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument())
+  expect(within(module).queryByRole('region', { name: 'Suggested — keep or remove' })).not.toBeInTheDocument()
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test('a learner entry saved unverified before adds were kept opens confirmed, with its timestamp intact', async () => {
+  const user = userEvent.setup()
+  const legacy = entry({
+    id: 'legacy',
+    title: 'Legacy entry',
+    body: 'y = x + 1',
+    status: 'unverified',
+    by: 'learner',
+    createdAt: 1,
+    updatedAt: 2,
+  })
+  const teacherSuggestion = entry({
+    id: 'suggested',
+    title: 'Teacher suggestion',
+    body: 'y = x + 2',
+    status: 'unverified',
+    by: 'teacher',
+    source: { kind: 'teacher', label: 'From the teacher' },
+    createdAt: 1,
+    updatedAt: 3,
+  })
+  const { flush } = room({ ...newSubject('stats-1', 'Statistics'), bank: [legacy, teacherSuggestion] })
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f *{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const kept = await within(module).findByRole('article', { name: 'Legacy entry' })
+  expect(kept).toBeVisible()
+  const group = within(module).getByRole('region', { name: 'Suggested — keep or remove' })
+  expect(within(group).getByRole('article', { name: 'Teacher suggestion' })).toBeVisible()
+  expect(within(group).queryByRole('article', { name: 'Legacy entry' })).not.toBeInTheDocument()
+  await waitFor(async () => {
+    const saved = await flush()
+    expect(saved?.bank?.[0]).toMatchObject({ id: 'legacy', status: 'confirmed', updatedAt: 2 })
+    expect(saved?.bank?.[1]).toMatchObject({ id: 'suggested', status: 'unverified', updatedAt: 3 })
+  })
+})
+
+test('expanding a formula shows colour-coded terms with always-visible meanings, math in bullets, and glued em dashes', async () => {
+  const user = userEvent.setup()
+  const formula = entry({
+    id: 'ci',
+    kind: 'formula',
+    title: 'Confidence interval',
+    status: 'confirmed',
+    body:
+      '$$\\bar x \\pm z_{\\alpha/2}\\frac{s}{\\sqrt n}$$\n\n' +
+      '- Use $z_{\\alpha/2}$ when σ is known — otherwise $t$',
+    symbols: [
+      { symbol: 'z_{\\alpha/2}', meaning: 'critical value' },
+      { symbol: 's', meaning: 'sample standard deviation' },
+    ],
+  })
+  render(<BankModule entries={[formula]} onClose={() => {}} />)
+  const article = screen.getByRole('article', { name: 'Confidence interval' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  const eq = article.querySelector('.eq-annotated')
+  expect(eq).toBeTruthy()
+  const term = article.querySelector<HTMLElement>('.eq-term[data-part="0"]')!
+  expect(term.className).toContain('pigment-mint')
+  const legend = within(article).getByRole('list', { name: 'Symbols in this formula' })
+  const items = within(legend).getAllByRole('listitem')
+  expect(items[0]).toHaveTextContent('critical value')
+  expect(items[0]!.className).toContain('pigment-mint')
+  expect(items[0]!.querySelector('.formula')).toBeTruthy()
+  expect(items[1]).toHaveTextContent('sample standard deviation')
+  expect(items[1]!.className).toContain('pigment-gold')
+  expect(article.querySelector('.eq-term[data-part="1"]')!.className).toContain('pigment-gold')
+  const bullet = article.querySelector('.md-list li')!
+  expect(bullet).toBeTruthy()
+  expect(bullet.querySelectorAll('.formula')).toHaveLength(2)
+  expect(bullet.textContent).toContain('known\u00a0— otherwise')
+  // Stored data keeps an ordinary space before the dash.
+  expect(formula.body).toContain(' — ')
+})
+
+test('a formula with no symbols renders its body plainly, and symbol notes render bare LaTeX', async () => {
+  const user = userEvent.setup()
+  const plain = entry({
+    id: 'plain',
+    kind: 'formula',
+    title: 'Plain formula',
+    body: '$$x = y + 1$$',
+    symbols: undefined,
+    status: 'confirmed',
+  })
+  const notes = entry({
+    id: 'notes',
+    kind: 'rule',
+    title: 'Critical value note',
+    body: '- Use $z_{\\alpha/2}$ when σ is known — otherwise $t$',
+    symbols: [{ symbol: 'z_{\\alpha/2}', meaning: 'critical value' }],
+    status: 'confirmed',
+  })
+  render(<BankModule entries={[plain, notes]} onClose={() => {}} />)
+  const plainArticle = screen.getByRole('article', { name: 'Plain formula' })
+  await user.click(plainArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(plainArticle.querySelector('.eq-annotated')).toBeNull()
+  expect(plainArticle.querySelector('.formula')).toBeTruthy()
+  const noteArticle = screen.getByRole('article', { name: 'Critical value note' })
+  await user.click(noteArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(noteArticle.querySelectorAll('.md-list .formula')).toHaveLength(2)
+  expect(noteArticle.querySelector('.bank-symbols .formula')).toBeTruthy()
+  expect(noteArticle.querySelector('.md-list li')!.textContent).toContain('known\u00a0— otherwise')
+})
+
+test('a formula added with Add to bank is in /f at once, newest first, and narrows with the query', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(beatSubject())
+  await user.click(screen.getByRole('button', { name: 'Add to bank: Standard error' }))
+  await waitFor(async () => expect((await flush())?.bank?.[0]?.status).toBe('confirmed'))
+  await user.click(screen.getByRole('button', { name: 'Add to bank: Margin of error' }))
+  await waitFor(async () => expect((await flush())?.bank).toHaveLength(2))
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.type(composer, '/f ')
+  let list = await screen.findByRole('listbox', { name: 'Bank matches' })
+  let options = within(list).getAllByRole('option')
+  expect(options[0]).toHaveTextContent('Margin of error')
+  expect(options[1]).toHaveTextContent('Standard error')
+  expect(options.at(-1)).toHaveTextContent('Open the Bank')
+  await user.type(composer, 'standard')
+  list = await screen.findByRole('listbox', { name: 'Bank matches' })
+  options = within(list).getAllByRole('option')
+  expect(within(list).getByRole('option', { name: /Standard error/ })).toBeVisible()
+  expect(options).toHaveLength(2)
+  expect(options.at(-1)).toHaveTextContent('Search the Bank for “standard”')
 })

@@ -30,7 +30,9 @@ export function BankAnswer({ entry, stale, disabled, askTeacher, counted }: Prop
               <dt>
                 <MathText>{symbol.symbol}</MathText>
               </dt>
-              <dd>{symbol.meaning}</dd>
+              <dd>
+                <MathText>{symbol.meaning}</MathText>
+              </dd>
             </div>
           ))}
         </dl>

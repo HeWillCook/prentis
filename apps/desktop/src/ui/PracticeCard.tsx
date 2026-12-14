@@ -448,7 +448,7 @@ export function PracticeCard({
                 <ul className="practice-symbols">
                   {bank.symbols.map((symbol, at) => (
                     <li key={at}>
-                      <MathText>{symbol.symbol}</MathText> — <MathText>{symbol.meaning}</MathText>
+                      <MathText>{symbol.symbol}</MathText>{'\u00a0— '}<MathText>{symbol.meaning}</MathText>
                     </li>
                   ))}
                 </ul>

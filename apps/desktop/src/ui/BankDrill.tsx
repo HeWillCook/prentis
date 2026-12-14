@@ -170,7 +170,7 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
           </button>
         </div>
       ) : !item || !current ? (
-        <p className="bank-note">Nothing confirmed to drill yet.</p>
+        <p className="bank-note">Nothing kept to drill yet.</p>
       ) : (
         <article className="bank-drill-item">
           <h3>
@@ -186,7 +186,7 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
             <ul className="bank-symbols">
               {current.symbols.map((symbol, at) => (
                 <li key={at}>
-                  <MathText>{symbol.symbol}</MathText> — <MathText>{symbol.meaning}</MathText>
+                  <MathText>{symbol.symbol}</MathText>{'\u00a0— '}<MathText>{symbol.meaning}</MathText>
                 </li>
               ))}
             </ul>

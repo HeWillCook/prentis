@@ -31,7 +31,14 @@
   .bank-module-entry { transition: none; }
   .bank-module-entry.is-flash { animation: none; }
 }
-.bank-module-entry header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.bank-module-entry header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.bank-module-end { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; margin-left: auto; }
+.bank-module-actions { display: flex; align-items: center; gap: 2px; }
+.bank-module-action {
+  min-height: 30px; padding: 3px 8px; font-size: .78rem; font-weight: 550;
+  color: var(--muted); border: 1px solid transparent; border-radius: 6px;
+}
+.bank-module-action:hover { color: var(--ink); border-color: var(--line); background: var(--hover); }
 .bank-module-entry h3 { margin: 0; font-size: 1rem; font-weight: 600; min-width: 0; }
 .bank-module-toggle {
   border: 0; background: transparent; padding: 0; text-align: left; font: inherit; color: var(--ink);
@@ -41,6 +48,17 @@
 .bank-module-toggle:hover { color: var(--accent); }
 .bank-module-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .bank-module-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bank-module .bank-status {
+  flex: none; font-size: .76rem; font-weight: 560; padding: 1px 8px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted);
+}
+.bank-module .bank-status[data-status=unverified] {
+  color: var(--ochre); border-color: color-mix(in srgb, var(--ochre) 45%, var(--line));
+}
+.bank-module mark {
+  background: var(--search-tint); color: inherit; border-radius: 3px; padding: 0 .12em;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
 .bank-module-pinned {
   font-size: .72rem; font-weight: 650; letter-spacing: .02em; padding: 1px 8px; border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent);
@@ -48,6 +66,20 @@
 }
 .bank-module-snippet { margin: 0; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
 .bank-module-body { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 7px; }
+.bank-module-notice { margin: 0; font-size: .82rem; color: var(--ochre); }
+.bank-formula { margin: 2px 0 4px; }
+.bank-formula-symbols {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
+  gap: 3px; font-size: .86rem;
+}
+.bank-formula-symbol { display: flex; flex-wrap: wrap; align-items: baseline; color: var(--term, var(--accent)); }
+.bank-formula-symbol.pigment-mint { --term: var(--mint); }
+.bank-formula-symbol.pigment-gold { --term: var(--ochre); }
+.bank-formula-symbol.pigment-clay { --term: var(--clay); }
+.bank-formula-symbol.pigment-violet { --term: var(--violet); }
+.bank-formula-symbol.pigment-ink { --term: var(--ink, var(--accent)); }
+.bank-formula-symbol.pigment-sky { --term: var(--sky); }
+.bank-formula-symbol .math-copy { color: inherit; }
 .bank-module-source { font-size: .76rem; color: var(--muted); }
 .bank-module-empty {
   display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
@@ -56,6 +88,6 @@
 .bank-module-empty h2 { font-size: .98rem; color: var(--ink); margin: 0; }
 .bank-module-empty p { font-size: .88rem; max-width: 52ch; margin: 0; }
 .bank-module code, .bank-module pre { max-width: 100%; }
-.bank-module-confirm { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; }
-.bank-module-confirm h2 { margin: 0; font-size: .86rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.bank-module-confirm-note { margin: 0; font-size: .8rem; color: var(--muted); }
+.bank-module-suggested { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; }
+.bank-module-suggested h2 { margin: 0; font-size: .86rem; font-weight: 650; color: var(--muted); letter-spacing: .01em; }
+.bank-module-suggested-note { margin: 0; font-size: .8rem; color: var(--muted); }

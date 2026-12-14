@@ -24,10 +24,116 @@ function Equation({ source, display = false }: { source: string; display?: boole
   return <span className="formula" ref={ref} />
 }
 
+// Keep an em dash with the word before it so it never wraps onto a line by itself. This
+// happens only at render time; stored notes keep ordinary spaces.
+function glueDashes(text: string) {
+  return text.replace(/ —/g, '\u00a0—')
+}
+
+// Outside already-delimited math and code, plain LaTeX such as z_{\alpha/2} or \bar{x}
+// should still reach KaTeX. Wrap conservative runs in $...$ before the shared math pass.
+const protectedMath = /(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$[^$\n]+?\$)/g
+const argCommands = new Set([
+  '\\bar', '\\overline', '\\hat', '\\widehat', '\\tilde', '\\widetilde', '\\vec',
+  '\\sqrt', '\\frac', '\\dfrac', '\\tfrac', '\\text', '\\mathrm', '\\operatorname',
+  '\\mathbf', '\\mathbb', '\\mathcal', '\\left', '\\right',
+])
+
+function balancedEnd(text: string, start: number, open: string, close: string): number {
+  let depth = 0
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]!
+    if (ch === '\\') {
+      i++
+      continue
+    }
+    if (ch === open) depth++
+    else if (ch === close && --depth === 0) return i + 1
+  }
+  return text.length
+}
+
+function bareMathEnd(text: string, start: number): number {
+  let i = start
+  let sawMath = false
+  while (i < text.length) {
+    const ch = text[i]!
+    if (ch === '\\') {
+      const command = /^\\[a-zA-Z]{2,}/.exec(text.slice(i))
+      if (!command) break
+      sawMath = true
+      i += command[0].length
+      if (argCommands.has(command[0])) {
+        let j = i
+        while (j < text.length && text[j] === ' ') j++
+        if (text[j] === '{') i = balancedEnd(text, j, '{', '}')
+        else if (j < text.length && /[A-Za-z]/.test(text[j]!)) i = j + 1
+      }
+      continue
+    }
+    if (ch === '{') {
+      sawMath = true
+      i = balancedEnd(text, i, '{', '}')
+      continue
+    }
+    if (ch === '(') {
+      i = balancedEnd(text, i, '(', ')')
+      continue
+    }
+    if (/[A-Za-z0-9\u0370-\u03ff_^*/+\-=<>|!']/.test(ch)) {
+      if (ch === '_' || ch === '^') sawMath = true
+      i++
+      continue
+    }
+    break
+  }
+  return sawMath ? i : start
+}
+
+function wrapPlainMath(text: string): string {
+  let out = ''
+  let i = 0
+  let plainFrom = 0
+  while (i < text.length) {
+    const ch = text[i]!
+    const prev = i > 0 ? text[i - 1]! : ''
+    let start = -1
+    if (ch === '\\' && !/[A-Za-z0-9_.:\\]/.test(prev)) {
+      if (/^\\[a-zA-Z]{2,}/.test(text.slice(i))) start = i
+    } else if (
+      /[A-Za-z\u0370-\u03ff]/.test(ch) &&
+      (text[i + 1] === '_' || text[i + 1] === '^') &&
+      text[i + 2] === '{' &&
+      !/[A-Za-z0-9_\\]/.test(prev)
+    ) {
+      start = i
+    }
+    if (start < 0) {
+      i++
+      continue
+    }
+    const end = bareMathEnd(text, start)
+    if (end <= start || text.slice(start, end).includes('$')) {
+      i++
+      continue
+    }
+    out += text.slice(plainFrom, start) + '$' + text.slice(start, end) + '$'
+    plainFrom = end
+    i = end
+  }
+  return plainFrom === 0 ? text : out + text.slice(plainFrom)
+}
+
+function wrapBareMath(text: string): string {
+  if (!text.includes('\\') && !/[_^]\{/.test(text)) return text
+  const parts = text.split(protectedMath)
+  return parts.map((part, index) => (index % 2 ? part : wrapPlainMath(part))).join('')
+}
+
 // Only React creates DOM. Markdown cannot supply attributes, links, images or raw HTML.
 function formulasOf(text: string) {
   const formulas: ReactNode[] = []
-  const source = text.replace(/[\uE000\uE001]/g, '').replace(
+  const source = wrapBareMath(text).replace(/[\uE000\uE001]/g, '').replace(
     /(```[\s\S]*?```|`[^`\n]+`)|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g,
     (_, code: string, a: string, b: string, c: string, d: string) => {
       if (code) return code
@@ -109,7 +215,7 @@ function inlineTokens(list: Token[], formulas: ReactNode[], depth = 0): ReactNod
         return 'tokens' in t && t.tokens ? (
           <Fragment key={i}>{children()}</Fragment>
         ) : (
-          <Fragment key={i}>{withFormulas(t.text, formulas)}</Fragment>
+          <Fragment key={i}>{withFormulas(glueDashes(t.text), formulas)}</Fragment>
         )
       default:
         return t.raw
@@ -168,7 +274,7 @@ function blockTokens(list: Token[], formulas: ReactNode[], depth = 0): ReactNode
           </div>
         )
       case 'html':
-        return <Fragment key={i}>{t.text}</Fragment>
+        return <Fragment key={i}>{glueDashes(t.text)}</Fragment>
       case 'text':
       case 'escape':
       case 'br':
@@ -187,12 +293,12 @@ function blockTokens(list: Token[], formulas: ReactNode[], depth = 0): ReactNode
 export const MathText = memo(function MathText({ children }: { children: string }) {
   if (/^\\(?:frac|sqrt|sum|int|begin|lim|left|delta|pi|alpha|theta|infty)\b/.test(children.trim()) && !children.includes('$'))
     return <Equation source={children} />
-  if (!/[\\$*`~#|[\]<>]|\n|^[-+]\s|^\d+\.\s/.test(children)) return <span className="math-copy">{children}</span>
+  if (!/[\\$*`~#|[\]<>]|\n|^[-+]\s|^\d+\.\s/.test(children)) return <span className="math-copy">{glueDashes(children)}</span>
   try {
     const { source, formulas } = formulasOf(children)
     return <span className="math-copy">{inlineTokens(marked.lexer(source, { gfm: true, breaks: true }), formulas)}</span>
   } catch {
-    return <span className="math-copy">{children}</span>
+    return <span className="math-copy">{glueDashes(children)}</span>
   }
 })
 
@@ -213,6 +319,6 @@ export const MarkdownText = memo(function MarkdownText({
       </div>
     )
   } catch {
-    return <div className={className ? `math-copy markdown-body ${className}` : 'math-copy markdown-body'}>{children}</div>
+    return <div className={className ? `math-copy markdown-body ${className}` : 'math-copy markdown-body'}>{glueDashes(children)}</div>
   }
 })

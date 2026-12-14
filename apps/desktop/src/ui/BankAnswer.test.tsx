@@ -263,7 +263,13 @@ test('an unconfirmed entry never answers the composer', async () => {
   const teacher = vi.fn(async () => {
     throw Error('Stop here: the question was sent.')
   })
-  room({ ...newSubject('s1', 'Differential equations'), bank: [{ ...mse, status: 'unverified' }] }, teacher)
+  room(
+    {
+      ...newSubject('s1', 'Differential equations'),
+      bank: [{ ...mse, status: 'unverified', by: 'teacher', source: { kind: 'teacher', label: 'From the teacher' } }],
+    },
+    teacher,
+  )
   await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
   await waitFor(() => expect(teacher).toHaveBeenCalledTimes(1))
   expect(screen.queryByRole('region', { name: 'From your bank' })).toBeNull()

@@ -17,7 +17,7 @@ function entry(over: Partial<BankEntry> = {}): BankEntry {
     mistake: 'Used n - 1 for the degrees of freedom',
     source: { kind: 'upload', label: 'Lecture 6', uploadId: 'u1', page: 41 },
     status: 'confirmed',
-    by: 'learner',
+    by: 'teacher',
     createdAt: 1,
     updatedAt: 1,
     ...over,
@@ -59,12 +59,12 @@ describe('the bank inside Artifacts', () => {
     expect(within(formula).getByText('mean squared error')).toBeVisible()
     expect(within(formula).getByText(/Simple linear regression/)).toBeVisible()
     expect(within(formula).getByText(/Used n - 1/)).toBeVisible()
-    expect(within(formula).getByText('Confirmed')).toBeVisible()
+    expect(within(formula).queryByText('Confirmed')).not.toBeInTheDocument()
     const constants = screen.getByRole('region', { name: 'Constants' })
-    expect(within(constants).getByText('Not yet confirmed')).toBeVisible()
+    expect(within(constants).getByText('Suggested')).toBeVisible()
   })
 
-  test('counts the verify queue, shows warnings plainly and filters to unconfirmed entries', async () => {
+  test('counts suggestions, shows warnings plainly and filters to suggestions', async () => {
     const user = userEvent.setup()
     const broken = entry({
       id: 'e2',
@@ -74,11 +74,11 @@ describe('the bank inside Artifacts', () => {
       source: { kind: 'learner', label: 'Typed it in' },
     })
     render(<BankView {...actions([entry(), broken])} />)
-    expect(screen.getByText('1 entry waiting for you to confirm')).toBeVisible()
+    expect(screen.getByText('1 suggestion to keep or remove')).toBeVisible()
     expect(
       screen.getByText('This does not parse as an equation or expression. Check its brackets, signs and operators.'),
     ).toBeVisible()
-    expect(screen.getByText('Unconfirmed entries are never used to check your answers.')).toBeVisible()
+    expect(screen.getByText('Suggestions are not used to check your answers until you keep them.')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Show them' }))
     expect(screen.getByRole('article', { name: 'Interaction F' })).toBeVisible()
     expect(screen.queryByRole('article', { name: 'MSE' })).not.toBeInTheDocument()
@@ -105,7 +105,7 @@ describe('the bank inside Artifacts', () => {
     expect(screen.getByText('Showing 200 of 2000. Keep typing to narrow.')).toBeVisible()
   })
 
-  test('moves focus to the next entry after Confirm, Remove and Save, and to the search box when none', async () => {
+  test('moves focus to the next entry after Keep, Remove and Save, and to the search box when none', async () => {
     const user = userEvent.setup()
     const pair = [
       entry({ status: 'unverified', createdAt: 2 }),
@@ -113,7 +113,7 @@ describe('the bank inside Artifacts', () => {
     ]
 
     const confirmed = render(<BankView {...actions(pair)} />)
-    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    await user.click(screen.getByRole('button', { name: 'Keep' }))
     expect(screen.getByRole('heading', { name: 'Integrating factor' })).toHaveFocus()
     confirmed.unmount()
 
@@ -133,7 +133,7 @@ describe('the bank inside Artifacts', () => {
     saved.unmount()
 
     render(<BankView {...actions([entry({ status: 'unverified' })])} />)
-    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    await user.click(screen.getByRole('button', { name: 'Keep' }))
     expect(screen.getByLabelText('Search the bank')).toHaveFocus()
   })
 
@@ -170,7 +170,7 @@ describe('the bank inside Artifacts', () => {
     })
     render(<BankView {...on} />)
     const article = screen.getByRole('article', { name: 'MSE' })
-    await user.click(within(article).getByRole('button', { name: 'Confirm' }))
+    await user.click(within(article).getByRole('button', { name: 'Keep' }))
     expect(on.confirm).toHaveBeenCalledWith('e1')
     expect(screen.getByRole('alert')).toHaveTextContent('That entry is already confirmed.')
 
@@ -197,7 +197,7 @@ describe('the bank inside Artifacts', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('That entry is no longer in the bank.')
   })
 
-  test('searches the bank and filters by kind and by unconfirmed', async () => {
+  test('searches the bank and filters by kind and by suggested', async () => {
     const user = userEvent.setup()
     const entries = [
       entry(),
@@ -220,7 +220,7 @@ describe('the bank inside Artifacts', () => {
     expect(screen.getByRole('article', { name: 'Integrating factor' })).toBeVisible()
     expect(screen.queryByRole('article', { name: 'MSE' })).not.toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText('Filter by kind'), '')
-    await user.click(screen.getByRole('button', { name: 'Not yet confirmed' }))
+    await user.click(screen.getByRole('button', { name: 'Suggested' }))
     expect(screen.getByRole('article', { name: 'Integrating factor' })).toBeVisible()
     expect(screen.queryByRole('article', { name: 'MSE' })).not.toBeInTheDocument()
   })
@@ -276,10 +276,10 @@ describe('the bank inside Artifacts', () => {
 
   test('keeps the answer-key rule out of view when nothing is waiting', () => {
     render(<BankView {...actions([entry()])} />)
-    expect(screen.queryByText('Unconfirmed entries are never used to check your answers.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Suggestions are not used to check your answers until you keep them.')).not.toBeInTheDocument()
   })
 
-  test('warns only on unconfirmed entries and not on a confirmed one', () => {
+  test('warns only on suggested entries and not on a kept one', () => {
     render(
       <BankView
         {...actions([
@@ -326,11 +326,11 @@ describe('the bank inside Artifacts', () => {
     )
   })
 
-  test('says a confirmed entry returns to unconfirmed when its fact is saved', async () => {
+  test('an edit form no longer warns that saving returns a kept entry to a suggestion', async () => {
     const user = userEvent.setup()
     render(<BankView {...actions([entry({ status: 'confirmed' })])} />)
     await user.click(screen.getByRole('button', { name: 'Edit' }))
-    expect(screen.getByText('Saving a change to the fact returns it to Not yet confirmed.')).toBeVisible()
+    expect(screen.queryByText(/returns it to Not yet confirmed/)).not.toBeInTheDocument()
   })
 
   test('edits the kind of an entry through the form', async () => {
@@ -396,7 +396,7 @@ async function openBank(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole('searchbox', { name: 'Search the bank' })
 }
 
-test('the Artifacts Bank confirms an entry, announces it and keeps an Undo in History', async () => {
+test('the Artifacts Bank keeps a suggestion, announces it and keeps an Undo in History', async () => {
   const user = userEvent.setup()
   const data: Subject = {
     ...newSubject('s1', 'Differential equations'),
@@ -404,8 +404,8 @@ test('the Artifacts Bank confirms an entry, announces it and keeps an Undo in Hi
   }
   const { saved, teacher } = room(data)
   await openBank(user)
-  expect(screen.getByText('1 entry waiting for you to confirm')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  expect(screen.getByText('1 suggestion to keep or remove')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Keep' }))
   await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].bank?.[0]?.status).toBe('confirmed'))
   expect(screen.getByText('Bank entry confirmed. Undo is in History.')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Learn' }))
@@ -414,7 +414,7 @@ test('the Artifacts Bank confirms an entry, announces it and keeps an Undo in Hi
   expect(teacher).not.toHaveBeenCalled()
 })
 
-test('editing a confirmed entry in place returns it to Not yet confirmed', async () => {
+test('editing a kept entry in place keeps it confirmed', async () => {
   const user = userEvent.setup()
   const data: Subject = {
     ...newSubject('s1', 'Differential equations'),
@@ -429,9 +429,9 @@ test('editing a confirmed entry in place returns it to Not yet confirmed', async
   await user.type(title, 'MSE, corrected')
   await user.click(within(article).getByRole('button', { name: 'Save' }))
   await waitFor(() =>
-    expect(saved.mock.calls.at(-1)?.[0].bank?.[0]).toMatchObject({ title: 'MSE, corrected', status: 'unverified' }),
+    expect(saved.mock.calls.at(-1)?.[0].bank?.[0]).toMatchObject({ title: 'MSE, corrected', status: 'confirmed' }),
   )
-  expect(within(screen.getByRole('article', { name: 'MSE, corrected' })).getByText('Not yet confirmed')).toBeVisible()
+  expect(within(screen.getByRole('article', { name: 'MSE, corrected' })).queryByText('Suggested')).not.toBeInTheDocument()
   expect(screen.getByText('Bank entry edited. Undo is in History.')).toBeVisible()
   expect(teacher).not.toHaveBeenCalled()
 })
@@ -479,7 +479,7 @@ test('undoing a confirm after the entry changed refuses and leaves the bank alon
   const { saved, teacher } = room(data)
   await openBank(user)
   const article = screen.getByRole('article', { name: 'MSE' })
-  await user.click(within(article).getByRole('button', { name: 'Confirm' }))
+  await user.click(within(article).getByRole('button', { name: 'Keep' }))
   await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].bank?.[0]?.status).toBe('confirmed'))
   await user.click(within(article).getByRole('button', { name: 'Edit' }))
   const title = within(article).getByLabelText('Title')
@@ -487,7 +487,7 @@ test('undoing a confirm after the entry changed refuses and leaves the bank alon
   await user.type(title, 'MSE, corrected')
   await user.click(within(article).getByRole('button', { name: 'Save' }))
   await waitFor(() =>
-    expect(saved.mock.calls.at(-1)?.[0].bank?.[0]).toMatchObject({ title: 'MSE, corrected', status: 'unverified' }),
+    expect(saved.mock.calls.at(-1)?.[0].bank?.[0]).toMatchObject({ title: 'MSE, corrected', status: 'confirmed' }),
   )
   const writes = saved.mock.calls.length
   await user.click(screen.getByRole('button', { name: 'Learn' }))

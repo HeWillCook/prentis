@@ -14,9 +14,9 @@ function entry(over: Partial<BankEntry> = {}): BankEntry {
     kind: 'formula',
     title: 'MSE',
     body: 'MSE = SSE / (n - p)',
-    source: { kind: 'learner', label: 'Typed it in' },
+    source: { kind: 'teacher', label: 'From the teacher' },
     status: 'unverified',
-    by: 'learner',
+    by: 'teacher',
     createdAt: 1,
     updatedAt: 1,
     ...over,
@@ -63,7 +63,7 @@ async function confirmAndLeave(user: ReturnType<typeof userEvent.setup>, name: s
   await user.click(await screen.findByRole('button', { name }))
   await user.click(screen.getByRole('button', { name: 'Artifacts' }))
   await user.click(screen.getByRole('button', { name: /^Bank/ }))
-  await user.click(await screen.findByRole('button', { name: 'Confirm' }))
+  await user.click(await screen.findByRole('button', { name: 'Keep' }))
   await waitFor(() => expect(screen.getByText('Bank entry confirmed. Undo is in History.')).toBeVisible())
   await user.click(screen.getByRole('button', { name: 'Subjects' }))
 }
@@ -91,7 +91,7 @@ test('leaving without saving names only what reached the disk', async () => {
   await user.click(await screen.findByRole('button', { name: 'Statistics' }))
   await user.click(screen.getByRole('button', { name: 'Artifacts' }))
   await user.click(screen.getByRole('button', { name: /^Bank/ }))
-  await user.click(await screen.findByRole('button', { name: 'Confirm' }))
+  await user.click(await screen.findByRole('button', { name: 'Keep' }))
   // The save failed, so leaving asks first; giving up the unsaved work must not report it.
   await user.click(screen.getByRole('button', { name: 'Subjects' }))
   await user.click(await screen.findByRole('button', { name: 'Leave without saving' }))

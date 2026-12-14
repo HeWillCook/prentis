@@ -19,7 +19,7 @@ type Suggestion = {
   command?: Command
   item?: QuickItem
   entry?: BankEntry
-  // The last row under /f: opens the Bank module itself, searching, entries to confirm included.
+  // The last row under /f: opens the Bank module itself, searching, suggestions included.
   search?: { command: Command; query: string }
   disabled?: string
 }
@@ -58,7 +58,7 @@ type Props = {
   commands?: readonly Command[]
   runCommand?: (command: Command, arg: string) => void
   unavailableCommand?: (id: CommandId) => string | undefined
-  // The confirmed bank entries `/f <query>` searches, and the path that opens the chosen one.
+  // The kept bank entries `/f <query>` searches, and the path that opens the chosen one.
   bank?: readonly BankEntry[]
   openBankEntry?: (entry: BankEntry, query: string) => void
   // Why a `/f` match cannot be opened right now, shown on each row like an unavailable command.
@@ -138,7 +138,7 @@ export function ComposerDock({
   const slash = runCommand ? parseSlash(draft) : undefined
   const slashName = runCommand && /^\/([a-zA-Z-]*)$/.exec(draft)?.[1]?.toLowerCase()
   // Once "/f " is typed the bar shows what is in the bank, before a single letter of the query:
-  // the newest confirmed entries, then matches as the query grows, and always a way into the
+  // the newest kept entries, then matches as the query grows, and always a way into the
   // whole Bank, so nobody has to remember what they saved.
   const findCommand =
     slash?.kind === 'command' && slash.command.id === 'find' && /^\/[a-zA-Z-]+\s/.test(draft)
@@ -152,9 +152,16 @@ export function ComposerDock({
         : findQuery
           ? bankLookupItems(bank, findQuery).slice(0, 5)
           : bank
-              .filter((entry) => entry.status === 'confirmed')
-              .sort((a, b) => b.updatedAt - a.updatedAt)
-              .slice(0, 5),
+              .map((entry, index) => ({ entry, index }))
+              .filter(({ entry }) => entry.status === 'confirmed')
+              .sort(
+                (a, b) =>
+                  b.entry.updatedAt - a.entry.updatedAt ||
+                  b.entry.createdAt - a.entry.createdAt ||
+                  b.index - a.index,
+              )
+              .slice(0, 5)
+              .map(({ entry }) => entry),
     [bank, findQuery],
   )
   const context =
@@ -274,7 +281,7 @@ export function ComposerDock({
                   <span className="suggest-title">
                     {s.search.query ? `Search the Bank for “${s.search.query}”` : 'Open the Bank'}
                   </span>
-                  <small>{bankMatches.length ? 'everything, including entries to confirm' : bank?.length ? 'no confirmed match · see everything' : 'your bank is empty'}</small>
+                  <small>{bankMatches.length ? 'everything, including suggestions' : bank?.length ? 'no kept match · see everything' : 'your bank is empty'}</small>
                 </>
               ) : s.entry ? (
                 <>

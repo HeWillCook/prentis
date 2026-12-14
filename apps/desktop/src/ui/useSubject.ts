@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DiskFile, StudioPort, Subject, FilingPlan } from '../contracts'
 
-import { migrateBankModules, registerFiles } from '../app'
+import { migrateBankModules, migrateLearnerBankEntries, registerFiles } from '../app'
 
 export function useSubject(
   initial: { data: Subject; revision: number },
   port: StudioPort,
   saves: Map<string, () => Promise<number | null>>,
 ) {
-  const [boot] = useState(() => migrateBankModules(initial.data))
+  const [boot] = useState(() => migrateBankModules(migrateLearnerBankEntries(initial.data)))
   const [data, render] = useState(boot)
   const [status, setStatus] = useState('Saved locally')
   const [saveError, setSaveError] = useState('')

@@ -558,8 +558,8 @@ export function StudyRoom({
     pushChip(item)
     return { changed: true }
   }
-  // A formula or table block kept from the card. It stays unverified until the learner checks
-  // it in the Bank, records no evidence, and the card's pin still happens either way.
+  // A formula or table block kept from the card. The learner's add is the keep, so the
+  // entry is confirmed, records no evidence, and the card's pin still happens either way.
   //
   // The stored fields and the dedupe query are the same shape, so the button can ask the
   // live bank the question Add to bank will ask. Titles only count when the block wrote one.
@@ -626,6 +626,7 @@ export function StudyRoom({
         pinned: true,
       },
       localClock(),
+      true,
     )
     if (result.reason) {
       say(result.reason)
@@ -2767,6 +2768,8 @@ export function StudyRoom({
                           highlight={bankHighlight}
                           lookupOnly={!!openBeatAttemptForReference(journal.data)}
                           onEntryRead={bankEntryRead}
+                          onRemove={bank.remove}
+                          onConfirm={bank.confirm}
                           onClose={() => {
                             setBankRequest(undefined)
                             if (maximizedId === mod.id) setMaximizedId(undefined)

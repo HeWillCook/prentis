@@ -1010,7 +1010,7 @@ describe('Add to bank from a formula or table block', () => {
       ...over,
     })
 
-  it('reads Add to bank, keeps one unverified formula from the page, and pins the card', async () => {
+  it('reads Add to bank, keeps the formula confirmed from the page, and pins the card', async () => {
     const user = userEvent.setup()
     const data = bankSubject()
     const { teach, saved } = drawRoom(data)
@@ -1029,7 +1029,7 @@ describe('Add to bank from a formula or table block', () => {
       symbols: [{ symbol: 'c', meaning: 'Damping' }],
       topic: 'Damped oscillations',
       source: { kind: 'beat', label: 'Damped Harmonic Oscillators', moduleId: 'beat-1' },
-      status: 'unverified',
+      status: 'confirmed',
       by: 'learner',
       pinned: true,
     })
@@ -1060,7 +1060,7 @@ describe('Add to bank from a formula or table block', () => {
       title: 'Damping regimes',
       body: ['| Regime | Condition |', '| --- | --- |', '| Underdamped | c < 4 |', '| Critically damped | c = 4 |'].join('\n'),
       source: { kind: 'beat', label: 'Damped Harmonic Oscillators', moduleId: 'beat-1' },
-      status: 'unverified',
+      status: 'confirmed',
     })
     expect(pinnedReference(saved(), 'Damping regimes')).toBe(true)
   })

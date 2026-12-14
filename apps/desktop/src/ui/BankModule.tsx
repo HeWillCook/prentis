@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Search } from 'lucide-react'
 import type { BankEntry } from '../contracts'
-import { normalize, searchBank } from '../app'
+import { formulaText, normalize, searchBank } from '../app'
+import { AnnotatedEquation, formulaPigments } from './AnnotatedEquation'
 import { MarkdownText, MathText } from './MathText'
 import './bank-module.css'
 
@@ -139,6 +140,8 @@ export function BankModule({
   highlight,
   onClose,
   onEntryRead,
+  onRemove,
+  onConfirm,
   lookupOnly,
 }: {
   entries: readonly BankEntry[]
@@ -147,6 +150,10 @@ export function BankModule({
   onClose: () => void
   /** Called when the learner actually expands a confirmed entry: that is reading a reference. */
   onEntryRead?: (entry: BankEntry) => void
+  /** Removes an entry through the room's saved-change plumbing; returns a refusal in words. */
+  onRemove?: (entryId: string) => string | undefined
+  /** Keeps a suggestion through the room's saved-change plumbing; returns a refusal in words. */
+  onConfirm?: (entryId: string) => string | undefined
   /** During an open attempt the bank's search answers lookups from confirmed entries only. */
   lookupOnly?: boolean
 }) {
@@ -155,6 +162,7 @@ export function BankModule({
   const [active, setActive] = useState(0)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [flash, setFlash] = useState<string>()
+  const [notice, setNotice] = useState<{ id: string; message: string }>()
   const input = useRef<HTMLInputElement>(null)
   const items = useRef(new Map<string, HTMLElement>())
   const lastRequest = useRef<number | undefined>(undefined)
@@ -189,7 +197,7 @@ export function BankModule({
     return [...byPinThenTime(confirmedEntries), ...byPinThenTime(unconfirmedEntries)]
   }, [appliedQuery, confirmedEntries, lookupOnly, searching, unconfirmedEntries])
   // Keep the module responsive on a full 2,000-entry bank: show up to 200 of each group,
-  // so confirmed entries can never bury the To confirm section.
+  // so kept entries can never bury the suggested section.
   const confirmedShown = ordered.filter((entry) => entry.status === 'confirmed').slice(0, 200)
   const unconfirmedShown = ordered.filter((entry) => entry.status !== 'confirmed').slice(0, 200)
   const shown = [...confirmedShown, ...unconfirmedShown]
@@ -291,6 +299,24 @@ export function BankModule({
     const titleId = 'bank-module-title-' + entry.id
     const bodyId = 'bank-module-body-' + entry.id
     const titleIsMath = /[$\\]/.test(entry.title)
+    const suggested = entry.status !== 'confirmed'
+    const formulaSymbols = entry.kind === 'formula' ? entry.symbols ?? [] : []
+    const annotated = open && formulaSymbols.length > 0
+    const trimmedBody = entry.body.trim()
+    const display = annotated ? /^\$\$([\s\S]*?)\$\$/.exec(trimmedBody) : null
+    const formulaRest =
+      annotated && display && !trimmedBody.slice(display[0].length).includes('$$')
+        ? trimmedBody.slice(display[0].length).trim()
+        : ''
+    const parts = formulaSymbols.map((symbol, i) => ({
+      symbol: symbol.symbol,
+      label: symbol.meaning,
+      color: formulaPigments[i % formulaPigments.length]!,
+    }))
+    const act = (run: ((id: string) => string | undefined) | undefined) => {
+      const refusal = run?.(entry.id)
+      setNotice(refusal ? { id: entry.id, message: refusal } : undefined)
+    }
     return (
       <article
         key={entry.id}
@@ -319,13 +345,32 @@ export function BankModule({
               {titleIsMath ? <MathText>{entry.title}</MathText> : <HighlightedText text={entry.title} terms={terms} />}
             </button>
           </h3>
-          <div className="bank-module-badges">
-            {entry.pinned && <span className="bank-module-pinned">Pinned</span>}
-            <span className="bank-status" data-status={entry.status}>
-              {entry.status === 'confirmed' ? 'Confirmed' : 'Not yet confirmed'}
-            </span>
+          <div className="bank-module-end">
+            <div className="bank-module-badges">
+              {entry.pinned && <span className="bank-module-pinned">Pinned</span>}
+              {suggested && (
+                <span className="bank-status" data-status={entry.status}>
+                  Suggested
+                </span>
+              )}
+            </div>
+            <div className="bank-module-actions">
+              {suggested && (
+                <button type="button" className="bank-module-action" onClick={() => act(onConfirm)}>
+                  Keep
+                </button>
+              )}
+              <button type="button" className="bank-module-action" onClick={() => act(onRemove)}>
+                Remove
+              </button>
+            </div>
           </div>
         </header>
+        {notice?.id === entry.id && (
+          <p className="bank-module-notice" role="alert">
+            {notice.message}
+          </p>
+        )}
         {searching && (
           <p className="bank-module-snippet">
             <HighlightedText text={snippetOf(entry, terms)} terms={terms} />
@@ -333,15 +378,43 @@ export function BankModule({
         )}
         {open && (
           <div id={bodyId} className="bank-module-body">
-            <MarkdownText>{entry.body}</MarkdownText>
-            {!!entry.symbols?.length && (
-              <ul className="bank-symbols">
-                {entry.symbols.map((symbol, i) => (
-                  <li key={i}>
-                    <MathText>{symbol.symbol}</MathText> — <MathText>{symbol.meaning}</MathText>
+            {annotated ? (
+              <>
+                <div className="bank-formula">
+                  <AnnotatedEquation
+                    latex={formulaText(entry.body)}
+                    parts={parts}
+                    label={entry.title}
+                    showMissing={false}
+                  />
+                </div>
+                {formulaRest && <MarkdownText>{formulaRest}</MarkdownText>}
+              </>
+            ) : (
+              <MarkdownText>{entry.body}</MarkdownText>
+            )}
+            {annotated ? (
+              <ul className="bank-formula-symbols" aria-label="Symbols in this formula">
+                {formulaSymbols.map((symbol, i) => (
+                  <li key={i} className={'bank-formula-symbol pigment-' + formulaPigments[i % formulaPigments.length]}>
+                    <MathText>{symbol.symbol}</MathText>
+                    {'\u00a0— '}
+                    <MathText>{symbol.meaning}</MathText>
                   </li>
                 ))}
               </ul>
+            ) : (
+              !!entry.symbols?.length && (
+                <ul className="bank-symbols">
+                  {entry.symbols.map((symbol, i) => (
+                    <li key={i}>
+                      <MathText>{symbol.symbol}</MathText>
+                      {'\u00a0— '}
+                      <MathText>{symbol.meaning}</MathText>
+                    </li>
+                  ))}
+                </ul>
+              )
             )}
             {entry.appliesWhen && (
               <p className="bank-note">
@@ -430,10 +503,10 @@ export function BankModule({
             </div>
           )}
           {!!unconfirmedShown.length && (
-            <section className="bank-module-confirm" aria-label="To confirm">
-              <h2>To confirm</h2>
-              <p className="bank-module-confirm-note">
-                Proposed or added entries waiting for you to check them. They are never used to check your answers.
+            <section className="bank-module-suggested" aria-label="Suggested — keep or remove">
+              <h2>Suggested — keep or remove</h2>
+              <p className="bank-module-suggested-note">
+                Suggested by your teacher or an import. They are not used to check your answers until you keep them.
               </p>
               <div className="bank-module-list">
                 {unconfirmedShown.map((entry) => renderEntry(entry, shown.indexOf(entry)))}

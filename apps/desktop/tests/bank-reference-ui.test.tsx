@@ -102,7 +102,9 @@ const unconfirmed: BankEntry = bankEntry.parse({
   id: 'b-mse-rule',
   title: 'MSE rule of thumb',
   body: 'The MSE usually lands under 5 here.',
+  source: { kind: 'teacher', label: 'From the teacher' },
   status: 'unverified',
+  by: 'teacher',
 })
 
 const question = "what's the formula for MSE"
@@ -426,7 +428,8 @@ test('/f then expanding a confirmed entry records reference help once for that b
   const module = search.closest('[data-tile-id]') as HTMLElement
   const toggle = expandEntry(module, 'MSE')
   await user.click(toggle)
-  expect(within(module).getByText('MSE = SSE / (n - p)')).toBeVisible()
+  expect(module.querySelector('.eq-annotated .eq-term')).toBeTruthy()
+  expect(within(module).getByText('residual degrees of freedom')).toBeVisible()
 
   let data = await flush()
   expect(data?.pendingHelp?.reference).toBe(true)

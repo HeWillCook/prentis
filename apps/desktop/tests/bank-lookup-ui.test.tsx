@@ -70,7 +70,9 @@ const unconfirmed: BankEntry = bankEntry.parse({
   id: 'b-mse-rule',
   title: 'MSE rule of thumb',
   body: 'The MSE usually lands under 5 here.',
+  source: { kind: 'teacher', label: 'From the teacher' },
   status: 'unverified',
+  by: 'teacher',
 })
 
 function subjectWithBeat(tool: Activity = mseBeat, bank: BankEntry[] = [confirmed, unconfirmed]): Subject {

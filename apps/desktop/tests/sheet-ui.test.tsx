@@ -29,7 +29,7 @@ function data(over: Partial<Subject> = {}): Subject {
     bank: [
       entry(),
       entry({ id: 'b', kind: 'rule', title: 'Always state the interval', body: 'Give an interval of validity.' }),
-      entry({ id: 'c', title: 'Maybe this', body: 'x = 1', status: 'unverified' }),
+      entry({ id: 'c', title: 'Maybe this', body: 'x = 1', status: 'unverified', by: 'teacher', source: { kind: 'teacher', label: 'From the teacher' } }),
     ],
     ...over,
   }

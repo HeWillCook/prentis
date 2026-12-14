@@ -111,7 +111,7 @@ function sameSymbols(left: BankSymbol[] | undefined, right: BankSymbol[] | undef
 }
 
 // What Save would write, and whether the entry already says exactly that. An unchanged
-// save writes nothing, so it cannot quietly unconfirm a confirmed entry.
+// save writes nothing, so it cannot quietly change a kept entry.
 type Edit = {
   kind: BankKind
   title: string
@@ -243,7 +243,7 @@ export function BankView({
       {!!waiting && (
         <div className="bank-queue">
           <p>
-            {waiting} {waiting === 1 ? 'entry' : 'entries'} waiting for you to confirm
+            {waiting} {waiting === 1 ? 'suggestion' : 'suggestions'} to keep or remove
           </p>
           <button
             className="outline"
@@ -264,7 +264,7 @@ export function BankView({
       )}
       {!!waiting && (
         <p className="bank-rule">
-          <small>Unconfirmed entries are never used to check your answers.</small>
+          <small>Suggestions are not used to check your answers until you keep them.</small>
         </p>
       )}
       <div className="bank-tools">
@@ -288,14 +288,14 @@ export function BankView({
           ))}
         </select>
         <button aria-pressed={unverifiedOnly} onClick={() => setUnverifiedOnly(!unverifiedOnly)}>
-          Not yet confirmed
+          Suggested
         </button>
         <button
           ref={drillButton}
           className="outline bank-drill-open"
           disabled={!drillable}
           aria-describedby={!drillable && entries.length ? 'bank-drill-hint' : undefined}
-          title={!drillable && entries.length ? 'Confirm an entry to drill it.' : undefined}
+          title={!drillable && entries.length ? 'Keep an entry to drill it.' : undefined}
           onClick={() => setDrilling(true)}
         >
           <Play /> Drill {drillable}
@@ -303,7 +303,7 @@ export function BankView({
       </div>
       {!drillable && !!entries.length && (
         <p className="bank-note" id="bank-drill-hint">
-          Confirm an entry to drill it.
+          Keep an entry to drill it.
         </p>
       )}
       {total > shown.length && (
@@ -314,13 +314,13 @@ export function BankView({
       {!entries.length ? (
         <div className="bank-empty">
           <h2>Nothing in your bank yet</h2>
-          <p>Add a formula from a Beat with Add to bank, or keep a definition your teacher proposes.</p>
+          <p>Add a formula from a Beat with Add to bank, or keep a definition your teacher suggests.</p>
         </div>
       ) : !shown.length ? (
         <div className="bank-empty">
           <h2>No matching entries</h2>
           {unverifiedOnly && !waiting ? (
-            <p>Every entry in your bank is confirmed.</p>
+            <p>No suggestions waiting.</p>
           ) : (
             <button
               className="outline"
@@ -418,9 +418,6 @@ export function BankView({
                               onChange={(event) => setForm({ id: entry.id, draft: { ...draft, topic: event.target.value } })}
                             />
                           </label>
-                          {entry.status === 'confirmed' && (
-                            <p className="bank-note">Saving a change to the fact returns it to Not yet confirmed.</p>
-                          )}
                           {notice?.id === entry.id && <p role="alert">{notice.message}</p>}
                           <div className="bank-actions">
                             <button type="button" onClick={() => { setForm(undefined); setNotice(undefined) }}>
@@ -442,16 +439,20 @@ export function BankView({
                             >
                               <MathText>{entry.title}</MathText>
                             </h3>
-                            <span className="bank-status" data-status={entry.status}>
-                              {entry.status === 'confirmed' ? 'Confirmed' : 'Not yet confirmed'}
-                            </span>
+                            {entry.status === 'unverified' && (
+                              <span className="bank-status" data-status={entry.status}>
+                                Suggested
+                              </span>
+                            )}
                           </header>
                           <MarkdownText className="bank-fact">{entry.body}</MarkdownText>
                           {!!entry.symbols?.length && (
                             <ul className="bank-symbols">
                               {entry.symbols.map((symbol, index) => (
                                 <li key={index}>
-                                  <MathText>{symbol.symbol}</MathText> — <MathText>{symbol.meaning}</MathText>
+                                  <MathText>{symbol.symbol}</MathText>
+                                  {'\u00a0— '}
+                                  <MathText>{symbol.meaning}</MathText>
                                 </li>
                               ))}
                             </ul>
@@ -492,7 +493,7 @@ export function BankView({
                                     if (!refusal) focusAfter(entry.id)
                                   }}
                                 >
-                                  Confirm
+                                  Keep
                                 </button>
                               )}
                               <button onClick={() => { setNotice(undefined); setForm({ id: entry.id, draft: draftOf(entry) }) }}>

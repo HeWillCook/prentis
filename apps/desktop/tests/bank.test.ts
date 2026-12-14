@@ -7,6 +7,7 @@ import {
   editBankEntry,
   findBankDuplicate,
   maxBankEntries,
+  migrateLearnerBankEntries,
   newSubject,
   proposeBankEntries,
   removeBankEntry,
@@ -120,6 +121,33 @@ test('a subject saved before the bank existed parses unchanged', () => {
   const parsed = subject.parse(old)
   expect('bank' in parsed).toBe(false)
   expect(parsed.bank).toBeUndefined()
+})
+
+test('a legacy learner entry saved unverified becomes confirmed on load, changing only its status', () => {
+  const mine = entry({
+    id: 'mine',
+    by: 'learner',
+    status: 'unverified',
+    updatedAt: 7,
+    pinned: true,
+    drill: { at: 5, outcome: 'correct', step: 1 },
+  })
+  const suggested = entry({ id: 'suggested', by: 'teacher', status: 'unverified', updatedAt: 8 })
+  const kept = entry({ id: 'kept', by: 'learner', status: 'confirmed', updatedAt: 9 })
+  const original = { ...withBank([mine, suggested, kept]), goal: 'Stay intact' }
+  const migrated = migrateLearnerBankEntries(original)
+  expect(migrated).not.toBe(original)
+  expect(migrated.bank![0]).toEqual({ ...mine, status: 'confirmed' })
+  expect(migrated.bank![0]!.updatedAt).toBe(7)
+  expect(migrated.bank![0]!.pinned).toBe(true)
+  expect(migrated.bank![0]!.drill).toEqual(mine.drill)
+  // Teacher-authored entries and every other part of the subject are untouched.
+  expect(migrated.bank![1]).toBe(suggested)
+  expect(migrated.bank![2]).toBe(kept)
+  expect({ ...migrated, bank: original.bank }).toEqual(original)
+  // Running again is a no-op that returns the same subject object.
+  expect(migrateLearnerBankEntries(migrated)).toBe(migrated)
+  expect(migrateLearnerBankEntries(withBank([]))).toEqual(withBank([]))
 })
 
 // Proposing
@@ -296,7 +324,7 @@ test('the bank refuses to grow past 2,000 entries in plain words', () => {
 
 // The learner's own entries
 
-test('the learner adds an unverified entry and can undo it', () => {
+test('the learner adds a confirmed entry and can undo it', () => {
   const original = withBank([])
   const result = addBankEntry(
     original,
@@ -309,9 +337,25 @@ test('the learner adds an unverified entry and can undo it', () => {
     },
     at(42),
   )
-  expect(result.data.bank![0]).toMatchObject({ status: 'unverified', by: 'learner', createdAt: 42 })
+  expect(result.data.bank![0]).toMatchObject({ status: 'confirmed', by: 'learner', createdAt: 42 })
   expect(result.saved?.label).toBe('Bank entry added')
   expect(result.saved!.undo!(result.data).bank).toEqual([])
+})
+
+test('a learner entry added through the real path is immediately usable by checkers, hints and lookups', () => {
+  const result = addBankEntry(
+    withBank([]),
+    {
+      kind: 'formula',
+      title: 'MSE',
+      body: 'MSE = SSE / (n - p)',
+      source: { kind: 'learner', label: 'Typed it in' },
+      by: 'learner',
+    },
+    at(43),
+  )
+  expect(usableBankEntries(result.data.bank!).map((item) => item.title)).toEqual(['MSE'])
+  expect(searchBank(result.data.bank!, 'mse').map((hit) => hit.id)).toEqual([result.data.bank![0]!.id])
 })
 
 test('an entry the learner confirms is confirmed, and undo takes it back', () => {
@@ -343,28 +387,32 @@ test('an edit that would leave the entry incomplete is refused', () => {
   expect(result.reason).toBeTruthy()
 })
 
-test('editing a confirmed entry makes the learner confirm it again', () => {
+test('editing a confirmed entry keeps it confirmed, while a suggestion stays a suggestion', () => {
   const confirmed = entry({ id: 'e1', status: 'confirmed', updatedAt: 5 })
   const result = editBankEntry(withBank([confirmed]), 'e1', { body: 'MSE = SSE / (n - p + 1)' }, at(60))
-  expect(result.data.bank![0]!.status).toBe('unverified')
-  expect(usableBankEntries(result.data.bank!)).toEqual([])
+  expect(result.data.bank![0]!.status).toBe('confirmed')
+  expect(usableBankEntries(result.data.bank!)).toHaveLength(1)
 
-  // A changed symbol list or applicability is a content change too.
+  // A changed symbol list or applicability stays kept too.
   expect(editBankEntry(withBank([confirmed]), 'e1', { appliesWhen: 'Only with an intercept' }, at(61)).data.bank![0]!.status).toBe(
-    'unverified',
+    'confirmed',
   )
   expect(
     editBankEntry(withBank([confirmed]), 'e1', { symbols: [{ symbol: 'n', meaning: 'sample size' }] }, at(62)).data.bank![0]!
       .status,
-  ).toBe('unverified')
-
-  // The learner's own note about a mistake and its topic are not the fact itself.
+  ).toBe('confirmed')
   expect(editBankEntry(withBank([confirmed]), 'e1', { mistake: 'I dropped a sign' }, at(63)).data.bank![0]!.status).toBe(
     'confirmed',
   )
   expect(editBankEntry(withBank([confirmed]), 'e1', { topic: 'Simple regression' }, at(64)).data.bank![0]!.status).toBe(
     'confirmed',
   )
+
+  // Editing a teacher suggestion is not keeping it: it stays unverified after the edit.
+  const suggested = entry({ id: 'e2', by: 'teacher', status: 'unverified', updatedAt: 5 })
+  const editedSuggestion = editBankEntry(withBank([suggested]), 'e2', { body: 'MSE = SSE / n' }, at(65))
+  expect(editedSuggestion.data.bank![0]!.status).toBe('unverified')
+  expect(usableBankEntries(editedSuggestion.data.bank!)).toEqual([])
 })
 
 test('two edits in one clock tick leave the older undo refused', () => {

@@ -29,7 +29,9 @@ const unconfirmed: BankEntry = bankEntry.parse({
   id: 'b-var-draft',
   title: 'Variance rule of thumb',
   body: 'Variance is the average squared deviation.',
+  source: { kind: 'teacher', label: 'From the teacher' },
   status: 'unverified',
+  by: 'teacher',
 })
 
 function room(data: Subject, reply?: () => Promise<string>) {
