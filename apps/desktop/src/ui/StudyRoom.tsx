@@ -414,29 +414,36 @@ export function StudyRoom({
     return { data: result.data, outcome: 'added' }
   }
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
-  // The bank's verify queue is subject data like packs: one change, one History chip,
-  // one announcement, and the bank's own words when it refuses.
-  function saveBank(result: BankResult) {
-    const change = result.saved
-    if (!change?.undo) return result.reason
-    const undo = change.undo
-    edit(result.data)
+  // One saved change in the room: apply it, keep an Undo in History, and announce it once.
+  // The bank's verify queue and the sheet's picks are both subject data saved this way, so
+  // their chips, refusals and announcements cannot drift apart.
+  function recordSaved(
+    entry: number,
+    next: Subject,
+    change: { label: string; undo: (live: Subject) => Subject; refusal?: (live: Subject) => string | undefined },
+  ) {
+    edit(next)
     const item = {
       label: change.label,
       undo: () => {
+        // A later save moved it on: the old Undo says so rather than reverting newer work.
         const refusal = change.refusal?.(journal.data)
         if (refusal) {
           announceChanges(refusal)
           return
         }
-        edit(undo(journal.data))
+        edit(change.undo(journal.data))
       },
     }
-    setChips((prev) => ({
-      entry: thread.current,
-      items: [...(prev?.entry === thread.current ? prev.items : []), item],
-    }))
+    setChips((prev) => ({ entry, items: [...(prev?.entry === entry ? prev.items : []), item] }))
     sayChanges([item])
+  }
+  // The bank's verify queue is subject data like packs: one change, one History chip,
+  // one announcement, and the bank's own words when it refuses.
+  function saveBank(result: BankResult) {
+    const change = result.saved
+    if (!change?.undo) return result.reason
+    recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal })
     return undefined
   }
   const bank: BankActions = {
@@ -463,29 +470,14 @@ export function StudyRoom({
     remove: (id) => saveBank(removeBankEntry(journal.data, id)),
   }
   // The learner's picks are subject data, like packs: one change, one History chip, one
-  // announcement. The sheet's own words come back when a later save moved it on.
+  // announcement. The sheet's own words come back when a later save moved it on, and a
+  // save that would write the same picks again says so instead of claiming a save.
   function keepSheet(entryIds: string[]): string | undefined {
     const result = saveSheet(journal.data, entryIds, localClock())
+    if (result.reason) return result.reason
     const change = result.saved
-    if (!change?.undo) return result.reason
-    const undo = change.undo
-    edit(result.data)
-    const item = {
-      label: change.label,
-      undo: () => {
-        const refusal = change.refusal?.(journal.data)
-        if (refusal) {
-          announceChanges(refusal)
-          return
-        }
-        edit(undo(journal.data))
-      },
-    }
-    setChips((prev) => ({
-      entry: thread.current,
-      items: [...(prev?.entry === thread.current ? prev.items : []), item],
-    }))
-    sayChanges([item])
+    if (!change?.undo) return 'Nothing changed.'
+    recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal })
     return undefined
   }
   const active = activeExplanation(thread)
@@ -738,8 +730,9 @@ export function StudyRoom({
         return locked ? 'Wait for the current reply to finish.' : undefined
       case 'sheet':
         // A pack command is hidden from a subject whose packs exclude it, and refused if
-        // typed: the note under the box says why before Enter, and the palette never lists it.
-        return data.packs === undefined || data.packs.includes('math-stats')
+        // typed. The same `commandsFor` gate feeds the palette and the composer, so the
+        // three can never disagree about which tools a subject has.
+        return commandsFor(data).some((command) => command.id === 'sheet')
           ? undefined
           : 'That command belongs to a pack that is off for this subject. Turn it on in Settings (⌘,).'
       default:

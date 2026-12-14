@@ -46,13 +46,16 @@ export const commands: readonly Command[] = [
   { id: 'commands', slash: 'help', title: 'Show all commands and shortcuts', keys: '⌘K', uses: 'local' },
 ]
 
-// The commands a subject can see: core always, a pack's only when that pack is on. The
-// room's own `unavailableCommand` refuses a hidden pack command typed as a slash command.
-export function commandsFor(data: Subject): Command[] {
+// The commands a list lets a subject see: core always, a pack's only when that pack is on.
+// One gate serves the palette, the composer and the room's refusal, so a command can never
+// be listed in one place and refused in another.
+export function availableCommands(list: readonly Command[], data: Subject): Command[] {
   const packs = data.packs
-  return packs === undefined
-    ? [...commands]
-    : commands.filter((command) => !command.pack || packs.includes(command.pack))
+  return packs === undefined ? [...list] : list.filter((command) => !command.pack || packs.includes(command.pack))
+}
+
+export function commandsFor(data: Subject): Command[] {
+  return availableCommands(commands, data)
 }
 
 export type Slash =

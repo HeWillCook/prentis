@@ -70,6 +70,21 @@
   font-weight: 600;
 }
 .sheet-fill.over { color: var(--ochre); }
+.sheet-assumption,
+.sheet-banned { margin: 0; }
+.sheet-banned { font-weight: 600; color: var(--clay); }
+.sheet-meter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--nav);
+  overflow: hidden;
+}
+.sheet-meter span {
+  display: block;
+  height: 100%;
+  background: var(--mint);
+}
+.sheet-meter.over span { background: var(--ochre); }
 .sheet-page {
   flex: 1;
   min-height: 320px;
@@ -78,8 +93,8 @@
   padding: 18px 22px;
   border: 1px solid var(--line);
   border-radius: 3px;
-  background: var(--paint-paper, var(--canvas));
-  color: var(--pen, inherit);
+  background: var(--canvas);
+  color: var(--ink);
 }
 .sheet-page-topic h3 { margin: 0 0 6px; font-size: 1rem; }
 .sheet-page-kind { margin-bottom: 8px; }
@@ -98,6 +113,7 @@
   gap: 8px;
 }
 .sheet-entry p { margin: 0 0 2px; }
+.sheet-entry .sheet-applies { font-size: 0.9em; color: var(--muted); }
 .sheet-order { display: inline-flex; gap: 2px; }
 .sheet-order .icon { width: 26px; height: 26px; }
 .sheet-order .icon svg { width: 14px; height: 14px; }
@@ -123,8 +139,10 @@
   .sheet-page { max-height: 40vh; }
 }
 
-/* Print only the sheet page: the checklist, controls and rule lines stay on screen. */
+/* Print only the sheet page: the checklist, controls and rule lines stay on screen. The
+   page is always black on white, whatever theme the room is in, because paper is paper. */
 @media print {
+  @page { margin: 14mm; }
   body.sheet-printing #root > * { visibility: hidden; }
   body.sheet-printing .study-modal.sheet-panel,
   body.sheet-printing .study-modal.sheet-panel * { visibility: visible; }
@@ -140,9 +158,12 @@
   }
   body.sheet-printing .sheet-panel .study-line,
   body.sheet-printing .sheet-check,
+  body.sheet-printing .sheet-meter,
   body.sheet-printing .sheet-fill,
   body.sheet-printing .sheet-actions,
   body.sheet-printing .sheet-rule,
+  body.sheet-printing .sheet-assumption,
+  body.sheet-printing .sheet-banned,
   body.sheet-printing .sheet-handwritten,
   body.sheet-printing .sheet-dropped { display: none; }
   body.sheet-printing .sheet-layout { display: block; }
@@ -152,8 +173,12 @@
     overflow: visible;
     padding: 0;
     border: 0;
-    background: transparent;
-    color: inherit;
+    background: #fff;
+    color: #000;
   }
+  body.sheet-printing .sheet-page-kind h4 { color: #444; }
   body.sheet-printing .sheet-order { display: none; }
+  /* A handwritten rule asks for titles only, so the learner copies the facts from memory. */
+  body.sheet-printing.sheet-checklist .sheet-entry p { display: none; }
+  body.sheet-printing.sheet-checklist .sheet-entry { margin-bottom: 2px; }
 }

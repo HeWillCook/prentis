@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import {
   addModule,
+  availableCommands,
   commands,
   commandsFor,
   createActivityModule,
@@ -14,6 +15,7 @@ import {
   searchQuick,
   searchWithPage,
 } from '../src/app'
+import type { Command } from '../src/app'
 import { activity, type Subject } from '../src/contracts'
 
 const tool = (title: string) =>
@@ -74,6 +76,24 @@ test('a pack command appears for a legacy subject and its pack, and hides for an
     command: { id: 'sheet' },
     arg: 'phase portraits',
   })
+})
+
+test('one gate hides every pack command, not only /sheet', () => {
+  // Two synthetic pack commands, so the gate is proven to read each command's own pack
+  // rather than one hard-coded id. The same helper feeds palette, composer and refusal.
+  const synthetic: Command[] = [
+    { id: 'sheet', slash: 'sheet', title: 'Build the exam sheet', uses: 'local', pack: 'math-stats' },
+    { id: 'topic', slash: 'topic', title: 'Change topic with writing', uses: 'local', pack: 'writing' },
+    { id: 'notebook', slash: 'notebook', title: 'Open the Notebook', uses: 'local' },
+  ]
+  const ids = (packs: Subject['packs']) =>
+    availableCommands(synthetic, { ...newSubject('s', 'Subject'), ...(packs === undefined ? {} : { packs }) }).map(
+      (command) => command.id,
+    )
+  expect(ids(undefined)).toEqual(['sheet', 'topic', 'notebook'])
+  expect(ids(['math-stats'])).toEqual(['sheet', 'notebook'])
+  expect(ids(['writing'])).toEqual(['topic', 'notebook'])
+  expect(ids([])).toEqual(['notebook'])
 })
 
 test('quick open lists uploads, saved items and cards on the desk, without duplicates', () => {
