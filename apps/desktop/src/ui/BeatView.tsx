@@ -58,6 +58,8 @@ import './beat.css'
 
 export type BeatEvidenceEvent = {
   step: number
+  /** The Beat block this attempt belongs to, so scoped help stays on that attempt. */
+  block: string
   taskKey: string
   result: EvidenceRecord['result']
   keyed: boolean
@@ -92,7 +94,16 @@ type Props = {
   busy?: boolean
   temporary?: boolean
   canEscalate?: boolean
-  teacherHelp?: { hint?: number; walkthrough?: boolean; visual?: boolean }
+  teacherHelp?: {
+    hint?: number
+    walkthrough?: boolean
+    visual?: boolean
+    reference?: boolean
+    /** The Beat block a bank lookup was read in. Reference help covers only that block. */
+    block?: string
+  }
+  /** The open lookup card, so the answer field it was opened from names it. */
+  lookup?: { id: string; block: string }
   change: (patch: Partial<Work>) => void
   ask: (prefill: string) => void
   /** Puts a check request in the message box. Never sends it. */
@@ -154,6 +165,8 @@ function CheckpointInput({
   label,
   value,
   readOnly,
+  controls,
+  describedBy,
   fieldRef,
   set,
   onKeyDown,
@@ -161,6 +174,9 @@ function CheckpointInput({
   label: string
   value: string
   readOnly: boolean
+  /** The lookup card this field names while it is open. */
+  controls?: string
+  describedBy?: string
   fieldRef?: (el: HTMLTextAreaElement | null) => void
   set: (val: string) => void
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void
@@ -185,6 +201,9 @@ function CheckpointInput({
       field={stableRef.current}
       rows={1}
       aria-label={label}
+      aria-controls={controls}
+      aria-describedby={describedBy}
+      data-answer-field=""
       placeholder="Type your final answer (e.g. (1 + 2t)e^(-2t)) · Enter to check"
       maxLength={1000}
       value={value}
@@ -221,6 +240,7 @@ export function BeatView({
   temporary,
   canEscalate = true,
   teacherHelp,
+  lookup,
   change,
   ask,
   onCheckKey,
@@ -263,6 +283,9 @@ export function BeatView({
   const [spot, setSpot] = useState<{ stage: number; target: number }>()
   const spotted = (idx: number) => spot?.stage === stageIdx && spot.target === idx + 1
   const [milestoneFeedback, setMilestoneFeedback] = useState<Record<string, LocalCheckResult | undefined>>({})
+  // A settled attempt whose only help was a bank lookup: the pending flag is cleared when the
+  // Beat completes, so the pill remembers what the attempt itself carried.
+  const [referenceOnly, setReferenceOnly] = useState<Record<string, boolean>>({})
   const [openMilestonesLocal, setOpenMilestonesLocal] = useState<Record<string, boolean>>({})
   const checkpointFields = useRef<Map<string, HTMLTextAreaElement>>(new Map())
   const solutionRefs = useRef<Map<string, HTMLDivElement>>(new Map())
@@ -436,6 +459,13 @@ export function BeatView({
   const spottedMap = bw.spotted ?? {}
   const variantMap = bw.variantIndex ?? {}
 
+  // A reference lookup helps only the answer field that read it. Hint, walkthrough and
+  // visual teacher help still cover the whole Beat.
+  const helpFor = (key: string) =>
+    teacherHelp && teacherHelp.block !== undefined && teacherHelp.block !== key
+      ? { hint: teacherHelp.hint, walkthrough: teacherHelp.walkthrough, visual: teacherHelp.visual }
+      : teacherHelp
+
   const stageDone = (sIdx: number) => beatStageDone(tool, bw, sIdx)
 
   const allInteractive = interactiveBeatEntries(tool)
@@ -463,6 +493,12 @@ export function BeatView({
     const patch = freshBeatVariant(block, bw, key, stage)
     if (!patch) return
     setOpenMilestonesLocal((prev) => ({ ...prev, [key]: false }))
+    setReferenceOnly((prev) => {
+      if (!(key in prev)) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
     updateBeat(patch)
     onFreshVariant?.()
     queueMicrotask(() => checkpointFields.current.get(key)?.focus())
@@ -485,6 +521,12 @@ export function BeatView({
     const hasMoreVariants = !!block.variants?.length && vIdx < block.variants.length
     const answerLabel =
       checkpointsInStage > 1 ? `Final answer · ${prompt.slice(0, 60)}` : 'Final answer'
+    // The pill says reference when a bank lookup was the only help on this attempt.
+    const helpNow = beatBlockHelp(bw, key, { teacherHelp: helpFor(key) })
+    const onlyReference = (help: EvidenceRecord['help']) =>
+      !!help.reference && help.hint === 0 && !help.walkthrough && !help.visual && !help.revealed
+    const showsReference = !!status && (referenceOnly[key] ?? onlyReference(helpNow))
+    const answerCard = lookup?.block === key ? lookup.id : undefined
     // A keyed miss is the only moment a claim can start, never before an attempt or after a match.
     const mismatchShown = !status && hasKey && !!missInfo && missInfo.lastKind === 'mismatch'
 
@@ -495,7 +537,7 @@ export function BeatView({
       setDisputeReasons((prev) => (prev[key] === undefined ? prev : { ...prev, [key]: undefined }))
       const taskKey = beatTaskKey(tool, stageIdx, idx, prompt)
       const milestoneHintUsed = milestones.some((_, mi) => (hintsMap[beatMilestoneKey(key, vIdx, mi)] ?? 0) > 0)
-      const help = beatBlockHelp(bw, key, { milestoneHintUsed, teacherHelp })
+      const help = beatBlockHelp(bw, key, { milestoneHintUsed, teacherHelp: helpFor(key) })
       const res = checkBeatCheckpoint(block, trimmed, vIdx)
       if (!res) {
         const nextMiss = {
@@ -514,6 +556,7 @@ export function BeatView({
       if (res.matches) {
         const usedHelp = beatHelpUsed(help)
         const nextStatus = usedHelp ? 'assisted' : 'clean'
+        setReferenceOnly((prev) => ({ ...prev, [key]: usedHelp && onlyReference(help) }))
         const nextCompleted = { ...completedMap, [key]: nextStatus as 'clean' | 'assisted' }
         const nextBeatState: BeatWork = {
           ...bw,
@@ -526,6 +569,7 @@ export function BeatView({
         updateBeat({ completed: nextCompleted, misses: nextBeatState.misses })
         emitEvidence({
           step: stageIdx,
+          block: key,
           taskKey,
           result: 'match',
           keyed: true,
@@ -550,6 +594,7 @@ export function BeatView({
       })
       emitEvidence({
         step: stageIdx,
+        block: key,
         taskKey,
         result: 'mismatch',
         keyed: true,
@@ -581,10 +626,11 @@ export function BeatView({
       if (status) return
       const taskKey = beatTaskKey(tool, stageIdx, idx, prompt)
       const milestoneHintUsed = milestones.some((_, mi) => (hintsMap[beatMilestoneKey(key, vIdx, mi)] ?? 0) > 0)
-      const help = { ...beatBlockHelp(bw, key, { milestoneHintUsed, teacherHelp }), revealed: true }
+      const help = { ...beatBlockHelp(bw, key, { milestoneHintUsed, teacherHelp: helpFor(key) }), revealed: true }
       updateBeat({ completed: { ...completedMap, [key]: 'revealed' } })
       emitEvidence({
         step: stageIdx,
+        block: key,
         taskKey,
         result: 'revealed',
         keyed: false,
@@ -605,6 +651,7 @@ export function BeatView({
         className={'beat-block beat-checkpoint' + (pointed ? ' teacher-point' : '') + (status ? ' is-done' : '')}
         tabIndex={pointed ? -1 : undefined}
         data-beat-block={block.id ?? String(idx + 1)}
+        data-answer-block={key}
       >
         <div className="beat-block-head">
           <span className="beat-block-tag">
@@ -614,7 +661,13 @@ export function BeatView({
             {status && (
               <span className={'beat-status-pill ' + status}>
                 <CheckCircle2 aria-hidden="true" />
-                {status === 'clean' ? 'Unaided' : status === 'assisted' ? 'With help' : 'Revealed'}
+                {status === 'clean'
+                  ? 'Unaided'
+                  : status === 'assisted'
+                    ? showsReference
+                      ? 'With reference'
+                      : 'With help'
+                    : 'Revealed'}
               </span>
             )}
             <button
@@ -637,6 +690,8 @@ export function BeatView({
             label={answerLabel}
             value={input}
             readOnly={!!status}
+            controls={answerCard}
+            describedBy={answerCard}
             fieldRef={(el) => {
               if (el) checkpointFields.current.set(key, el)
               else checkpointFields.current.delete(key)
@@ -1286,7 +1341,7 @@ export function BeatView({
               }
             : missesMap
         const hadMiss = (nextMisses[key]?.count ?? 0) > 0
-        const help = beatBlockHelp(bw, key, { hadPriorMiss: hadMiss, teacherHelp })
+        const help = beatBlockHelp(bw, key, { hadPriorMiss: hadMiss, teacherHelp: helpFor(key) })
         const usedHelp = beatHelpUsed(help)
         const nextCompleted =
           allCorrect && !status
@@ -1306,6 +1361,7 @@ export function BeatView({
         if (allCorrect && !status) {
           emitEvidence({
             step: stageIdx,
+            block: key,
             taskKey: beatTaskKey(tool, stageIdx, idx, block.prompt),
             result: 'match',
             keyed: true,
@@ -1383,7 +1439,7 @@ export function BeatView({
               }
             : missesMap
         const hadMiss = (nextMisses[key]?.count ?? 0) > 0
-        const help = beatBlockHelp(bw, key, { hadPriorMiss: hadMiss, teacherHelp })
+        const help = beatBlockHelp(bw, key, { hadPriorMiss: hadMiss, teacherHelp: helpFor(key) })
         const usedHelp = beatHelpUsed(help)
         const nextCompleted =
           isBug && !status
@@ -1403,6 +1459,7 @@ export function BeatView({
         if (isBug && !status) {
           emitEvidence({
             step: stageIdx,
+            block: key,
             taskKey: beatTaskKey(tool, stageIdx, idx, block.prompt),
             result: 'match',
             keyed: true,

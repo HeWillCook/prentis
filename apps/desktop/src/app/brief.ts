@@ -26,6 +26,7 @@ function helpList(record: EvidenceRecord) {
     ...(help.hint ? ['hint ' + help.hint] : []),
     ...(help.walkthrough ? ['walkthrough'] : []),
     ...(help.visual ? ['visual'] : []),
+    ...(help.reference ? ['reference'] : []),
     ...(help.revealed ? ['saw answer'] : []),
   ]
 }

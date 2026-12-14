@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  beatBlockHelp,
   beatBlockKey,
   beatHelpUsed,
   beatMilestoneKey,
@@ -146,11 +147,21 @@ describe('variant index', () => {
 
 describe('beatHelpUsed', () => {
   it('is false only when the whole attempt was unaided', () => {
-    expect(beatHelpUsed({ hint: 0, walkthrough: false, visual: false, revealed: false })).toBe(false)
-    expect(beatHelpUsed({ hint: 1, walkthrough: false, visual: false, revealed: false })).toBe(true)
-    expect(beatHelpUsed({ hint: 0, walkthrough: true, visual: false, revealed: false })).toBe(true)
-    expect(beatHelpUsed({ hint: 0, walkthrough: false, visual: true, revealed: false })).toBe(true)
-    expect(beatHelpUsed({ hint: 0, walkthrough: false, visual: false, revealed: true })).toBe(true)
+    expect(beatHelpUsed({ hint: 0, walkthrough: false, visual: false, reference: false, revealed: false })).toBe(false)
+    expect(beatHelpUsed({ hint: 1, walkthrough: false, visual: false, reference: false, revealed: false })).toBe(true)
+    expect(beatHelpUsed({ hint: 0, walkthrough: true, visual: false, reference: false, revealed: false })).toBe(true)
+    expect(beatHelpUsed({ hint: 0, walkthrough: false, visual: true, reference: false, revealed: false })).toBe(true)
+    expect(beatHelpUsed({ hint: 0, walkthrough: false, visual: false, reference: true, revealed: false })).toBe(true)
+    expect(beatHelpUsed({ hint: 0, walkthrough: false, visual: false, reference: false, revealed: true })).toBe(true)
+  })
+})
+
+describe('beatBlockHelp', () => {
+  it('carries a bank lookup as reference help and nothing else', () => {
+    const help = beatBlockHelp({ stage: 0 }, key, { teacherHelp: { reference: true } })
+    expect(help).toEqual({ hint: 0, walkthrough: false, visual: false, reference: true, revealed: false })
+    expect(beatHelpUsed(help)).toBe(true)
+    expect(beatBlockHelp({ stage: 0 }, key).reference).toBe(false)
   })
 })
 

@@ -1,0 +1,87 @@
+/* Beside the answer, never in it: a small reference card the learner can read while typing. */
+.bank-lookup {
+  position: fixed;
+  z-index: 30;
+  width: min(22rem, calc(100vw - 2rem));
+  max-height: min(60vh, 26rem);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  box-shadow: 0 8px 24px var(--shadow);
+  font-size: 0.9rem;
+}
+.bank-lookup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bank-lookup-head > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted);
+}
+.bank-lookup-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+.bank-lookup-title:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.bank-lookup-head .icon {
+  flex: none;
+}
+.bank-lookup-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bank-lookup-body {
+  overflow-wrap: anywhere;
+}
+.bank-lookup-symbols {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bank-lookup-symbols > div {
+  display: flex;
+  gap: 8px;
+}
+.bank-lookup-symbols dt {
+  min-width: 4.5rem;
+  font-weight: 600;
+}
+.bank-lookup-symbols dd {
+  margin: 0;
+  color: var(--muted);
+}
+.bank-lookup-when {
+  margin: 0;
+}
+.bank-lookup-when > span {
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-inline-end: 4px;
+}
+.bank-lookup-source {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.bank-lookup-note {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}

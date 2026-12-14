@@ -46,7 +46,7 @@ type TopicDraft = {
 }
 
 const unaided = (help: EvidenceRecord['help']) =>
-  help.hint === 0 && !help.walkthrough && !help.visual && !help.revealed
+  help.hint === 0 && !help.walkthrough && !help.visual && !help.reference && !help.revealed
 
 const pairKey = (task: string, day: string) => task + '|' + day
 

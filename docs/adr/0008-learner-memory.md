@@ -15,7 +15,7 @@ A teacher that restarts every day can't say "yesterday this took two hints; try 
 - a reveal (Show step, or **Show anyway** on held material);
 - a park.
 
-Each record carries the task, the day and the help that came before it: hint level, walkthrough, visual, and whether the answer had been seen. Teacher output never writes evidence. It can only cite record ids. A subject keeps at most 4,000 records.
+Each record carries the task, the day and the help that came before it: hint level, walkthrough, visual, a bank reference read during the attempt, and whether the answer had been seen. Teacher output never writes evidence. It can only cite record ids. A subject keeps at most 4,000 records.
 
 **Independence requires a local key match.** A clean keyed match is the only route to "Independent". An unkeyed step that the teacher accepts shows as "Reviewed by teacher". It can move the path, but it never certifies the learner. Once a task's answer has been seen, a later match on it isn't independent.
 
@@ -70,3 +70,5 @@ No live run has yet shown that the teacher uses the brief well, respects hint le
 The Consequences above say nothing but the learner's attention catches a wrong teacher key. The dispute path gives that attention somewhere to go: the learner can put the record on hold instead of living with it.
 
 **2026-12-13. Evidence rollups.** A rollup is a per-topic summary of older evidence that derives exactly the same path levels and progress as the raw records, which property tests check. Storage does not use one yet. It is the route to keeping history past the 4,000-record cap without changing any derived result.
+
+**2026-12-14. Bank lookups.** Reading a confirmed bank entry in a checkpoint's answer field records `reference` help on that attempt only: the flag is scoped to the block whose field read it, so a later checkpoint in the same Beat stays independent, and it is spent when that attempt is settled or a fresh variant starts. The attempt shows as "with reference" and never as independent; the exam's reference-parity sheet will be its one exemption.

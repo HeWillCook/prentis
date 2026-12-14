@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { parseLesson } from '../src/agent'
 import { fakeTeacher } from '../src/adapters'
 import { blankWork, workMatchesTool, workspace } from '../src/contracts'
-import { stepProgress, type StepLevel } from '../src/learning'
+import { stepProgress, isStuck, type StepLevel } from '../src/learning'
 import { distribution } from '../src/teaching-tools'
 import type { EvidenceRecord, Turn } from '../src/contracts'
 
@@ -80,19 +80,34 @@ test('parseLesson bounds raw replies and drops keys a model may not set', () => 
   expect(parseLesson(JSON.stringify({ text: 'ok', level: 'independent', mastery: 1, evidence: [] }))).toEqual({ text: 'ok' })
 })
 
-const none = { hint: 0, walkthrough: false, visual: false, revealed: false }
+const none = { hint: 0, walkthrough: false, visual: false, reference: false, revealed: false }
 const matched = (help: Partial<typeof none>): EvidenceRecord => ({
   id: 'e1', thread: 't', at: 0, day: '2026-12-12', topicId: 'sampling', board: 1, step: 0,
   task: '0000000000000001', result: 'match', keyed: true, help: { ...none, ...help },
 })
 
-test.each([{ walkthrough: true }, { visual: true }, { revealed: true }, { hint: 1 }])(
+test.each([{ walkthrough: true }, { visual: true }, { reference: true }, { revealed: true }, { hint: 1 }])(
   'a keyed match with %o stays with help',
   (help) => {
     const level: StepLevel | undefined = stepProgress([matched(help)], 1).get('sampling')?.level
     expect(level).toBe('with help')
   },
 )
+
+test('a reference is a help kind, so a struggle needs only one more kind to read as stuck', () => {
+  const miss = (help: Partial<typeof none>, at: number): EvidenceRecord => ({
+    ...matched(help),
+    id: 'm' + at,
+    at,
+    result: 'mismatch',
+    keyed: true,
+  })
+  const at = { thread: 't', board: 1, step: 0 }
+  expect(isStuck([miss({ reference: true }, 1), miss({ reference: true }, 2), miss({}, 3)], at)).toBe(false)
+  expect(
+    isStuck([miss({ reference: true }, 1), miss({ visual: true }, 2), miss({ reference: true }, 3)], at),
+  ).toBe(true)
+})
 
 test('the fake teacher never splits a code point', async () => {
   const port = fakeTeacher(() => ({ text: '😀😀😀' }))

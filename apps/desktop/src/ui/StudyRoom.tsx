@@ -1,5 +1,5 @@
 import { folderColor } from './folderColor'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   FolderOpen,
   ArrowLeft,
@@ -9,6 +9,7 @@ import {
   Square,
 } from 'lucide-react'
 import { BeatView, type BeatBankBlock, type BeatBankOutcome } from './BeatView'
+import { BankLookup } from './BankLookup'
 import { ComposerDock } from './ComposerDock'
 import { CommandPalette, SaveDialog } from './CommandPalette'
 import { FileViewer } from './FileViewer'
@@ -40,6 +41,7 @@ import {
   pinBlockAsReference,
   keepDetourOnDesk,
   stepAt,
+  noteHelp,
   activeExplanation,
   fitsWork,
   canShareEntry,
@@ -94,6 +96,7 @@ import {
   quickItems,
   searchWithPage,
   findMentions,
+  lookupCountsAsHelp,
   setPacks,
   updateContract,
   confirmBankEntry,
@@ -104,6 +107,7 @@ import {
   findBankDuplicate,
   type Command,
   type CommandId,
+  type PaletteScope,
   type QuickItem,
   type Refusal,
 } from '../app'
@@ -113,6 +117,7 @@ import {
   modelNames,
   providerName,
   teacherModels,
+  type BankEntry,
   type TeacherModel,
   type Entry,
   type Install,
@@ -235,7 +240,17 @@ export function StudyRoom({
   const { narrow, setDrawing, reveal } = view
   const [book,showBook]=useState(false)
   const [subjectSettings,showSubjectSettings]=useState(false)
-  const [palette, showPalette] = useState<'all' | 'open'>()
+  const [palette, showPalette] = useState<PaletteScope>()
+  // A bank entry read beside an answer. `countsAsHelp` is decided once, when it is opened.
+  const [lookup, setLookup] = useState<{
+    entry: BankEntry
+    countsAsHelp: boolean
+    at?: { top: number; left: number }
+    /** The Beat block whose answer field read it, so only that attempt carries the reference. */
+    block?: string
+  }>()
+  const bankLookupId = useId()
+  const answerTarget = useRef<HTMLElement | null>(null)
   const [naming, nameCard] = useState<{ moduleId: string; savedId?: string; suggested: string }>()
   const [history,showHistory]=useState(false)
   const [maximizedId, setMaximizedId] = useState<string>()
@@ -1167,7 +1182,15 @@ export function StudyRoom({
     if (!busy || !visible) return
     const interrupt = (e: KeyboardEvent) => {
       const inAskBar = e.target instanceof Element && !!e.target.closest('.module-chat')
-      if (e.key === 'Escape' && !e.defaultPrevented && !inAskBar && !e.isComposing && !document.querySelector('dialog[open]')) {
+      // The lookup card closes itself on Escape; that key is never also a stop.
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !inAskBar &&
+        !e.isComposing &&
+        !document.querySelector('dialog[open]') &&
+        !document.querySelector('.bank-lookup')
+      ) {
         e.preventDefault()
         stop()
       }
@@ -1187,7 +1210,16 @@ export function StudyRoom({
       if (document.querySelector('dialog[open]')) return
       if (key === ',') showSubjectSettings(true)
       else if (key === 's') saveFocused()
-      else showPalette(key === 'k' ? 'all' : 'open')
+      else if (key === 'k') {
+        // In an answer field the same chord looks something up: the palette is already
+        // scoped to the bank, and the entry will be read beside the answer, never typed in.
+        const field =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement.closest<HTMLElement>('[data-answer-field]')
+            : null
+        answerTarget.current = field
+        showPalette(field ? 'bank' : 'all')
+      } else showPalette('open')
     }
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
@@ -1279,6 +1311,43 @@ export function StudyRoom({
   const hintLevelAt = (at: ReturnType<typeof stepAt>) => {
     const help = data.pendingHelp
     return at && help && help.thread === at.thread && help.board === at.board && help.step === at.step ? help.hint : 0
+  }
+  // Reading an entry beside an open answer marks this attempt with a reference. It never
+  // writes into the answer, and it never messages the teacher. The block key keeps it on the
+  // checkpoint whose field read it, never on every later checkpoint in the same Beat.
+  function pickBankEntry(chosen: BankEntry) {
+    const target = answerTarget.current
+    const live = journal.data
+    const block = target?.closest('[data-answer-block]')?.getAttribute('data-answer-block') ?? undefined
+    const readOnly = target instanceof HTMLTextAreaElement && target.readOnly
+    let countsAsHelp = false
+    if (target?.isConnected && !readOnly && block && lookupCountsAsHelp(chosen)) {
+      const tileId = target.closest('[data-tile-id]')?.getAttribute('data-tile-id')
+      const mod = ensureWorkspace(live).modules.find((m) => m.id === tileId)
+      const at = mod ? stepAt(live, mod) : undefined
+      if (mod?.kind === 'activity' && at && !isPracticeCopy(mod)) {
+        edit(noteHelp(live, at, 'reference', { block }))
+        countsAsHelp = true
+      }
+    }
+    const rect = target?.isConnected ? target.getBoundingClientRect() : undefined
+    setLookup({
+      entry: chosen,
+      countsAsHelp,
+      ...(block ? { block } : {}),
+      ...(rect
+        ? {
+            at: {
+              top: Math.max(8, Math.min(rect.top, window.innerHeight - 340)),
+              left: Math.max(8, Math.min(rect.right + 12, window.innerWidth - 360)),
+            },
+          }
+        : {}),
+    })
+  }
+  function closeLookup() {
+    setLookup(undefined)
+    if (answerTarget.current?.isConnected) answerTarget.current.focus()
   }
   const offer = !offerClosed && !busy && !thread.returnTo ? openingOffer(data, localDay()) : undefined
   function tryOne() {
@@ -2043,6 +2112,8 @@ export function StudyRoom({
                           hint: data.pendingHelp.hint,
                           walkthrough: data.pendingHelp.walkthrough,
                           visual: data.pendingHelp.visual,
+                          reference: data.pendingHelp.reference,
+                          ...(data.pendingHelp.block ? { block: data.pendingHelp.block } : {}),
                         }
                       : undefined
                   // Side examples and reopened saved copies are practice: no evidence, no path moves.
@@ -2062,6 +2133,7 @@ export function StudyRoom({
                           temporary={isDetourLike}
                           canEscalate={shareable}
                           teacherHelp={isDetourLike ? undefined : modPending}
+                          lookup={lookup?.block ? { id: bankLookupId, block: lookup.block } : undefined}
                           change={(patch) => {
                             closeOffer(true)
                             const live = journal.data
@@ -2129,6 +2201,7 @@ export function StudyRoom({
                                   keyed: ev.keyed,
                                   help: ev.help,
                                   beatComplete: ev.beatComplete,
+                                  block: ev.block,
                                   topicId: mod.topicId,
                                 },
                                 localClock(),
@@ -2615,7 +2688,18 @@ export function StudyRoom({
           close={() => showPalette(undefined)}
           run={(command) => runCommand(command, '')}
           pick={pickQuick}
+          lookup={pickBankEntry}
+          everything={() => showPalette('all')}
           mention={mentionItem}
+        />
+      )}
+      {lookup && (
+        <BankLookup
+          id={bankLookupId}
+          entry={lookup.entry}
+          countsAsHelp={lookup.countsAsHelp}
+          at={lookup.at}
+          close={closeLookup}
         />
       )}
       {naming && (
