@@ -26,8 +26,12 @@ const integrating = entry({ id: 'e6', kind: 'formula', title: 'Integrating facto
 const method = entry({ id: 'e7', kind: 'rule', title: 'Integrating factor method', body: 'Multiply by the integrating factor.' })
 const standardError = entry({ id: 'e8', kind: 'formula', title: 'Standard error', body: 'SE = s / √n' })
 const logistic = entry({ id: 'e9', kind: 'formula', title: 'Logistic growth', body: 'N(t) = K / (1 + e^{-rt})' })
+const expectedValue = entry({ id: 'e10', kind: 'definition', title: 'Expected value', body: 'Σ x p(x)' })
+const identityMatrix = entry({ id: 'e11', kind: 'definition', title: 'Identity matrix', body: 'A square matrix with ones on the diagonal.' })
+const ruleOf72 = entry({ id: 'e12', kind: 'rule', title: 'Rule of 72', body: 'Doubling time ≈ 72 / r%' })
+const continuity = entry({ id: 'e13', kind: 'formula', title: 'Continuity equation', body: '∇ · J + ∂ρ/∂t = 0' })
 
-const bank = [mse, g, r, pValue, mean, integrating, method, standardError, logistic]
+const bank = [mse, g, r, pValue, mean, integrating, method, standardError, logistic, expectedValue, identityMatrix, ruleOf72, continuity]
 
 const answers = (question: string) => localAnswer(question, bank)?.entry.title
 
@@ -53,6 +57,18 @@ test.each([
   ['formula for logistic growth', 'Logistic growth'],
   ['definition of the logistic growth', 'Logistic growth'],
 ])('answers the lookup %s', (question, title) => {
+  expect(answers(question)).toBe(title)
+})
+
+// A name can end in a word the bank also uses to frame lookups ("constant", "value",
+// "equation"). The whole name is tried before its framing word is taken off.
+test.each([
+  ['what is the gas constant', 'Gas constant'],
+  ['what is the expected value', 'Expected value'],
+  ['what is the identity matrix', 'Identity matrix'],
+  ['what is the rule of 72', 'Rule of 72'],
+  ['what is the continuity equation', 'Continuity equation'],
+])('keeps a name that ends in a framing word: %s', (question, title) => {
   expect(answers(question)).toBe(title)
 })
 
@@ -102,6 +118,24 @@ test('two entries that answer the same name go to the teacher', () => {
   const first = entry({ id: 'a' })
   const second = entry({ id: 'b', body: 'MSE = SSE / (n - 1)' })
   expect(localAnswer('what is MSE', [first, second])).toBeUndefined()
+})
+
+test('a symbol two confirmed entries carry goes to the teacher', () => {
+  const ideal = entry({
+    id: 'a',
+    kind: 'constant',
+    title: 'Ideal gas constant',
+    body: 'R = 8.314 J/(mol·K)',
+    symbols: [{ symbol: 'R', meaning: 'ideal gas constant' }],
+  })
+  const specific = entry({
+    id: 'b',
+    kind: 'constant',
+    title: 'Specific gas constant',
+    body: 'R = 287 J/(kg·K)',
+    symbols: [{ symbol: 'R', meaning: 'specific gas constant' }],
+  })
+  expect(localAnswer('value of R', [ideal, specific])).toBeUndefined()
 })
 
 test('an empty or overlong question never answers', () => {

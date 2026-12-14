@@ -642,7 +642,13 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
                 .rev()
                 .take(3)
                 .rev()
-                .filter(|entry| !entry["continuation"].is_string() && included(entry))
+                // A bank answer was written by the learner's bank, never by the
+                // teacher, so it can never return as something the teacher said.
+                .filter(|entry| {
+                    !entry["continuation"].is_string()
+                        && entry["bankAnswer"].is_null()
+                        && included(entry)
+                })
                 .map(|e| json!({"asked":e["question"],"reply":e["text"]}))
                 .collect(),
         );
@@ -841,6 +847,23 @@ fn reopened_proposal_stays_visible_without_prior_chat_or_solutions() {
     for private in ["earlier reply", "old question", "secret"] {
         assert!(!text.contains(private));
     }
+}
+
+#[test]
+fn a_bank_answer_is_never_sent_back_as_the_teachers_reply() {
+    let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+    let data = json!({"version":1,"id":"one","name":"Stats","goal":"","deadline":"","active":"t",
+        "sources":[],
+        "threads":[{"id":"t","draft":"Why?","entries":[
+            {"text":"MSE = SSE / (n - p)","question":"what does MSE stand for","origin":"local","refs":[],
+             "bankId":"b1","bankAnswer":{"title":"MSE","body":"MSE = SSE / (n - p)","source":{"kind":"learner","label":"My notes"}}},
+            {"text":"It penalises extra parameters.","question":"why n minus p","refs":[]}]}]});
+    save(&db, 0, &data).unwrap();
+    let share = json!({"id":"one","revision":1,"refs":[],"focus":"","previous":true});
+    let text = preview(&db, &share).unwrap();
+    assert!(text.contains("It penalises extra parameters."));
+    assert!(!text.contains("MSE = SSE / (n - p)"));
+    assert!(!text.contains("what does MSE stand for"));
 }
 
 #[test]

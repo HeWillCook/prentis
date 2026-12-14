@@ -1,5 +1,5 @@
 import { folderColor } from './folderColor'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   FolderOpen,
   ArrowLeft,
@@ -54,7 +54,7 @@ import {
   type KeyDisputeResult,
   localEntry,
   localAnswer,
-  type BankAnswer as BankMatch,
+  type BankLookupMatch,
   parseLesson,
   parseFiling,
   lessonContext,
@@ -201,6 +201,12 @@ export function StudyRoom({
   const [topic, pick] = useState<string>()
   const [item, open] = useState<SavedItem>()
   const entry = thread.entries[thread.current]!
+  // Confirmed bank entries by id: a thread full of cards reads each live entry once per
+  // render instead of scanning the bank for every card.
+  const confirmedBank = useMemo(
+    () => new Map((data.bank ?? []).filter((item) => item.status === 'confirmed').map((item) => [item.id, item])),
+    [data.bank],
+  )
   const view = useWorkbenchView({ inLesson: visible && page === 'Learn', guided: !!entry.tool })
   const { narrow, setDrawing, reveal } = view
   const [book,showBook]=useState(false)
@@ -230,6 +236,8 @@ export function StudyRoom({
   const [busyModuleId, setBusyModuleId] = useState<string | null>(null)
   const [tileUndo, setTileUndo] = useState<Record<string, { label: string; undo: () => void }>>({})
   const [arrivalNote, announceArrival] = useState('')
+  // A bank answer arrives where a reply would; this region is already mounted, so it speaks.
+  const [bankNote, announceBank] = useState('')
   // Saved changes are named for assistive technology; their Undo lives in History.
   const [changeNote, announceChanges] = useState('')
   const sayChanges = (items: { label: string }[]) =>
@@ -440,9 +448,20 @@ export function StudyRoom({
   }
   // A lookup the bank already answers never reaches the teacher. The question stays in
   // the thread with a local card, and nothing is recorded: asking is not an attempt.
-  function answerLocally(question: string, answer: BankMatch) {
+  function answerLocally(question: string, answer: BankLookupMatch) {
     const live = journal.data
     const current = mainThread(live)
+    // The same question asked again focuses the card it already has rather than stacking
+    // a second copy in the thread.
+    const asked = current.entries.findIndex(
+      (e) => e.bankAnswer && e.bankId === answer.entry.id && e.question === question,
+    )
+    if (asked >= 0) {
+      edit(changeMain(live, { draft: '' }))
+      focusBankAnswer(answer.entry.id)
+      say('Answered from your bank · nothing was sent.')
+      return
+    }
     const record: Entry = {
       question,
       // The body is what the thread still reads if the entry leaves the bank later.
@@ -450,16 +469,31 @@ export function StudyRoom({
       work: blankWork,
       origin: 'local',
       refs: [],
+      // The live entry is read again on each render; the snapshot keeps this answer readable
+      // once that entry is edited away or removed.
+      bankId: answer.entry.id,
+      bankAnswer: { title: answer.entry.title, body: answer.entry.body, source: answer.entry.source },
       ...(next ? { topicId: next.id } : {}),
     }
-    edit(changeMain(live, { entries: [...current.entries, record], current: current.entries.length, draft: '' }))
+    // The card sits after the learner's work without moving them off it: `current` stays.
+    edit(changeMain(live, { entries: [...current.entries, record], current: current.current, draft: '' }))
     following.current = true
     input.current?.focus({ preventScroll: true })
     fail('')
+    announceBank('Answered from your bank: ' + answer.entry.title + '. Nothing was sent.')
     say('Answered from your bank · nothing was sent.')
   }
+  // Point at the card a repeated lookup already has, rather than adding another.
+  function focusBankAnswer(id: string) {
+    const cards = log.current?.querySelectorAll<HTMLElement>('[data-bank-id]')
+    const card = cards ? [...cards].find((node) => node.dataset.bankId === id) : undefined
+    card?.focus({ preventScroll: true })
+    card?.scrollIntoView?.({ block: 'nearest' })
+  }
   // The card steps aside so the question appears once, above the teacher's own answer.
+  // It never steps aside mid-reply: the streaming turn already owns the question.
   function askTeacherInstead(asked: Entry) {
+    if (busy || otherTeacher || full) return
     const live = journal.data
     const current = mainThread(live)
     const at = current.entries.indexOf(asked)
@@ -776,9 +810,16 @@ export function StudyRoom({
       fail('Shorten your direction to fit the 4,000 character message limit.')
       return
     }
+    // A mentioned card is opened before anything else: the question is about it, so it
+    // belongs to the teacher rather than a bank lookup.
+    if (!checkpoint && !directQuestion && mode === 'send' && !targetModuleId) {
+      const mentioned = findMentions(question, quickItems(journal.data))
+      const opened = mentioned.map((item) => openQuickItem(item)).filter((id): id is string => !!id)
+      if (opened.length) targetModuleId = opened[0]
+    }
     // A clearly lookup-shaped question with a confirmed entry behind it is answered
     // here, without preparing or sending anything.
-    if (!checkpoint && !directQuestion && mode === 'send') {
+    if (!checkpoint && !directQuestion && mode === 'send' && !targetModuleId) {
       const answer = localAnswer(question, journal.data.bank ?? [])
       if (answer) {
         answerLocally(question, answer)
@@ -789,11 +830,6 @@ export function StudyRoom({
       const keepDraft =
         directQuestion && (thread.nextDraft?.trim() || thread.draft.trim()) ? (thread.nextDraft ?? thread.draft) : undefined
       update({ draft: question, nextDraft: keepDraft })
-    }
-    if (!checkpoint && !directQuestion && mode === 'send' && !targetModuleId) {
-      const mentioned = findMentions(question, quickItems(journal.data))
-      const opened = mentioned.map((item) => openQuickItem(item)).filter((id): id is string => !!id)
-      if (opened.length) targetModuleId = opened[0]
     }
     const rawSnapshot = journal.data
     const snapshot: Subject = rawSnapshot.workspace
@@ -1284,11 +1320,13 @@ export function StudyRoom({
                     const recalled = candidate?.entry.tool ? candidate : undefined
                     const file = data.sources.find((f) => 'source-' + f.id === e.recall?.key)
                     const isLiveSprite = !busy && (showBench ? i === focusIndex : i === thread.entries.length - 1)
-                    // A local card the bank wrote, found again from the question it kept.
-                    const bankAnswer =
-                      e.origin === 'local' && !e.checkIn && e.question.trim()
-                        ? localAnswer(e.question, data.bank ?? [])
-                        : undefined
+                    // A local card the bank wrote: the live entry while that is still confirmed,
+                    // otherwise the snapshot it kept so the answer never depends on the bank.
+                    const snapshot = e.bankAnswer
+                    const live = snapshot && e.bankId ? confirmedBank.get(e.bankId) : undefined
+                    const bankAnswer = snapshot
+                      ? { entry: live ?? { id: e.bankId ?? '', ...snapshot }, stale: !live }
+                      : undefined
                     return (
                       <article key={i}>
                         {!showBench&&e.question && <p className="learner"><MathText>{e.question}</MathText></p>}
@@ -1310,7 +1348,8 @@ export function StudyRoom({
                             {bankAnswer ? (
                               <BankAnswer
                                 entry={bankAnswer.entry}
-                                disabled={locked || !!otherTeacher || full}
+                                stale={bankAnswer.stale}
+                                disabled={busy || !!otherTeacher || full}
                                 askTeacher={() => askTeacherInstead(e)}
                               />
                             ) : (
@@ -1554,6 +1593,7 @@ export function StudyRoom({
         )}
       </div>
       <p className="arrival-announce" aria-live="polite">{arrivalNote}</p>
+      <p className="arrival-announce" aria-live="polite">{bankNote}</p>
       <p className="arrival-announce" aria-live="polite">{changeNote}</p>
       <div className="workspace guide-workspace">
         <SubjectNav data={data} page={page} go={go} disabled={locked}>{page==="Learn"&&showBench&&(                <div className="board-tools">

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import {
   addBankEntry,
   bankEntryWarnings,
+  changeMain,
   confirmBankEntry,
   editBankEntry,
   maxBankEntries,
@@ -483,4 +484,28 @@ test('a body past the symbolic engine’s input limit does not claim it fails to
   expect(bankEntryWarnings(entry({ kind: 'formula', body: long }))).toEqual([])
   // An empty side is a structural fault, not a parse limit, so it still warns.
   expect(bankEntryWarnings(entry({ kind: 'formula', body: long + ' =' }))).toHaveLength(1)
+})
+
+test('a bank answer’s id and snapshot are optional thread data', () => {
+  const plain = newSubject('s1', 'Stats')
+  // Data written before local answers existed still parses.
+  expect(subject.parse(JSON.parse(JSON.stringify(plain))).threads[0]!.entries[0]!.bankAnswer).toBeUndefined()
+  const answered = changeMain(plain, {
+    entries: [
+      {
+        ...plain.threads[0]!.entries[0]!,
+        question: 'what is MSE',
+        text: 'MSE = SSE / (n - p)',
+        bankId: 'b1',
+        bankAnswer: {
+          title: 'MSE',
+          body: 'MSE = SSE / (n - p)',
+          source: { kind: 'learner', label: 'My notes' },
+        },
+      },
+    ],
+  })
+  const parsed = subject.parse(JSON.parse(JSON.stringify(answered)))
+  expect(parsed.threads[0]!.entries[0]!.bankId).toBe('b1')
+  expect(parsed.threads[0]!.entries[0]!.bankAnswer?.title).toBe('MSE')
 })

@@ -1,52 +1,15 @@
 import type { BankEntry } from '../contracts'
-import { usableBankEntries } from './bank'
+import { normalize, usableBankEntries } from './bank'
 
 // A lookup the bank can answer without the teacher. `matched` names why the entry
 // counts as the answer: a lookup must name the fact, not merely share a word with it.
-export type BankAnswer = { entry: BankEntry; matched: 'title' | 'symbol' }
+export type BankLookupMatch = { entry: BankEntry; matched: 'title' | 'symbol' }
 
-// The same normalisation the bank's search uses, kept local because bank.ts keeps it
-// private. "MSE", "M S E" and "mse" must meet, and LaTeX must meet the typed symbol.
-const greek: Record<string, string> = {
-  α: 'alpha',
-  β: 'beta',
-  γ: 'gamma',
-  δ: 'delta',
-  ε: 'epsilon',
-  ζ: 'zeta',
-  η: 'eta',
-  θ: 'theta',
-  ι: 'iota',
-  κ: 'kappa',
-  λ: 'lambda',
-  μ: 'mu',
-  ν: 'nu',
-  ξ: 'xi',
-  ο: 'omicron',
-  π: 'pi',
-  ρ: 'rho',
-  σ: 'sigma',
-  τ: 'tau',
-  υ: 'upsilon',
-  φ: 'phi',
-  χ: 'chi',
-  ψ: 'psi',
-  ω: 'omega',
-}
-
+// The same words the bank's own search compares.
 type Canon = { words: string[]; flat: string }
 
 function canon(text: string): Canon {
-  const words = text
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[α-ω]/g, (letter) => ` ${greek[letter] ?? letter} `)
-    .replace(/\\[a-zA-Z]+/g, (command) => ` ${command.slice(1)} `)
-    .replace(/[_^{}$\\|~]/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .split(' ')
-    .filter(Boolean)
+  const words = normalize(text).split(' ').filter(Boolean)
   return { words, flat: words.join('') }
 }
 
@@ -62,34 +25,19 @@ type Names = {
 }
 const names = new WeakMap<BankEntry, Names>()
 
-// The first canonical characters, without parsing the whole name. It follows canon:
-// punctuation is skipped, a Greek letter names itself (μ → mu), and a LaTeX command
-// contributes its name (\mu(x) → mux). Anything else may normalise into a letter, so
-// an unknown opening is '' and rules nothing out.
+// The first canonical characters of a name. Most names open with three plain letters or
+// digits, which cannot normalise differently, so only the others pay for the full
+// normaliser; the result is the same either way.
 const opening = 3
 function start(text: string): string {
-  let out = ''
-  for (let at = 0; at < text.length && out.length < opening; at++) {
+  for (let at = 0; at < text.length && at < opening; at++) {
     const code = text.charCodeAt(at)
-    if (code >= 128) {
-      const letter = String.fromCharCode(code)
-      if (code < 0x3b1 || code > 0x3c9) return ''
-      out += greek[letter] ?? ''
-      continue
-    }
-    const lower = code >= 65 && code <= 90 ? code + 32 : code
-    if ((lower >= 97 && lower <= 122) || (lower >= 48 && lower <= 57)) {
-      out += String.fromCharCode(lower)
-      continue
-    }
-    if (code === 92) {
-      let end = at + 1
-      while (end < text.length && /[a-zA-Z]/.test(text.charAt(end))) end++
-      if (end > at + 1) out += text.slice(at + 1, end).toLowerCase()
-      at = end - 1
+    const lower = code | 32
+    if (!((lower >= 97 && lower <= 122) || (code >= 48 && code <= 57))) {
+      return normalize(text).replace(/ /g, '').slice(0, opening)
     }
   }
-  return out.slice(0, opening)
+  return text.slice(0, opening).toLowerCase()
 }
 
 function namesOf(entry: BankEntry): Names {
@@ -152,6 +100,9 @@ const framing = new Set([
   'term',
 ])
 
+// A leading article is how a question wraps a name, not part of it.
+const articles = new Set(['the', 'a', 'an'])
+
 // A fact's name is short. A long phrase is a question about a situation, not a lookup.
 const maxNameWords = 6
 // Anything longer is working, not a lookup. The long width leaves room for a symbol.
@@ -161,13 +112,25 @@ const maxQuestionLength = 240
 const asksInTarget =
   /\b(why|how|explain|solve|check|help|derive|prove|show|calculate|compute|evaluate|is|are|was|were|does|do|did|should|could|would|if|when|what|which|who|i|we)\b/
 
-function named(raw: string): string | undefined {
+// The names a frame's words can be, in the order worth trying. The whole phrase is a name
+// in its own right ("gas constant", "rule of 72"), so it is tried before the framing word
+// at its end is taken off ("gas" for "gas constant formula").
+function named(raw: string): string[] {
   const parts = raw.split(/\s+/).filter(Boolean)
-  while (parts.length && framing.has(parts[0]!)) parts.shift()
-  while (parts.length && framing.has(parts[parts.length - 1]!)) parts.pop()
-  if (!parts.length || parts.length > maxNameWords) return
-  const target = parts.join(' ')
-  return asksInTarget.test(target) ? undefined : target
+  const candidates: string[] = []
+  const offer = (words: string[]) => {
+    if (!words.length || words.length > maxNameWords) return
+    const target = words.join(' ')
+    if (asksInTarget.test(target) || candidates.includes(target)) return
+    candidates.push(target)
+  }
+  while (parts.length && articles.has(parts[0]!)) parts.shift()
+  offer(parts)
+  const stripped = [...parts]
+  while (stripped.length && framing.has(stripped[0]!)) stripped.shift()
+  while (stripped.length && framing.has(stripped[stripped.length - 1]!)) stripped.pop()
+  offer(stripped)
+  return candidates
 }
 
 // A strong match: the same name, or the start of a longer one ("integrating factor" for
@@ -183,37 +146,17 @@ function namesIt(target: Canon, name: Canon): boolean {
   )
 }
 
-// The answer to a clearly lookup-shaped question, from confirmed bank entries only.
-// Undefined when the question asks more than a fact, when no entry names it, or when
-// two entries answer: the router errs towards the teacher.
-export function localAnswer(question: string, entries: BankEntry[]): BankAnswer | undefined {
-  const ask = question
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/[?!.]+$/, '')
-  if (!ask || ask.length > maxQuestionLength) return
-  if (asksMore.test(ask)) return
-  let raw: string | undefined
-  for (const frame of frames) {
-    const found = frame.exec(ask)
-    if (found) {
-      raw = found[1]!
-      break
-    }
-  }
-  if (raw === undefined) return
-  const phrase = named(raw)
-  if (!phrase) return
+// The one entry the bank names, nothing when no entry does, or the fact that two do.
+// The whole name beats the start of a longer one: a bank holding both "Integrating
+// factor" and "Integrating factor method" still answers the exact name.
+type Lookup = { match?: BankLookupMatch; ambiguous?: true }
+
+function answerFor(phrase: string, entries: BankEntry[]): Lookup {
   const wanted = canon(phrase)
-  if (!wanted.words.length) return
-  // The whole name beats the start of a longer one: a bank holding both "Integrating
-  // factor" and "Integrating factor method" still answers the exact name. Two entries
-  // at the same strength answer nothing: the learner should say which.
+  if (!wanted.words.length) return {}
   const lead = wanted.flat.slice(0, opening)
-  const exact: BankAnswer[] = []
-  const partial: BankAnswer[] = []
+  const exact: BankLookupMatch[] = []
+  const partial: BankLookupMatch[] = []
   for (const entry of usableBankEntries(entries)) {
     const known = namesOf(entry)
     // Most entries are dismissed on a few characters: a name that opens differently can
@@ -225,8 +168,36 @@ export function localAnswer(question: string, entries: BankEntry[]): BankAnswer 
       exact.push({ entry, matched: wanted.flat === name.title.flat ? 'title' : 'symbol' })
     } else if (namesIt(wanted, name.title)) partial.push({ entry, matched: 'title' })
   }
-  if (exact.length === 1) return exact[0]
-  if (exact.length > 1) return
-  if (partial.length === 1) return partial[0]
+  const found = exact.length ? exact : partial
+  if (!found.length) return {}
+  // Two entries at the same strength answer nothing: the learner should say which.
+  return found.length === 1 ? { match: found[0] } : { ambiguous: true }
+}
+
+// The answer to a clearly lookup-shaped question, from confirmed bank entries only.
+// Undefined when the question asks more than a fact, when no entry names it, or when
+// two entries answer: the router errs towards the teacher.
+export function localAnswer(question: string, entries: BankEntry[]): BankLookupMatch | undefined {
+  const ask = question
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[?!.]+$/, '')
+  if (!ask || ask.length > maxQuestionLength) return
+  if (asksMore.test(ask)) return
+  // Frames are tried in order and the first one that names anything decides. A later,
+  // plainer frame can be the right one: "what is the rule of 72" matches the "rule of"
+  // frame as "72", which names nothing, but the whole question names "rule of 72".
+  for (const frame of frames) {
+    const found = frame.exec(ask)
+    if (!found) continue
+    for (const phrase of named(found[1]!)) {
+      const lookup = answerFor(phrase, entries)
+      // A name two entries share is a real question, not a miss to look past.
+      if (lookup.ambiguous) return
+      if (lookup.match) return lookup.match
+    }
+  }
   return
 }

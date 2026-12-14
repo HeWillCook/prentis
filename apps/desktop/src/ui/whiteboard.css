@@ -524,7 +524,8 @@
   background:color-mix(in srgb,var(--ochre) 6%,transparent);
 }
 .bank-answer .bank-answer-from{display:block;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ochre);margin:0 0 4px}
-.bank-answer .bank-answer-title{font-weight:600;margin:0 0 2px}
+.bank-answer .bank-answer-title{font-size:1rem;font-weight:600;margin:0 0 2px}
+.bank-answer .bank-answer-stale{display:block;font-size:.78rem;opacity:.75;margin:0 0 6px}
 .bank-answer .bank-answer-body{margin:0 0 6px}
 .bank-answer .bank-answer-symbols{display:grid;gap:2px;margin:0 0 6px;font-size:.86rem}
 .bank-answer .bank-answer-symbols div{display:flex;gap:8px}

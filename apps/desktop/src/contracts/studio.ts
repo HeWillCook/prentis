@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { canvas, answerCheck } from './canvas'
 import { beat, beatBlock, beatWork } from './beat'
 import { id } from './activity'
-import { bankEntry } from './bank'
+import { bankEntry, bankSource } from './bank'
 import { packId, type PackId } from './packs'
 import { classContract, type TeacherClassContract } from './classContract'
 import {
@@ -523,6 +523,17 @@ const entry = z
     help: savedHelp.optional(),
     visualUnavailable: z.literal(true).optional(),
     sentWork: z.string().max(500).optional(),
+    // A lookup the bank answered here, never a teacher turn. `bankId` finds the live
+    // entry for a later render; the snapshot keeps the words the learner saw once that
+    // entry is edited away or removed. Its presence marks the entry as a bank answer.
+    bankId: id.optional(),
+    bankAnswer: z
+      .strictObject({
+        title: z.string().trim().min(1).max(120),
+        body: z.string().trim().min(1).max(4000),
+        source: bankSource,
+      })
+      .optional(),
     text: z.string().max(16000),
     tool: activity.optional(),
     work,
