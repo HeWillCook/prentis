@@ -1,5 +1,6 @@
 import type { BankEntry, BankKind, BankSymbol } from '../contracts'
 import { checkSymbolic, parseMath, splitTopLevel } from '../teaching-tools'
+import { formulaText } from './bank'
 
 // A recall drill asks the learner to produce a kept fact from memory. It is local and
 // fast: the symbolic engine judges formulas and constants, and everything it cannot
@@ -39,10 +40,11 @@ export function drillPrompt(entry: BankEntry): DrillPrompt | undefined {
 }
 
 // Does this text give the entry's fact away? Spacing and case are not what makes a fact
-// recognisable, so they are ignored here too.
+// recognisable, so they are ignored here too. Only the formula portion is the fact: the
+// caption and part lines stored after it are prose, not the answer.
 function restates(text: string, body: string): boolean {
-  const flat = (value: string) => value.toLowerCase().replace(/\s+/g, '')
-  const fact = flat(body)
+  const flat = (value: string) => value.toLowerCase().replace(/[$]/g, '').replace(/\s+/g, '')
+  const fact = flat(formulaText(body))
   return !!fact && flat(text).includes(fact)
 }
 
@@ -134,9 +136,10 @@ function unitKey(unit: string): string {
 const namedLeft = /^[A-Za-z][A-Za-z0-9_]{1,}$/
 
 function formulaCheck(answer: string, body: string) {
-  const direct = checkSymbolic(answer, body)
+  const fact = formulaText(body)
+  const direct = checkSymbolic(answer, fact)
   if (direct) return direct
-  const sides = splitTopLevel(body, '=')
+  const sides = splitTopLevel(fact, '=')
   if (sides.length !== 2) return undefined
   if (!namedLeft.test(sides[0]!)) return undefined
   const right = sides[1]!
@@ -152,7 +155,7 @@ function sameText(left: string, right: string): boolean {
       .replace(/^\$+|\$+$/g, '')
       .replace(/\s+/g, '')
       .toLowerCase()
-  return clean(left) === clean(right)
+  return clean(left) === clean(formulaText(right))
 }
 
 type Numeric = { value: number; tolerance: number; unit?: string }
@@ -162,8 +165,9 @@ type Numeric = { value: number; tolerance: number; unit?: string }
 // the stored value's own precision: half a unit in its last written place, so 9.8 accepts
 // 9.81 while 8.314 does not accept 8.3 as equal.
 function constantValue(input: string): Numeric | undefined {
-  const sides = splitTopLevel(input, '=')
-  const side = (sides.length > 1 ? sides[sides.length - 1]! : input).trim()
+  const fact = formulaText(input)
+  const sides = splitTopLevel(fact, '=')
+  const side = (sides.length > 1 ? sides[sides.length - 1]! : fact).trim()
   if (!side) return undefined
   const raw = powerOfTen(side.replace(/^\$+|\$+$/g, '').trim())
   const literal = literalValue(raw)

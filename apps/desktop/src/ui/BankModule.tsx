@@ -188,10 +188,11 @@ export function BankModule({
       [...list].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.createdAt - a.createdAt)
     return [...byPinThenTime(confirmedEntries), ...byPinThenTime(unconfirmedEntries)]
   }, [appliedQuery, confirmedEntries, lookupOnly, searching, unconfirmedEntries])
-  // Keep the module responsive on a full 2,000-entry bank: show the first 200 and say so.
-  const shown = ordered.slice(0, 200)
-  const confirmedShown = shown.filter((entry) => entry.status === 'confirmed')
-  const unconfirmedShown = shown.filter((entry) => entry.status !== 'confirmed')
+  // Keep the module responsive on a full 2,000-entry bank: show up to 200 of each group,
+  // so confirmed entries can never bury the To confirm section.
+  const confirmedShown = ordered.filter((entry) => entry.status === 'confirmed').slice(0, 200)
+  const unconfirmedShown = ordered.filter((entry) => entry.status !== 'confirmed').slice(0, 200)
+  const shown = [...confirmedShown, ...unconfirmedShown]
 
   useEffect(() => {
     if (!request || lastRequest.current === request.nonce) return

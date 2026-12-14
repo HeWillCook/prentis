@@ -886,23 +886,32 @@ export function ensureBankModule(
   if (existing) {
     let next = data
     if (open && (!existing.open || existing.minimized)) next = openModule(next, existing.id)
-    else if (open) next = focusModule(next, existing.id)
+    else if (open && ensureWorkspace(next).focused !== existing.id) next = focusModule(next, existing.id)
     if (meta) {
-      next = withWorkspace(next, (w) => ({
-        ...w,
-        modules: w.modules.map((m) => {
-          if (m.id !== existing.id || m.kind !== 'reference') return m
-          const uniqueRefs = [...new Map([...m.refs, ...meta.refs].map((r) => [JSON.stringify(r), r])).values()].slice(0, 8)
-          const uniqueSources = [...new Set([...(m.sourceIds ?? []), ...(meta.sourceIds ?? [])])].slice(0, 2000)
-          return {
-            ...m,
-            ...(meta.library ? { library: true } : {}),
-            ...(uniqueSources.length ? { sourceIds: uniqueSources } : {}),
-            ...(uniqueRefs.length ? { refs: uniqueRefs } : {}),
-            ...(!m.topicId && meta.topicId ? { topicId: meta.topicId } : {}),
-          }
-        }),
-      }))
+      const live = ensureWorkspace(next).modules.find((m) => m.id === existing.id && m.kind === 'reference')
+      if (live && live.kind === 'reference') {
+        const uniqueRefs = [...new Map([...live.refs, ...meta.refs].map((r) => [JSON.stringify(r), r])).values()].slice(0, 8)
+        const uniqueSources = [...new Set([...(live.sourceIds ?? []), ...(meta.sourceIds ?? [])])].slice(0, 2000)
+        const refsChanged = JSON.stringify(uniqueRefs) !== JSON.stringify(live.refs)
+        const sourcesChanged = JSON.stringify(uniqueSources) !== JSON.stringify(live.sourceIds ?? [])
+        const addsLibrary = !!meta.library && !live.library
+        const addsTopic = !!meta.topicId && !live.topicId
+        if (refsChanged || sourcesChanged || addsLibrary || addsTopic) {
+          next = withWorkspace(next, (w) => ({
+            ...w,
+            modules: w.modules.map((m) => {
+              if (m.id !== existing.id || m.kind !== 'reference') return m
+              return {
+                ...m,
+                ...(meta.library ? { library: true } : {}),
+                ...(uniqueSources.length ? { sourceIds: uniqueSources } : {}),
+                ...(uniqueRefs.length ? { refs: uniqueRefs } : {}),
+                ...(!m.topicId && meta.topicId ? { topicId: meta.topicId } : {}),
+              }
+            }),
+          }))
+        }
+      }
     }
     return { data: next, moduleId: existing.id }
   }

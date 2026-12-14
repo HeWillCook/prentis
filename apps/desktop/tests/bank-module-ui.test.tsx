@@ -308,6 +308,22 @@ test('unconfirmed entries sit in a separate To confirm group below confirmed one
   expect(group.compareDocumentPosition(within(module).getByRole('article', { name: 'MSE' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
 })
 
+test('To confirm stays reachable when 200 confirmed entries fill the first page', () => {
+  const confirmed = Array.from({ length: 201 }, (_, i) =>
+    entry({ id: 'c' + i, title: 'Confirmed ' + i, body: 'x' + i + ' = ' + i, status: 'confirmed', createdAt: i + 2 }),
+  )
+  const unconfirmed = entry({
+    id: 'u1',
+    title: 'Waiting',
+    body: 'y = 1',
+    status: 'unverified',
+    createdAt: 1,
+  })
+  render(<BankModule entries={[...confirmed, unconfirmed]} onClose={() => {}} />)
+  const group = screen.getByRole('region', { name: 'To confirm' })
+  expect(within(group).getByRole('article', { name: 'Waiting' })).toBeVisible()
+})
+
 test('Add to bank clears any stale Bank search, scrolls the new entry into view and highlights it', async () => {
   const user = userEvent.setup()
   const scroll = vi.fn()

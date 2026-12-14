@@ -10,6 +10,7 @@ import {
   evidenceTaskId,
   focusModule,
   newSubject,
+  withWorkspace,
 } from '../src/app'
 import {
   activity,
@@ -441,6 +442,7 @@ test('/f then expanding a confirmed entry records reference help once for that b
 })
 
 test('a second lookup in the same Beat is still recorded after the Bank module took focus', async () => {
+  if (twoChecks.kind !== 'beat') throw new Error('This fixture must be a Beat.')
   const user = userEvent.setup()
   const second: BankEntry = bankEntry.parse({
     ...confirmed,
@@ -448,7 +450,7 @@ test('a second lookup in the same Beat is still recorded after the Bank module t
     title: 'Residual',
     body: 'residual = observed - fitted',
   })
-  const { flush } = room(subjectWithBeat(mseBeat, [confirmed, second]))
+  const { flush } = room(subjectWithBeat(twoChecks, [confirmed, second]))
   await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
   const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
   expect(search).toHaveFocus()
@@ -460,13 +462,20 @@ test('a second lookup in the same Beat is still recorded after the Bank module t
   expect(data?.pendingHelp?.reference).toBe(true)
   expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
 
-  await user.clear(search)
-  await user.type(search, 'residual')
-  await waitFor(() => expect(within(module).getByRole('article', { name: 'Residual' })).toBeVisible())
-  await user.click(expandEntry(module, 'Residual'))
+  // Settle the first checkpoint to spend that reference, then read again on the next one.
+  const [first] = screen.getAllByLabelText(/^Final answer · /)
+  await user.type(first!, '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  data = await flush()
+  expect(data?.pendingHelp?.reference ?? false).toBe(false)
+
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f residual{Enter}')
+  const residualSearch = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const residualModule = residualSearch.closest('[data-tile-id]') as HTMLElement
+  await user.click(expandEntry(residualModule, 'Residual'))
   data = await flush()
   expect(data?.pendingHelp?.reference).toBe(true)
-  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 1))
 })
 
 test('searching without expanding records nothing', async () => {
@@ -519,6 +528,140 @@ test('an entry on the exam parity sheet does not record reference help when expa
   await user.click(expandEntry(module, 'MSE'))
   const data = await flush()
   expect(data?.pendingHelp).toBeUndefined()
+})
+
+test('an exam parity sheet entry answered locally does not record reference help', async () => {
+  const user = userEvent.setup()
+  const base = subjectWithBeat()
+  const { flush } = room({ ...base, sheet: { entryIds: ['b-mse'], updatedAt: 1 } })
+  await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
+  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  const card = await screen.findByRole('region', { name: 'From your bank' })
+  expect(within(card).queryByText(countedLine)).toBeNull()
+  const held = await flush()
+  expect(held?.pendingHelp).toBeUndefined()
+})
+
+test('a reference read again on a fresh variant counts for the fresh submission', async () => {
+  const user = userEvent.setup()
+  const freshBeat = activity.parse({
+    kind: 'beat',
+    version: 1,
+    title: 'Mean squared error fresh try',
+    archetype: 'fluency',
+    stages: [
+      {
+        id: 'solve',
+        label: 'Solve on paper',
+        blocks: [
+          {
+            kind: 'checkpoint',
+            id: 'cp1',
+            prompt: firstPrompt,
+            answerExpr: '42',
+            why: 'MSE = SSE / (n - p) = 84 / 2.',
+            variants: [
+              {
+                prompt: 'Compute the MSE for SSE = 84 and n - p = 4.',
+                answerExpr: '21',
+                why: 'MSE = SSE / (n - p) = 84 / 4 = 21.',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+  const { flush } = room(subjectWithBeat(freshBeat))
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
+  let search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  let module = search.closest('[data-tile-id]') as HTMLElement
+  await user.click(expandEntry(module, 'MSE'))
+  let data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+
+  const answer = await screen.findByLabelText('Final answer')
+  await user.type(answer, '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+
+  await user.click(screen.getAllByRole('button', { name: /Try a fresh one unaided/i })[0]!)
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
+  search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  module = search.closest('[data-tile-id]') as HTMLElement
+  const toggle = expandEntry(module, 'MSE')
+  await user.click(toggle)
+  await user.click(toggle)
+  data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+
+  const freshAnswer = await screen.findByLabelText('Final answer')
+  await user.type(freshAnswer, '21{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  data = await flush()
+  const record = data?.evidence?.at(-1)
+  expect(record?.result).toBe('match')
+  expect(record?.help.reference).toBe(true)
+})
+
+test('with two open Beats a Bank read lands only on the Beat the Bank was opened from', async () => {
+  const user = userEvent.setup()
+  const otherBeat = activity.parse({
+    ...mseBeat,
+    title: 'Residuals by hand',
+    stages: [
+      {
+        id: 'solve',
+        label: 'Solve on paper',
+        blocks: [
+          {
+            kind: 'checkpoint',
+            id: 'cp1',
+            prompt: secondPrompt,
+            answerExpr: '0.6',
+            why: 'Residual = observed − fitted = 10 − 9.4.',
+          },
+        ],
+      },
+    ],
+  })
+  let data = newSubject('stats-1', 'Statistics')
+  data = addModule(data, createActivityModule('beat-a', mseBeat, 10, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = withWorkspace(data, (ws) => ({
+    ...ws,
+    modules: [
+      ...ws.modules,
+      createActivityModule('beat-b', otherBeat, 11, [], 'agent', undefined, 1, { role: 'primary' }),
+    ],
+    focused: 'beat-a',
+  }))
+  const intro = data.threads[0]!.entries[0]!
+  data = {
+    ...data,
+    bank: [confirmed, unconfirmed],
+    threads: data.threads.map((thread) =>
+      thread.id === data.active
+        ? {
+            ...thread,
+            entries: [
+              { ...intro, tool: mseBeat, work: { ...blankWork, beat: { stage: 0 } } },
+              { ...intro, tool: otherBeat, work: { ...blankWork, beat: { stage: 0 } } },
+            ],
+          }
+        : thread,
+    ),
+  }
+  const { flush } = room(data)
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  await user.click(expandEntry(module, 'MSE'))
+  const saved = await flush()
+  expect(saved?.pendingHelp?.reference).toBe(true)
+  expect(saved?.pendingHelp?.board).toBe(0)
 })
 
 test('/f clears on Escape and closes on the next, and a later ⌘K opens with an empty box', async () => {

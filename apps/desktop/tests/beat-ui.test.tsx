@@ -505,11 +505,13 @@ describe('Add to bank from a formula or table block', () => {
 
   function drawRoom(data: Subject) {
     let lastSaved: Subject | undefined
+    let saveCount = 0
     const teach = vi.fn(async () => {
       throw new Error('The teacher must not be contacted.')
     })
     const port = makePort(teach, (s) => {
       lastSaved = s
+      saveCount++
     })
     render(
       <StudyRoom
@@ -525,7 +527,7 @@ describe('Add to bank from a formula or table block', () => {
         home={() => {}}
       />,
     )
-    return { teach, port, saved: () => lastSaved }
+    return { teach, port, saved: () => lastSaved, saveCount: () => saveCount }
   }
 
   // Add to bank pins the entry in the subject's one Bank module rather than a card per block.
@@ -751,17 +753,63 @@ describe('Add to bank from a formula or table block', () => {
     const full = Array.from({ length: 2000 }, (_, i) =>
       storedEntry({ id: 'b' + i, kind: 'rule', title: 'Rule ' + (i + 1), body: 'Body ' + (i + 1) }),
     )
-    const { saved } = drawRoom({ ...bankSubject(), bank: full })
+    const { saved, saveCount } = drawRoom({ ...bankSubject(), bank: full })
     const button = screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' })
     await user.click(button)
-    await waitFor(() => expect(saved()).toBeDefined())
+    await waitFor(() => expect(saveCount()).toBeGreaterThan(0))
+    expect(saved()).toBeDefined()
     expect(bankModule(saved())).toBeTruthy()
     expect((saved()?.workspace?.modules ?? []).filter((m) => m.kind === 'reference' && m.bankModule)).toHaveLength(1)
+    const beforeRetry = saveCount()
     await user.click(button)
-    await waitFor(() => expect(saved()).toBeDefined())
+    await waitFor(() => expect(saveCount()).toBeGreaterThan(beforeRetry))
     expect((saved()?.workspace?.modules ?? []).filter((m) => m.kind === 'reference' && m.bankModule)).toHaveLength(1)
     expect(saved()!.bank).toHaveLength(2000)
     expect(saved()!.bank!.some((entry) => entry.title === 'Spring-mass equation')).toBe(false)
+  })
+
+  it('says In your bank for a bare block matching an existing captioned entry', () => {
+    const tool = formulaBench('a = b + c', 'Operator bench')
+    const existing = storedEntry({
+      title: 'Operator bench',
+      body: '$$a = b + c$$\n\nA caption.\n\n- **$b$ (b)**: a part line.',
+    })
+    drawRoom(benchSubject(tool, [existing]))
+    expect(screen.getByRole('button', { name: 'In your bank: Operator bench' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+  })
+
+  it('says In your bank for a captioned block matching an existing bare entry', () => {
+    const tool = activity.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Operator bench',
+      archetype: 'intuition',
+      stages: [
+        {
+          id: 's1',
+          label: 'One formula',
+          blocks: [
+            {
+              kind: 'formula',
+              id: 'f1',
+              title: 'Operator bench',
+              latex: 'a = b + c',
+              caption: 'A caption.',
+            },
+          ],
+        },
+      ],
+    })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    const existing = storedEntry({ title: 'Operator bench', body: 'a = b + c' })
+    drawRoom(benchSubject(tool, [existing]))
+    expect(screen.getByRole('button', { name: 'In your bank: Operator bench' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
   })
 
   it('keeps the block in the tab order when the teacher points at it', () => {

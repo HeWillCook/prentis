@@ -206,6 +206,53 @@ test('a card block matches an entry by its body, whatever delimiters or spacing 
   ).toBeUndefined()
 })
 
+test('a bare formula meets a captioned entry whichever direction it arrives', () => {
+  const captionedBody = '$$a = b + c$$\n\nA caption.\n\n- **$b$ (b)**: a part line.'
+  const captioned = entry({ id: 'cap', title: 'Captioned', body: captionedBody })
+  const bare = entry({ id: 'bare', title: 'Bare', body: '$$a = b + c$$' })
+  // Existing captioned entry, incoming bare formula block.
+  expect(
+    findBankDuplicate([captioned], {
+      title: 'Incoming',
+      body: '$$a = b + c$$',
+      baseBody: '$$a = b + c$$',
+      titleAuthored: false,
+    }),
+  ).toBe(captioned)
+  // Existing bare entry, incoming captioned formula block.
+  expect(
+    findBankDuplicate([bare], {
+      title: 'Incoming',
+      body: captionedBody,
+      baseBody: '$$a = b + c$$',
+      titleAuthored: false,
+    }),
+  ).toBe(bare)
+})
+
+test('a teacher proposal dedupes a captioned formula against a bare one either way', () => {
+  const captionedBody = '$$MSE = SSE / (n - p)$$\n\nMean squared error.\n\n- **$n - p$ (degrees)**: residual degrees of freedom.'
+  const captioned = entry({ id: 'cap', title: 'Mean squared error', body: captionedBody })
+  const bare = entry({ id: 'bare', title: 'Mean squared error', body: '$$MSE = SSE / (n - p)$$' })
+  const words = { kind: 'formula' as const, title: 'MSE formula', source: { kind: 'teacher' as const, label: 'Lecture' }, by: 'teacher' as const }
+
+  const fromBare = proposeBankEntries(
+    withBank([captioned]),
+    [{ ...words, body: '$$MSE = SSE / (n - p)$$' }],
+    at(),
+  )
+  expect(fromBare.added).toBe(0)
+  expect(fromBare.duplicates).toBe(1)
+
+  const fromCaptioned = proposeBankEntries(
+    withBank([bare]),
+    [{ ...words, body: captionedBody }],
+    at(),
+  )
+  expect(fromCaptioned.added).toBe(0)
+  expect(fromCaptioned.duplicates).toBe(1)
+})
+
 test('a default title never makes two blocks the same entry', () => {
   const stored = entry({ id: 'e1', title: 'Oscillator · Formula', body: 'a = b + c' })
   expect(
@@ -542,6 +589,14 @@ test('a formula, constant or LaTeX equation that parses does not warn', () => {
   expect(
     bankEntryWarnings(entry({ kind: 'definition', body: 'The mean squared error averages squared residuals.' })),
   ).toEqual([])
+})
+
+test('a captioned formula with part lines still parses the formula itself without warning', () => {
+  const captioned = entry({
+    kind: 'formula',
+    body: '$$MSE = SSE / (n - p)$$\n\nMean squared error.\n\n- **$n - p$ (degrees of freedom)**: the denominator.',
+  })
+  expect(bankEntryWarnings(captioned)).toEqual([])
 })
 
 test('an equation with an empty side warns', () => {

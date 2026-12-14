@@ -173,6 +173,35 @@ test('/review opens the card on today’s items, and ⌘K in the answer field re
   expect(teach).not.toHaveBeenCalled()
 })
 
+test('a parity-sheet entry looked up on the Practice card does not count as reference', async () => {
+  const { user, saved } = enter({
+    ...reviewSubject(),
+    sheet: { entryIds: ['b1'], updatedAt: 1 },
+  })
+  await user.click(await screen.findByRole('button', { name: 'Stats' }))
+  const box = await screen.findByLabelText('Ask the teacher')
+  await user.type(box, '/review{Enter}')
+
+  const field = await screen.findByLabelText('Final answer')
+  await user.type(field, '2')
+  await user.keyboard('{Meta>}k{/Meta}')
+  const palette = await screen.findByRole('dialog', { name: 'Look up in your bank' })
+  await user.type(within(palette).getByRole('combobox'), 'mse')
+  await user.keyboard('{Enter}')
+  const card = await screen.findByRole('complementary', { name: /Bank · MSE/ })
+  expect(within(card).getByText("Already checked: this lookup doesn't count.")).toBeVisible()
+
+  await user.keyboard('{Escape}')
+  await user.keyboard('{Enter}')
+  await waitFor(() => {
+    const written = saved().evidence?.at(-1)
+    expect(written?.task).toBe(firstVariantTask)
+    expect(written?.result).toBe('match')
+    expect(written?.help.reference).toBeUndefined()
+    expect(written?.retention).toBe(true)
+  })
+})
+
 test('a lookup still open when the learner leaves the card does not mark the next visit', async () => {
   const { user, saved } = enter(reviewSubject())
   await user.click(await screen.findByRole('button', { name: 'Stats' }))

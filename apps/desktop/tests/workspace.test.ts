@@ -10,6 +10,7 @@ import {
   createWalkthroughModule,
   deleteModule,
   dismissModuleNote,
+  ensureBankModule,
   ensureWorkspace,
   localEntry,
   minimizeModule,
@@ -273,6 +274,22 @@ test('minimizing a module tucks it away with its state intact, and restoring put
   expect(restored.frame).toEqual(savedFrame)
   expect(data.workspace!.focused).toBe('prob-1')
   expect(subject.safeParse(data).success).toBe(true)
+})
+
+test('ensuring the Bank module returns the same object when nothing changed', () => {
+  const source = createReferenceModule(
+    'src',
+    laplaceSheet,
+    30,
+    [{ id: 'r1', page: 0, label: 'Ch 1' }],
+    'local',
+    'topic-1',
+  )
+  const created = ensureBankModule(newSubject('s', 'Stats'), 10, source)
+  const settled = ensureBankModule(created.data, 20, source)
+  const again = ensureBankModule(settled.data, 30)
+  expect(again.data).toBe(settled.data)
+  expect(again.moduleId).toBe(created.moduleId)
 })
 
 test('spawning multiple modules auto-fits them into non-overlapping frames across the viewport', () => {

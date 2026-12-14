@@ -219,6 +219,19 @@ test('a lookup then a correct answer is recorded with reference, not independent
   expect(brief.lastDay.assisted).toBeGreaterThan(0)
 })
 
+test('an entry on the exam parity sheet looked up beside the answer does not count as help', async () => {
+  const user = userEvent.setup()
+  const { flush } = room({ ...subjectWithBeat(), sheet: { entryIds: ['b-mse'], updatedAt: 1 } })
+  const answer = screen.getByLabelText('Final answer')
+  const card = await lookUpMse(user, answer)
+  expect(within(card).getByText("Already checked: this lookup doesn't count.")).toBeInTheDocument()
+  await user.type(answer, '42{Enter}')
+  expect(screen.getByText('Unaided')).toBeInTheDocument()
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+  expect(data?.evidence?.at(-1)?.help.reference ?? false).toBe(false)
+})
+
 test('an answer with no lookup stays independent', async () => {
   const user = userEvent.setup()
   const { flush } = room(subjectWithBeat())

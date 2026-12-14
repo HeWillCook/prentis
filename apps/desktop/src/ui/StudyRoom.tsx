@@ -121,6 +121,7 @@ import {
   drilledChange,
   type BankResult,
   addBankEntry,
+  bankBodyKeys,
   findBankDuplicate,
   saveSheet,
   leavingSummary,
@@ -365,6 +366,8 @@ export function StudyRoom({
   const bankNonce = useRef(0)
   // Where focus was before the Bank module opened, so closing it returns there.
   const bankReturnFocus = useRef<HTMLElement | null>(null)
+  // The card the Bank module was opened from, when it was a live Beat tile.
+  const bankOriginModuleId = useRef<string | null>(null)
   function rememberBankReturnFocus() {
     const active = document.activeElement
     if (active instanceof HTMLElement && active.isConnected && !active.closest('.bank-module')) {
@@ -386,23 +389,32 @@ export function StudyRoom({
       const target = event.target
       if (target instanceof HTMLElement && !target.closest('.bank-module')) {
         bankReturnFocus.current = target
+        const tileId = target.closest('[data-tile-id]')?.getAttribute('data-tile-id')
+        if (tileId) bankOriginModuleId.current = tileId
       }
     }
     document.addEventListener('focusin', track)
     return () => document.removeEventListener('focusin', track)
   }, [])
-  // Reference help is recorded once per Beat block, and only when a confirmed entry is
-  // actually opened in the Bank module while a Beat attempt has a checkpoint open.
-  const bankReads = useRef(new Set<string>())
+  // Reference help is recorded once per live Beat attempt, and only when a confirmed entry
+  // is actually opened in the Bank module while a Beat attempt has a checkpoint open.
+  // Reading again after the attempt spent or cleared its help counts for the new attempt.
   function bankEntryRead(entry: BankEntry) {
     if (entry.status !== 'confirmed') return
     const live = journal.data
     if (!lookupCountsAsHelp(entry, live.sheet?.entryIds ?? [])) return
     const attempt = openBeatAttemptForReference(live)
     if (!attempt) return
-    const key = `${attempt.at.thread}:${attempt.at.board}:${attempt.at.step}:${attempt.block}`
-    if (bankReads.current.has(key)) return
-    bankReads.current.add(key)
+    const pending = live.pendingHelp
+    if (
+      pending &&
+      pending.reference === true &&
+      pending.block === attempt.block &&
+      pending.thread === attempt.at.thread &&
+      pending.board === attempt.at.board &&
+      pending.step === attempt.at.step
+    )
+      return
     edit(noteHelp(live, attempt.at, 'reference', { block: attempt.block }))
   }
   const [replyLanded, setReplyLanded] = useState(false)
@@ -517,6 +529,7 @@ export function StudyRoom({
   // live bank the question Add to bank will ask. Titles only count when the block wrote one.
   function bankBlockFields(block: BeatBankBlock) {
     return {
+      kind: block.kind,
       title: block.title.trim().slice(0, 120) || 'Untitled',
       body: block.body.trim().slice(0, 4000),
       ...(block.baseBody ? { baseBody: block.baseBody.trim().slice(0, 4000) } : {}),
@@ -524,15 +537,18 @@ export function StudyRoom({
     }
   }
   function blockIsBanked(block: BeatBankBlock): boolean {
-    const { title, body, baseBody, titleAuthored } = bankBlockFields(block)
+    const { kind, title, body, baseBody, titleAuthored } = bankBlockFields(block)
     const bank = journal.data.bank ?? []
-    if (!findBankDuplicate(bank, { title, body, titleAuthored, ...(baseBody ? { baseBody } : {}) })) return false
-    // "In your bank" is about this card itself, so the stored entry must hold exactly what
-    // this block would store. Older entries kept as just the bare formula still match the
-    // same fact. A fact kept under another name or bare of its delimiters is the same fact,
-    // and Add to bank says so rather than claiming this card is kept.
+    if (!findBankDuplicate(bank, { kind, title, body, titleAuthored, ...(baseBody ? { baseBody } : {}) })) return false
+    // "In your bank" is about this card itself, so the stored entry must hold the same fact
+    // this block would store. Older entries kept as just the bare formula still match, and
+    // a bare card meets an older captioned entry either way round. A fact kept under another
+    // name is the same fact, and Add to bank says so rather than claiming this card is kept.
+    const blockKeys = new Set(
+      [body, ...(baseBody ? [baseBody] : [])].flatMap((value) => bankBodyKeys(value, kind)),
+    )
     return bank.some(
-      (entry) => entry.title === title && (entry.body === body || (!!baseBody && entry.body === baseBody)),
+      (entry) => entry.title === title && bankBodyKeys(entry.body, entry.kind).some((key) => blockKeys.has(key)),
     )
   }
   function addBlockToBank(
@@ -540,8 +556,9 @@ export function StudyRoom({
     mod: WorkspaceModule,
   ): { data: Subject; outcome: BeatBankOutcome; entryId?: string } {
     const live = journal.data
-    const { title, body, baseBody, titleAuthored } = bankBlockFields(block)
+    const { kind, title, body, baseBody, titleAuthored } = bankBlockFields(block)
     const duplicate = findBankDuplicate(live.bank ?? [], {
+      kind,
       title,
       body,
       titleAuthored,
@@ -952,18 +969,31 @@ export function StudyRoom({
   // tool. A focused card that is not a live Beat attempt (a reference, a saved copy, a walkthrough)
   // has no attempt to carry a reference, so nothing is recorded rather than falling back to the
   // board behind it.
-  // The open Beat attempt a bank read belongs to, independent of which desk tile has focus.
-  // The Bank module becomes focused after /f, so focus cannot say whether a Beat is open;
-  // the most recent open Beat with an active checkpoint is the attempt the learner is in.
+  function liveBeatAttemptForReference(live: Subject, tile: WorkspaceModule | undefined) {
+    if (!tile || tile.kind !== 'activity' || tile.tool.kind !== 'beat') return undefined
+    if (!tile.open || tile.minimized || isPracticeCopy(tile)) return undefined
+    const at = stepAt(live, tile)
+    if (!at) return undefined
+    const block = nextCheckpointBlock(tile.tool, tile.work.beat, { practice: false })
+    if (block) return { at, tool: tile.tool, work: tile.work, practice: false, block }
+    return undefined
+  }
+  // The open Beat attempt a bank read belongs to. Prefer the Beat the Bank was opened from
+  // (its tile still holds the return-focus control), then the focused card when it is a live
+  // Beat attempt, and only then fall back to the most recently added open Beat.
   function openBeatAttemptForReference(live: Subject) {
     const lws = ensureWorkspace(live)
+    const byId = (id: string | null | undefined) => (id ? lws.modules.find((m) => m.id === id) : undefined)
+    const returnTileId = bankReturnFocus.current?.isConnected
+      ? bankReturnFocus.current.closest('[data-tile-id]')?.getAttribute('data-tile-id')
+      : undefined
+    for (const id of [returnTileId, bankOriginModuleId.current, lws.focused]) {
+      const attempt = liveBeatAttemptForReference(live, byId(id))
+      if (attempt) return attempt
+    }
     for (const tile of [...lws.modules].reverse()) {
-      if (tile.kind !== 'activity' || tile.tool.kind !== 'beat') continue
-      if (!tile.open || tile.minimized || isPracticeCopy(tile)) continue
-      const at = stepAt(live, tile)
-      if (!at) continue
-      const block = nextCheckpointBlock(tile.tool, tile.work.beat, { practice: false })
-      if (block) return { at, tool: tile.tool, work: tile.work, practice: false, block }
+      const attempt = liveBeatAttemptForReference(live, tile)
+      if (attempt) return attempt
     }
     return undefined
   }
@@ -997,8 +1027,9 @@ export function StudyRoom({
     const attempt = openBeatAttempt(live)
     const block = attempt && nextCheckpointBlock(attempt.tool, attempt.work.beat, { practice: attempt.practice })
     const key = bankAnswerKey(entry.id, question)
+    const countsAsHelp = lookupCountsAsHelp(entry, live.sheet?.entryIds ?? [])
     const counted = (data: Subject) => {
-      if (!attempt || !block) return data
+      if (!attempt || !block || !countsAsHelp) return data
       const already = countedAnswers.current.get(key)
       // A repeat ask never arms a different checkpoint silently: this card already counted for
       // the block it was read in.
@@ -1270,6 +1301,23 @@ export function StudyRoom({
         // reference help for an open checkpoint, never the search itself.
         if (arg.trim()) say('Searching your bank · nothing was sent.')
         rememberBankReturnFocus()
+        const activeTile =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement.closest('[data-tile-id]')?.getAttribute('data-tile-id')
+            : undefined
+        const originId = activeTile ?? ensureWorkspace(journal.data).focused
+        const origin = originId
+          ? ensureWorkspace(journal.data).modules.find((m) => m.id === originId)
+          : undefined
+        if (
+          origin?.kind === 'activity' &&
+          origin.tool.kind === 'beat' &&
+          origin.open &&
+          !origin.minimized &&
+          !isPracticeCopy(origin)
+        ) {
+          bankOriginModuleId.current = origin.id
+        }
         const opened = openBankModule(journal.data, Date.now())
         edit(opened.data)
         showTiles([opened.moduleId])
@@ -1930,6 +1978,7 @@ export function StudyRoom({
   function pickBankEntry(chosen: BankEntry, query = '') {
     const target = answerTarget.current
     const live = journal.data
+    const sheetEntryIds = live.sheet?.entryIds ?? []
     // No answer field open: the entry is the answer itself, a card in the thread. It waits for the
     // room to be free, as sending does, so a reply in flight never gains a second one.
     if (!target?.isConnected) {
@@ -1951,13 +2000,13 @@ export function StudyRoom({
     if (target?.isConnected && target.closest('[data-practice-field]')) {
       setPracticeLookup({
         entry: chosen,
-        countsAsHelp: lookupCountsAsHelp(chosen),
+        countsAsHelp: lookupCountsAsHelp(chosen, sheetEntryIds),
         ...(place ? { at: place } : {}),
       })
       return
     }
     let countsAsHelp = false
-    if (target?.isConnected && !readOnly && block && lookupCountsAsHelp(chosen)) {
+    if (target?.isConnected && !readOnly && block && lookupCountsAsHelp(chosen, sheetEntryIds)) {
       const tileId = target.closest('[data-tile-id]')?.getAttribute('data-tile-id')
       const mod = ensureWorkspace(live).modules.find((m) => m.id === tileId)
       const at = mod ? stepAt(live, mod) : undefined
@@ -2889,6 +2938,7 @@ export function StudyRoom({
                             // the bank so the learner sees what is kept there. The source
                             // module's refs, library, sourceIds and topic travel with it.
                             rememberBankReturnFocus()
+                            bankOriginModuleId.current = mod.id
                             const opened = openBankModule(result.data, Date.now(), true, mod)
                             edit(opened.data)
                             setTileArrivals((prev) => [...prev, opened.moduleId])

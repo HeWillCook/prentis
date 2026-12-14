@@ -69,9 +69,10 @@ test('a caption or part-lines card that no longer equals a bank entry body is le
   const before = data.workspace!.modules
 
   const migrated = migrateBankModules(data)
-  // There is nothing to change, so the migration returns the same object (no write on load).
-  expect(migrated).toBe(data)
+  // The cards stay untouched, but the one-time migration still records that it ran.
+  expect(migrated.workspace!.bankFold).toBe(1)
   expect(migrated.workspace!.modules).toEqual(before)
+  expect(migrateBankModules(migrated)).toBe(migrated)
   for (const id of ['pin-100', 'pin-101']) {
     const kept = migrated.workspace!.modules.find((m) => m.id === id)!
     expect(kept.open).toBe(true)
@@ -87,10 +88,12 @@ test('a short entry body does not match a card that merely contains its symbol',
   }
   data = addModule(data, legacyPin('pin-n', 'Reciprocal', '$\\frac{1}{n}$'))
   const migrated = migrateBankModules(data)
-  expect(migrated).toBe(data)
+  expect(migrated.workspace!.bankFold).toBe(1)
+  expect(migrated.workspace!.modules).toEqual(data.workspace!.modules)
   const kept = migrated.workspace!.modules.find((m) => m.id === 'pin-n')!
   expect(kept.open).toBe(true)
   expect(kept.minimized).toBeFalsy()
+  expect(migrated.bank![0]!.pinned).toBeUndefined()
 })
 
 test('a short exact body still requires the section title to match the entry title', () => {
@@ -100,9 +103,11 @@ test('a short exact body still requires the section title to match the entry tit
   }
   data = addModule(data, legacyPin('pin-wrong-title', 'Reciprocal', '$n$'))
   const migrated = migrateBankModules(data)
-  expect(migrated).toBe(data)
+  expect(migrated.workspace!.bankFold).toBe(1)
+  expect(migrated.workspace!.modules).toEqual(data.workspace!.modules)
   const kept = migrated.workspace!.modules.find((m) => m.id === 'pin-wrong-title')!
   expect(kept.minimized).toBeFalsy()
+  expect(migrated.bank![0]!.pinned).toBeUndefined()
 })
 
 test('an exact legacy card is tucked away with its content intact, never deleted, and focus is preserved', () => {
@@ -176,6 +181,33 @@ test('focus moves to the Bank module only when the focused module itself was tuc
   expect(bank.open).toBe(true)
   expect(bank.minimized).toBeFalsy()
   expect(migrated.workspace!.focused).toBe(bank.id)
+})
+
+test('a no-fold run still marks the fold so a later matching entry never tucks the card', () => {
+  const body = "$$m y'' + c y' + k y = 0$$"
+  let data: Subject = {
+    ...newSubject('stats', 'Statistics'),
+    bank: [entry({ id: 'b-other', title: 'Other', body: 'z = 1' })],
+  }
+  data = addModule(data, legacyPin('pin-later', 'Spring-mass equation', body))
+  const once = migrateBankModules(data)
+  expect(once.workspace!.bankFold).toBe(1)
+  const untouched = once.workspace!.modules.find((m) => m.id === 'pin-later')!
+  expect(untouched.minimized).toBeFalsy()
+  expect(untouched.open).toBe(true)
+  expect(once.bank!.find((b) => b.id === 'b-other')?.pinned).toBeUndefined()
+
+  // A later matching entry is added; the one-time migration must not run again and tuck the card.
+  const later: Subject = {
+    ...once,
+    bank: [...once.bank!, entry({ id: 'b-spring', title: 'Spring-mass equation', body })],
+  }
+  const again = migrateBankModules(later)
+  expect(again).toBe(later)
+  const still = again.workspace!.modules.find((m) => m.id === 'pin-later')!
+  expect(still.minimized).toBeFalsy()
+  expect(still.open).toBe(true)
+  expect(again.bank!.find((b) => b.id === 'b-spring')?.pinned).toBeUndefined()
 })
 
 test('the marker prevents re-evaluation after a new matching entry is added later', () => {

@@ -22,12 +22,22 @@ function sectionMatchesEntry(section: { heading?: string; body: string }, entry:
   return true
 }
 
+function isLegacyBankCard(mod: WorkspaceModule): mod is Extract<WorkspaceModule, { kind: 'reference' }> {
+  return (
+    mod.kind === 'reference' &&
+    !mod.bankModule &&
+    !mod.savedId &&
+    !mod.role &&
+    mod.origin === 'local' &&
+    mod.id.startsWith('pin-')
+  )
+}
+
 function legacyBankMatches(
   mod: WorkspaceModule,
   bank: BankEntry[],
 ): { entryIds: string[]; tuckable: boolean } | undefined {
-  if (mod.kind !== 'reference' || mod.bankModule) return undefined
-  if (mod.savedId || mod.role || mod.origin !== 'local' || !mod.id.startsWith('pin-')) return undefined
+  if (!isLegacyBankCard(mod)) return undefined
   const ids: string[] = []
   for (const section of mod.sections) {
     const match = bank.find((entry) => sectionMatchesEntry(section, entry))
@@ -55,12 +65,15 @@ function unusedBankId(modules: WorkspaceModule[]): string {
 export function migrateBankModules(data: Subject): Subject {
   if (!data.workspace || data.workspace.bankFold === 1) return data
   const bank = data.bank ?? []
-  if (!bank.length) return data
 
   const pinnedIds = new Set<string>()
   const tuckable: WorkspaceModule[] = []
   const tuckedIds = new Set<string>()
+  let evaluatedLegacy = false
   for (const mod of data.workspace.modules) {
+    if (!isLegacyBankCard(mod)) continue
+    evaluatedLegacy = true
+    if (!bank.length) continue
     const found = legacyBankMatches(mod, bank)
     if (!found) continue
     for (const id of found.entryIds) pinnedIds.add(id)
@@ -76,9 +89,14 @@ export function migrateBankModules(data: Subject): Subject {
     return { ...entry, pinned: true }
   })
 
-  // A card already tucked and an entry already pinned means there is nothing to write.
+  // A card already tucked and an entry already pinned means there is nothing to fold, but
+  // a legacy card that was evaluated still records the one-time marker so a later entry
+  // cannot revisit and tuck it.
   const needsTuck = tuckable.some((m) => !m.minimized || m.open)
-  if (!needsTuck && !bankChanged) return data
+  if (!needsTuck && !bankChanged) {
+    if (!evaluatedLegacy) return data
+    return { ...data, workspace: { ...data.workspace, bankFold: 1 as const } }
+  }
 
   const foldedOpen = tuckable.some((m) => m.open && !m.minimized)
   const focusedTucked = !!data.workspace.focused && tuckedIds.has(data.workspace.focused)
