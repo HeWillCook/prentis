@@ -222,9 +222,28 @@ test('only the visible room owns the text size, and it claims it again when show
   expect(factor()).toBe('1.16')
   view.rerender(false)
   expect(factor()).toBe('')
-  // Another room shown meanwhile at standard size leaves the root alone.
-  document.documentElement.style.removeProperty('--access-type')
   view.rerender(true)
+  expect(factor()).toBe('1.16')
+  view.unmount()
+})
+
+test('switching rooms in one commit leaves the root at the shown room’s size', () => {
+  const larger = roomParts({ ...withAccess({ textSize: 'larger' }), id: 'a' })
+  const standard = roomParts({ ...newSubject('b', 'Chemistry') })
+  const both = (shown: 'a' | 'b') => (
+    <>
+      {larger.element(shown === 'a')}
+      {standard.element(shown === 'b')}
+    </>
+  )
+  const factor = () => document.documentElement.style.getPropertyValue('--access-type')
+  const view = render(both('a'))
+  expect(factor()).toBe('1.16')
+  // A hides and B shows in the same commit: A's cleanup must not leave its size behind,
+  // and B (standard) leaves the root at its default.
+  view.rerender(both('b'))
+  expect(factor()).toBe('')
+  view.rerender(both('a'))
   expect(factor()).toBe('1.16')
   view.unmount()
 })

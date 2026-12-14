@@ -66,6 +66,10 @@ test('stats figure draws numbered axis ticks, a legend, shaded regions and reado
 
   expect(container.querySelectorAll('[data-curve]')).toHaveLength(2)
   expect(container.querySelectorAll('[data-shade]').length).toBeGreaterThanOrEqual(3)
+  // The axis is painted after every fill, so a shaded region never tints it.
+  const axis = [...container.querySelectorAll('path')].find((node) => node.getAttribute('stroke') === 'var(--line)')!
+  const lastFill = [...container.querySelectorAll('[data-shade]')].at(-1)!
+  expect(lastFill.compareDocumentPosition(axis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect([...container.querySelectorAll('[data-line-value]')].map((node) => node.textContent)).toEqual(['98.04', '101.96'])
 
   const readout = (label: string) =>

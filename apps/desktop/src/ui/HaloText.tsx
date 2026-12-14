@@ -10,8 +10,6 @@ type Props = {
   className?: string
   textAnchor?: 'start' | 'middle' | 'end'
   fontSize?: number | string
-  /** Opt in to multiplying a numeric size by the root --access-type; numeric sizes are authoritative otherwise. */
-  scaleWithAccessType?: boolean
   fontWeight?: number
   /** Extra attributes for the readable top text only (for tests and data hooks). */
   extra?: Record<string, string | number | boolean | undefined>
@@ -33,7 +31,6 @@ export function HaloText({
   className,
   textAnchor,
   fontSize,
-  scaleWithAccessType = false,
   fontWeight,
   extra,
   decorations,
@@ -48,7 +45,7 @@ export function HaloText({
   // the root --access-type multiplier (FigureLabel already receives scaled sizes).
   const sizeStyle: CSSProperties | undefined =
     typeof fontSize === 'number'
-      ? { fontSize: scaleWithAccessType ? `calc(${fontSize}px * var(--access-type, 1))` : `${fontSize}px` }
+      ? { fontSize: `${fontSize}px` }
       : undefined
   return (
     <>

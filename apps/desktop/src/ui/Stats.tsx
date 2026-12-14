@@ -510,7 +510,6 @@ function buildStats(block: StatsBlock, value: number, accessScale = 1) {
     ...lines.map((line) => line.label + ' ' + shortNumber(line.at)),
   ].join('. ')
 
-  const shadePattern = (regionIndex: number) => SHADE_PATTERNS[regionIndex % SHADE_PATTERNS.length]!
   const legendItems: {
     key: string
     label: string
@@ -667,32 +666,6 @@ export function Stats({
               )
             })}
           </defs>
-          {/* Axes and ticks */}
-          <path d={`M${LEFT} ${axisY}H${RIGHT}`} stroke="var(--line)" fill="none" strokeWidth="1.3" />
-          <path d={`M${LEFT} ${top}V${axisY}`} stroke="var(--line)" fill="none" strokeWidth="1.1" />
-          {xLabel && (
-            <HaloText x={(LEFT + RIGHT) / 2} y={top - 12} textAnchor="middle" fill="var(--muted)" className="stats-axis-title">
-              {xLabel}
-            </HaloText>
-          )}
-          {ticks.map((tick) => {
-            const x = px(tick)
-            return (
-              <g key={tick}>
-                <line x1={x} y1={axisY} x2={x} y2={axisY + 5} stroke="var(--line)" strokeWidth="1" />
-                <HaloText
-                  x={x}
-                  y={axisY + 19}
-                  textAnchor="middle"
-                  fill="var(--muted)"
-                  className="stats-tick"
-                  extra={{ 'data-tick': '' }}
-                >
-                  {tickText(tick, tickStep)}
-                </HaloText>
-              </g>
-            )
-          })}
           {/* Shaded normal regions */}
           <g data-wash="">
             {shades.map((region) => {
@@ -734,6 +707,32 @@ export function Stats({
               )
             })}
           </g>
+          {/* Axes and ticks, above the fills so a shaded region never tints them */}
+          <path d={`M${LEFT} ${axisY}H${RIGHT}`} stroke="var(--line)" fill="none" strokeWidth="1.3" />
+          <path d={`M${LEFT} ${top}V${axisY}`} stroke="var(--line)" fill="none" strokeWidth="1.1" />
+          {xLabel && (
+            <HaloText x={(LEFT + RIGHT) / 2} y={top - 12} textAnchor="middle" fill="var(--muted)" className="stats-axis-title">
+              {xLabel}
+            </HaloText>
+          )}
+          {ticks.map((tick) => {
+            const x = px(tick)
+            return (
+              <g key={tick}>
+                <line x1={x} y1={axisY} x2={x} y2={axisY + 5} stroke="var(--line)" strokeWidth="1" />
+                <HaloText
+                  x={x}
+                  y={axisY + 19}
+                  textAnchor="middle"
+                  fill="var(--muted)"
+                  className="stats-tick"
+                  extra={{ 'data-tick': '' }}
+                >
+                  {tickText(tick, tickStep)}
+                </HaloText>
+              </g>
+            )
+          })}
           {/* Dashed vertical critical lines */}
           {lineRows.map(({ line, x }) => (
             <line

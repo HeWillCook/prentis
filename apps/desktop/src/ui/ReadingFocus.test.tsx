@@ -325,7 +325,9 @@ function ProseHarness() {
           <MathText>{'Method why prose.'}</MathText>
         </div>
         </div>
-        <p aria-live="polite">Plain status text.</p>
+        <div aria-live="polite" className="status-wrap">
+          <p className="beat-walk-how">Status prose inside a plain live region.</p>
+        </div>
       </section>
       <div className="past-why">
         <MathText>{'Earlier step reason prose.'}</MathText>
@@ -357,7 +359,8 @@ test('an announced method step stays a live region, and a plain live region is n
   const how = view.container.querySelector<HTMLElement>('.method-how')!
   await waitFor(() => expect(how).toHaveAttribute('data-reading-block'))
   expect(how.closest('[aria-live]')).toHaveAttribute('aria-live', 'polite')
-  const status = [...view.container.querySelectorAll<HTMLElement>('p[aria-live]')].find((p) => p.textContent === 'Plain status text.')!
+  // A real reading candidate inside a status region stays out: only an announced step opts in.
+  const status = view.container.querySelector<HTMLElement>('.status-wrap .beat-walk-how')!
   expect(status).not.toHaveAttribute('data-reading-block')
 })
 
