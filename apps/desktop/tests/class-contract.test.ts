@@ -162,6 +162,75 @@ test('undo refuses when the live contract changed since', () => {
   expect(first.saved!.undo!(later.data).contract).toEqual(later.data.contract)
 })
 
+test('a learner edit replaces whole lists so a removed convention stays removed', () => {
+  const before = {
+    ...newSubject('a', 'Physics'),
+    contract: {
+      notation: [{ ours: 'μ(x)', means: 'chemical potential' }],
+      constants: [{ name: 'g', value: '9.8' }],
+      methods: ['Energy first', 'Check units'],
+      rounding: { sigFigs: 3 },
+    },
+  }
+  const result = updateContract(
+    before,
+    { replace: { constants: [{ name: 'G', value: '6.67e-11' }], methods: ['Energy first'] } },
+    clock,
+    'learner',
+  )
+  expect(result.saved?.kind).toBe('contract')
+  expect(result.data.contract?.constants).toEqual([{ name: 'G', value: '6.67e-11' }])
+  expect(result.data.contract?.methods).toEqual(['Energy first'])
+  // A whole-contract edit also clears what the learner blanked.
+  expect(result.data.contract?.notation).toBeUndefined()
+  expect(result.data.contract?.rounding).toBeUndefined()
+  expect(result.saved!.undo!(result.data).contract).toEqual(before.contract)
+})
+
+test('a teacher proposal cannot replace the whole contract', () => {
+  const before = { ...newSubject('a', 'Physics'), contract: physics() }
+  const result = updateContract(
+    before,
+    { replace: { constants: [{ name: 'G', value: '6.67e-11' }] } },
+    clock,
+    'teacher',
+  )
+  // A whole-contract replacement is the learner's act; a proposal changes one thing.
+  expect(result.data).toBe(before)
+  expect(result.saved).toBeUndefined()
+  expect(result.reason).toBe(
+    'Only you can replace the class contract. A teacher proposes one convention at a time.',
+  )
+})
+
+test('a whole-contract edit that matches what is saved saves nothing', () => {
+  const before = {
+    ...newSubject('a', 'Physics'),
+    contract: { ...physics(), updatedAt: 1234 },
+  }
+  const same = updateContract(
+    before,
+    { replace: { notation: physics().notation, constants: physics().constants, rounding: physics().rounding } },
+    clock,
+    'learner',
+  )
+  expect(same.data).toBe(before)
+  expect(same.saved).toBeUndefined()
+})
+
+test('a whole-contract edit over the list limit is refused whole', () => {
+  const before = { ...newSubject('a', 'Physics'), contract: physics() }
+  const result = updateContract(
+    before,
+    { replace: { constants: Array.from({ length: 25 }, (_, i) => constant(i)) } },
+    clock,
+    'learner',
+  )
+  expect(result.data).toBe(before)
+  expect(result.saved).toBeUndefined()
+  expect(result.reason).toBe('That class contract is full. Remove a convention before adding another.')
+})
+
 test('the teacher’s copy stays under 1,500 bytes at the extreme', () => {
   const contract = classContract.parse({
     notation: Array.from({ length: 24 }, (_, i) => ({
