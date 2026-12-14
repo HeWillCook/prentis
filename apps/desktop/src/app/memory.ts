@@ -197,6 +197,11 @@ export function recordBeatEvidence(
     block?: string
     /** A confidently diagnosed slip from the local checker. */
     slip?: SlipClass
+    /**
+     * A retention claim the caller has already checked: a clean key match on a fresh
+     * variant a week after the item's last success. Never set from a recall prompt.
+     */
+    retention?: boolean
   },
   clock: Clock,
 ): Subject {
@@ -215,6 +220,18 @@ export function recordBeatEvidence(
   // (hint, walkthrough, visual) still covers every block of the Beat, as before.
   const pendingReference = !!pending?.reference && (!pending.block || pending.block === opts.block)
   const topicId = opts.topicId ?? boardOf(data, at)?.topicId
+  const help: EvidenceRecord['help'] = {
+    hint: Math.min(3, Math.max(0, opts.help.hint, pending?.hint ?? 0)),
+    walkthrough: opts.help.walkthrough || !!pending?.walkthrough,
+    visual: opts.help.visual || !!pending?.visual,
+    // Absent, rather than false, when no entry was read: older records keep their shape.
+    ...(opts.help.reference || pendingReference ? { reference: true } : {}),
+    revealed: seen || opts.help.revealed || opts.result === 'revealed',
+  }
+  // Retention is decided on the final help, after pending help is merged: a hint or a
+  // lookup the learner used on this attempt is still help, whatever the caller thought it
+  // saw. A record therefore never carries retention and any help at once.
+  const retained = !!opts.retention && helpKinds(help) === 0 && !help.revealed
   const record: EvidenceRecord = {
     id: clock.id(),
     thread: at.thread,
@@ -227,14 +244,11 @@ export function recordBeatEvidence(
     result: opts.result,
     keyed: opts.keyed,
     ...(opts.slip ? { slip: opts.slip } : {}),
-    help: {
-      hint: Math.min(3, Math.max(0, opts.help.hint, pending?.hint ?? 0)),
-      walkthrough: opts.help.walkthrough || !!pending?.walkthrough,
-      visual: opts.help.visual || !!pending?.visual,
-      // Absent, rather than false, when no entry was read: older records keep their shape.
-      ...(opts.help.reference || pendingReference ? { reference: true } : {}),
-      revealed: seen || opts.help.revealed || opts.result === 'revealed',
-    },
+    help,
+    // Only a caller that served a fresh variant and found the item's last success a week
+    // old sets this, and only when the merged help leaves it clean. A recall prompt has no
+    // fresh variant, so it never can.
+    ...(retained ? { retention: true } : {}),
   }
   const solved = opts.result === 'match' || opts.result === 'continue'
   // A scoped reference is spent by the attempt it belongs to; other teacher help on the
@@ -567,14 +581,19 @@ export function settleCorrectedKeys(
   }
 }
 
-export type PathLevel = 'not checked' | 'with help' | 'reviewed' | 'independent' | 'parked'
+export type PathLevel = 'not checked' | 'with help' | 'reviewed' | 'independent' | 'parked' | 'retained'
 
-// What the evidence says about each path step, for the learner's own view.
+// What the evidence says about each path step, for the learner's own view. A step whose
+// latest clean success was a retention one keeps its independence and takes the retention
+// label: still independent, shown as "Independent again after 7 days".
 export function pathLevels(data: Subject, now: number): Map<string, PathLevel> {
   const progress = stepProgress(effectiveEvidence(data.evidence ?? [], data.keyDisputes), now)
   const parked = new Set((data.parked ?? []).map((p) => p.topicId).filter(Boolean))
-  return new Map(
-    guidance(data).steps.map((s) => [s.id, parked.has(s.id) ? 'parked' : (progress.get(s.id)?.level ?? 'not checked')]),
+  return new Map<string, PathLevel>(
+    guidance(data).steps.map((s): [string, PathLevel] => {
+      const level: PathLevel = parked.has(s.id) ? 'parked' : (progress.get(s.id)?.level ?? 'not checked')
+      return [s.id, level === 'independent' && progress.get(s.id)?.retained ? 'retained' : level]
+    }),
   )
 }
 

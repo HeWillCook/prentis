@@ -1,4 +1,4 @@
-import { effectiveEvidence, helpKinds, isStuck, stepProgress } from '../learning'
+import { dayNumber, effectiveEvidence, helpKinds, isStuck, stepProgress } from '../learning'
 import type { EvidenceRecord, KeyDispute, LearnerProfile, SlipClass, Subject } from '../contracts'
 import { guidance, mainThread } from './guidance'
 import { overviewOf, stepAt } from './memory'
@@ -7,17 +7,10 @@ const limit = 4000
 const encoder = new TextEncoder()
 const size = (text: string) => encoder.encode(text).length
 
-// Whole days from one YYYY-MM-DD date to another, without a clock.
+// Whole days from one YYYY-MM-DD date to another, without a clock. The civil-date
+// arithmetic lives with the review ladder, so both read a day the same way.
 export function daysBetween(from: string, to: string) {
   return dayNumber(to) - dayNumber(from)
-}
-function dayNumber(date: string) {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number]
-  const year = m <= 2 ? y - 1 : y
-  const era = Math.floor(year / 400)
-  const yoe = year - era * 400
-  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
-  return era * 146097 + yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy
 }
 
 function helpList(record: EvidenceRecord) {
@@ -57,6 +50,9 @@ export function learnerBrief(
   const topicName = (id?: string) => steps.find((s) => s.id === id)?.topic
   const byId = new Map(evidence.map((r) => [r.id, r]))
   const board = at ? mainThread(data).entries[at.board] : undefined
+  // How many path steps rest on a retention claim. A count, not a list: the brief stays
+  // bounded, and each step's own level is already in `path`.
+  const retention = [...progress.values()].filter((topic) => topic.retained).length
   const before = evidence.filter((r) => r.day < today).at(-1)?.day
   const thatDay = before ? evidence.filter((r) => r.day === before) : []
   const recentBeats = mainThread(data)
@@ -107,6 +103,7 @@ export function learnerBrief(
       ? { at: { ...(board.topicId ? { topicId: board.topicId } : {}), title: board.tool.title, step: at.step + 1 } }
       : {}),
     stuck,
+    ...(retention ? { retention } : {}),
     ...(openDisputes.length
       ? { disputes: openDisputes.slice(0, 3).map(disputeEntry), disputeCount: openDisputes.length }
       : {}),

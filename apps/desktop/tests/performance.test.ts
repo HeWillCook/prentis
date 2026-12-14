@@ -1,7 +1,26 @@
 import { expect, test } from 'vitest'
-import { advancePath, learnerBrief, localAnswer, localEntry, pathLevels, searchBank } from '../src/app'
+import {
+  advancePath,
+  beatTaskKey,
+  dueReview,
+  evidenceTaskId,
+  learnerBrief,
+  localAnswer,
+  localEntry,
+  pathLevels,
+  searchBank,
+} from '../src/app'
 import { effectiveEvidence, rollupEvidence } from '../src/learning'
-import { subject, type BankEntry, type EvidenceRecord, type KeyDispute, type SavedArtifact, type Subject } from '../src/contracts'
+import {
+  beat,
+  subject,
+  type BankEntry,
+  type Beat,
+  type EvidenceRecord,
+  type KeyDispute,
+  type SavedArtifact,
+  type Subject,
+} from '../src/contracts'
 
 // A subject at the edges of its stored bounds: the 4,000-record evidence cap over
 // 40 path topics, 200 key disputes and 150 saved items. Every value is invented here.
@@ -265,4 +284,94 @@ test('a cold search over 2,000 realistic entries costs 25 ms or less', () => {
   )
   console.info(`cold searchBank (2,000 entries, 100–2,200-char bodies): ${ms.toFixed(2)} ms`)
   expect(ms).toBeLessThanOrEqual(25)
+})
+
+// The review queue at capacity: forty Beat boards of checkpoints with fresh variants, the
+// 4,000-record evidence cap spread across them, and the full 2,000-entry bank. Every entry
+// is invented, as above.
+const boardCount = 40
+const reviewBeat = (title: string): Beat =>
+  beat.parse({
+    kind: 'beat',
+    version: 1,
+    title,
+    archetype: 'synthesis',
+    stages: [0, 1].map((stage) => ({
+      id: 'stage-' + stage,
+      label: 'Stage ' + (stage + 1),
+      blocks: [
+        { kind: 'explain', steps: [{ say: 'A residual is the observed value minus the fitted one.' }] },
+        ...[0, 1].map((block) => ({
+          kind: 'checkpoint' as const,
+          prompt: `Find the residual for x = ${stage}${block}.`,
+          answerExpr: String(stage + block + 1),
+          why: 'Subtract the fitted value from the observed one.',
+          variants: [1, 2].map((variant) => ({
+            prompt: `Find the residual for x = ${stage}${block}${variant}.`,
+            answerExpr: String(stage + block + variant + 1),
+            why: 'Subtract the fitted value from the observed one.',
+          })),
+        })),
+      ],
+    })),
+  })
+
+const reviewBoards = Array.from({ length: boardCount }, (_, board) => reviewBeat('Board ' + board))
+
+// The task ids a review can record for one board, in the same way the Beat does.
+const reviewTasks = reviewBoards.flatMap((tool) =>
+  tool.stages.flatMap((stage, sIdx) =>
+    stage.blocks.flatMap((block, bIdx) =>
+      block.kind !== 'checkpoint'
+        ? []
+        : [block.prompt, ...(block.variants ?? []).map((variant) => variant.prompt)].map((prompt) =>
+            evidenceTaskId(beatTaskKey(tool, sIdx, bIdx, prompt)),
+          ),
+    ),
+  ),
+)
+
+const reviewEvidence: EvidenceRecord[] = Array.from({ length: records }, (_, i) => {
+  const result = results[i % results.length]!
+  return {
+    id: 'review-' + i,
+    thread: 'main',
+    at: start + i * hour,
+    day: day(i),
+    topicId: topicId(i),
+    board: i % boardCount,
+    step: i % 2,
+    task: reviewTasks[i % reviewTasks.length]!,
+    result,
+    keyed: result === 'match' || result === 'mismatch',
+    help: helps[i % helps.length]!,
+  }
+})
+
+const reviewData: Subject = {
+  ...data,
+  threads: [
+    {
+      id: 'main',
+      name: 'Getting started',
+      entries: reviewBoards.map((tool, board) => ({ ...localEntry(tool), topicId: topicId(board) })),
+      current: 0,
+      draft: '',
+    },
+  ],
+  evidence: reviewEvidence,
+}
+
+// The learner's own day for a stored time; these fixtures are written in UTC.
+const localDayOf = (at: number) => new Date(at).toISOString().slice(0, 10)
+
+test('the review queue derives in 30 ms or less at capacity', () => {
+  expect(subject.safeParse(reviewData).success).toBe(true)
+  const review = dueReview(reviewData, now, day(records), localDayOf)
+  expect(review.items.length).toBeLessThanOrEqual(review.ceiling)
+  const ms = fastest(() => dueReview(reviewData, now, day(records), localDayOf))
+  console.info(
+    `dueReview: ${ms.toFixed(1)} ms (${review.dueToday} of ${review.backlog} due, ${reviewTasks.length} checkpoint tasks, 2,000 bank entries)`,
+  )
+  expect(ms).toBeLessThanOrEqual(30)
 })

@@ -1,5 +1,5 @@
 import type { BankEntry, BankKind, BankSource, BankSymbol, DrillOutcome, PackId, Subject } from '../contracts'
-import { bankEntry as bankEntrySchema } from '../contracts'
+import { bankEntry as bankEntrySchema, maxDrillStep } from '../contracts'
 import { maxMathInput, parseMath } from '../teaching-tools'
 import type { BankRefusal, SavedChange } from './change'
 import type { Clock } from './memory'
@@ -563,8 +563,9 @@ export function removeBankEntry(data: Subject, entryId: string): BankResult {
   }
 }
 
-// A drill is a memory aid, not evidence: this records only the outcome and when, so the
-// next drill can put the misses first. The entry's fact, status and updatedAt stay put.
+// A drill is a memory aid, not evidence: this records only the outcome, when and the rung
+// it reached, so the next review can climb the ladder and the next drill can put misses
+// first. The entry's fact, status and updatedAt stay put.
 // Only what the drill may show can be drilled: an unverified entry is untrusted data, and
 // a table is a lookup rather than something to recall.
 export function recordDrillOutcome(
@@ -580,12 +581,24 @@ export function recordDrillOutcome(
     return { data, reason: 'That entry is not confirmed yet, so it cannot be drilled.' }
   }
   if (current.kind === 'table') return { data, reason: 'A table is not a recall item, so it cannot be drilled.' }
-  const parsed = bankEntrySchema.safeParse({ ...current, drill: { at: clock.now, outcome } })
+  const parsed = bankEntrySchema.safeParse({
+    ...current,
+    drill: { at: clock.now, outcome, step: nextDrillStep(current.drill, outcome) },
+  })
   if (!parsed.success) return { data, reason: 'That drill could not be recorded on this entry.' }
   return {
     data: { ...data, bank: bank.map((entry) => (entry.id === entryId ? parsed.data : entry)) },
     saved: drilledChange(1),
   }
+}
+
+// A clean right climbs a rung, a miss returns to the first, and a self-marked answer holds:
+// the learner's own mark is not the local checker's clean right. Old drills read as rung 0.
+function nextDrillStep(drill: BankEntry['drill'] | undefined, outcome: DrillOutcome) {
+  const step = drill?.step ?? 0
+  if (outcome === 'correct') return Math.min(maxDrillStep, step + 1)
+  if (outcome === 'wrong') return 0
+  return step
 }
 
 // The one History chip a drill leaves, with no Undo: a drill only orders the next one.

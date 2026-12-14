@@ -65,6 +65,10 @@ A record of what a learner demonstrated about a competency at a checkpoint, incl
 An evidence result where the learner read a confirmed bank entry during the attempt. It is help, never independence; only entries the exam's reference-parity sheet provides will be exempt.
 _Avoid_: Cheating, open book, hint
 
+**Retention**:
+An evidence kind: a clean key match on a fresh variant at least seven days after the last success on the same item. It is still independence, labelled "Independent again after 7 days", and it is the delayed claim Mastery separates from transfer. A seen answer or a recall prompt with no fresh variant can never write it.
+_Avoid_: Revision, repetition, mastery score
+
 **Key dispute**:
 The learner's claim that a keyed answer's key is wrong. The learner opens it or withdraws it; while it is open that task's evidence stops counting toward path levels. Only a key the teacher actually changed settles it as corrected, which clears that question's work so it can be answered again under the new key. Every change is undoable from History.
 _Avoid_: Complaint, override
@@ -72,6 +76,10 @@ _Avoid_: Complaint, override
 **Evidence rollup**:
 A per-topic summary of older evidence that derives exactly the path levels and progress the raw records would. Storage does not use it yet; it is the route to keeping history past the 4,000-record cap without changing any derived result.
 _Avoid_: Score, aggregate
+
+**Review item**:
+Something the learner has practised and will meet again: a Beat checkpoint, served on a fresh variant while one is left and as a recall prompt when none is, or a confirmed bank entry the drill can serve. It names where it lives, never a copy of the material. Its ladder comes from the last success and its ceiling from the day; **Later** moves when it returns and never what it counts for.
+_Avoid_: Flashcard, card, repetition
 
 **Overview**:
 A subject's own page of what it's for: the kind of goal, dates, scores or materials that matter, and what's next. The teacher fills it through conversation, and the learner can edit it.

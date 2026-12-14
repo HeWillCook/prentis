@@ -45,6 +45,8 @@ const levelNames: Record<PathLevel, string> = {
   reviewed: 'Reviewed by teacher',
   independent: 'Independent',
   parked: 'Parked',
+  // Still independent; the label names the delayed claim, not a different level.
+  retained: 'Independent again after 7 days',
 }
 
 const pages = [
@@ -524,7 +526,7 @@ export function SubjectViews({
                                   )
                           }
                         >
-                          {current ? <Play /> : level === 'parked' ? <Pause /> : level === 'independent' ? <Check /> : <BookOpen />}
+                          {current ? <Play /> : level === 'parked' ? <Pause /> : level === 'independent' || level === 'retained' ? <Check /> : <BookOpen />}
                         </button>
                         <button className="path-topic" onClick={() => pick(s.id)}>
                           <span className="topic-name">

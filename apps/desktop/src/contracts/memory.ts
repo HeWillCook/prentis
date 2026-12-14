@@ -58,25 +58,24 @@ const evidence = z.strictObject({
     // absent means no reference was consulted.
     reference: z.boolean().optional(),
   }),
+  // The retention claim, not another help flag: a clean key match on a fresh variant at
+  // least seven days after the last success on the same item. Absent means an ordinary
+  // attempt; a recall prompt with no fresh variant can never set it.
+  retention: z.boolean().optional(),
 })
 
-// A slip names what a wrong answer got wrong, so it belongs only to a mismatch. Data written
-// before that rule (or by another version) still loads: the stray slip is dropped, never the
-// subject.
+// A slip names what a wrong answer got wrong, so it belongs only to a mismatch. Retention
+// belongs only to a clean match: an attempt that saw a hint, walkthrough, visual, reference
+// or the answer is never one. Data written before these rules (or by another version) still
+// loads: a stray slip or retention flag is dropped, never the subject.
+const cleanHelp = (help: z.infer<typeof evidence>['help']) =>
+  help.hint === 0 && !help.walkthrough && !help.visual && !help.reference && !help.revealed
 export const evidenceRecord = evidence.transform((record) => {
-  if (!record.slip || record.result === 'mismatch') return record
+  const { slip, retention, ...rest } = record
   return {
-    id: record.id,
-    thread: record.thread,
-    at: record.at,
-    day: record.day,
-    ...(record.topicId ? { topicId: record.topicId } : {}),
-    board: record.board,
-    step: record.step,
-    task: record.task,
-    result: record.result,
-    keyed: record.keyed,
-    help: record.help,
+    ...rest,
+    ...(slip && record.result === 'mismatch' ? { slip } : {}),
+    ...(retention && record.result === 'match' && cleanHelp(record.help) ? { retention } : {}),
   }
 })
 export type EvidenceRecord = z.infer<typeof evidenceRecord>
@@ -180,6 +179,29 @@ export const parked = z.strictObject({
 export type Parked = z.infer<typeof parked>
 export const parkRequest = z.strictObject({ reason, returnBy: day })
 export type ParkRequest = z.infer<typeof parkRequest>
+
+// Where a review item lives, compact enough to keep in a deferral and to hand a card.
+// A checkpoint names its thread board and block ("stage:block" inside the Beat); `module`
+// is the workspace tile that holds the same Beat when one does. A bank entry names the
+// entry the recall drill serves. Nothing here repeats what the subject already stores.
+export const reviewItemRef = z.union([
+  z.strictObject({
+    kind: z.literal('checkpoint'),
+    thread: id,
+    board,
+    block: z.string().min(1).max(64),
+    module: id.optional(),
+  }),
+  z.strictObject({ kind: z.literal('bank'), entry: id }),
+])
+export type ReviewItemRef = z.infer<typeof reviewItemRef>
+
+// Deferrals are the only review state a subject keeps. They are not evidence: "Later"
+// moves an item's next appearance and nothing else, so it can never move the ladder or
+// count against the learner. `item` is the review item's own id.
+export const reviewDeferral = z.strictObject({ item: z.string().min(1).max(160), until: day })
+export const reviewQueue = z.strictObject({ deferred: z.array(reviewDeferral).max(200) })
+export type ReviewQueue = z.infer<typeof reviewQueue>
 
 // How this learner learns, shared across subjects. Never course content.
 const noteText = z.string().trim().min(1).max(160)
