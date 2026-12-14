@@ -4,6 +4,7 @@ import type { Ref } from 'react'
 import {
   applyOverview,
   daysBetween,
+  dueReview,
   guidance,
   keepSlipDraft,
   mainThread,
@@ -44,6 +45,8 @@ type Props = {
   // At most one watch-for draft is offered per session. The room holds the class already
   // offered; a later class waits for the next session.
   draftOffer?: DraftOffer
+  // The Practice card, opened from the due line. Without it the line is not shown at all.
+  openReview?: () => void
 }
 
 function weekday(day: string) {
@@ -106,8 +109,11 @@ export function MistakeLedger({
 }
 
 // What this subject is for and what's next, kept by the app and the teacher together.
-export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile, focus, keepDraft, draftOffer }: Props) {
+export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile, focus, keepDraft, draftOffer, openReview }: Props) {
   const today = localDay()
+  // The day's review queue, derived once per subject change. It is the same count the card
+  // serves, and the estimate is deliberately rough.
+  const due = useMemo(() => dueReview(data, localClock().now, today, (at) => localDay(new Date(at))), [data, today])
   const overview = overviewOf(data)
   const { steps, next } = guidance(data)
   const upcoming = overview?.dates.filter((d) => d.date >= today).toSorted((a, b) => a.date.localeCompare(b.date))[0]
@@ -238,6 +244,17 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
             </li>
           ))}
         </ul>
+      )}
+      {openReview && due.backlog > 0 && (
+        <p className="review-due">
+          <button className="suggestion" onClick={openReview}>
+            Review ·{' '}
+            {due.backlog > due.dueToday
+              ? `${due.dueToday} today · ${due.backlog - due.dueToday} waiting`
+              : `${due.dueToday} due`}
+            <span data-time> · ~{due.estimateMinutes} min</span>
+          </button>
+        </p>
       )}
       <section className="next-move">
         <Pulse />

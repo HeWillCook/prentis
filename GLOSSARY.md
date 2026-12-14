@@ -81,6 +81,10 @@ _Avoid_: Score, aggregate
 Something the learner has practised and will meet again: a Beat checkpoint, served on a fresh variant while one is left and as a recall prompt when none is, or a confirmed bank entry the drill can serve. It names where it lives, never a copy of the material. Its ladder comes from the last success and its ceiling from the day; **Later** moves when it returns and never what it counts for.
 _Avoid_: Flashcard, card, repetition
 
+**Practice card**:
+The desk card that serves a day's review items one at a time, from `/review` or the count on Progress. A checkpoint is answered in the Beat's own field and checked by the same local checker, a bank entry as the recall drill, and **Later** puts one off until tomorrow without writing evidence. Its header is a stage rail, its end one line: what was done, what was right, and the next day anything comes back. It never messages the teacher.
+_Avoid_: Review session, quiz card, flashcard deck
+
 **Overview**:
 A subject's own page of what it's for: the kind of goal, dates, scores or materials that matter, and what's next. The teacher fills it through conversation, and the learner can edit it.
 _Avoid_: Dashboard, settings

@@ -1,0 +1,102 @@
+/* The Practice card: today's review queue. It takes the desk as a focused panel, so it
+   keeps one column at a reading width whatever the desk behind it is doing. */
+.practice {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 70ch;
+  width: 100%;
+  margin-inline: auto;
+  padding: 22px clamp(14px, 4vw, 34px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.practice-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+.practice-head h2 { font-size: 1.06rem; font-weight: 620; }
+.practice-head button { min-height: 36px; }
+.practice-progress { margin: 2px 0 0; font-size: 0.84rem; color: var(--muted); }
+
+/* The stage rail names the whole session by position, never a score. */
+.practice-rail { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.practice-rail li {
+  width: 22px;
+  height: 5px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: var(--nav);
+}
+.practice-rail li[data-state='done'] { background: var(--mint); border-color: var(--mint); }
+.practice-rail li[data-state='now'] { border-color: var(--accent); background: var(--canvas); }
+.practice-rail-done { flex: 0 0 34px; }
+
+.practice-item { display: flex; flex-direction: column; gap: 10px; }
+.practice-item h3 { font-size: 1.14rem; font-weight: 600; overflow-wrap: anywhere; }
+.practice-label {
+  margin: 0;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--nav);
+  color: var(--muted);
+  font: 0.76rem var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.practice-ask { margin: 0; font-size: 0.9rem; color: var(--muted); }
+.practice-note { margin: 0; font-size: 0.88rem; color: var(--muted); }
+
+.practice-item > input,
+.practice-item .math-entry textarea {
+  font-size: 1rem;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+.practice-item > input:focus-visible,
+.practice-item .math-entry textarea:focus-visible { border-color: var(--accent); outline: none; }
+
+.practice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.practice-actions button { min-height: 38px; padding-inline: 14px; }
+
+.practice-result { display: flex; flex-direction: column; gap: 9px; }
+.practice-line { margin: 0; font-size: 0.95rem; font-weight: 580; }
+.practice-line.close { color: var(--muted); }
+.practice-slip { font-weight: 620; }
+.practice-retained { margin: 0; font-size: 0.86rem; color: var(--muted); }
+.practice-fact {
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--canvas) 94%, var(--nav));
+  overflow-wrap: anywhere;
+}
+
+.practice-symbols { margin: 0; padding-left: 18px; font-size: 0.9rem; }
+
+.practice-summary { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 8px 0; }
+.practice-summary p { margin: 0; font-size: 1rem; }
+.practice-waiting { color: var(--muted); font-size: 0.9rem; }
+.practice-summary button { min-height: 38px; padding-inline: 16px; }
+
+/* The card takes the desk region while it is open, the way a Beat takes it. */
+.practice-shell {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--desk-surface, var(--canvas));
+}
+.practice-loading { margin: auto; color: var(--muted); font-size: 0.9rem; }

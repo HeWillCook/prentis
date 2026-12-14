@@ -25,6 +25,9 @@
 .next-move p, .topic-exercise p, .empty-artifacts, .trail-tip { color: var(--muted); font-size: .9rem; }
 .next-move button { margin-left: auto; margin-bottom: var(--drop); }
 .next-move button, .topic-exercise button { flex-shrink: 0; }
+/* The due line: one local count and a rough estimate, never a streak. */
+.review-due { margin: 14px 0 0; }
+.review-due button { font-size: .92rem; }
 .path-title { margin: 20px 0 12px; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
 .path-title:first-child { margin-top: 0; }
 .path-title h2 { font-size: 1.18rem; }

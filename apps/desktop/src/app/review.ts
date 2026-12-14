@@ -39,7 +39,13 @@ export type DueReview = {
   backlog: number
   estimateMinutes: number
   ceiling: number
+  // The first day after the day asked about that anything practised comes back.
+  next?: string
 }
+
+// Day arithmetic is the learner's own calendar day, the same portable ladder the queue uses.
+// The Practice card names tomorrow with it instead of a clock.
+export { addDays } from '../learning'
 
 export const maxDeferrals = 200
 
@@ -161,6 +167,7 @@ export function dueReview(
     backlog: plan.backlog,
     estimateMinutes: Math.ceil((plan.items.length * reviewItemSeconds) / 60),
     ceiling: plan.ceiling,
+    ...(plan.next ? { next: plan.next } : {}),
   }
 }
 
@@ -302,6 +309,25 @@ export function recordReviewResult(
 
 // `recordBeatEvidence` lives in memory.ts; this module only passes it a retention flag,
 // so the dependency runs one way and memory never imports review.
+
+// The checkpoint a served item asks about, and the variant to check it against. A card uses
+// the same local checker as the Beat through this, so review never grows a second one.
+export function reviewCheckpoint(
+  data: Subject,
+  item: ReviewItem,
+): { block: CheckpointBlock; variant: number; keyed: boolean } | undefined {
+  const found = locate(data, item)
+  if (!found) return undefined
+  const variant = item.variant ?? 0
+  const fresh = variant > 0 ? found.block.variants?.[variant - 1] : undefined
+  return {
+    block: found.block,
+    variant,
+    // The same rule as the Beat's own answer field: a fresh variant's key, the block's key,
+    // or a key list. An open response has none, and the checker abstains on it.
+    keyed: !!(fresh?.answerExpr || found.block.answerExpr || found.block.check),
+  }
+}
 
 type Located = {
   tool: Beat

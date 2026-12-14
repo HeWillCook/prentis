@@ -222,6 +222,9 @@ export type ReviewPlan = {
   // Everything due now, including what the ceiling holds back for later days.
   backlog: number
   ceiling: number
+  // The first day after today on which anything already practised comes back, for a card's
+  // one-line summary. It is the same schedule, read for the days ahead instead of today.
+  next?: string
 }
 
 // The day's queue. `evidence` must already be effective evidence: a disputed key stops its
@@ -245,6 +248,9 @@ export function planReview(
   const deferred = new Map((queue?.deferred ?? []).map((entry) => [entry.item, entry.until]))
   const due: { candidate: ReviewCandidate; item: ReviewItem }[] = []
   const todayNumber = dayNumber(today)
+  // The nearest day ahead that anything lands on, named without a second pass over the
+  // records. A task with no evidence never enters the queue, so it never sets this either.
+  let next: string | undefined
   for (const candidate of candidates) {
     const checkpoint = candidate.ref.kind === 'checkpoint'
     // A checkpoint that has never been attempted is not an item; a bank entry due its
@@ -255,7 +261,10 @@ export function planReview(
       : drillSchedule(candidate, today, dayOf)
     const until = deferred.get(candidate.id)
     const day = until && dayNumber(until) > dayNumber(schedule.due) ? until : schedule.due
-    if (dayNumber(day) > todayNumber) continue
+    if (dayNumber(day) > todayNumber) {
+      if (!next || dayNumber(day) < dayNumber(next)) next = day
+      continue
+    }
     const variant = checkpoint ? nextVariant(candidate, attempts) : undefined
     const prompt = variant !== undefined ? (candidate.prompts[variant] ?? candidate.title) : candidate.title
     due.push({
@@ -289,6 +298,7 @@ export function planReview(
     items: [...beatItems, ...bankItems].map(({ item }) => item),
     backlog: due.length,
     ceiling: cap,
+    ...(next ? { next } : {}),
   }
 }
 

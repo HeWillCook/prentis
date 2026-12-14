@@ -290,6 +290,20 @@ test('Later refuses an item that is not in the queue and prunes stale deferrals'
   expect(result.data.review).toEqual({ deferred: [{ item: item.id, until: '2026-12-23' }] })
 })
 
+test('the queue names the next day anything comes back', () => {
+  const data = withBeat()
+  const item = dueReview(data, now, today, dayOf).items[0]!
+  // Everything is due today, so nothing is named ahead.
+  expect(dueReview(data, now, today, dayOf).next).toBeUndefined()
+  // A clean success a week later climbs a rung, so the item returns three days on. The card's
+  // one line reads this instead of a second copy of the ladder.
+  const result = recordReviewResult(data, item, cleanAttempt, clock())
+  expect(dueReview(result.data, now, today, dayOf)).toMatchObject({ items: [], backlog: 0, next: '2026-12-23' })
+  // Later moves when it returns, and the queue says the day it named.
+  const later = deferReview(data, item.id, '2026-12-24', clock())
+  expect(dueReview(later.data, now, today, dayOf).next).toBe('2026-12-24')
+})
+
 test('a parked step leaves the queue until its return day', () => {
   const park = { id: 'p1', thread: 'first', board: 1, step: 0, reason: 'Later', returnBy: '2026-12-21' }
   const data: Subject = { ...withBeat(), parked: [park] }

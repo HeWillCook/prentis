@@ -118,6 +118,12 @@ import {
   addBankEntry,
   findBankDuplicate,
   saveSheet,
+  addDays,
+  dueReview,
+  recordReviewResult,
+  deferReview,
+  type ReviewAttempt,
+  type ReviewItem as ServedReviewItem,
   type Command,
   type CommandId,
   type PaletteScope,
@@ -194,6 +200,9 @@ const hintAsk = (level: number) => 'Give me a level ' + level + ' hint (of 3) fo
 // The exam sheet is its own lazy chunk: the Bank, MathText and print styles are already
 // loaded, but a learner who never opens it never pays for its panel.
 const SheetPanel = lazy(() => import('./SheetPanel').then((module) => ({ default: module.SheetPanel })))
+// The Practice card is its own lazy chunk for the same reason: a subject with nothing due
+// never loads the queue's card.
+const PracticeCard = lazy(() => import('./PracticeCard').then((module) => ({ default: module.PracticeCard })))
 
 // What a turn says for assistive technology: its labels in order, then where Undo lives,
 // but only when some change actually has an Undo to find.
@@ -269,6 +278,15 @@ export function StudyRoom({
   const [book,showBook]=useState(false)
   const [subjectSettings,showSubjectSettings]=useState(false)
   const [sheetOpen, showSheet] = useState<{ topic?: string }>()
+  // The Practice card takes the desk while open. It is local: opening or answering it never
+  // messages the teacher.
+  const [practiceOpen, showPractice] = useState(false)
+  // A bank entry read beside the card's answer field, with whether it counts as help.
+  const [practiceLookup, setPracticeLookup] = useState<{
+    entry: BankEntry
+    countsAsHelp: boolean
+    at?: { top: number; left: number }
+  }>()
   const [palette, showPalette] = useState<PaletteScope>()
   // The words after /f, so the bank opens already searching.
   const [paletteQuery, setPaletteQuery] = useState('')
@@ -553,6 +571,36 @@ export function StudyRoom({
     if (!change?.undo) return 'Nothing changed.'
     recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal })
     return undefined
+  }
+  // The day's review queue, opened from /review or Progress. Everything in it is local: the
+  // card never asks the teacher, and a refusal comes back in the queue's own words.
+  function openPractice() {
+    stop()
+    go('Learn')
+    showPractice(true)
+  }
+  // One served attempt goes through the same evidence path as its own card. A refused attempt
+  // writes nothing; a written one is not a saved change, so it pushes no chip of its own.
+  function recordPractice(item: ServedReviewItem, attempt: ReviewAttempt): { reason?: string; retention?: boolean } {
+    const result = recordReviewResult(journal.data, item, attempt, localClock())
+    if (result.reason) return { reason: result.reason }
+    edit(result.data)
+    return attempt.kind === 'checkpoint' && !!result.data.evidence?.at(-1)?.retention
+      ? { retention: true }
+      : {}
+  }
+  // Later writes no evidence and moves no rung. One History chip records it and offers no Undo.
+  function deferPractice(item: ServedReviewItem): { reason?: string } {
+    const clock = localClock()
+    const result = deferReview(journal.data, item.id, addDays(clock.day, 1), clock)
+    if (result.reason) return { reason: result.reason }
+    edit(result.data)
+    if (result.saved) pushChip({ label: result.saved.label })
+    return {}
+  }
+  function closePracticeLookup() {
+    setPracticeLookup(undefined)
+    if (answerTarget.current?.isConnected) answerTarget.current.focus()
   }
   const active = activeExplanation(thread)
   const method=currentMethod(thread)
@@ -909,6 +957,12 @@ export function StudyRoom({
         return commandsFor(data).some((command) => command.id === 'sheet')
           ? undefined
           : 'That command belongs to a pack that is off for this subject. Turn it on in Settings (⌘,).'
+      case 'review': {
+        // The card is always listed, so the command is never a mystery; with nothing due it
+        // says so calmly instead of opening an empty queue.
+        const due = dueReview(journal.data, localClock().now, localDay(), (at) => localDay(new Date(at)))
+        return due.dueToday ? undefined : 'Nothing due today.'
+      }
       default:
         return undefined
     }
@@ -1017,6 +1071,9 @@ export function StudyRoom({
       }
       case 'commands':
         showPalette('all')
+        return
+      case 'review':
+        openPractice()
         return
       case 'save':
         saveFocused(arg)
@@ -1553,6 +1610,23 @@ export function StudyRoom({
     }
     const block = target?.closest('[data-answer-block]')?.getAttribute('data-answer-block') ?? undefined
     const readOnly = target instanceof HTMLTextAreaElement && target.readOnly
+    const rect = target?.isConnected ? target.getBoundingClientRect() : undefined
+    const place = rect
+      ? {
+          top: Math.max(8, Math.min(rect.top, window.innerHeight - 340)),
+          left: Math.max(8, Math.min(rect.right + 12, window.innerWidth - 360)),
+        }
+      : undefined
+    // The Practice card's field is not a Beat tile, so its lookup is read and recorded by the
+    // card itself: the same chord, the same card, and the same reference help on the attempt.
+    if (target?.isConnected && target.closest('[data-practice-field]')) {
+      setPracticeLookup({
+        entry: chosen,
+        countsAsHelp: lookupCountsAsHelp(chosen),
+        ...(place ? { at: place } : {}),
+      })
+      return
+    }
     let countsAsHelp = false
     if (target?.isConnected && !readOnly && block && lookupCountsAsHelp(chosen)) {
       const tileId = target.closest('[data-tile-id]')?.getAttribute('data-tile-id')
@@ -1563,19 +1637,11 @@ export function StudyRoom({
         countsAsHelp = true
       }
     }
-    const rect = target?.isConnected ? target.getBoundingClientRect() : undefined
     setLookup({
       entry: chosen,
       countsAsHelp,
       ...(block ? { block } : {}),
-      ...(rect
-        ? {
-            at: {
-              top: Math.max(8, Math.min(rect.top, window.innerHeight - 340)),
-              left: Math.max(8, Math.min(rect.right + 12, window.innerWidth - 360)),
-            },
-          }
-        : {}),
+      ...(place ? { at: place } : {}),
     })
   }
   function closeLookup() {
@@ -2045,6 +2111,7 @@ export function StudyRoom({
             focus={progressFocus}
             keepDraft={keepWatchDraft}
             draftOffer={draftOffer}
+            openReview={openPractice}
             onOpenDocument={(file) => {
               const opened = openDocumentSource(journal.data, file, 1, Date.now())
               edit(opened.data)
@@ -2059,6 +2126,28 @@ export function StudyRoom({
               focusDraft.current = true
             }}
           />
+        ) : practiceOpen ? (
+          // The card is a focused panel in the desk's own region rather than a workspace tile:
+          // a real desk slot would mean a new module kind, and review is one task from start
+          // to done, not a card the learner keeps and arranges.
+          <section className="practice-shell" aria-label="Practice">
+            <Suspense fallback={<p className="practice-loading" role="status">Opening review…</p>}>
+              <PracticeCard
+                data={data}
+                now={localClock().now}
+                day={localDay()}
+                dayOf={(at) => localDay(new Date(at))}
+                record={recordPractice}
+                defer={deferPractice}
+                close={() => {
+                  showPractice(false)
+                  setPracticeLookup(undefined)
+                }}
+                lookup={practiceLookup}
+                closeLookup={closePracticeLookup}
+              />
+            </Suspense>
+          </section>
         ) : showDesk ? (
           <section ref={view.panes} className="guide-panes panes whiteboard desk-shell">
             {thread.returnTo && (
