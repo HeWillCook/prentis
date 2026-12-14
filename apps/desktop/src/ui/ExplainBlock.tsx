@@ -11,15 +11,16 @@ function prefersReducedMotion(target: HTMLElement): boolean {
   return !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
 }
 
+function isScrollable(node: HTMLElement): boolean {
+  const overflow = window.getComputedStyle?.(node).overflowY
+  if (overflow !== 'auto' && overflow !== 'scroll' && overflow !== 'overlay') return false
+  return node.scrollHeight > node.clientHeight
+}
+
 function findScrollContainer(target: HTMLElement): HTMLElement | null {
-  const tileBody = target.closest<HTMLElement>('.tile-body')
-  if (tileBody) return tileBody
   for (let node = target.parentElement; node; node = node.parentElement) {
     if (node === document.body || node === document.documentElement) break
-    if (node.classList.contains('study-board') || node.classList.contains('bench')) return node
-    const overflow = window.getComputedStyle?.(node).overflowY
-    if (overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay') return node
-    if (Object.prototype.hasOwnProperty.call(node, 'scrollTo')) return node
+    if (isScrollable(node)) return node
   }
   return null
 }
@@ -54,10 +55,7 @@ export function scrollPageToTop(target: HTMLElement | null): void {
   if (!target) return
   const behavior: ScrollBehavior = prefersReducedMotion(target) ? 'auto' : 'smooth'
   const container = findScrollContainer(target)
-  if (!container) {
-    target.scrollIntoView?.({ block: 'start', behavior })
-    return
-  }
+  if (!container) return
   const box = container.getBoundingClientRect()
   const at = target.getBoundingClientRect()
   const sticky = stickyHeaderHeight(container, box, target)
@@ -104,22 +102,40 @@ export function ExplainBlock({
   const current = block.steps[last]!
   const waiting = !!current.ask && taps[last] === undefined
   const done = last === block.steps.length - 1 && !waiting
+  const root = useRef<HTMLDivElement>(null)
   const newest = useRef<HTMLDivElement>(null)
-  const firstRender = useRef(true)
+  const prevLast = useRef(last)
+  const advanceTo = useRef<number | null>(null)
 
+  // A guided step only moves the view when the learner presses Continue in this block.
+  // External updates (teacher edits, Undo, saved-work reset) keep the learner's place and focus.
   useEffect(() => {
     onFocusStep(current)
-    if (firstRender.current) {
-      firstRender.current = false
-      return
-    }
+    if (prevLast.current === last) return
+    prevLast.current = last
+    const target = advanceTo.current
+    advanceTo.current = null
+    if (target !== last) return
     scrollPageToTop(newest.current)
-    newest.current?.focus({ preventScroll: true })
+    const active = document.activeElement
+    if (!active || active === document.body || root.current?.contains(active)) {
+      newest.current?.focus({ preventScroll: true })
+    }
     // Only a newly revealed step moves the view; re-renders keep the learner's place.
   }, [last])
 
+  const continueStep = () => {
+    const next = last + 1
+    advanceTo.current = next
+    onReach(next)
+  }
+
   return (
-    <div className={'beat-block beat-explain' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
+    <div
+      className={'beat-block beat-explain' + (pointed ? ' teacher-point' : '')}
+      tabIndex={pointed ? -1 : undefined}
+      ref={root}
+    >
       <div className="beat-block-head">
         <span className="beat-block-tag">
           <MathText>{block.title ?? 'Explanation'}</MathText>
@@ -179,7 +195,7 @@ export function ExplainBlock({
       </ol>
       {!done && (
         <div className="beat-explain-actions">
-          <button type="button" className="beat-explain-next" disabled={waiting} onClick={() => onReach(last + 1)}>
+          <button type="button" className="beat-explain-next" disabled={waiting} onClick={continueStep}>
             <ArrowDown aria-hidden="true" /> {waiting ? 'Answer to continue' : 'Continue'}
           </button>
         </div>

@@ -241,14 +241,9 @@
   transition: background-color 0.15s ease, background-size 0.15s ease;
 }
 .eq-math .eq-term.active,
-.eq-math .eq-term:hover,
-.eq-math .eq-term:focus-visible {
+.eq-math .eq-term:hover {
   background-color: color-mix(in srgb, var(--term) 14%, transparent);
   background-size: 100% 2px;
-}
-.eq-math .eq-term:focus-visible {
-  outline: 2px solid var(--focus, var(--accent));
-  outline-offset: 2px;
 }
 .eq-term.pigment-mint, .eq-tip.pigment-mint, .eq-also-term.pigment-mint { --term: var(--mint); }
 .eq-term.pigment-gold, .eq-tip.pigment-gold, .eq-also-term.pigment-gold { --term: var(--ochre); }

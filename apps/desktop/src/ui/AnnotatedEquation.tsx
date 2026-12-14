@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import katex from 'katex'
 import { MessageSquare } from 'lucide-react'
 import { markEquationParts, trustPartData } from './equationParts'
@@ -27,6 +27,7 @@ export function AnnotatedEquation({
   const marked = useMemo(() => markEquationParts(latex, parts.map((p) => p.symbol)), [latex, parts])
   const host = useRef<HTMLDivElement>(null)
   const math = useRef<HTMLSpanElement>(null)
+  const liveId = useId()
   const [shown, setShown] = useState<Shown>()
 
   useEffect(() => {
@@ -43,19 +44,10 @@ export function AnnotatedEquation({
     } catch {
       el.textContent = latex
     }
-    const tabbed = new Set<number>()
     for (const node of el.querySelectorAll<HTMLElement>('[data-part]')) {
       const index = Number(node.dataset.part)
       const p = parts[index]
       node.classList.add('eq-term', 'pigment-' + (p?.color ?? 'mint'))
-      if (p && !tabbed.has(index)) {
-        tabbed.add(index)
-        node.tabIndex = 0
-        node.setAttribute('role', 'button')
-        node.setAttribute('aria-label', `${p.label}: ${p.role}`)
-      } else {
-        node.tabIndex = -1
-      }
     }
   }, [marked.latex, latex, parts])
 
@@ -94,10 +86,20 @@ export function AnnotatedEquation({
   }
   const onFocus = (e: React.FocusEvent) => {
     const term = termAt(e.target)
-    if (!term) return
-    const part = Number(term.dataset.part)
-    if (shown?.pinned && shown.part === part) return
-    place(part, false, term)
+    if (term) {
+      const part = Number(term.dataset.part)
+      if (shown?.pinned && shown.part === part) return
+      place(part, false, term)
+      return
+    }
+    // The equation itself is the one keyboard stop: start on the first term unpinned so the
+    // arrow keys, live announcement and Enter have an active part. Any other control (a chip
+    // or Ask) is not a term, so an unpinned hover/arrow tooltip closes instead of sticking.
+    if ((e.target as Element).classList?.contains('eq-math')) {
+      if (!shown?.pinned) place(0, false)
+    } else if (shown && !shown.pinned) {
+      setShown(undefined)
+    }
   }
   const onBlur = (e: React.FocusEvent) => {
     if (shown?.pinned) return
@@ -112,41 +114,46 @@ export function AnnotatedEquation({
     else place(part, true, term)
   }
   const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && shown) {
+      e.preventDefault()
+      e.stopPropagation()
+      setShown(undefined)
+      return
+    }
     if (!parts.length) return
+    const target = e.target instanceof Element ? e.target : null
+    if (target?.closest('button')) return
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault()
       const step = e.key === 'ArrowRight' ? 1 : -1
       const next = shown ? (shown.part + step + parts.length) % parts.length : step > 0 ? 0 : parts.length - 1
-      place(next, true)
-    } else if (e.key === 'Escape' && shown) {
-      e.preventDefault()
-      e.stopPropagation()
-      setShown(undefined)
+      place(next, shown?.pinned ?? false)
     } else if (e.key === 'Enter' || e.key === ' ') {
-      const term = termAt(e.target)
-      if (!term) return
       e.preventDefault()
-      const part = Number(term.dataset.part)
-      if (shown?.pinned && shown.part === part) setShown(undefined)
-      else place(part, true, term)
+      if (shown) place(shown.part, true)
+      else place(0, true)
     }
   }
 
   const part = shown ? parts[shown.part] : undefined
   const missing = parts.map((p, i) => ({ p, i })).filter(({ i }) => !marked.found[i])
   return (
-    <div className="eq-annotated" ref={host}>
+    <div
+      className="eq-annotated"
+      ref={host}
+      onPointerOver={onOver}
+      onPointerLeave={onLeave}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      onClick={onClick}
+      onKeyDown={onKey}
+    >
       <div
         className="eq-math"
         role="group"
         tabIndex={parts.length ? 0 : undefined}
         aria-label={parts.length ? `${label}. Use the arrow keys to hear what each term means.` : label}
-        onPointerOver={onOver}
-        onPointerLeave={onLeave}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        onClick={onClick}
-        onKeyDown={onKey}
+        aria-describedby={parts.length ? liveId : undefined}
       >
         <span ref={math} />
       </div>
@@ -174,7 +181,7 @@ export function AnnotatedEquation({
           )}
         </div>
       )}
-      <p className="eq-live" aria-live="polite">
+      <p className="eq-live" id={liveId} aria-live="polite">
         {part ? `${part.label}: ${part.role}` : ''}
       </p>
       {missing.length > 0 && (
