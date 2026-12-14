@@ -31,7 +31,8 @@
    active line are not dimmed; the reading-focus hook puts blocks in the Tab order, follows
    the hovered or focused block's line, and leaves questions, feedback and controls fully
    visible. Older webviews without CSS.highlights keep the tinted band and dimmed inactive
-   blocks, marked by data-reading-focus='band'. No colour transition is used. */
+   blocks, marked by data-reading-focus='band'. Text colour changes without a transition;
+   the fallback's opacity fades only where reduced motion allows it. */
 .study-room[data-line-focus='on'] [data-reading-block][data-reading-dim] {
   color: var(--muted);
 }
@@ -62,18 +63,24 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--mint) 34%, transparent);
   transition: none !important;
 }
-/* Windows High Contrast / forced colours: keep system text colours and never dim. */
+/* Windows High Contrast / forced colours: never dim, but give the active line a visible
+   system-colour cue in both the highlight and band paths. */
 @media (forced-colors: active) {
   .study-room[data-line-focus='on'] [data-reading-block][data-reading-dim],
   .study-room[data-line-focus='on'] [data-reading-block][data-reading-dim] * {
     color: inherit;
   }
   ::highlight(reading-line) {
-    color: inherit;
+    background-color: Highlight;
+    color: HighlightText;
   }
   .study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block],
   .study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block][data-reading-current] {
     opacity: 1;
+  }
+  .reading-line-band {
+    background: Highlight;
+    box-shadow: 0 0 0 1px Highlight;
   }
 }
 

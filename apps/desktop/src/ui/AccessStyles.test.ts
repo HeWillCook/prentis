@@ -118,3 +118,32 @@ test('line focus uses theme text tokens whose dimmed and active colours stay rea
   expect(access).toMatch(/::highlight\(reading-line\)\s*\{[^}]*color:\s*var\(--ink\)/)
   expect(access).toMatch(/@media \(forced-colors: active\)/)
 })
+
+function mediaBlock(cssText: string, query: string) {
+  const start = cssText.indexOf(`@media (${query})`)
+  if (start < 0) return ''
+  const open = cssText.indexOf('{', start)
+  let depth = 0
+  for (let i = open; i < cssText.length; i++) {
+    if (cssText[i] === '{') depth++
+    if (cssText[i] === '}') {
+      depth--
+      if (depth === 0) return cssText.slice(open + 1, i)
+    }
+  }
+  return ''
+}
+
+test('forced colours keep the active line visible with system colours', () => {
+  const forced = mediaBlock(css('access.css'), 'forced-colors: active')
+  expect(forced).not.toBe('')
+  // Dimming is replaced by inherited system text, but the active line keeps a system cue.
+  expect(forced).toMatch(
+    /\[data-reading-block\]\[data-reading-dim\]\s*(?:,\s*[^{]+)?\{[^}]*color:\s*inherit/,
+  )
+  expect(rule(forced, '::highlight(reading-line)')).toMatch(
+    /(?:background-color|background):\s*(?:Highlight|Mark)\b/,
+  )
+  expect(rule(forced, '::highlight(reading-line)')).toMatch(/color:\s*(?:HighlightText|MarkText)\b/)
+  expect(rule(forced, '.reading-line-band')).toMatch(/background:\s*(?:Highlight|Mark)\b/)
+})
