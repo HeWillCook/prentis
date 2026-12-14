@@ -4,6 +4,7 @@ import {
   planSketchLabel,
   sketchLabelRuns,
   sketchLabelWidth,
+  SKETCH_LABEL_LINE_HEIGHT,
   SKETCH_LABEL_MAX_TEXT_WIDTH,
 } from './sketchLabel'
 
@@ -160,4 +161,38 @@ test('callout wrapping keeps scripts intact within each line', () => {
   expect(wrapped.lines.some((line) => line.includes('X_(n+1)'))).toBe(true)
   const scripts = wrapped.fitted.flatMap((line) => line.runs.filter((run) => run.script === 'sub').map((run) => run.text))
   expect(scripts).toEqual(['n+1'])
+})
+
+test('narrow callouts balance the break across two lines instead of orphaning the last word', () => {
+  expect(SKETCH_LABEL_LINE_HEIGHT).toBeGreaterThanOrEqual(16)
+  const cases = [
+    ['95% CI for μ (shrinks toward 0)', ['95% CI for μ', '(shrinks toward 0)']],
+    ['95% PI for X_(n+1) (hits a floor)', ['95% PI for X_(n+1)', '(hits a floor)']],
+  ] as const
+  for (const [label, expected] of cases) {
+    const plan = planSketchLabel(label, SKETCH_LABEL_MAX_TEXT_WIDTH, 12, { wrap: true })
+    expect(plan.truncated).toBe(false)
+    expect(plan.lines).toEqual(expected)
+    expect(plan.lines.join(' ')).toBe(label)
+    expect(plan.fitted).toHaveLength(2)
+    for (const line of plan.fitted) {
+      expect(line.truncated).toBe(false)
+      expect(line.width).toBeLessThanOrEqual(SKETCH_LABEL_MAX_TEXT_WIDTH)
+      expect(line.width).toBeGreaterThan(60)
+    }
+    expect(plan.lines.every((line) => line.trim().split(/\s+/).length > 1)).toBe(true)
+  }
+  const label = '95% PI for X_(n+1) (hits a floor)'
+  const scripts = planSketchLabel(label, SKETCH_LABEL_MAX_TEXT_WIDTH, 12, { wrap: true })
+    .fitted.flatMap((line) => line.runs.filter((run) => run.script === 'sub').map((run) => run.text))
+  expect(scripts).toEqual(['n+1'])
+})
+
+test('a label needing a third line falls back to a single truncated line', () => {
+  const label = 'one two three four five six seven eight nine ten eleven twelve'
+  const plan = planSketchLabel(label, 100, 12, { wrap: true })
+  expect(plan.truncated).toBe(true)
+  expect(plan.lines).toHaveLength(1)
+  expect(plan.fitted).toHaveLength(1)
+  expect(plan.fitted[0]!.runs.map((run) => run.text).join('')).toMatch(/…$/)
 })

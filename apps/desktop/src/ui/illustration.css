@@ -18,6 +18,7 @@
 .plate > svg { display: block; width: 100%; height: auto; stroke-width: 1; }
 /* Draggable sketch marks: a visible grip at rest, a faint ring on hover/focus, keyboard focus. */
 .sketch-labels { pointer-events: none; }
+.sketch-label-tooltip { pointer-events: all; }
 .move-mark { cursor: grab; touch-action: none; outline: none; }
 .move-mark:active { cursor: grabbing; }
 .move-mark .move-ring { opacity: 0; transition: opacity 0.15s ease; }

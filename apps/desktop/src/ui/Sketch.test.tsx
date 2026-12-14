@@ -120,27 +120,7 @@ function restoreProperty(target: object, key: string, original: PropertyDescript
   else Reflect.deleteProperty(target, key)
 }
 
-test('a pointer drag on a draggable mark body starts a drag and updates the value', () => {
-  const parsedLine = activity.parse({
-    kind: 'canvas',
-    version: 1,
-    title: 'Draggable line',
-    control: { label: 't', min: 0, max: 2, start: 1, step: 1 },
-    blocks: [
-      {
-        kind: 'sketch',
-        label: 'Line with a callout',
-        marks: [
-          { kind: 'line', x: ['t'], y: 98, toX: 300, toY: 98, color: 'mint', label: 'Moving line' },
-          { kind: 'text', label: '95% CI for μ (shrinks toward 0)', x: 240, y: 76 },
-        ],
-      },
-    ],
-  })
-  if (parsedLine.kind !== 'canvas') throw new Error('expected a canvas')
-  const lineBlock = parsedLine.blocks[0]
-  if (!lineBlock || lineBlock.kind !== 'sketch') throw new Error('expected a sketch')
-
+function installPointerStubs() {
   const originalPoint = Object.getOwnPropertyDescriptor(globalThis, 'DOMPoint')
   const originalCtm = Object.getOwnPropertyDescriptor(SVGElement.prototype, 'getScreenCTM')
   const originalSetCapture = Object.getOwnPropertyDescriptor(Element.prototype, 'setPointerCapture')
@@ -176,6 +156,36 @@ test('a pointer drag on a draggable mark body starts a drag and updates the valu
       return captured.get(this)?.has(pointerId) ?? false
     },
   })
+  return () => {
+    restoreProperty(globalThis, 'DOMPoint', originalPoint)
+    restoreProperty(SVGElement.prototype, 'getScreenCTM', originalCtm)
+    restoreProperty(Element.prototype, 'setPointerCapture', originalSetCapture)
+    restoreProperty(Element.prototype, 'hasPointerCapture', originalHasCapture)
+  }
+}
+
+test('a pointer drag on a draggable mark body starts a drag and updates the value', () => {
+  const parsedLine = activity.parse({
+    kind: 'canvas',
+    version: 1,
+    title: 'Draggable line',
+    control: { label: 't', min: 0, max: 2, start: 1, step: 1 },
+    blocks: [
+      {
+        kind: 'sketch',
+        label: 'Line with a callout',
+        marks: [
+          { kind: 'line', x: ['t'], y: 98, toX: 300, toY: 98, color: 'mint', label: 'Moving line' },
+          { kind: 'text', label: '95% CI for μ (shrinks toward 0)', x: 240, y: 76 },
+        ],
+      },
+    ],
+  })
+  if (parsedLine.kind !== 'canvas') throw new Error('expected a canvas')
+  const lineBlock = parsedLine.blocks[0]
+  if (!lineBlock || lineBlock.kind !== 'sketch') throw new Error('expected a sketch')
+
+  const restore = installPointerStubs()
   try {
     const change = vi.fn()
     const view = render(
@@ -204,10 +214,119 @@ test('a pointer drag on a draggable mark body starts a drag and updates the valu
     fireEvent.pointerMove(hit, { pointerId: 8, clientX: 199, clientY: 98 })
     expect(change).toHaveBeenCalledWith(0)
   } finally {
-    restoreProperty(globalThis, 'DOMPoint', originalPoint)
-    restoreProperty(SVGElement.prototype, 'getScreenCTM', originalCtm)
-    restoreProperty(Element.prototype, 'setPointerCapture', originalSetCapture)
-    restoreProperty(Element.prototype, 'hasPointerCapture', originalHasCapture)
+    restore()
+  }
+})
+
+test('a pointer drag on a draggable mark body starts a drag and updates the value for dot, ring, box and quad', () => {
+  const moving = [100, 100, 't', '*', '+']
+  const parsedKinds = activity.parse({
+    kind: 'canvas',
+    version: 1,
+    title: 'Draggable bodies',
+    control: { label: 't', min: 0, max: 2, start: 1, step: 1 },
+    blocks: [
+      {
+        kind: 'sketch',
+        label: 'Bodies',
+        marks: [
+          { kind: 'dot', x: moving, y: 50, radius: 12, label: 'Dot' },
+          { kind: 'ring', x: moving, y: 100, radius: 30, label: 'Ring' },
+          { kind: 'box', x: moving, y: 155, width: 40, height: 24, label: 'Box' },
+          { kind: 'quad', x: moving, y: 220, cx: 150, cy: 245, toX: 150, toY: 220, label: 'Quad' },
+        ],
+      },
+    ],
+  })
+  if (parsedKinds.kind !== 'canvas') throw new Error('expected a canvas')
+  const kindsBlock = parsedKinds.blocks[0]
+  if (!kindsBlock || kindsBlock.kind !== 'sketch') throw new Error('expected a sketch')
+  const restore = installPointerStubs()
+  try {
+    const change = vi.fn()
+    const view = render(
+      <StaticDrawing.Provider value={true}>
+        <AccessScaleProvider scale={1}>
+          <Sketch block={kindsBlock} value={1} identity="sketch-drag-kinds" control={parsedKinds.control} change={change} />
+        </AccessScaleProvider>
+      </StaticDrawing.Provider>,
+    )
+    const bodyFor = (name: string) => {
+      const handle = [...view.container.querySelectorAll<SVGGElement>('.move-mark')].find((node) =>
+        node.getAttribute('aria-label')?.startsWith(name),
+      )
+      return handle?.querySelector<SVGElement>('.move-body') ?? null
+    }
+    const drags: Array<[string, number, number]> = [
+      ['Dot', 200, 50],
+      ['Ring', 230, 100],
+      ['Box', 210, 165],
+      ['Quad', 200, 220],
+    ]
+    let pointerId = 20
+    for (const [name, fromX, fromY] of drags) {
+      change.mockClear()
+      const body = bodyFor(name)!
+      expect(body, name).toBeTruthy()
+      fireEvent.pointerDown(body, { button: 0, pointerId, clientX: fromX, clientY: fromY })
+      fireEvent.pointerMove(body, { pointerId, clientX: fromX + 100, clientY: fromY })
+      expect(change, name).toHaveBeenCalledWith(2)
+      pointerId++
+    }
+    const ring = bodyFor('Ring')!
+    expect(ring.getAttribute('fill')).toBe('none')
+    expect(ring.getAttribute('stroke-width')).toBe('20')
+    expect(ring.getAttribute('pointer-events')).toBe('stroke')
+  } finally {
+    restore()
+  }
+})
+
+test('a pointer drag on a dot inside a draggable ring moves the dot', () => {
+  const parsedNested = activity.parse({
+    kind: 'canvas',
+    version: 1,
+    title: 'Dot inside ring',
+    control: { label: 't', min: 0, max: 2, start: 1, step: 1 },
+    blocks: [
+      {
+        kind: 'sketch',
+        label: 'Nested marks',
+        marks: [
+          { kind: 'dot', x: [100, 100, 't', '*', '+'], y: 150, radius: 8, label: 'Inner dot' },
+          // Rendered after the dot, so an old full-disc ring body would sit on top of it.
+          { kind: 'ring', x: [300, 100, 't', '*', '-'], y: 120, radius: 70, label: 'Outer ring' },
+        ],
+      },
+    ],
+  })
+  if (parsedNested.kind !== 'canvas') throw new Error('expected a canvas')
+  const nestedBlock = parsedNested.blocks[0]
+  if (!nestedBlock || nestedBlock.kind !== 'sketch') throw new Error('expected a sketch')
+  const restore = installPointerStubs()
+  try {
+    const change = vi.fn()
+    const view = render(
+      <StaticDrawing.Provider value={true}>
+        <AccessScaleProvider scale={1}>
+          <Sketch block={nestedBlock} value={1} identity="sketch-dot-in-ring" control={parsedNested.control} change={change} />
+        </AccessScaleProvider>
+      </StaticDrawing.Provider>,
+    )
+    const handleFor = (name: string) =>
+      [...view.container.querySelectorAll<SVGGElement>('.move-mark')].find((node) =>
+        node.getAttribute('aria-label')?.startsWith(name),
+      )!
+    const dotBody = handleFor('Inner dot').querySelector<SVGElement>('.move-body')!
+    const ringBody = handleFor('Outer ring').querySelector<SVGElement>('.move-body')!
+    expect(ringBody.getAttribute('fill')).toBe('none')
+    expect(ringBody.getAttribute('pointer-events')).toBe('stroke')
+    fireEvent.pointerDown(dotBody, { button: 0, pointerId: 31, clientX: 200, clientY: 150 })
+    fireEvent.pointerMove(dotBody, { pointerId: 31, clientX: 300, clientY: 150 })
+    expect(change).toHaveBeenCalledWith(2)
+    expect(change).not.toHaveBeenCalledWith(0)
+  } finally {
+    restore()
   }
 })
 
@@ -261,7 +380,9 @@ test('every draggable mark kind has body hit geometry and labels are pointer-ine
   const ring = bodyFor('Ring')!
   expect(ring.tagName.toLowerCase()).toBe('circle')
   expect(ring.getAttribute('r')).toBe('34')
-  expect(ring.getAttribute('pointer-events')).toBe('all')
+  expect(ring.getAttribute('fill')).toBe('none')
+  expect(ring.getAttribute('stroke-width')).toBe('20')
+  expect(ring.getAttribute('pointer-events')).toBe('stroke')
   const box = bodyFor('Box')!
   expect(box.tagName.toLowerCase()).toBe('rect')
   expect(box.getAttribute('width')).toBe('40')

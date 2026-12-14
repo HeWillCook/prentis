@@ -6,6 +6,7 @@ import {
   sketchLabelLayout,
   SKETCH_LABEL_FONT_SIZE,
   SKETCH_LABEL_MAX_TEXT_WIDTH,
+  type FittedSketchLabel,
   type MeasurableTextElement,
   type MeasuredRunBox,
 } from './sketchLabel'
@@ -24,6 +25,8 @@ type Props = {
   className?: string
   extra?: Record<string, string | number | boolean | undefined>
   maxWidth?: number
+  /** Already-fitted runs and lines; when present, render exactly this without fitting again. */
+  fitted?: FittedSketchLabel
 }
 
 // SVG figure labels share one text path: overlines, subscripts/superscripts and simple
@@ -43,10 +46,14 @@ export function FigureLabel({
   className,
   extra,
   maxWidth = SKETCH_LABEL_MAX_TEXT_WIDTH,
+  fitted,
 }: Props) {
-  const fit = fitSketchLabelRuns(text, maxWidth, fontSize)
+  const fit = fitted ?? fitSketchLabelRuns(text, maxWidth, fontSize)
   const topRef = useRef<SVGTextElement>(null)
-  const measurementKey = `${text}\u0000${maxWidth}\u0000${fontSize}\u0000${x}\u0000${y}\u0000${textAnchor ?? 'start'}`
+  const runsKey = fit.runs
+    .map((run) => `${run.script ?? ''}${run.overline ? 'o' : ''}${run.bold ? 'b' : ''}:${run.text}`)
+    .join('\u0001')
+  const measurementKey = `${text}\u0000${runsKey}\u0000${maxWidth}\u0000${fontSize}\u0000${x}\u0000${y}\u0000${textAnchor ?? 'start'}`
   const [measured, setMeasured] = useState<{ key: string; boxes: MeasuredRunBox[] } | undefined>(undefined)
 
   useLayoutEffect(() => {

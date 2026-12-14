@@ -3,10 +3,10 @@ import type { Canvas, Formula } from '../contracts'
 import { calculate } from '../teaching-tools'
 import { useAccessScale } from './accessScale'
 import { FigureLabel } from './FigureLabel'
-import { planSketchLabel, SKETCH_LABEL_LINE_HEIGHT, SKETCH_LABEL_MAX_TEXT_WIDTH } from './sketchLabel'
+import { SKETCH_LABEL_FONT_SIZE, SKETCH_LABEL_LINE_HEIGHT } from './sketchLabel'
 import { Illustration } from './Illustration'
 import { MathText } from './MathText'
-import { availableLabelWidth, placeSketchLabels, type LabelRequest, type SketchBox } from './sketchLayout'
+import { placeSketchLabels, type LabelRequest, type SketchBox } from './sketchLayout'
 
 type SketchBlock = Extract<Canvas['blocks'][number], { kind: 'sketch' }>
 type Handle = { value: number; x: number; y: number }
@@ -232,15 +232,24 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
           {valid.map(({ index: i, mark, color, labelIdx }) => {
             if (!mark.label || labelIdx === undefined) return null
             const pos = placedLabels[labelIdx]!
-            const labelFontSize = 12 * scale
-            const maxWidth =
-              mark.kind === 'text'
-                ? availableLabelWidth(pos.x, pos.anchor, scale)
-                : SKETCH_LABEL_MAX_TEXT_WIDTH * scale
-            const plan = planSketchLabel(mark.label, maxWidth, labelFontSize, { wrap: mark.kind !== 'text' })
+            const labelFontSize = SKETCH_LABEL_FONT_SIZE * scale
+            const { plan } = pos
             return (
               <g key={i}>
-                {plan.truncated && <title>{mark.label}</title>}
+                {plan.truncated && (
+                  <rect
+                    className="sketch-label-tooltip"
+                    x={pos.box.l}
+                    y={pos.box.t}
+                    width={Math.max(0, pos.box.r - pos.box.l)}
+                    height={Math.max(0, pos.box.b - pos.box.t)}
+                    fill="transparent"
+                    stroke="none"
+                    pointerEvents="all"
+                  >
+                    <title>{mark.label}</title>
+                  </rect>
+                )}
                 {pos.leader && (
                   <line
                     x1={pos.leader.x1}
@@ -257,13 +266,14 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                   <FigureLabel
                     key={lineIndex}
                     text={line}
+                    fitted={plan.fitted[lineIndex]}
                     x={pos.x}
                     y={pos.y + lineIndex * SKETCH_LABEL_LINE_HEIGHT * scale}
                     fill={color}
                     haloWidth={4.5}
                     textAnchor={pos.anchor}
                     fontSize={labelFontSize}
-                    maxWidth={maxWidth}
+                    maxWidth={pos.maxWidth}
                     fontWeight={550}
                   />
                 ))}
@@ -318,7 +328,16 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                   <circle className="move-body" cx={x} cy={y} r={a} fill="transparent" stroke="none" pointerEvents="all" />
                 )}
                 {mark.kind === 'ring' && (
-                  <circle className="move-body" cx={x} cy={y} r={a} fill="transparent" stroke="none" pointerEvents="all" />
+                  <circle
+                    className="move-body"
+                    cx={x}
+                    cy={y}
+                    r={a}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth="20"
+                    pointerEvents="stroke"
+                  />
                 )}
                 {mark.kind === 'box' && (
                   <rect

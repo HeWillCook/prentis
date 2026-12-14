@@ -39,6 +39,36 @@ describe('placeSketchLabels', () => {
     expect(labels[1]!.box.r).toBeLessThanOrEqual(476)
   })
 
+  test('a text label displaced to a start anchor plans at the width its collision box reserved', () => {
+    const label = '95% CI for μ (shrinks toward 0)'
+    const column = (ax: number, ys: number[]) => ys.map((y) => ({ ax, ay: y + 6, pad: 0, text: 'A' }))
+    const rows = [14, 37, 60, 83, 106, 129, 152, 175, 198]
+    const placed = placeSketchLabels([
+      // Occupied middle-anchor slots around the caption and the left-edge 'end' slots.
+      ...column(75, rows),
+      ...column(20, rows),
+      { ax: 75, ay: 100, pad: 8, text: label, isText: true },
+    ])
+    const target = placed.at(-1)!
+    expect(target.anchor).toBe('start')
+    expect(target.x).toBeCloseTo(123, 5)
+    expect(target.plan.truncated).toBe(false)
+    expect(target.plan.lines).toEqual([label])
+    expect(target.plan.width).toBeCloseTo(210.8, 2)
+    expect(target.box.l).toBeCloseTo(123, 5)
+    expect(target.box.r - target.box.l).toBeGreaterThanOrEqual(target.plan.width)
+    expect(target.box.r - target.box.l).toBeCloseTo(target.plan.width + 8, 2)
+    expect(target.maxWidth).toBeGreaterThanOrEqual(target.plan.width)
+  })
+
+  test('a wrapped label reserves vertical room for the scaled line height', () => {
+    const label = '95% CI for μ (shrinks toward 0)'
+    const placed = placeSketchLabels([{ ax: 240, ay: 120, pad: 8, text: label }])
+    const box = placed[0]!.box
+    expect(placed[0]!.plan.lines).toHaveLength(2)
+    expect(box.b - box.t).toBeCloseTo(15 + 16, 5)
+  })
+
   test('separates a dense cluster and keeps it in bounds at the Larger (1.16) text scale', () => {
     const requests = [
       { ax: 200, ay: 130, pad: 7, text: 'Observed point (x_i, y_i)' },

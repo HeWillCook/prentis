@@ -143,40 +143,66 @@ function matchingGroupEnd(input: string, open: number): number {
  * combining-mark or text-decoration placement. Unknown commands and malformed braces
  * degrade to readable text without leaking raw LaTeX syntax.
  */
-export function sketchLabelRuns(label: string): SketchLabelRun[] {
-  const runs: SketchLabelRun[] = []
-  const append = (
-    list: SketchLabelRun[],
-    text: string,
-    extra: Omit<SketchLabelRun, 'text'> = {},
-  ) => {
-    if (!text) return
-    const script = extra.script
-    const overline = extra.overline === true
-    const bold = extra.bold === true
-    const last = list[list.length - 1]
-    if (last && last.script === script && (last.overline === true) === overline && (last.bold === true) === bold) {
-      last.text += text
-      return
-    }
-    const run: SketchLabelRun = { text }
-    if (script) run.script = script
-    if (overline) run.overline = true
-    if (bold) run.bold = true
-    list.push(run)
+export type SketchLabelWord = {
+  text: string
+  runs: SketchLabelRun[]
+}
+
+function appendRun(
+  list: SketchLabelRun[],
+  text: string,
+  extra: Omit<SketchLabelRun, 'text'> = {},
+) {
+  if (!text) return
+  const script = extra.script
+  const overline = extra.overline === true
+  const bold = extra.bold === true
+  const last = list[list.length - 1]
+  if (last && last.script === script && (last.overline === true) === overline && (last.bold === true) === bold) {
+    last.text += text
+    return
   }
-  const push = (text: string, extra: Omit<SketchLabelRun, 'text'> = {}) => append(runs, text, extra)
-  const copyRun = (run: SketchLabelRun, extra: Omit<SketchLabelRun, 'text'> = {}): Omit<SketchLabelRun, 'text'> => ({
+  const run: SketchLabelRun = { text }
+  if (script) run.script = script
+  if (overline) run.overline = true
+  if (bold) run.bold = true
+  list.push(run)
+}
+
+function copyRun(run: SketchLabelRun, extra: Omit<SketchLabelRun, 'text'> = {}): Omit<SketchLabelRun, 'text'> {
+  return {
     script: extra.script ?? run.script,
     overline: extra.overline ?? run.overline,
     bold: extra.bold ?? run.bold,
-  })
+  }
+}
 
-  function parse(input: string): SketchLabelRun[] {
-    const innerRuns: SketchLabelRun[] = []
-    const add = (text: string, extra: Omit<SketchLabelRun, 'text'> = {}) => append(innerRuns, text, extra)
+/** Parse a label once into its rendered runs and its top-level source words. */
+function parseSketchLabel(label: string): { runs: SketchLabelRun[]; words: SketchLabelWord[] } {
+  const runs: SketchLabelRun[] = []
+  const append = appendRun
+  const push = (text: string, extra: Omit<SketchLabelRun, 'text'> = {}) => append(runs, text, extra)
+  let parsedWords: SketchLabelWord[] = []
+
+  function parse(input: string, splitWords = false): SketchLabelRun[] {
+    let innerRuns: SketchLabelRun[] = []
+    const fullRuns: SketchLabelRun[] | undefined = splitWords ? [] : undefined
+    const words: SketchLabelWord[] | undefined = splitWords ? [] : undefined
+    let wordStart = -1
+    const add = (text: string, extra: Omit<SketchLabelRun, 'text'> = {}) => {
+      append(innerRuns, text, extra)
+      if (fullRuns) append(fullRuns, text, extra)
+    }
     const addParsed = (parsed: SketchLabelRun[], extra: Omit<SketchLabelRun, 'text'> = {}) => {
       for (const run of parsed) add(run.text, copyRun(run, extra))
+    }
+    const finishWord = (end: number) => {
+      if (!words) return
+      if (innerRuns.length > 0) {
+        words.push({ text: input.slice(wordStart, end), runs: innerRuns })
+        innerRuns = []
+      }
+      wordStart = -1
     }
 
     function readArgument(start: number): { content: string; next: number } | undefined {
@@ -197,6 +223,7 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
     let i = 0
     while (i < input.length) {
       const ch = input[i]!
+      if (splitWords && wordStart < 0 && !/\s/.test(ch)) wordStart = i
       if (ch === '$') {
         const double = input[i + 1] === '$'
         const opener = double ? '$$' : '$'
@@ -399,6 +426,12 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
       }
       const size = codePointLength(input.slice(i))
       const base = input.slice(i, i + size)
+      if (splitWords && /\s/.test(ch)) {
+        finishWord(i)
+        if (fullRuns) append(fullRuns, base)
+        i += size
+        continue
+      }
       let j = i + size
       let overline = false
       while (j < input.length && OVERLINE_MARKS.has(input[j]!)) {
@@ -422,11 +455,21 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
       add(base)
       i = j
     }
+    if (splitWords) {
+      finishWord(input.length)
+      parsedWords = words ?? []
+      return fullRuns ?? []
+    }
     return innerRuns
   }
 
-  for (const run of parse(label)) push(run.text, copyRun(run))
-  return runs
+  const parsedRuns = parse(label, true)
+  for (const run of parsedRuns) push(run.text, copyRun(run))
+  return { runs, words: parsedWords }
+}
+
+export function sketchLabelRuns(label: string): SketchLabelRun[] {
+  return parseSketchLabel(label).runs
 }
 
 function safeFontScale(fontSize: number): number {
@@ -452,21 +495,13 @@ export type FittedSketchLabel = {
 }
 
 /** Vertical advance between wrapped label lines in sketch units at the base font size. */
-export const SKETCH_LABEL_LINE_HEIGHT = 14
+export const SKETCH_LABEL_LINE_HEIGHT = 16
 
 function runsWidth(runs: SketchLabelRun[], scale: number): number {
   return runs.reduce((sum, run) => sum + runUnits(run) * CHAR_WIDTH * scale, 0)
 }
 
-/** Fit a label into the sheet, truncating long labels with an ellipsis at a run boundary. */
-export function fitSketchLabelRuns(
-  label: string,
-  maxWidth: number = SKETCH_LABEL_MAX_TEXT_WIDTH,
-  fontSize: number = SKETCH_LABEL_FONT_SIZE,
-): FittedSketchLabel {
-  const scale = safeFontScale(fontSize)
-  const runs = sketchLabelRuns(label)
-  const width = runsWidth(runs, scale)
+function fitRuns(runs: SketchLabelRun[], width: number, scale: number, maxWidth: number): FittedSketchLabel {
   if (width <= maxWidth) return { runs, truncated: false, width }
   const ellipsisWidth = CHAR_WIDTH * scale
   const budget = Math.max(0, maxWidth - ellipsisWidth)
@@ -491,6 +526,17 @@ export function fitSketchLabelRuns(
   return { runs: fitted, truncated: true, width: used + ellipsisWidth }
 }
 
+/** Fit a label into the sheet, truncating long labels with an ellipsis at a run boundary. */
+export function fitSketchLabelRuns(
+  label: string,
+  maxWidth: number = SKETCH_LABEL_MAX_TEXT_WIDTH,
+  fontSize: number = SKETCH_LABEL_FONT_SIZE,
+): FittedSketchLabel {
+  const scale = safeFontScale(fontSize)
+  const runs = sketchLabelRuns(label)
+  return fitRuns(runs, runsWidth(runs, scale), scale, maxWidth)
+}
+
 export type SketchLabelPlan = {
   /** Source text for each rendered line (wrapped lines are split at top-level spaces). */
   lines: string[]
@@ -500,45 +546,113 @@ export type SketchLabelPlan = {
   width: number
 }
 
-function labelWords(label: string): string[] {
-  const words: string[] = []
-  let current = ''
-  let depth = 0
-  let inMath = false
-  for (let i = 0; i < label.length; i++) {
-    const char = label[i]!
-    if (char === '\\') {
-      current += char
-      if (i + 1 < label.length) current += label[++i]!
-      continue
+type PreparedWord = SketchLabelWord & { width: number }
+
+export type SketchLabelPlanner = {
+  plan: (maxWidth?: number, options?: { wrap?: boolean }) => SketchLabelPlan
+}
+
+function lineRuns(words: PreparedWord[]): SketchLabelRun[] {
+  const runs: SketchLabelRun[] = []
+  words.forEach((word, index) => {
+    if (index > 0) appendRun(runs, ' ')
+    for (const run of word.runs) appendRun(runs, run.text, run)
+  })
+  return runs
+}
+
+/**
+ * Parse a label once and return a planner that can be asked for plans at several widths
+ * (e.g. each label-placement candidate) without reparsing the label or its words.
+ */
+export function prepareSketchLabel(
+  label: string,
+  fontSize: number = SKETCH_LABEL_FONT_SIZE,
+): SketchLabelPlanner {
+  const scale = safeFontScale(fontSize)
+  const parsed = parseSketchLabel(label)
+  const { runs } = parsed
+  const width = runsWidth(runs, scale)
+  let words: PreparedWord[] | undefined
+  const getWords = () =>
+    (words ??= parsed.words.map((word) => ({ ...word, width: runsWidth(word.runs, scale) })))
+  const cache = new Map<string, SketchLabelPlan>()
+
+  function compute(maxWidth: number, wrap: boolean): SketchLabelPlan {
+    if (width <= maxWidth) {
+      return { lines: [label], fitted: [{ runs, truncated: false, width }], truncated: false, width }
     }
-    if (char === '$') {
-      inMath = !inMath
-      current += char
-      continue
-    }
-    if (!inMath) {
-      if (char === '{') depth++
-      else if (char === '}') depth = Math.max(0, depth - 1)
-    }
-    if (!inMath && depth === 0 && /\s/.test(char)) {
-      if (current) {
-        words.push(current)
-        current = ''
+    if (wrap) {
+      const list = getWords()
+      if (list.length > 1) {
+        const spaceWidth = CHAR_WIDTH * scale
+        const sumWords = list.reduce((sum, word) => sum + word.width, 0)
+        const twoLineTotal = sumWords + Math.max(0, list.length - 2) * spaceWidth
+        const widestWord = list.reduce((max, word) => Math.max(max, word.width), 0)
+        // If even two lines cannot hold the content, a third line would be needed: truncate instead.
+        if (widestWord <= maxWidth && twoLineTotal <= 2 * maxWidth) {
+          let prefix = 0
+          let best: { index: number; longer: number; difference: number } | undefined
+          for (let index = 1; index < list.length; index++) {
+            prefix += list[index - 1]!.width + (index > 1 ? spaceWidth : 0)
+            if (prefix > maxWidth) break
+            const suffix = twoLineTotal - prefix
+            if (suffix > maxWidth) continue
+            const longer = Math.max(prefix, suffix)
+            const difference = Math.abs(prefix - suffix)
+            if (
+              !best ||
+              longer < best.longer - 1e-9 ||
+              (Math.abs(longer - best.longer) <= 1e-9 && difference < best.difference - 1e-9)
+            ) {
+              best = { index, longer, difference }
+            }
+          }
+          if (best) {
+            const first = list.slice(0, best.index)
+            const second = list.slice(best.index)
+            const firstRuns = lineRuns(first)
+            const secondRuns = lineRuns(second)
+            const firstWidth = runsWidth(firstRuns, scale)
+            const secondWidth = runsWidth(secondRuns, scale)
+            if (firstWidth <= maxWidth && secondWidth <= maxWidth) {
+              return {
+                lines: [first.map((word) => word.text).join(' '), second.map((word) => word.text).join(' ')],
+                fitted: [
+                  { runs: firstRuns, truncated: false, width: firstWidth },
+                  { runs: secondRuns, truncated: false, width: secondWidth },
+                ],
+                truncated: false,
+                width: Math.max(firstWidth, secondWidth),
+              }
+            }
+          }
+        }
       }
-      continue
     }
-    current += char
+    const fitted = fitRuns(runs, width, scale, maxWidth)
+    return { lines: [label], fitted: [fitted], truncated: fitted.truncated, width: fitted.width }
   }
-  if (current) words.push(current)
-  return words
+
+  return {
+    plan(maxWidth = SKETCH_LABEL_MAX_TEXT_WIDTH, options = {}) {
+      const wrap = options.wrap === true
+      const key = maxWidth + '|' + (wrap ? '1' : '0')
+      const cached = cache.get(key)
+      if (cached) return cached
+      const result = compute(maxWidth, wrap)
+      cache.set(key, result)
+      return result
+    },
+  }
 }
 
 /**
  * Plan a sketch label for rendering. When `wrap` is enabled, a label that would overflow
- * wraps at top-level word boundaries onto at most two lines; if it still cannot fit (or
- * a single unbreakable token is too long), fall back to one line truncated with an ellipsis.
- * Standalone captions pass `wrap: false` and use the full sheet room instead.
+ * balances its words over at most two lines (choosing the break that minimises the longer
+ * line); if two lines cannot hold it (or a single unbreakable token is too long), fall back
+ * to one line truncated with an ellipsis. Standalone captions pass `wrap: false` and use
+ * the full sheet room instead.
  */
 export function planSketchLabel(
   label: string,
@@ -546,43 +660,7 @@ export function planSketchLabel(
   fontSize: number = SKETCH_LABEL_FONT_SIZE,
   options: { wrap?: boolean } = {},
 ): SketchLabelPlan {
-  const scale = safeFontScale(fontSize)
-  const runs = sketchLabelRuns(label)
-  const width = runsWidth(runs, scale)
-  if (width <= maxWidth) {
-    return { lines: [label], fitted: [{ runs, truncated: false, width }], truncated: false, width }
-  }
-  if (options.wrap) {
-    const words = labelWords(label)
-    if (words.length > 1) {
-      const lines: string[] = []
-      let current = words[0]!
-      for (let i = 1; i < words.length; i++) {
-        const word = words[i]!
-        const candidate = current + ' ' + word
-        if (runsWidth(sketchLabelRuns(candidate), scale) <= maxWidth) current = candidate
-        else {
-          lines.push(current)
-          current = word
-        }
-      }
-      lines.push(current)
-      const fitted = lines.map((text) => {
-        const lineRuns = sketchLabelRuns(text)
-        return { runs: lineRuns, truncated: false, width: runsWidth(lineRuns, scale) }
-      })
-      if (lines.length <= 2 && fitted.every((line) => line.width <= maxWidth)) {
-        return {
-          lines,
-          fitted,
-          truncated: false,
-          width: Math.max(0, ...fitted.map((line) => line.width)),
-        }
-      }
-    }
-  }
-  const fitted = fitSketchLabelRuns(label, maxWidth, fontSize)
-  return { lines: [label], fitted: [fitted], truncated: fitted.truncated, width: fitted.width }
+  return prepareSketchLabel(label, fontSize).plan(maxWidth, options)
 }
 
 export type MeasuredRunBox = { x: number; width: number }
