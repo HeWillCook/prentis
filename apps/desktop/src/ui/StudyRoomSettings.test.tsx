@@ -93,6 +93,41 @@ test('saving core only inside the room warns first, then saves the empty list', 
   expect(teacher).not.toHaveBeenCalled()
 })
 
+test('saving a class-contract constant is one saved change whose Undo restores no contract', async () => {
+  const user = userEvent.setup()
+  const { saved, teacher } = room(newSubject('s1', 'Physics'))
+  await user.keyboard('{Meta>},{/Meta}')
+  const dialog = screen.getByRole('dialog', { name: 'Subject settings' })
+  await user.click(within(dialog).getByRole('button', { name: 'Add constant' }))
+  await user.type(within(dialog).getByLabelText('Constant'), 'g')
+  await user.type(within(dialog).getByLabelText('Value'), '9.8')
+  await user.click(within(dialog).getByRole('button', { name: 'Save contract' }))
+  await waitFor(() =>
+    expect(saved.mock.calls.at(-1)?.[0].contract?.constants).toEqual([{ name: 'g', value: '9.8' }]),
+  )
+  expect(within(dialog).getByRole('status')).toHaveTextContent('Class contract saved. Undo is in History.')
+  // The disclosure follows the saved contract, not the draft.
+  expect(within(dialog).getByText('g = 9.8')).toBeVisible()
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }))
+  expect(screen.getByText('Class contract saved')).toBeVisible()
+  expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1)
+  await user.click(screen.getByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].contract).toBeUndefined())
+  expect(teacher).not.toHaveBeenCalled()
+})
+
+test('editing the class contract never asks the teacher', async () => {
+  const user = userEvent.setup()
+  const { teacher, saved } = room(newSubject('s1', 'Physics'))
+  await user.keyboard('{Meta>},{/Meta}')
+  const dialog = screen.getByRole('dialog', { name: 'Subject settings' })
+  await user.click(within(dialog).getByText('Essay'))
+  await user.type(within(dialog).getByLabelText('Citation style'), 'APA 7th')
+  await user.click(within(dialog).getByRole('button', { name: 'Save contract' }))
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].contract?.essay).toEqual({ citationStyle: 'APA 7th' }))
+  expect(teacher).not.toHaveBeenCalled()
+})
+
 test('⌘, does nothing while another dialog is open', async () => {
   const user = userEvent.setup()
   room(newSubject('s1', 'Differential equations'))

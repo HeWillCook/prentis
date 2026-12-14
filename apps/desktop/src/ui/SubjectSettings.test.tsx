@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { newSubject } from '../app'
@@ -16,7 +16,7 @@ test('a subject with no packs says so, leaves every box unchecked and offers a w
   expect(screen.getByRole('heading', { name: 'Subject settings' })).toBeVisible()
   expect(screen.getByText(/Not chosen yet: the teacher gets every tool/)).toBeVisible()
   expect(screen.getByRole('button', { name: 'Choose packs' })).toBeVisible()
-  const boxes = screen.getAllByRole('checkbox')
+  const boxes = within(screen.getByRole('group', { name: 'Packs this subject uses' })).getAllByRole('checkbox')
   expect(boxes).toHaveLength(packId.options.length)
   for (const box of boxes) expect(box).not.toBeChecked()
   for (const label of Object.values(packLabels)) {
@@ -140,6 +140,34 @@ test('after saving core only, focus moves to a control that is still there', asy
   await user.click(screen.getByRole('button', { name: 'Save packs' }))
   await user.click(screen.getByRole('button', { name: 'Save core only' }))
   expect(screen.getByRole('button', { name: 'Done' })).toHaveFocus()
+})
+
+test('Escape asks before discarding unsaved contract changes, then closes', async () => {
+  const user = userEvent.setup()
+  const close = vi.fn()
+  render(<SubjectSettings data={subject(['chemistry'])} save={vi.fn()} close={close} />)
+  await user.click(screen.getByRole('button', { name: 'Add notation' }))
+  await user.type(screen.getByLabelText('Notation'), 'μ(x)')
+  await user.keyboard('{Escape}')
+  expect(screen.getByRole('alert')).toHaveTextContent('Discard contract changes?')
+  expect(close).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Keep editing' })).toHaveFocus()
+  await user.click(screen.getByRole('button', { name: 'Keep editing' }))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add notation' })).toHaveFocus()
+  await user.keyboard('{Escape}')
+  expect(screen.getByRole('alert')).toBeVisible()
+  await user.keyboard('{Escape}')
+  expect(close).toHaveBeenCalled()
+})
+
+test('Escape closes without asking when the contract has no unsaved changes', async () => {
+  const user = userEvent.setup()
+  const close = vi.fn()
+  render(<SubjectSettings data={subject()} save={vi.fn()} close={close} />)
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(close).toHaveBeenCalled()
 })
 
 test('Escape closes the panel and returns focus to where the learner was', async () => {

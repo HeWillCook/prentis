@@ -40,7 +40,7 @@
   border-radius: 4px;
 }
 /* Always mounted so a change is announced, but it is a quiet line, not the dialog status bar. */
-.study-modal.subject-settings section .settings-note[role='status'] {
+.study-modal.subject-settings .settings-note[role='status'] {
   min-height: 1.2em;
   margin: 0;
   background: none;
@@ -58,3 +58,89 @@
 }
 /* The panel's own rows sit under the content they act on, not 24px below it. */
 .study-modal.subject-settings section .study-line { justify-content: flex-end; gap: 8px; margin-top: 0; }
+/* Contract groups stay small: a fieldset for what is always visible, a details for what can wait. */
+.study-modal.subject-settings .settings-group {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.study-modal.subject-settings details.settings-group { margin: 0; }
+.subject-settings .settings-group > legend,
+.subject-settings .settings-group > summary {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin: 0;
+}
+.subject-settings .settings-row {
+  display: grid;
+  align-items: end;
+  gap: 6px;
+}
+.subject-settings .settings-row-notation { grid-template-columns: 0.9fr 1.4fr 1fr auto; }
+.subject-settings .settings-row-constant { grid-template-columns: 1fr 0.8fr 0.6fr auto; }
+.subject-settings .settings-row-rounding,
+.subject-settings .settings-row-text { grid-template-columns: 1fr 1fr; }
+.subject-settings .settings-row-list { grid-template-columns: 1fr auto; }
+.study-modal.subject-settings .contract-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+.study-modal.subject-settings .contract-field label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+.study-modal.subject-settings .contract-field label > span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.3;
+}
+.study-modal.subject-settings .contract-field input:is(:not([type]), [type=number]) {
+  width: 100%;
+  margin: 0;
+  padding: 5px 7px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+.study-modal.subject-settings .contract-field input[aria-invalid='true'] { border-color: var(--amber); }
+.study-modal.subject-settings .contract-field input[type=checkbox] { width: 16px; height: 16px; flex: none; }
+.study-modal.subject-settings .settings-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.study-modal.subject-settings .settings-check > span { color: var(--ink); font-size: 0.82rem; }
+.subject-settings .settings-field-error { color: var(--amber); font-size: 0.72rem; line-height: 1.3; }
+.subject-settings .settings-changes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.subject-settings .settings-add { padding: 4px 10px; min-height: 28px; font-size: 0.8rem; }
+.subject-settings .settings-cap { color: var(--muted); font-size: 0.72rem; }
+.subject-settings .settings-remove {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  align-self: end;
+  color: var(--muted);
+  font-size: 1.05rem;
+}
+@media (max-width: 480px) {
+  .subject-settings .settings-row-notation,
+  .subject-settings .settings-row-constant,
+  .subject-settings .settings-row-rounding,
+  .subject-settings .settings-row-text { grid-template-columns: 1fr; }
+  .subject-settings .settings-remove { justify-self: end; }
+}

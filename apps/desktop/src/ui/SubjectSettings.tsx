@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { packLabels, type PackId, type Subject } from '../contracts'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { packLabels, type ClassContract, type PackId, type Subject } from '../contracts'
 import { packOrder } from '../app'
+import { ContractSettings } from './ContractSettings'
 import { Modal } from './StudySetup'
 import './settings.css'
 
@@ -28,17 +29,27 @@ export function SubjectSettings({
   data,
   close,
   save,
+  saveContract = () => undefined,
 }: {
   data: Subject
   close: () => void
   save: (packs: PackId[] | undefined) => void
+  saveContract?: (contract: Omit<ClassContract, 'updatedAt'>) => string | undefined
 }) {
   const [chosen, setChosen] = useState<PackId[]>(data.packs ?? [])
   const [confirmEmpty, setConfirmEmpty] = useState(false)
   const [note, setNote] = useState('')
+  const [contractEditing, setContractEditing] = useState(false)
+  const [discardContract, setDiscardContract] = useState(false)
   const first = useRef<HTMLInputElement>(null)
   const done = useRef<HTMLButtonElement>(null)
   const warning = useRef<HTMLButtonElement>(null)
+  // The contract panel reports its own unsaved state; a save that brings it back in
+  // line also closes any discard question that was already open.
+  const setContractDirty = useCallback((dirty: boolean) => {
+    setContractEditing(dirty)
+    if (!dirty) setDiscardContract(false)
+  }, [])
   // The panel stays open while the room saves, so a list that changes underneath it must show
   // in the boxes rather than leave a stale tick behind.
   useEffect(() => {
@@ -75,7 +86,15 @@ export function SubjectSettings({
       close={close}
       className="subject-settings"
       initialFocus={first}
-      onCancel={() => (confirmEmpty ? dismissWarning() : close())}
+      onCancel={() => {
+        if (confirmEmpty) return dismissWarning()
+        if (discardContract) return close()
+        if (contractEditing) {
+          setDiscardContract(true)
+          return
+        }
+        close()
+      }}
     >
       <section aria-labelledby="settings-packs">
         <h3 id="settings-packs">Packs</h3>
@@ -107,9 +126,6 @@ export function SubjectSettings({
             </label>
           ))}
         </fieldset>
-        <p className="settings-note" role="status" aria-live="polite">
-          {note}
-        </p>
         {confirmEmpty && (
           <div className="settings-warning" role="alert">
             <p>
@@ -156,6 +172,18 @@ export function SubjectSettings({
           </button>
         </div>
       </section>
+      <ContractSettings
+        contract={data.contract}
+        save={saveContract}
+        announce={setNote}
+        setDirty={setContractDirty}
+        confirming={discardContract}
+        keepEditing={() => setDiscardContract(false)}
+        discard={close}
+      />
+      <p className="settings-note" role="status" aria-live="polite">
+        {note}
+      </p>
     </Modal>
   )
 }

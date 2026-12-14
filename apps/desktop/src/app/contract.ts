@@ -4,6 +4,9 @@ import type { ContractRefusal, SavedChange } from './change'
 // The class's conventions are small, so they change one item at a time and merge
 // by their own name. The same field names are the ones the teacher reads.
 export type ContractPatch = Partial<Omit<ClassContract, 'updatedAt'>>
+// A learner edits the whole contract in Settings, so a removed row must stay removed
+// and a blanked field must clear. Teacher proposals keep merging one item at a time.
+export type ContractEdit = { replace: Omit<ClassContract, 'updatedAt'> }
 
 // Only the timestamp is needed, so any caller's Clock fits.
 type Clock = { now: number }
@@ -59,11 +62,27 @@ function same(a: ClassContract | undefined, b: ClassContract | undefined) {
 
 export function updateContract(
   data: Subject,
-  patch: ContractPatch,
+  patch: ContractPatch | ContractEdit,
   clock: Clock,
   by: 'learner' | 'teacher',
 ): { data: Subject; saved?: SavedChange; reason?: ContractRefusal } {
   if (!Object.keys(patch).length) return { data }
+  if ('replace' in patch) {
+    const next = patch.replace
+    const over = (list: unknown[] | undefined, max: number) => (list?.length ?? 0) > max
+    if (
+      over(next.notation, limits.notation) ||
+      over(next.constants, limits.constants) ||
+      over(next.methods, limits.methods) ||
+      over(next.avoid, limits.avoid)
+    ) {
+      return {
+        data,
+        reason: 'That class contract is full. Remove a convention before adding another.',
+      }
+    }
+    return commit(data, { ...next, updatedAt: clock.now }, by)
+  }
   const base = data.contract ?? {}
   const notation = mergeBy(base.notation, patch.notation, (n) => fold(n.ours), limits.notation, (before, after) => ({
     ...before,
@@ -92,6 +111,17 @@ export function updateContract(
     exam: patch.exam ? { ...base.exam, ...patch.exam } : base.exam,
     updatedAt: clock.now,
   }
+  return commit(data, next, by)
+}
+
+// One saved change whatever the edit came through: a merged teacher proposal or a
+// learner's whole-contract replacement.
+function commit(
+  data: Subject,
+  next: ClassContract,
+  by: 'learner' | 'teacher',
+): { data: Subject; saved?: SavedChange; reason?: ContractRefusal } {
+  const base = data.contract ?? {}
   // A convention the schema cannot hold is refused whole, never half-saved.
   const parsed = classContract.safeParse(next)
   if (!parsed.success) return { data }

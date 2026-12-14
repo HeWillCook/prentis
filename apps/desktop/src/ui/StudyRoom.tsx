@@ -94,6 +94,7 @@ import {
   searchWithPage,
   findMentions,
   setPacks,
+  updateContract,
   type Command,
   type CommandId,
   type QuickItem,
@@ -119,6 +120,7 @@ import {
   type LearnerProfile,
   emptyProfile,
   type PackId,
+  type ClassContract,
 } from '../contracts'
 import { answerKeys, findSpoiler } from '../teaching-tools'
 import { localClock, localDay } from './clock'
@@ -273,6 +275,37 @@ export function StudyRoom({
       items: [...(prev?.entry === thread.current ? prev.items : []), item],
     }))
     sayChanges([item])
+  }
+  // The contract editor saves the learner's whole contract, so a removed convention
+  // stays removed. Like packs, it is one saved change with Undo in History.
+  function saveContract(contract: Omit<ClassContract, 'updatedAt'>) {
+    const result = updateContract(journal.data, { replace: contract }, localClock(), 'learner')
+    if (result.reason) return result.reason
+    const change = result.saved
+    if (!change) return undefined
+    const undo = change.undo
+    edit(result.data)
+    const item = {
+      label: change.label,
+      ...(undo
+        ? {
+            undo: () => {
+              const refusal = change.refusal?.(journal.data)
+              if (refusal) {
+                announceChanges(refusal)
+                return
+              }
+              edit(undo(journal.data))
+            },
+          }
+        : {}),
+    }
+    setChips((prev) => ({
+      entry: thread.current,
+      items: [...(prev?.entry === thread.current ? prev.items : []), item],
+    }))
+    sayChanges([item])
+    return undefined
   }
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   const active = activeExplanation(thread)
@@ -2408,7 +2441,7 @@ export function StudyRoom({
       </div>
       {profileView && <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />}
       {subjectSettings && (
-        <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} />
+        <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} />
       )}
       {palette && (
         <CommandPalette
