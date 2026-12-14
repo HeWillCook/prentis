@@ -3,6 +3,7 @@ import type {
   CheckpointBlock,
   DrillOutcome,
   EvidenceRecord,
+  SlipClass,
   Subject,
   WorkspaceModule,
 } from '../contracts'
@@ -40,7 +41,13 @@ export type DueReview = {
   backlog: number
   estimateMinutes: number
   ceiling: number
+  // The first day after the day asked about that anything practised comes back.
+  next?: string
 }
+
+// Day arithmetic is the learner's own calendar day, the same portable ladder the queue uses.
+// The Practice card names tomorrow with it instead of a clock.
+export { addDays } from '../learning'
 
 export const maxDeferrals = 200
 
@@ -162,6 +169,7 @@ export function dueReview(
     backlog: plan.backlog,
     estimateMinutes: Math.ceil((plan.items.length * reviewItemSeconds) / 60),
     ceiling: plan.ceiling,
+    ...(plan.next ? { next: plan.next } : {}),
   }
 }
 
@@ -236,6 +244,8 @@ export type ReviewAttempt =
       result: EvidenceRecord['result']
       keyed: boolean
       help: EvidenceRecord['help']
+      /** The named mistake the local checker was confident about. */
+      slip?: SlipClass
     }
   | { kind: 'bank'; outcome: DrillOutcome }
 
@@ -247,7 +257,7 @@ export function recordReviewResult(
   item: ReviewItem,
   attempt: ReviewAttempt,
   clock: Clock,
-): { data: Subject; saved?: SavedChange; reason?: string } {
+): { data: Subject; saved?: SavedChange; reason?: string; retention?: boolean } {
   if (item.ref.kind === 'bank') {
     if (attempt.kind !== 'bank') {
       return { data, reason: 'That review item is a bank entry, so it needs a drill outcome.' }
@@ -255,6 +265,7 @@ export function recordReviewResult(
     const result = recordDrillOutcome(data, item.ref.entry, attempt.outcome, clock)
     return {
       data: result.data,
+      retention: false,
       ...(result.saved ? { saved: result.saved } : {}),
       ...(result.reason ? { reason: result.reason } : {}),
     }
@@ -275,6 +286,11 @@ export function recordReviewResult(
       return { data, reason: 'That item’s fresh variant is no longer there, so nothing was recorded.' }
     }
     prompt = variant.prompt
+  }
+  // A card planned against an older board is refused rather than recorded under a different
+  // prompt: the learner would answer the old question and the app would credit a new one.
+  if (prompt !== item.title) {
+    return { data, reason: 'That item’s prompt has changed on the board, so nothing was recorded.' }
   }
   const taskKey = beatTaskKey(tool, stage, blockIdx, prompt)
   const task = evidenceTaskId(taskKey)
@@ -301,28 +317,49 @@ export function recordReviewResult(
     !attempt.help.revealed &&
     !seen &&
     earnsRetention(candidate, evidence, clock.now, item.variant)
-  return {
-    data: recordBeatEvidence(
-      data,
-      at,
-      {
-        taskKey,
-        result: attempt.result,
-        keyed: attempt.keyed,
-        help: attempt.help,
-        // A review never completes the Beat or moves the path on its own.
-        beatComplete: false,
-        ...(entry.topicId ? { topicId: entry.topicId } : {}),
-        block: item.ref.block,
-        ...(retention ? { retention: true } : {}),
-      },
-      clock,
-    ),
-  }
+  // The flag as written, after pending help was merged in: the card's quiet note reads this
+  // rather than guessing from the previous record.
+  const next = recordBeatEvidence(
+    data,
+    at,
+    {
+      taskKey,
+      result: attempt.result,
+      keyed: attempt.keyed,
+      help: attempt.help,
+      // A review never completes the Beat or moves the path on its own.
+      beatComplete: false,
+      ...(entry.topicId ? { topicId: entry.topicId } : {}),
+      block: item.ref.block,
+      ...(attempt.slip ? { slip: attempt.slip } : {}),
+      ...(retention ? { retention: true } : {}),
+    },
+    clock,
+  )
+  return { data: next, retention: !!next.evidence?.at(-1)?.retention }
 }
 
 // `recordBeatEvidence` lives in memory.ts; this module only passes it a retention flag,
 // so the dependency runs one way and memory never imports review.
+
+// The checkpoint a served item asks about, and the variant to check it against. A card uses
+// the same local checker as the Beat through this, so review never grows a second one.
+export function reviewCheckpoint(
+  data: Subject,
+  item: ReviewItem,
+): { block: CheckpointBlock; variant: number; keyed: boolean } | undefined {
+  const found = locate(data, item)
+  if (!found) return undefined
+  const variant = item.variant ?? 0
+  const fresh = variant > 0 ? found.block.variants?.[variant - 1] : undefined
+  return {
+    block: found.block,
+    variant,
+    // The same rule as the Beat's own answer field: a fresh variant's key, the block's key,
+    // or a key list. An open response has none, and the checker abstains on it.
+    keyed: !!(fresh?.answerExpr || found.block.answerExpr || found.block.check),
+  }
+}
 
 type Located = {
   tool: Beat

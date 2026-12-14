@@ -8,6 +8,7 @@ import {
   localAnswer,
   localEntry,
   pathLevels,
+  reviewCheckpoint,
   searchBank,
 } from '../src/app'
 import { effectiveEvidence, rollupEvidence } from '../src/learning'
@@ -374,4 +375,15 @@ test('the review queue derives in 30 ms or less at capacity', () => {
     `dueReview: ${ms.toFixed(1)} ms (${review.dueToday} of ${review.backlog} due, ${reviewTasks.length} checkpoint tasks, 2,000 bank entries)`,
   )
   expect(ms).toBeLessThanOrEqual(30)
+})
+
+test('opening the Practice card costs 40 ms or less at capacity', () => {
+  // What the card does on open: derive the queue once, then look up the block of each item it
+  // will serve. Rendering draws one item, not the list, so this is the card's own cost.
+  const ms = fastest(() => {
+    const review = dueReview(reviewData, now, day(records), localDayOf)
+    for (const item of review.items) reviewCheckpoint(reviewData, item)
+  })
+  console.info(`Practice card open: ${ms.toFixed(1)} ms (dueReview + block for each served item)`)
+  expect(ms).toBeLessThanOrEqual(40)
 })

@@ -172,6 +172,8 @@ type Props = {
   focus?: { kind: 'ledger' | 'watch'; nonce: number }
   keepDraft?: (draft: WatchForDraft) => void
   draftOffer?: DraftOffer
+  /** Opens the Practice card from the Progress due line. */
+  openReview?: () => void
   materials: (r: Reference | null) => void
   start: () => void
   viewingFile?: StoredMaterial
@@ -198,6 +200,7 @@ export function SubjectViews({
   focus,
   keepDraft,
   draftOffer,
+  openReview,
   viewingFile,
   onViewFile,
   onOpenDocument,
@@ -491,6 +494,7 @@ export function SubjectViews({
                 focus={focus}
                 keepDraft={keepDraft}
                 draftOffer={draftOffer}
+                openReview={openReview}
               />
             )}
             {!!steps.length && !data.calibrating && (

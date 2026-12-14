@@ -18,6 +18,7 @@ export type CommandId =
   | 'sheet'
   | 'errors'
   | 'watch'
+  | 'review'
   | 'close'
   | 'back'
   | 'next'
@@ -45,6 +46,7 @@ export const commands: readonly Command[] = [
   { id: 'sheet', slash: 'sheet', title: 'Build the exam sheet', uses: 'local', arg: 'topic', pack: 'math-stats' },
   { id: 'errors', slash: 'errors', title: 'See your mistake ledger', uses: 'local' },
   { id: 'watch', slash: 'watch', title: 'Jump to Watch for', uses: 'local' },
+  { id: 'review', slash: 'review', title: 'Start today’s review', uses: 'local' },
   { id: 'close', slash: 'close', title: 'Close the focused card', uses: 'local' },
   { id: 'back', slash: 'back', title: 'Return to my work', uses: 'local' },
   { id: 'next', slash: 'next', title: 'Next beat', uses: 'teacher' },
