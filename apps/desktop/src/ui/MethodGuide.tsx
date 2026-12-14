@@ -33,7 +33,9 @@ export function MethodGuide({method,retry,busy,shareable,provider,hasExercise=tr
   </div>
  }
  return <section aria-label="Method walkthrough" className="walkthrough">
-  {part&&<div aria-live="polite">
+  {/* The step announces itself whole, as before line focus existed. data-reading-live lets
+      line focus still treat its prose as reading, where other live regions are status text. */}
+  {part&&<div aria-live="polite" data-reading-live="">
    <div className="method-head">
     <small>Method · {index+1} of {steps.length}</small>
     {steps.length>1&&<div className="method-trail" role="navigation" aria-label="Walkthrough parts">

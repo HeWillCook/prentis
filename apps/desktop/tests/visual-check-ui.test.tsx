@@ -158,7 +158,7 @@ test('Open it runs the page command through the room command path', async () => 
         pages: [
           { id: 'look', title: 'Look', check: 'Look first.' },
           // The review panel reads `open` from the checked-in content by page id.
-          { id: 'review', title: 'Review', check: 'Open review.', open: { command: 'review' } },
+          { id: 'sheet', title: 'Sheet', check: 'Open the sheet.', open: { command: 'sheet' } },
         ],
       },
     ],
@@ -169,7 +169,7 @@ test('Open it runs the page command through the room command path', async () => 
   const rail = screen.getByRole('navigation', { name: 'Beat stages' })
   await user.click(within(rail).getAllByRole('button')[1]!)
   await user.click(screen.getByRole('button', { name: 'Open it' }))
-  expect(await screen.findByText('Nothing due today.')).toBeVisible()
+  expect(await screen.findByRole('region', { name: 'Sheet preview' })).toBeVisible()
 })
 
 test('an invalid page renders an error page listing its zod issues', async () => {

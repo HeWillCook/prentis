@@ -27,7 +27,7 @@
 }
 .today-head h2 {
   margin: 0;
-  font-size: calc(1.08rem * var(--access-type, 1));
+  font-size: 1.08rem;
   font-weight: 640;
 }
 
@@ -41,7 +41,7 @@
   width: 100%;
   min-height: 44px;
   text-align: left;
-  font-size: calc(1rem * var(--access-type, 1));
+  font-size: 1rem;
   font-weight: 600;
 }
 .today-lead-name {
@@ -51,7 +51,7 @@
 .today-reason {
   margin: 0;
   color: var(--muted);
-  font-size: calc(0.9rem * var(--access-type, 1));
+  font-size: 0.9rem;
 }
 
 /* One due line, never a count for every kind of thing. */
@@ -63,7 +63,7 @@
   margin: 0;
   padding-top: 10px;
   border-top: 1px solid var(--line);
-  font-size: calc(0.92rem * var(--access-type, 1));
+  font-size: 0.92rem;
 }
 .today-due .today-reviews {
   margin-left: auto;
@@ -92,12 +92,12 @@
 }
 .today-return-name small {
   color: var(--muted);
-  font-size: calc(0.78rem * var(--access-type, 1));
+  font-size: 0.78rem;
 }
 .today-return-when {
   flex: none;
   color: var(--muted);
-  font-size: calc(0.76rem * var(--access-type, 1));
+  font-size: 0.76rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -110,7 +110,7 @@
 }
 .today-offer p {
   margin: 0;
-  font-size: calc(0.9rem * var(--access-type, 1));
+  font-size: 0.9rem;
 }
 .today-offer-actions {
   display: flex;

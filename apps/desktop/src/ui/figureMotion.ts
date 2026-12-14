@@ -20,6 +20,7 @@ export function animateFigure(svg: SVGSVGElement): () => void {
       node.removeAttribute('id')
       node.removeAttribute('data-wash')
     })
+    sketch.querySelectorAll('.move-hit, .move-ring, .move-grip').forEach(node => node.remove())
     group.before(sketch)
     return sketch
   })

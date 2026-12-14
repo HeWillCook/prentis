@@ -193,13 +193,13 @@
   /* The equation scrolls on its own so a term's explanation can show below it unclipped. */
   overflow: visible;
   text-align: center;
-  font-size: calc(1.08rem * var(--access-type, 1));
+  font-size: 1.08rem;
 }
 
 .beat-formula-caption {
   margin: 0;
   color: var(--muted);
-  font-size: calc(0.9rem * var(--access-type, 1));
+  font-size: 0.9rem;
 }
 
 .beat-formula-readout {
@@ -226,30 +226,39 @@
 }
 .eq-math:focus-visible { outline: 2px solid var(--focus, var(--accent)); }
 .eq-math .eq-term {
-  cursor: help;
+  cursor: pointer;
   color: inherit;
-  background-color: transparent;
-  background-image: linear-gradient(var(--term), var(--term));
+  background-color: color-mix(in srgb, var(--term-line, var(--term)) 7%, transparent);
+  background-image: linear-gradient(var(--term-line, var(--term)), var(--term-line, var(--term)));
   background-repeat: no-repeat;
-  background-position: 0 100%;
-  background-size: 100% 1.5px;
+  /* The underline band lives entirely inside the bottom padding, below descenders and
+     subscripts; the top position keeps a fraction numerator's bar clear. */
+  background-position: 0 calc(100% - 0.11em);
+  background-size: 100% 2.5px;
   border-radius: 3px;
   /* Painted padding is cancelled by negative margin: a soft hit area and underline clearance
      without shifting the surrounding KaTeX. */
-  padding: 0.18em 0.14em;
-  margin: -0.18em -0.14em;
+  padding: 0.18em 0.14em 0.38em;
+  margin: -0.18em -0.14em -0.38em;
   transition: background-color 0.15s ease, background-size 0.15s ease;
 }
 .eq-math .eq-term.active,
 .eq-math .eq-term:hover {
-  background-color: color-mix(in srgb, var(--term) 14%, transparent);
-  background-size: 100% 2px;
+  background-color: color-mix(in srgb, var(--term-line, var(--term)) 20%, transparent);
+  background-size: 100% 3.5px;
 }
 .eq-term.pigment-mint, .eq-tip.pigment-mint, .eq-also-term.pigment-mint { --term: var(--mint); }
 .eq-term.pigment-gold, .eq-tip.pigment-gold, .eq-also-term.pigment-gold { --term: var(--ochre); }
 .eq-term.pigment-clay, .eq-tip.pigment-clay, .eq-also-term.pigment-clay { --term: var(--clay); }
 .eq-term.pigment-violet, .eq-tip.pigment-violet, .eq-also-term.pigment-violet { --term: var(--violet); }
 .eq-term.pigment-ink, .eq-tip.pigment-ink, .eq-also-term.pigment-ink { --term: var(--ink, var(--accent)); }
+.eq-term.pigment-sky, .eq-tip.pigment-sky, .eq-also-term.pigment-sky { --term: var(--sky); }
+.eq-term.pigment-mint { --term-line: var(--underline-mint); }
+.eq-term.pigment-gold { --term-line: var(--underline-gold); }
+.eq-term.pigment-clay { --term-line: var(--underline-clay); }
+.eq-term.pigment-violet { --term-line: var(--underline-violet); }
+.eq-term.pigment-ink { --term-line: var(--underline-ink); }
+.eq-term.pigment-sky { --term-line: var(--underline-sky); }
 .eq-tip {
   position: absolute;
   z-index: 3;
@@ -262,7 +271,7 @@
   border: 1px solid color-mix(in srgb, var(--term) 60%, var(--line));
   background: var(--canvas);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
-  font-size: calc(0.88rem * var(--access-type, 1));
+  font-size: 0.88rem;
   text-align: left;
 }
 .eq-tip:not(.pinned) { pointer-events: none; }
@@ -276,7 +285,7 @@
   justify-content: center;
   gap: 6px 8px;
   margin: 8px 0 0;
-  font-size: calc(0.82rem * var(--access-type, 1));
+  font-size: 0.82rem;
   color: var(--muted);
   line-height: 1.35;
 }
@@ -415,14 +424,14 @@
   margin: 6px 0 0 28px;
   padding: 6px 10px;
   border-left: 2px solid var(--accent);
-  font-size: calc(0.88rem * var(--access-type, 1));
+  font-size: 0.88rem;
   color: var(--muted);
 }
 
 /* Classify & Predict */
 .beat-prompt {
   margin: 0;
-  font-size: calc(0.98rem * var(--access-type, 1));
+  font-size: 0.98rem;
   line-height: 1.5;
 }
 
@@ -701,7 +710,7 @@
 }
 
 .beat-walk-how { margin: 0 0 4px; font-weight: 500; }
-.beat-walk-why { margin: 0; color: var(--muted); font-size: calc(0.9rem * var(--access-type, 1)); }
+.beat-walk-why { margin: 0; color: var(--muted); font-size: 0.9rem; }
 
 .beat-milestones {
   list-style: none;
@@ -723,7 +732,7 @@
 }
 
 .beat-milestone.is-ok { border-color: var(--mint); }
-.beat-milestone p { margin: 0; font-size: calc(0.9rem * var(--access-type, 1)); }
+.beat-milestone p { margin: 0; font-size: 0.9rem; }
 
 .beat-milestone-head,
 .beat-milestone-row {
@@ -739,7 +748,7 @@
 .beat-milestone-fb.is-ok { color: var(--mint); }
 .beat-milestone-fb.is-cue { color: var(--ochre); }
 .beat-milestone-hint { color: var(--ochre); font-size: 0.86rem; }
-.beat-milestone-why { color: var(--muted); font-size: calc(0.86rem * var(--access-type, 1)); border-left: 2px solid var(--line); padding-left: 8px; }
+.beat-milestone-why { color: var(--muted); font-size: 0.86rem; border-left: 2px solid var(--line); padding-left: 8px; }
 
 .beat-solution {
   padding: 8px 10px;
@@ -827,7 +836,7 @@
 
 /* Phase line: read top (largest value) to bottom, arrows between equilibria on one rail. */
 .beat-phase-eq { font-size: 0.92rem; }
-.beat-phase-caption { margin: 4px 0 8px; font-size: calc(0.9rem * var(--access-type, 1)); color: var(--muted); }
+.beat-phase-caption { margin: 4px 0 8px; font-size: 0.9rem; color: var(--muted); }
 .beat-phase {
   list-style: none;
   margin: 6px 0 0;
@@ -870,7 +879,7 @@
 .beat-explain-steps li { display: grid; gap: 10px; }
 .beat-explain-steps li.earlier { opacity: 0.78; }
 .beat-explain-steps li.current { animation: beat-explain-in 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
-.beat-explain-say { font-size: calc(1rem * var(--access-type, 1)); line-height: 1.6; outline: none; }
+.beat-explain-say { font-size: 1rem; line-height: 1.6; outline: none; }
 .beat-explain-say .md-paragraph { display: block; margin: 0 0 8px; }
 .beat-explain-ask {
   padding: 10px 12px;
@@ -893,7 +902,7 @@
 .beat-explain-choice:disabled { opacity: .6; }
 .beat-explain-choice.right { border-color: var(--mint); box-shadow: 0 0 0 1px var(--mint); color: var(--mint); opacity: 1; }
 .beat-explain-choice.wrong { border-color: var(--clay); color: var(--clay); opacity: 1; text-decoration: line-through; }
-.beat-explain-why { margin: 8px 0 0; font-size: calc(0.92rem * var(--access-type, 1)); }
+.beat-explain-why { margin: 8px 0 0; font-size: 0.92rem; }
 .beat-explain-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
 .beat-explain-next {
   display: inline-flex;

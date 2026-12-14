@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, ReactNode, Ref } from 'react'
 
 type Props = {
   x: number
@@ -13,6 +13,10 @@ type Props = {
   fontWeight?: number
   /** Extra attributes for the readable top text only (for tests and data hooks). */
   extra?: Record<string, string | number | boolean | undefined>
+  /** Decorative SVG geometry drawn beside each layer (e.g. an explicit overline). */
+  decorations?: (layer: 'halo' | 'text') => ReactNode
+  /** Ref to the readable top text element, for measuring rendered run geometry. */
+  topRef?: Ref<SVGTextElement>
 }
 
 // Never rely on paint-order: WKWebView paints a thick SVG stroke over glyph interiors.
@@ -29,12 +33,20 @@ export function HaloText({
   fontSize,
   fontWeight,
   extra,
+  decorations,
+  topRef,
 }: Props) {
   const layers = ['halo-layer', className].filter(Boolean).join(' ')
   const top = ['halo-text', className].filter(Boolean).join(' ')
   // The readable fill is a custom property + class rule, never an inline `fill`, so
   // `.snapshot .math-graph text { fill: var(--ink) }` can still force ink in snapshots.
   const fillVar = { '--halo-fill': fill, stroke: 'none' } as CSSProperties
+  // Numeric sizes are authoritative rendered pixels unless a caller explicitly opts in to
+  // the root --access-type multiplier (FigureLabel already receives scaled sizes).
+  const sizeStyle: CSSProperties | undefined =
+    typeof fontSize === 'number'
+      ? { fontSize: `${fontSize}px` }
+      : undefined
   return (
     <>
       <text
@@ -51,12 +63,14 @@ export function HaloText({
         strokeWidth={haloWidth}
         strokeLinejoin="round"
         strokeLinecap="round"
-        style={{ fill: 'none', stroke: halo, pointerEvents: 'none', userSelect: 'none' }}
+        style={{ fill: 'none', stroke: halo, pointerEvents: 'none', userSelect: 'none', ...sizeStyle }}
       >
         {children}
       </text>
+      {decorations?.('halo')}
       <text
         {...extra}
+        ref={topRef}
         x={x}
         y={y}
         className={top}
@@ -65,10 +79,11 @@ export function HaloText({
         fontWeight={fontWeight}
         fill={fill}
         stroke="none"
-        style={fillVar}
+        style={{ ...fillVar, ...sizeStyle }}
       >
         {children}
       </text>
+      {decorations?.('text')}
     </>
   )
 }

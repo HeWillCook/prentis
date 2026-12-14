@@ -9,7 +9,7 @@
   margin: auto;
   padding: 18px clamp(14px, 4vw, 26px);
   color: var(--muted);
-  font-size: calc(0.94rem * var(--access-type, 1));
+  font-size: 0.94rem;
 }
 .surface-fallback p {
   margin: 0;

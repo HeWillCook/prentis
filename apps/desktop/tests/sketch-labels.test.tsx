@@ -1,0 +1,226 @@
+import { readFileSync } from 'node:fs'
+import { fireEvent, render } from '@testing-library/react'
+import { expect, test, vi } from 'vitest'
+import { activity } from '../src/contracts'
+import { CanvasView } from '../src/ui/CanvasView'
+import { FigureLabel } from '../src/ui/FigureLabel'
+import { animateFigure as animateSvg } from '../src/ui/figureMotion'
+
+function sketchTool(marks: Record<string, unknown>[], label = 'Interval labels') {
+  return activity.parse({
+    kind: 'canvas',
+    version: 1,
+    title: 'Sketch labels',
+    control: { label: 't', min: 0, max: 2, start: 1, step: 1 },
+    blocks: [{ kind: 'sketch', label, marks }],
+  })
+}
+
+test('sketch labels render a centred explicit overline and real subscript tspans with the halo kept stroke-only', () => {
+  const tool = sketchTool([
+    { kind: 'line', x: 240, y: 36, toX: 240, toY: 224 },
+    { kind: 'text', label: 'x̄ = 100', x: 240, y: 24 },
+    { kind: 'text', label: 't_{α/2}', x: 80, y: 40 },
+    { kind: 'line', x: 200, y: 180, toX: 280, toY: 180, color: 'gold', label: '95% PI for X_(n+1) (hits a floor)' },
+  ])
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = render(<CanvasView tool={tool} identity="sketch-labels" value={1} change={() => {}} />)
+
+  const readable = [...container.querySelectorAll<SVGTextElement>('.sketch-labels text:not([aria-hidden="true"])')]
+  const labels = readable.map((node) => node.textContent ?? '')
+  expect(labels).toContain('x = 100')
+  expect(labels).toContain('tα/2')
+  expect(labels.join(' ')).not.toContain('\u0304')
+
+  // Overlines are explicit SVG geometry just above the x-height, centred over the run.
+  const overline = container.querySelector<SVGElement>('.sketch-labels text:not([aria-hidden="true"]) [data-overline]')!
+  expect(overline).toBeTruthy()
+  expect(overline.textContent).toBe('x')
+  expect(overline.getAttribute('style') ?? '').not.toContain('overline')
+  const topLine = container.querySelector<SVGLineElement>('.sketch-labels [data-overline-line="top"]')!
+  expect(topLine).toBeTruthy()
+  expect(topLine.getAttribute('fill')).toBe('none')
+  const lineX1 = Number(topLine.getAttribute('x1'))
+  const lineX2 = Number(topLine.getAttribute('x2'))
+  // x̄ = 100 has 1 base + 6 more chars at 6.8 units each; anchor=middle at x=240.
+  expect((lineX1 + lineX2) / 2).toBeCloseTo(219.6, 1)
+  expect(Number(topLine.getAttribute('y1'))).toBeCloseTo(24 - 0.68 * 12, 1)
+  expect(Number(topLine.getAttribute('x2')) - Number(topLine.getAttribute('x1'))).toBeCloseTo(6.8, 1)
+
+  // The halo copy has no text-decoration overline and its line copy is stroke-only.
+  const haloOverlines = [...container.querySelectorAll<SVGLineElement>('.sketch-labels [data-overline-line="halo"]')]
+  expect(haloOverlines.length).toBeGreaterThan(0)
+  for (const haloLine of haloOverlines) {
+    expect(haloLine.getAttribute('fill')).toBe('none')
+    expect(haloLine.getAttribute('stroke')).not.toBe(topLine.getAttribute('stroke'))
+  }
+  const haloText = container.querySelector<SVGElement>('.sketch-labels text[aria-hidden="true"] [data-overline]')!
+  expect(haloText.getAttribute('style') ?? '').not.toContain('overline')
+
+  const subs = [...container.querySelectorAll<SVGElement>('.sketch-labels text:not([aria-hidden="true"]) [data-script="sub"]')]
+  expect(subs.map((node) => node.textContent)).toEqual(['α/2', 'n+1'])
+  for (const sub of subs) {
+    expect(sub.getAttribute('font-size')).toBe('0.72em')
+    expect(Number(sub.getAttribute('dy'))).toBeGreaterThan(0)
+  }
+
+  const halos = [...container.querySelectorAll<SVGTextElement>('.sketch-labels text[aria-hidden="true"]')]
+  expect(halos).toHaveLength(readable.length)
+  expect(halos.some((halo) => halo.querySelector('[data-overline]'))).toBe(true)
+  expect(halos.some((halo) => halo.querySelector('[data-script="sub"]'))).toBe(true)
+  expect(container.innerHTML.toLowerCase()).not.toContain('paint-order')
+})
+
+test('the full dy sequence includes the reset after a subscript', () => {
+  const tool = sketchTool([{ kind: 'text', label: 'X_(n+1) (hits a floor)', x: 240, y: 100 }])
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = render(<CanvasView tool={tool} identity="sketch-dy" value={1} change={() => {}} />)
+  const text = container.querySelector('.sketch-labels text:not([aria-hidden="true"])')!
+  const dy = [...text.querySelectorAll('tspan')].map((node) => Number(node.getAttribute('dy')))
+  expect(dy).toEqual([0, 3, -3])
+})
+
+test('a very long sketch label is truncated with an ellipsis and keeps the full text in a title', () => {
+  const full = 'A very long label '.repeat(5).trim()
+  const tool = sketchTool([{ kind: 'text', label: full, x: 240, y: 100 }])
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = render(<CanvasView tool={tool} identity="sketch-long" value={1} change={() => {}} />)
+  const text = container.querySelector('.sketch-labels text:not([aria-hidden="true"])')!
+  expect(text.textContent).toMatch(/…$/)
+  expect(text.textContent!.length).toBeLessThan(full.length)
+  expect(container.querySelector('.sketch-labels title')?.textContent).toBe(full)
+  const runs = [...text.querySelectorAll('tspan')]
+  const firstX = Number(runs[0]!.getAttribute('data-run-x'))
+  const last = runs[runs.length - 1]!
+  const end = Number(last.getAttribute('data-run-x')) + Number(last.getAttribute('data-run-width'))
+  expect(firstX).toBeGreaterThanOrEqual(-8)
+  expect(end).toBeLessThanOrEqual(488)
+})
+
+test('draggable sketch marks have a visible grip, an accessible slider name, CSS affordances and arrow-key dragging', () => {
+  const tool = sketchTool([
+    { kind: 'line', x: ['t'], y: 98, toX: 300, toY: 98, color: 'mint', label: '95% CI' },
+  ])
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const change = vi.fn()
+  const { container } = render(<CanvasView tool={tool} identity="sketch-handle" value={1} change={change} />)
+  const mark = container.querySelector<SVGGElement>('.move-mark')!
+  expect(mark).toBeTruthy()
+  expect(mark.getAttribute('role')).toBe('slider')
+  expect(mark.getAttribute('aria-label')).toMatch(/drag, arrow keys/i)
+  expect(mark.getAttribute('tabindex')).toBe('0')
+
+  // A figure with interactive marks exposes group semantics so sliders are not flattened.
+  const svg = container.querySelector('svg')!
+  expect(svg.getAttribute('role')).toBe('group')
+  expect(svg.getAttribute('aria-label')).toBeTruthy()
+  expect(mark.closest('[data-wash]')).toBeNull()
+
+  const grip = mark.querySelector('.move-grip')!
+  expect(grip).toBeTruthy()
+  expect(grip.getAttribute('aria-hidden')).toBe('true')
+  expect(grip.querySelector('circle')?.getAttribute('fill')).toBe('var(--canvas)')
+  expect(grip.querySelector('path')).toBeTruthy()
+  expect(mark.querySelector('.move-ring')?.getAttribute('r')).not.toBe('21')
+
+  fireEvent.keyDown(mark, { key: 'ArrowRight' })
+  expect(change).toHaveBeenCalledWith(2)
+  fireEvent.keyDown(mark, { key: 'ArrowLeft' })
+  expect(change).toHaveBeenCalledWith(0)
+
+  const here = new URL(import.meta.url)
+  const css = readFileSync(new URL('../src/ui/illustration.css', here), 'utf8')
+  expect(css).toMatch(/\.move-mark\s*\{[^}]*cursor:\s*grab/s)
+  expect(css).not.toMatch(/cursor:\s*ew-resize/)
+  expect(css).toMatch(/\.move-mark:active\s*\{[^}]*cursor:\s*grabbing/s)
+  expect(css).toContain('.move-mark:hover .move-ring, .move-mark:focus-visible .move-ring')
+  expect(css).toContain('.move-mark:hover .move-grip circle, .move-mark:focus-visible .move-grip circle')
+  expect(css).toMatch(/prefers-reduced-motion:\s*reduce/)
+  expect(css).toMatch(/forced-colors:\s*active/)
+})
+
+test('a vertical-only mark uses the neutral grab grip instead of a horizontal-only cursor and arrow', () => {
+  const tool = sketchTool([{ kind: 'dot', x: 120, y: [100, 't', '+'], label: 'Point A', color: 'mint' }])
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = render(<CanvasView tool={tool} identity="sketch-vertical" value={1} change={() => {}} />)
+  const mark = container.querySelector<SVGGElement>('.move-mark')!
+  expect(mark).toBeTruthy()
+  expect(mark.getAttribute('data-motion')).toBe('vertical')
+  const gripPath = mark.querySelector('.move-grip path')!.getAttribute('d')!
+  expect(gripPath).toContain('h0.01')
+  expect(gripPath).toContain('M120 98')
+  expect(gripPath).toContain('M120 104')
+  const svg = container.querySelector('svg')!
+  expect(svg.getAttribute('role')).toBe('group')
+})
+
+test('interactive affordances stay outside the redraw wash and are filtered from animation clones', () => {
+  const tool = sketchTool([{ kind: 'dot', x: ['t'], y: 100, label: 'Point A', color: 'mint' }])
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = render(<CanvasView tool={tool} identity="sketch-wash" value={1} change={() => {}} />)
+  for (const selector of ['.move-hit', '.move-ring', '.move-grip']) {
+    expect(container.querySelector(selector)!.closest('[data-wash]')).toBeNull()
+  }
+
+  // Even if a data-wash subtree carries interactive affordances, clones omit them.
+  const host = document.createElement('div')
+  host.innerHTML =
+    '<svg id="wash-test"><g data-wash=""><path d="M0 0h10v10Z"/><circle class="move-hit" r="5"/><circle class="move-ring" r="5"/><g class="move-grip"><path d="M0 0h1"/></g></g></svg>'
+  document.body.append(host)
+  const svg = host.querySelector('svg') as SVGSVGElement
+  const cancel = vi.fn()
+  Object.defineProperties(SVGElement.prototype, {
+    animate: { configurable: true, value: () => ({ cancel }) },
+    getTotalLength: { configurable: true, value: () => 20 },
+  })
+  try {
+    const finish = animateSvg(svg)
+    expect(svg.querySelector('.sketch .move-hit')).toBeNull()
+    expect(svg.querySelector('.sketch .move-ring')).toBeNull()
+    expect(svg.querySelector('.sketch .move-grip')).toBeNull()
+    expect(svg.querySelector('.move-hit')).toBeTruthy()
+    finish()
+  } finally {
+    Reflect.deleteProperty(SVGElement.prototype, 'animate')
+    Reflect.deleteProperty(SVGElement.prototype, 'getTotalLength')
+    host.remove()
+  }
+})
+
+
+test('a sketch without draggable marks remains an img', () => {
+  const tool = sketchTool([{ kind: 'dot', x: 100, y: 100, label: 'Fixed point' }])
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = render(<CanvasView tool={tool} identity="sketch-static" value={1} change={() => {}} />)
+  const svg = container.querySelector('svg')!
+  expect(svg.getAttribute('role')).toBe('img')
+})
+
+test('overline geometry uses measured run advances and sits higher over uppercase bases', () => {
+  const original = Object.getOwnPropertyDescriptor(SVGElement.prototype, 'getComputedTextLength')
+  Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', {
+    configurable: true,
+    value: function (this: SVGElement) {
+      const text = this.textContent ?? ''
+      return [...text].reduce((sum, char) => sum + (char === 'W' ? 14 : char === 'i' ? 4 : 6), 0)
+    },
+  })
+  try {
+    const view = render(
+      <svg>
+        <FigureLabel text="\bar{W}" x={100} y={60} fill="var(--ink)" fontSize={12} />
+        <FigureLabel text="\bar{i}" x={200} y={60} fill="var(--ink)" fontSize={12} />
+      </svg>,
+    )
+    const lines = [...view.container.querySelectorAll<SVGLineElement>('[data-overline-line="top"]')]
+    expect(lines).toHaveLength(2)
+    const [upper, lower] = lines
+    expect(Number(upper!.getAttribute('x2')) - Number(upper!.getAttribute('x1'))).toBeCloseTo(14, 1)
+    expect(Number(lower!.getAttribute('x2')) - Number(lower!.getAttribute('x1'))).toBeCloseTo(4, 1)
+    // Uppercase cap-height overline clears the taller glyph, so it sits above the lowercase bar.
+    expect(Number(upper!.getAttribute('y1'))).toBeLessThan(Number(lower!.getAttribute('y1')))
+  } finally {
+    if (original) Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', original)
+    else Reflect.deleteProperty(SVGElement.prototype, 'getComputedTextLength')
+  }
+})

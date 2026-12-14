@@ -66,7 +66,7 @@ test('use a teacher-built drawing and return from an earlier notebook page with 
  await user.click(within(book).getAllByRole('button',{name:/Continue here/})[0]!)
  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('')
  await user.type(screen.getByLabelText('Ask the teacher'),'Explain shadows{Enter}')
- await screen.findByRole('img',{name:/Moving shadow/})
+ await screen.findByRole('group',{name:/Moving shadow/})
  await click(/Compare the tip/)
  expect(screen.getByLabelText('Hour')).toHaveValue('3')
  expect(screen.getByText('The tip is farther to the right.')).toBeVisible()

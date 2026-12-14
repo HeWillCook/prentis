@@ -1,14 +1,24 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useState, type CSSProperties } from 'react'
 import type { Canvas, Formula } from '../contracts'
 import { calculate, normalArea, normalDensity } from '../teaching-tools'
+import { useAccessScale } from './accessScale'
+import { FigureLabel } from './FigureLabel'
 import { HaloText } from './HaloText'
 import { Illustration } from './Illustration'
 import { MathText } from './MathText'
+import {
+  pigmentColor,
+  pigmentFillColor,
+  resolveShadePigments,
+  shadeFillOpacity,
+  type FigurePigment,
+} from './figureColors'
+import { fitSketchLabelRuns, sketchLabelWidth } from './sketchLabel'
 import './stats.css'
 
 type StatsBlock = Extract<Canvas['blocks'][number], { kind: 'stats' }>
 type Coord = number | Formula
-type StatsColor = 'mint' | 'gold' | 'clay' | 'violet' | 'ink'
+type StatsColor = 'mint' | 'gold' | 'clay' | 'violet' | 'ink' | 'sky'
 type FigureColor = string
 
 const W = 520
@@ -19,12 +29,39 @@ const TOP_LABELED = 30
 const PLOT_H = 154
 const SHORT_PLOT_H = 34
 const ROW_H = 32
+const SHADE_PATTERNS = ['hatch', 'dots', 'cross'] as const
+type ShadePattern = (typeof SHADE_PATTERNS)[number]
+export type ShadeStyle = { pattern: ShadePattern; tone: number }
+
+/** Pick each region's pattern by per-pigment occurrence and its tone by occurrence count. */
+export function shadeStyles(pigments: FigurePigment[]): ShadeStyle[] {
+  const perPigment = new Map<FigurePigment, { count: number; patterns: Set<ShadePattern> }>()
+  const patternCounts = new Map<ShadePattern, number>()
+  return pigments.map((pigment) => {
+    const state = perPigment.get(pigment) ?? { count: 0, patterns: new Set<ShadePattern>() }
+    const tone = state.count
+    const unused = SHADE_PATTERNS.filter((pattern) => !state.patterns.has(pattern))
+    const candidates = unused.length ? unused : SHADE_PATTERNS
+    const pattern = candidates.reduce(
+      (best, candidate) =>
+        (patternCounts.get(candidate) ?? 0) < (patternCounts.get(best) ?? 0) ? candidate : best,
+      candidates[0]!,
+    )
+    state.count = tone + 1
+    state.patterns.add(pattern)
+    perPigment.set(pigment, state)
+    patternCounts.set(pattern, (patternCounts.get(pattern) ?? 0) + 1)
+    return { pattern, tone }
+  })
+}
+
+const SHADE_LABEL_FONT_SIZE = 10.5
+const SHADE_LABEL_MAX_WIDTH = 180
 // Auto domains stay within the contract's finite number range.
 const DOMAIN_LIMIT = 10000
 
 function pigment(color: StatsColor | undefined, fallback: StatsColor = 'mint'): FigureColor {
-  const name = color ?? fallback
-  return `var(--${name === 'gold' ? 'ochre' : name})`
+  return pigmentColor(color ?? fallback)
 }
 
 function coordinate(value: Coord, t: number): number | undefined {
@@ -118,17 +155,22 @@ function unionArea(
   return Math.min(1, Math.max(0, total))
 }
 
-function buildStats(block: StatsBlock, value: number) {
+function buildStats(block: StatsBlock, value: number, accessScale = 1) {
+  const scale = Number.isFinite(accessScale) && accessScale > 0 ? accessScale : 1
+  const shadeFontSize = SHADE_LABEL_FONT_SIZE * scale
+  const shadeMaxWidth = SHADE_LABEL_MAX_WIDTH * scale
   const curves = (block.curves ?? []).map((curve, index) => {
     const mean = coordinate(curve.mean, value)
     const sd = coordinate(curve.sd, value)
     if (mean === undefined || sd === undefined || !(sd > 0)) return undefined
+    const tone = curve.color ?? (['violet', 'gold', 'clay'] as const)[index % 3]!
     return {
       index,
       label: curve.label,
       mean,
       sd,
-      color: pigment(curve.color, (['violet', 'gold', 'clay'] as const)[index % 3]!),
+      pigment: tone,
+      color: pigment(tone),
     }
   })
   const shadeEntries = (block.shade ?? []).map((region, index) => {
@@ -147,10 +189,26 @@ function buildStats(block: StatsBlock, value: number) {
       to,
       area,
       label: region.label,
-      color: region.color ? pigment(region.color) : curve.color,
+      requested: region.color as FigurePigment | undefined,
+      fallback: curve.pigment,
     }
   })
-  const shades = shadeEntries.filter((s): s is NonNullable<typeof s> => !!s)
+  const validShadeEntries = shadeEntries.filter((s): s is NonNullable<typeof s> => !!s)
+  const effectiveShadePigments = resolveShadePigments(
+    validShadeEntries.map((region) => region.requested),
+    validShadeEntries.map((region) => region.fallback),
+  )
+  const styles = shadeStyles(effectiveShadePigments)
+  const shades = validShadeEntries.map((region, i) => {
+    const tone = effectiveShadePigments[i]!
+    return {
+      ...region,
+      pigment: tone,
+      color: pigment(tone),
+      fillColor: pigmentFillColor(tone),
+      ...styles[i]!,
+    }
+  })
   const lines = (block.lines ?? []).flatMap((line, index) => {
     const at = coordinate(line.at, value)
     if (at === undefined) return []
@@ -318,6 +376,133 @@ function buildStats(block: StatsBlock, value: number) {
     }
   })
 
+  // Direct labels sit at the densest visible part of each shaded band, clamped inside the
+  // band. If every in-band slot collides, the label moves just outside the band with a short
+  // leader line instead of being dropped.
+  const placedShadeLabels: { l: number; r: number; t: number; b: number }[] = []
+  const countCollisions = (box: { l: number; r: number; t: number; b: number }) =>
+    placedShadeLabels.filter(
+      (other) => box.l < other.r + 4 && box.r > other.l - 4 && box.t < other.b + 2 && box.b > other.t - 2,
+    ).length
+  const collidesWithPlaced = (box: { l: number; r: number; t: number; b: number }) => countCollisions(box) > 0
+  const boxForLabel = (x: number, y: number, width: number) => ({
+    l: x - width / 2,
+    r: x + width / 2,
+    t: y - 11,
+    b: y + 3,
+  })
+  type ShadeLabel = {
+    index: number
+    x: number
+    y: number
+    color: FigureColor
+    label: string
+    maxWidth: number
+    leader?: { x1: number; y1: number; x2: number; y2: number }
+  }
+  const shadeLabels: ShadeLabel[] = shades.flatMap((region): ShadeLabel[] => {
+    const from = Math.max(xmin, region.from ?? xmin)
+    const to = Math.min(xmax, region.to ?? xmax)
+    if (!(to > from)) return []
+    const x1 = px(from)
+    const x2 = px(to)
+    if (!Number.isFinite(x1) || !Number.isFinite(x2) || x2 - x1 < 14) return []
+    let peakX = from
+    let peakDensity = -Infinity
+    const steps = 64
+    for (let i = 0; i <= steps; i++) {
+      const x = from + ((to - from) * i) / steps
+      const density = normalDensity(region.curve.mean, region.curve.sd, x)
+      if (density !== undefined && Number.isFinite(density) && density > peakDensity) {
+        peakDensity = density
+        peakX = x
+      }
+    }
+    if (!Number.isFinite(peakDensity)) return []
+    const peakY = py(peakDensity)
+    if (!Number.isFinite(peakY)) return []
+    const bandTop = Math.min(peakY, axisY)
+    // Placement and truncation share this one clamped width at the rendered font size.
+    const width = Math.min(shadeMaxWidth, sketchLabelWidth(region.label, SHADE_LABEL_FONT_SIZE) * scale)
+    const left = px(from)
+    const right = px(to)
+    const clampX = (x: number) => {
+      const min = left + width / 2
+      const max = right - width / 2
+      return min <= max ? Math.min(max, Math.max(min, x)) : (left + right) / 2
+    }
+    const minY = bandTop + 2
+    const maxY = axisY - 3
+    const baseY = minY <= maxY ? Math.min(maxY, Math.max(minY, bandTop + 12)) : (bandTop + axisY) / 2
+    const baseX = clampX(px(peakX))
+    const candidates: { x: number; y: number }[] = [{ x: baseX, y: baseY }]
+    for (const dx of [width + 6, -(width + 6)]) candidates.push({ x: clampX(baseX + dx), y: baseY })
+    if (maxY - minY >= 26) {
+      for (const dy of [-14, 14]) {
+        const y = Math.min(maxY, Math.max(minY, baseY + dy))
+        candidates.push({ x: baseX, y })
+      }
+    }
+    for (const candidate of candidates) {
+      const box = boxForLabel(candidate.x, candidate.y, width)
+      if (collidesWithPlaced(box)) continue
+      placedShadeLabels.push(box)
+      return [{
+        index: region.index,
+        x: candidate.x,
+        y: candidate.y,
+        color: region.color,
+        label: region.label,
+        maxWidth: width,
+        leader: undefined,
+      }]
+    }
+
+    const anchor = { x: px(peakX), y: peakY }
+    const clampOutsideX = (center: number) => {
+      const min = 6 + width / 2
+      const max = W - 6 - width / 2
+      return min <= max ? Math.min(max, Math.max(min, center)) : W / 2
+    }
+    const fallbackCandidates: { x: number; y: number }[] = [
+      { x: clampOutsideX(left - width / 2 - 6), y: baseY },
+      { x: clampOutsideX(right + width / 2 + 6), y: baseY },
+      { x: clampX(baseX), y: Math.max(top + 11, bandTop - 6) },
+      { x: clampOutsideX(left - width / 2 - 24), y: Math.max(top + 11, bandTop - 6) },
+      { x: clampOutsideX(right + width / 2 + 24), y: Math.max(top + 11, bandTop - 6) },
+    ]
+    let chosen = fallbackCandidates[0]!
+    let chosenBox = boxForLabel(chosen.x, chosen.y, width)
+    let fewestCollisions = countCollisions(chosenBox)
+    for (const candidate of fallbackCandidates.slice(1)) {
+      const box = boxForLabel(candidate.x, candidate.y, width)
+      if (!collidesWithPlaced(box)) {
+        chosen = candidate
+        chosenBox = box
+        fewestCollisions = 0
+        break
+      }
+      const collisions = countCollisions(box)
+      if (collisions < fewestCollisions) {
+        fewestCollisions = collisions
+        chosen = candidate
+        chosenBox = box
+      }
+    }
+    placedShadeLabels.push(chosenBox)
+    const lx = Math.max(chosenBox.l, Math.min(chosenBox.r, anchor.x))
+    const ly = Math.max(chosenBox.t, Math.min(chosenBox.b, anchor.y))
+    return [{
+      index: region.index,
+      x: chosen.x,
+      y: chosen.y,
+      color: region.color,
+      label: region.label,
+      maxWidth: width,
+      leader: { x1: anchor.x, y1: anchor.y, x2: lx, y2: ly },
+    }]
+  })
+
   // Accessible text description, debounced so dragging the slider does not chatter.
   const description = [
     block.label,
@@ -325,16 +510,38 @@ function buildStats(block: StatsBlock, value: number) {
     ...lines.map((line) => line.label + ' ' + shortNumber(line.at)),
   ].join('. ')
 
-  const legendItems: { key: string; label: string; color: FigureColor; kind: 'curve' | 'shade' | 'line' | 'interval' }[] = [
-    ...validCurves.map((curve) => ({ key: `curve-${curve.index}`, label: curve.label, color: curve.color, kind: 'curve' as const })),
-    ...shades.map((region) => ({ key: `shade-${region.index}`, label: region.label, color: region.color, kind: 'shade' as const })),
-    ...lines.map((line) => ({ key: `line-${line.index}`, label: line.label, color: line.color, kind: 'line' as const })),
-    ...visibleIntervals.map((interval) => ({ key: `interval-${interval.index}`, label: interval.label, color: interval.color, kind: 'interval' as const })),
-  ].filter((item, index, all) => all.findIndex((other) => other.kind === item.kind && other.label === item.label) === index)
+  const legendItems: {
+    key: string
+    label: string
+    color: FigureColor
+    kind: 'curve' | 'shade' | 'line' | 'interval'
+    pattern?: (typeof SHADE_PATTERNS)[number]
+  }[] = [
+    ...validCurves.map((curve) => ({ key: `curve-${curve.index}`, label: curve.label, color: curve.color, kind: 'curve' as const, pattern: undefined })),
+    ...shades.map((region) => ({
+      key: `shade-${region.index}`,
+      label: region.label,
+      color: region.fillColor,
+      kind: 'shade' as const,
+      pattern: region.pattern,
+    })),
+    ...lines.map((line) => ({ key: `line-${line.index}`, label: line.label, color: line.color, kind: 'line' as const, pattern: undefined })),
+    ...visibleIntervals.map((interval) => ({ key: `interval-${interval.index}`, label: interval.label, color: interval.color, kind: 'interval' as const, pattern: undefined })),
+  ].filter(
+    (item, index, all) =>
+      all.findIndex(
+        (other) =>
+          other.kind === item.kind &&
+          other.label === item.label &&
+          other.color === item.color &&
+          other.pattern === item.pattern,
+      ) === index,
+  )
 
   return {
     validCurves,
     shades,
+    shadeLabels,
     lines,
     lineRows,
     visibleIntervals,
@@ -345,12 +552,14 @@ function buildStats(block: StatsBlock, value: number) {
     top,
     axisY,
     px,
+    py,
     ticks,
     tickStep,
     readoutRows,
     description,
     legendItems,
     blockLabel: block.label,
+    shadeFontSize,
     xLabel: block.x?.label,
     xmin,
     xmax,
@@ -366,8 +575,10 @@ export function Stats({
   value: number
   identity: string
 }) {
-  const prepared = buildStats(block, value)
+  const scale = useAccessScale()
+  const prepared = buildStats(block, value, scale)
   const description = 'error' in prepared ? block.label : prepared.description
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const [announced, setAnnounced] = useState(description)
   useEffect(() => {
     if (announced === description) return
@@ -379,6 +590,7 @@ export function Stats({
   const {
     validCurves,
     shades,
+    shadeLabels,
     lineRows,
     visibleIntervals,
     intervalTop,
@@ -388,15 +600,22 @@ export function Stats({
     top,
     axisY,
     px,
+    py,
     ticks,
     tickStep,
     readoutRows,
     legendItems,
     blockLabel,
+    shadeFontSize,
     xLabel,
     xmin,
     xmax,
   } = prepared
+
+  const patternFor = (region: { index: number; pattern: ShadePattern }) => ({
+    id: `${uid}-shade-${region.index}`,
+    kind: region.pattern,
+  })
 
   return (
     <div className="stats-figure" data-stats="">
@@ -406,7 +625,12 @@ export function Stats({
       {legendItems.length > 0 && (
         <div className="stats-legend" role="group" aria-label="Legend">
           {legendItems.map((item) => (
-            <span key={item.key} className={'stats-key is-' + item.kind} style={swatchStyle(item.color)}>
+            <span
+              key={item.key}
+              className={'stats-key is-' + item.kind}
+              data-pattern={item.kind === 'shade' ? item.pattern : undefined}
+              style={swatchStyle(item.color)}
+            >
               <i aria-hidden="true" />
               <MathText>{item.label}</MathText>
             </span>
@@ -415,7 +639,75 @@ export function Stats({
       )}
       <div className="drawing-sheet math-graph stats-sheet">
         <Illustration identity={identity} label={description} viewBox={`0 0 ${W} ${height}`} hideRedraw>
-          {/* Axes and ticks */}
+          <defs>
+            {shades.map((region) => {
+              const pattern = patternFor(region)
+              return (
+                <pattern
+                  key={region.index}
+                  id={pattern.id}
+                  data-pattern={pattern.kind}
+                  width="6"
+                  height="6"
+                  patternUnits="userSpaceOnUse"
+                >
+                  {pattern.kind === 'dots' ? (
+                    <circle cx="2" cy="2" r="1.15" fill={region.fillColor} fillOpacity={region.tone ? '.95' : '.85'} />
+                  ) : (
+                    <path
+                      d={pattern.kind === 'cross' ? 'M0 0H6M0 0V6' : 'M-1 5L5 -1M1 7L7 1'}
+                      fill="none"
+                      stroke={region.fillColor}
+                      strokeWidth="1.25"
+                      strokeOpacity={region.tone ? '.95' : '.8'}
+                    />
+                  )}
+                </pattern>
+              )
+            })}
+          </defs>
+          {/* Shaded normal regions */}
+          <g data-wash="">
+            {shades.map((region) => {
+              const path = shadePath(region.curve, region.from, region.to)
+              if (!path) return null
+              const pattern = patternFor(region)
+              return (
+                <g key={region.index}>
+                  <path
+                    data-shade={region.index}
+                    data-tone={region.tone}
+                    d={path}
+                    fill={region.fillColor}
+                    fillOpacity={shadeFillOpacity(region.tone)}
+                    stroke="none"
+                  />
+                  <path
+                    data-shade-hatch={pattern.kind}
+                    d={path}
+                    fill={`url(#${pattern.id})`}
+                    stroke="none"
+                    pointerEvents="none"
+                  />
+                </g>
+              )
+            })}
+            {validCurves.map((curve) => {
+              const path = curvePath(curve.mean, curve.sd)
+              if (!path) return null
+              return (
+                <path
+                  key={curve.index}
+                  data-curve={curve.index}
+                  d={path}
+                  fill="none"
+                  stroke={curve.color}
+                  strokeWidth="2.3"
+                />
+              )
+            })}
+          </g>
+          {/* Axes and ticks, above the fills so a shaded region never tints them */}
           <path d={`M${LEFT} ${axisY}H${RIGHT}`} stroke="var(--line)" fill="none" strokeWidth="1.3" />
           <path d={`M${LEFT} ${top}V${axisY}`} stroke="var(--line)" fill="none" strokeWidth="1.1" />
           {xLabel && (
@@ -441,37 +733,6 @@ export function Stats({
               </g>
             )
           })}
-          {/* Shaded normal regions */}
-          <g data-wash="">
-            {shades.map((region) => {
-              const path = shadePath(region.curve, region.from, region.to)
-              if (!path) return null
-              return (
-                <path
-                  key={region.index}
-                  data-shade={region.index}
-                  d={path}
-                  fill={region.color}
-                  fillOpacity=".22"
-                  stroke="none"
-                />
-              )
-            })}
-            {validCurves.map((curve) => {
-              const path = curvePath(curve.mean, curve.sd)
-              if (!path) return null
-              return (
-                <path
-                  key={curve.index}
-                  data-curve={curve.index}
-                  d={path}
-                  fill="none"
-                  stroke={curve.color}
-                  strokeWidth="2.3"
-                />
-              )
-            })}
-          </g>
           {/* Dashed vertical critical lines */}
           {lineRows.map(({ line, x }) => (
             <line
@@ -499,6 +760,37 @@ export function Stats({
             >
               {shortNumber(line.at)}
             </HaloText>
+          ))}
+          {/* Direct labels inside each shaded region so colour is never the only cue. */}
+          {shadeLabels.map((label) => (
+            <g key={label.index}>
+              {fitSketchLabelRuns(label.label, label.maxWidth, shadeFontSize).truncated && <title>{label.label}</title>}
+              {label.leader && (
+                <line
+                  className="stats-shade-leader"
+                  data-shade-leader={label.index}
+                  x1={label.leader.x1}
+                  y1={label.leader.y1}
+                  x2={label.leader.x2}
+                  y2={label.leader.y2}
+                  stroke={label.color}
+                  strokeWidth="1"
+                  strokeOpacity=".6"
+                  strokeDasharray="3 2"
+                />
+              )}
+              <FigureLabel
+                text={label.label}
+                x={label.x}
+                y={label.y}
+                textAnchor="middle"
+                fill={label.color}
+                fontSize={shadeFontSize}
+                maxWidth={label.maxWidth}
+                className="stats-shade-label"
+                extra={{ 'data-shade-label': label.index }}
+              />
+            </g>
           ))}
           {/* Horizontal interval bars on the same real x axis */}
           {visibleIntervals.map((interval, index) => {

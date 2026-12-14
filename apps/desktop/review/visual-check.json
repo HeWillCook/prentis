@@ -1,166 +1,320 @@
 {
-  "version": "trial1-b",
+  "version": "trial2-a",
   "title": "Prentis visual check",
   "sections": [
     {
       "id": "start",
-      "title": "Start here + today's fixes",
+      "title": "Start here",
       "pages": [
         {
           "id": "how-to",
-          "title": "How this works",
-          "check": "Each page is one thing to look at. Read what **right** looks like, try it, then pick **Looks right / Needs work / Broken** and leave a **Note for Claude** (it saves as you type). Use the page rail or Back/Next to move. It runs as one long check in 7 parts: at the end of each part, **Next section** takes you straight into the next one (no teacher call). Tell Claude in chat when you're done.\n\n**Right:** you can type a note, leave this page, come back, and the note is still there."
-        },
-        {
-          "id": "isye-files",
-          "title": "ISYE files available",
-          "check": "Go back to **Subjects** → open **ISYE 3770**. Look at the chat bar's file badge.\n\n**Right:** it says **15 of 15 files available**, and asking about a lecture (e.g. Chapter 9 slides) uses the PDF."
-        },
-        {
-          "id": "no-hang",
-          "title": "No more 'Preparing message' hang",
-          "check": "In ISYE or Math, work on a Beat for **more than 2 minutes**, then press **Next beat** (or ask anything).\n\n**Right:** the status moves on to Connecting / Thinking within a few seconds and a reply arrives. Note how long it took."
+          "title": "How this check works",
+          "check": "**What changed:** This check only covers what changed since your last pass, plus the pages you marked Needs work or Broken. Things you already passed are left out.\n\n**Why it helps:** You see each change in the real app, with your eyes, which is the only way visual problems get caught.\n\n**When you'd use it:** Whenever I tell you a new batch landed. It takes about 15 minutes.\n\n**Try it:** Read the five parts on each page, try it, then pick **Looks right / Needs work / Broken** and leave a **Note for Claude** (it saves as you type). At the end of each part, **Next section** takes you to the next part. Nothing here talks to the teacher.\n\n**Right looks like:** you can type a note, leave this page and come back, and the note is still there. Tell me in chat when you finish."
         }
       ]
     },
     {
-      "id": "figures-intervals",
-      "title": "Figures · intervals",
-      "control": {
-        "label": "Sample size n",
-        "min": 4,
-        "max": 100,
-        "start": 16,
-        "step": 4
-      },
+      "id": "bank",
+      "title": "Your bank",
       "pages": [
         {
-          "id": "stats-intervals",
-          "title": "New stats figure: CI vs PI vs TI",
-          "check": "A designed figure the teacher fills with numbers. Drag the **Sample size n** slider.\n\n**Right:** one numbered x axis (60–140), three bars with end caps and numeric endpoints, a legend, live half-width tiles; CI shrinks much faster than PI/TI. No overlapping text, no grey blobs.",
+          "id": "bank-one",
+          "title": "Everything goes into one Bank",
+          "check": "**What changed:** **Add to bank** now always adds to a single **Bank** panel on your desk. Before, every add opened a new panel.\n\n**Why it helps:** Your saved formulas live in one place, so you never hunt across panels for them.\n\n**When you'd use it:** Mid-Beat, when a formula or table is worth keeping for later, like something you will need on the exam.\n\n**Try it:** Press **Add to bank** on this formula. Then go to the next page and add the table too.\n\n**Right looks like:** one panel called **Bank** opens (or grows) and shows the new entry. Adding the table on the next page lands in the **same** panel; no second panel appears.",
           "blocks": [
             {
-              "kind": "stats",
-              "label": "95% CI for μ vs 95% PI vs 95% TI (approx.)",
-              "x": {
-                "label": "x",
-                "min": 60,
-                "max": 140
-              },
-              "intervals": [
+              "kind": "formula",
+              "id": "sample-size",
+              "title": "Sample size for maximum error E (σ known)",
+              "latex": "n = \\left\\lceil \\left(\\frac{z_{\\alpha/2}\\,\\sigma}{E}\\right)^{2} \\right\\rceil",
+              "caption": "Always round up: rounding down leaves the margin of error slightly larger than E.",
+              "parts": [
                 {
-                  "label": "95% CI for μ",
-                  "center": 100,
-                  "half": [
-                    1.96,
-                    10,
-                    "*",
-                    "t",
-                    "sqrt",
-                    "/"
-                  ],
-                  "color": "mint"
-                },
-                {
-                  "label": "95% PI for one future item",
-                  "center": 100,
-                  "half": [
-                    1.96,
-                    10,
-                    "*",
-                    1,
-                    1,
-                    "t",
-                    "/",
-                    "+",
-                    "sqrt",
-                    "*"
-                  ],
+                  "symbol": "z_{\\alpha/2}",
+                  "label": "Critical z-value",
+                  "role": "About 1.96 for 95% confidence.",
                   "color": "gold"
                 },
                 {
-                  "label": "95% TI (approx.)",
-                  "center": 100,
-                  "half": [
-                    1.96,
-                    10,
-                    "*",
-                    1,
-                    1,
-                    "t",
-                    "/",
-                    "+",
-                    "sqrt",
-                    "*",
-                    1,
-                    2,
-                    "t",
-                    "/",
-                    "+",
-                    "*"
-                  ],
+                  "symbol": "\\sigma",
+                  "label": "Population SD",
+                  "role": "Known spread of the population.",
                   "color": "violet"
+                },
+                {
+                  "symbol": "E",
+                  "label": "Margin of error",
+                  "role": "The half-width you will accept.",
+                  "color": "clay"
+                },
+                {
+                  "symbol": "\\left\\lceil \\cdot \\right\\rceil",
+                  "label": "Round up",
+                  "role": "Round a fractional sample size up to the next whole observation.",
+                  "color": "mint"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bank-table",
+          "title": "Tables and formula notes read cleanly",
+          "check": "**What changed:** Entries in the Bank now render their markdown: tables become real tables with typeset math, and a formula keeps its caption and the meaning of each symbol.\n\n**Why it helps:** An entry you saved should read like the original, not like code with | pipes and stray symbols.\n\n**When you'd use it:** Any time you open the Bank to look something up.\n\n**Try it:** Press **Add to bank** on this table, then open the formula you added on the previous page in the Bank panel.\n\n**Right looks like:** the table looks like a table (no raw `|` characters). The formula shows its caption, and each symbol note sits on **one line with its bullet** (bullet and text never split across lines).",
+          "blocks": [
+            {
+              "kind": "table",
+              "id": "interval-table",
+              "title": "Chapter 8 interval comparison (normal population, σ unknown)",
+              "columns": [
+                "Interval",
+                "Target",
+                "Formula",
+                "As n → ∞"
+              ],
+              "rows": [
+                {
+                  "cells": [
+                    "Confidence (CI)",
+                    "Population mean $\\mu$",
+                    "$\\bar{x} \\pm t_{\\alpha/2,n-1}\\frac{s}{\\sqrt{n}}$",
+                    "Width $\\to 0$"
+                  ]
+                },
+                {
+                  "cells": [
+                    "Prediction (PI)",
+                    "One future item $X_{n+1}$",
+                    "$\\bar{x} \\pm t_{\\alpha/2,n-1}\\, s\\sqrt{1+\\frac{1}{n}}$",
+                    "Width $\\to 2z_{\\alpha/2}\\sigma$"
+                  ]
+                },
+                {
+                  "cells": [
+                    "Tolerance (TI)",
+                    "At least fraction $\\gamma$ of population",
+                    "$\\bar{x} \\pm k s$ ($k$ from table)",
+                    "Width $\\to 2z_{(1-\\gamma)/2}\\sigma$"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bank-confirm",
+          "title": "New entries wait in “To confirm”",
+          "check": "**What changed:** What you add starts as **to confirm**: the desk Bank panel lists it in its own **To confirm** group at the bottom. Confirming happens on the full Bank page (**Artifacts → Bank**); a Confirm button on the desk panel itself is coming in the next batch.\n\n**Why it helps:** An entry is only trusted (used to check answers, drilled in review, put on your exam sheet) after you have looked at it and confirmed it is right. That stops a wrong formula from quietly teaching you the wrong thing.\n\n**When you'd use it:** Right after adding something, or when you tidy the bank at the end of a session.\n\n**Try it:** Find the **To confirm** group in the desk Bank panel. Then open **Artifacts** (left side) → **Bank** tab and press **Confirm** on both entries. Come back to Learn.\n\n**Right looks like:** the desk panel shows both entries under To confirm before, and in the main list after. (Last time your bank looked empty because it hid these entries; now they are visible.)"
+        },
+        {
+          "id": "bank-search",
+          "title": "Search inside the Bank",
+          "check": "**What changed:** The Bank panel has a search box that looks inside titles **and** the content of every entry.\n\n**Why it helps:** With dozens of entries you find the one you need in a second instead of scrolling.\n\n**When you'd use it:** When you half-remember a formula (\"the one with the t value\").\n\n**Try it:** Press **Open it**: the Bank panel opens already searching for **tolerance** (a word only inside the table). Then clear the box and type **sample**. Press Esc twice.\n\n**Right looks like:** results narrow as you type, matching words are highlighted, the first Esc clears the box and the second Esc closes search.",
+          "open": {
+            "command": "find",
+            "arg": "tolerance"
+          }
+        },
+        {
+          "id": "slash-f",
+          "title": "/f shows your bank as you type",
+          "check": "**What changed:** Typing **/f** and a space in the chat bar now lists your newest bank entries right away, narrows as you type, and always ends with a row that opens the whole Bank.\n\n**Why it helps:** You don't have to remember what you saved or what to search for; the options are in front of you.\n\n**When you'd use it:** Mid-question, when you need a formula fast without leaving the chat bar.\n\n**Try it:** Click the chat bar and type `/f ` (with the space). Then add **sam**. Use ↓/↑ to move and Enter on the last row, **Search the Bank for “sam”**.\n\n**Right looks like:** your confirmed entries appear as soon as you type `/f `. They narrow to matches. Enter on an entry shows it as an answer card in the chat; Enter on the last row opens the Bank panel already searching. Nothing is sent to the teacher."
+        },
+        {
+          "id": "bank-old",
+          "title": "Your old ISYE bank panels were tidied",
+          "check": "**What changed:** Before this fix, each **Add to bank** created its own panel. On your first visit to ISYE 3770 after this update, the panels whose content exactly matches an entry in your bank were **minimized**. Nothing was deleted, and panels with extra text, notes or chat were left alone.\n\n**Why it helps:** Your desk isn't cluttered with copies of things that now live in the Bank.\n\n**When you'd use it:** Only once; this already ran when you opened ISYE.\n\n**Try it:** Go **Back** to Subjects, open **ISYE 3770** and look at your desk and the minimized tray at the bottom. Come back here afterwards.\n\n**Right looks like:** the duplicates sit minimized in the tray (you can still open them), everything you wrote is still there, and there is one **Bank** panel."
+        }
+      ]
+    },
+    {
+      "id": "figures",
+      "title": "Figures",
+      "control": {
+        "label": "True population mean",
+        "min": 100.5,
+        "max": 103,
+        "start": 101.7,
+        "step": 0.1
+      },
+      "pages": [
+        {
+          "id": "type2-colors",
+          "title": "Red vs gold you can tell apart",
+          "check": "**What changed:** The figure colors were redesigned: red is a clear red and gold a clear gold in both themes, fills are stronger, and each shaded region also has its own pattern (hatching, dots) and a label on the region itself.\n\n**Why it helps:** You can see which area is α and which is β at a glance, even in print or with color-blindness.\n\n**When you'd use it:** Any figure with shaded regions: error types, p-values, intervals.\n\n**Try it:** Look at the shaded regions, then drag **True population mean**.\n\n**Right looks like:** red hatched α tails and a gold dotted β region that clearly differ, the labels α/2 and β sit inside their regions, and the tiles read Type I 5.00% · Type II 60.24% · Power 39.76% at 101.7 and update as you drag.",
+          "blocks": [
+            {
+              "kind": "stats",
+              "label": "Visualizing Type II error",
+              "curves": [
+                {
+                  "label": "H0: μ = 100",
+                  "mean": 100,
+                  "sd": 1,
+                  "color": "violet"
+                },
+                {
+                  "label": "True μ",
+                  "mean": [
+                    "t"
+                  ],
+                  "sd": 1,
+                  "color": "gold"
+                }
+              ],
+              "lines": [
+                {
+                  "label": "Critical value",
+                  "at": 98.04,
+                  "color": "ink"
+                },
+                {
+                  "label": "Critical value",
+                  "at": 101.96,
+                  "color": "ink"
+                }
+              ],
+              "shade": [
+                {
+                  "curve": 0,
+                  "from": null,
+                  "to": 98.04,
+                  "label": "α/2",
+                  "color": "clay"
+                },
+                {
+                  "curve": 0,
+                  "from": 101.96,
+                  "to": null,
+                  "label": "α/2",
+                  "color": "clay"
+                },
+                {
+                  "curve": 1,
+                  "from": 98.04,
+                  "to": 101.96,
+                  "label": "β",
+                  "color": "gold"
                 }
               ],
               "readouts": [
                 {
-                  "label": "CI half-width",
+                  "label": "Type I error",
                   "of": {
-                    "formula": [
-                      1.96,
-                      10,
-                      "*",
-                      "t",
-                      "sqrt",
-                      "/"
+                    "shades": [
+                      0,
+                      1
                     ]
                   },
-                  "format": "number",
-                  "color": "mint"
+                  "format": "percent",
+                  "color": "clay"
                 },
                 {
-                  "label": "PI half-width",
+                  "label": "Type II error",
                   "of": {
-                    "formula": [
-                      1.96,
-                      10,
-                      "*",
-                      1,
-                      1,
-                      "t",
-                      "/",
-                      "+",
-                      "sqrt",
-                      "*"
-                    ]
+                    "shade": 2
                   },
-                  "format": "number",
+                  "format": "percent",
                   "color": "gold"
                 },
                 {
-                  "label": "TI half-width",
+                  "label": "Power",
                   "of": {
-                    "formula": [
-                      1.96,
-                      10,
-                      "*",
-                      1,
-                      1,
-                      "t",
-                      "/",
-                      "+",
-                      "sqrt",
-                      "*",
-                      1,
-                      2,
-                      "t",
-                      "/",
-                      "+",
-                      "*"
+                    "complement": 2
+                  },
+                  "format": "percent",
+                  "color": "mint"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "type2-themes",
+          "title": "Same figure in both themes and at large text",
+          "check": "**What changed:** The same colors were tuned for Paper (light) and Blueprint (dark), and figure labels now grow with your text size.\n\n**Why it helps:** The figure stays readable whatever theme or text size you study in.\n\n**When you'd use it:** If you switch theme or use larger text.\n\n**Try it:** Switch **Paper ↔ Blueprint** (top right). Then open **Settings → Text size → Larger** and come back.\n\n**Right looks like:** the red and gold stay distinct in both themes; at Larger the labels grow and still don't overlap or spill out of the figure.",
+          "blocks": [
+            {
+              "kind": "stats",
+              "label": "Visualizing Type II error",
+              "curves": [
+                {
+                  "label": "H0: μ = 100",
+                  "mean": 100,
+                  "sd": 1,
+                  "color": "violet"
+                },
+                {
+                  "label": "True μ",
+                  "mean": [
+                    "t"
+                  ],
+                  "sd": 1,
+                  "color": "gold"
+                }
+              ],
+              "lines": [
+                {
+                  "label": "Critical value",
+                  "at": 98.04,
+                  "color": "ink"
+                },
+                {
+                  "label": "Critical value",
+                  "at": 101.96,
+                  "color": "ink"
+                }
+              ],
+              "shade": [
+                {
+                  "curve": 0,
+                  "from": null,
+                  "to": 98.04,
+                  "label": "α/2",
+                  "color": "clay"
+                },
+                {
+                  "curve": 0,
+                  "from": 101.96,
+                  "to": null,
+                  "label": "α/2",
+                  "color": "clay"
+                },
+                {
+                  "curve": 1,
+                  "from": 98.04,
+                  "to": 101.96,
+                  "label": "β",
+                  "color": "gold"
+                }
+              ],
+              "readouts": [
+                {
+                  "label": "Type I error",
+                  "of": {
+                    "shades": [
+                      0,
+                      1
                     ]
                   },
-                  "format": "number",
-                  "color": "violet"
+                  "format": "percent",
+                  "color": "clay"
+                },
+                {
+                  "label": "Type II error",
+                  "of": {
+                    "shade": 2
+                  },
+                  "format": "percent",
+                  "color": "gold"
+                },
+                {
+                  "label": "Power",
+                  "of": {
+                    "complement": 2
+                  },
+                  "format": "percent",
+                  "color": "mint"
                 }
               ]
             }
@@ -168,8 +322,8 @@
         },
         {
           "id": "sketch-labels",
-          "title": "Old-style sketch: labels + handles",
-          "check": "This is the exact figure that looked broken before (the teacher still may draw sketches).\n\n**Right:** labels read **95%**, **x̄ = 100**, **floor** cleanly (no ç5%, no 1C0), no big grey discs; a faint ring only when you hover/focus a draggable part; arrow keys nudge it.",
+          "title": "Sketch labels and draggable lines",
+          "check": "**What changed:** Sketch labels now typeset properly: the bar of x̄ sits right over the x and `X_{n+1}` shows a real subscript. Lines you can drag show a small grip and a grab cursor.\n\n**Why it helps:** Labels read like your textbook, and you can tell without being told that a line can be moved to explore.\n\n**When you'd use it:** Whenever the teacher draws a sketch you can play with.\n\n**Try it:** Look at **x̄ = 100** and the **X₍ₙ₊₁₎** label. Hover the CI and PI bars; drag one with the mouse, then Tab to it and use the arrow keys.\n\n**Right looks like:** the bar is centered over x, n+1 sits lower and smaller, the draggable bars show a grip and a hand cursor, and arrow keys move them too.",
           "blocks": [
             {
               "kind": "sketch",
@@ -273,267 +427,11 @@
               ]
             }
           ]
-        }
-      ]
-    },
-    {
-      "id": "figures-type2",
-      "title": "Figures · Type II error",
-      "control": {
-        "label": "True population mean",
-        "min": 100.5,
-        "max": 103,
-        "start": 101.7,
-        "step": 0.1
-      },
-      "pages": [
-        {
-          "id": "stats-type2",
-          "title": "New stats figure: Type II error",
-          "check": "Compare with the ChatGPT screenshot you sent. Drag **True population mean**.\n\n**Right:** two curves, dashed critical lines at 98.04 / 101.96 with values on the axis, red α tails, gold β region, legend, slider shows its value, tiles **Type I error 5.00% · Type II error 60.24% · Power 39.76%** at 101.7 and they update as you drag.",
-          "blocks": [
-            {
-              "kind": "stats",
-              "label": "Visualizing Type II error",
-              "curves": [
-                {
-                  "label": "H0: μ = 100",
-                  "mean": 100,
-                  "sd": 1,
-                  "color": "violet"
-                },
-                {
-                  "label": "True μ",
-                  "mean": [
-                    "t"
-                  ],
-                  "sd": 1,
-                  "color": "gold"
-                }
-              ],
-              "lines": [
-                {
-                  "label": "Critical value",
-                  "at": 98.04,
-                  "color": "ink"
-                },
-                {
-                  "label": "Critical value",
-                  "at": 101.96,
-                  "color": "ink"
-                }
-              ],
-              "shade": [
-                {
-                  "curve": 0,
-                  "from": null,
-                  "to": 98.04,
-                  "label": "α/2",
-                  "color": "clay"
-                },
-                {
-                  "curve": 0,
-                  "from": 101.96,
-                  "to": null,
-                  "label": "α/2",
-                  "color": "clay"
-                },
-                {
-                  "curve": 1,
-                  "from": 98.04,
-                  "to": 101.96,
-                  "label": "β",
-                  "color": "gold"
-                }
-              ],
-              "readouts": [
-                {
-                  "label": "Type I error",
-                  "of": {
-                    "shades": [
-                      0,
-                      1
-                    ]
-                  },
-                  "format": "percent",
-                  "color": "clay"
-                },
-                {
-                  "label": "Type II error",
-                  "of": {
-                    "shade": 2
-                  },
-                  "format": "percent",
-                  "color": "gold"
-                },
-                {
-                  "label": "Power",
-                  "of": {
-                    "complement": 2
-                  },
-                  "format": "percent",
-                  "color": "mint"
-                }
-              ]
-            }
-          ]
         },
         {
-          "id": "stats-themes",
-          "title": "Same figure: themes + text size",
-          "check": "Switch **Paper ↔ Blueprint** (top right) and set **Settings → Accessibility → Text size: Larger**.\n\n**Right:** colors stay readable in both themes, text grows, nothing overlaps or clips.",
-          "blocks": [
-            {
-              "kind": "stats",
-              "label": "Visualizing Type II error",
-              "curves": [
-                {
-                  "label": "H0: μ = 100",
-                  "mean": 100,
-                  "sd": 1,
-                  "color": "violet"
-                },
-                {
-                  "label": "True μ",
-                  "mean": [
-                    "t"
-                  ],
-                  "sd": 1,
-                  "color": "gold"
-                }
-              ],
-              "lines": [
-                {
-                  "label": "Critical value",
-                  "at": 98.04,
-                  "color": "ink"
-                },
-                {
-                  "label": "Critical value",
-                  "at": 101.96,
-                  "color": "ink"
-                }
-              ],
-              "shade": [
-                {
-                  "curve": 0,
-                  "from": null,
-                  "to": 98.04,
-                  "label": "α/2",
-                  "color": "clay"
-                },
-                {
-                  "curve": 0,
-                  "from": 101.96,
-                  "to": null,
-                  "label": "α/2",
-                  "color": "clay"
-                },
-                {
-                  "curve": 1,
-                  "from": 98.04,
-                  "to": 101.96,
-                  "label": "β",
-                  "color": "gold"
-                }
-              ],
-              "readouts": [
-                {
-                  "label": "Type I error",
-                  "of": {
-                    "shades": [
-                      0,
-                      1
-                    ]
-                  },
-                  "format": "percent",
-                  "color": "clay"
-                },
-                {
-                  "label": "Type II error",
-                  "of": {
-                    "shade": 2
-                  },
-                  "format": "percent",
-                  "color": "gold"
-                },
-                {
-                  "label": "Power",
-                  "of": {
-                    "complement": 2
-                  },
-                  "format": "percent",
-                  "color": "mint"
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "beats",
-      "title": "Beats + formulas",
-      "pages": [
-        {
-          "id": "page-scroll",
-          "title": "Next page lands at its top",
-          "check": "Scroll to the **bottom** of this page, then press the next-page button (or the next item in the page rail).\n\n**Right:** the next page opens with its **top** just under the card header, not scrolled to the bottom. With Reduce motion on, it snaps instead of sliding.",
-          "blocks": [
-            {
-              "kind": "explain",
-              "id": "long",
-              "title": "A long page",
-              "steps": [
-                {
-                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
-                },
-                {
-                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
-                },
-                {
-                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "explain-ending",
-          "title": "Explanations just end",
-          "check": "Step through this explanation and answer the quick check.\n\n**Right:** no **✓ That's the idea** at the end; the explanation simply stops.",
-          "blocks": [
-            {
-              "kind": "explain",
-              "id": "why-round",
-              "title": "Why round up",
-              "steps": [
-                {
-                  "say": "A margin of error $E$ is the half-width of a confidence interval."
-                },
-                {
-                  "say": "Solving the margin inequality for $n$ gives the sample-size formula."
-                },
-                {
-                  "say": "If the algebra gives $39.04$, you cannot sample $0.04$ of a unit.",
-                  "ask": {
-                    "prompt": "What do you do with n = 39.04?",
-                    "choices": [
-                      "Round up to 40",
-                      "Round to 39"
-                    ],
-                    "answer": "Round up to 40",
-                    "why": "Rounding down would leave the margin slightly larger than E."
-                  }
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "formula-terms",
-          "title": "Formula term highlights",
-          "check": "Hover each highlighted term; Tab to the formula and use ←/→ then Enter; press Esc.\n\n**Right:** thin colored underline/tint per term (no grey boxes), subscripts like $t_{\\alpha/2,n-1}$ not clipped, the fraction bar not covered, tooltip shows name + role, Esc closes only the tooltip.",
+          "id": "formula-underlines",
+          "title": "Formula term underlines",
+          "check": "**What changed:** Every colored term in a formula now has an equally visible underline, colors that differ from each other, and a pointer cursor when you hover.\n\n**Why it helps:** You can see which terms carry an explanation and tell them apart; last time the purple one under s was too faint.\n\n**When you'd use it:** When a formula is new and you want to know what each piece means.\n\n**Try it:** Hover each underlined term; then Tab to the formula, use ←/→ and Enter; press Esc.\n\n**Right looks like:** all underlines (including the purple one under s) are clearly visible and don't cut through letters or subscripts; hovering shows a pointer and a tooltip with the term's name and role.",
           "blocks": [
             {
               "kind": "formula",
@@ -563,243 +461,154 @@
               ]
             }
           ]
-        },
-        {
-          "id": "legend-chips",
-          "title": "Formula legend chips",
-          "check": "Look under the formula.\n\n**Right:** each legend item is one chip with the symbol and its label on the same line, including **⌈·⌉ Round up**; nothing floats on its own.",
-          "blocks": [
-            {
-              "kind": "formula",
-              "id": "sample-size",
-              "title": "Sample size for maximum error E (σ known)",
-              "latex": "n = \\left\\lceil \\left(\\frac{z_{\\alpha/2}\\,\\sigma}{E}\\right)^{2} \\right\\rceil",
-              "caption": "Always round up: rounding down leaves the margin of error slightly larger than E.",
-              "parts": [
-                {
-                  "symbol": "z_{\\alpha/2}",
-                  "label": "Critical z-value",
-                  "role": "About 1.96 for 95% confidence.",
-                  "color": "gold"
-                },
-                {
-                  "symbol": "\\sigma",
-                  "label": "Population SD",
-                  "role": "Known spread of the population.",
-                  "color": "violet"
-                },
-                {
-                  "symbol": "E",
-                  "label": "Margin of error",
-                  "role": "The half-width you will accept.",
-                  "color": "clay"
-                },
-                {
-                  "symbol": "\\left\\lceil \\cdot \\right\\rceil",
-                  "label": "Round up",
-                  "role": "Round a fractional sample size up to the next whole observation.",
-                  "color": "mint"
-                }
-              ]
-            }
-          ]
         }
       ]
     },
     {
-      "id": "bank",
-      "title": "Bank",
+      "id": "reading",
+      "title": "Reading and text size",
       "pages": [
         {
-          "id": "bank-add-formula",
-          "title": "Add to bank → one Bank card",
-          "check": "Press **Add to bank** on this formula, then on the table on the next page.\n\n**Right:** one card titled **Bank** appears/expands, the new entry is scrolled to and briefly highlighted; adding again never creates a second card.",
+          "id": "pdf-sharp",
+          "title": "PDFs at true shape and sharp",
+          "check": "**What changed:** Course PDFs now keep the page's real proportions, render at your screen's full sharpness, fit to width, and can be zoomed with + / − buttons that redraw crisply.\n\n**Why it helps:** Lecture slides read like the real slides instead of a squished, blurry copy.\n\n**When you'd use it:** Whenever you open lecture slides or a textbook PDF.\n\n**Try it:** Go **Back**, open **ISYE 3770**, open any lecture PDF from your files, zoom in twice and out once, resize the window. Come back here.\n\n**Right looks like:** the page is never stretched or squashed, text stays sharp at every zoom, and nothing goes blank."
+        },
+        {
+          "id": "text-size",
+          "title": "Text size applies everywhere",
+          "check": "**What changed:** **Settings → Text size** now scales all reading text: explanations, Beats, the bank, chat, the notebook and figure labels (before, only the input box changed).\n\n**Why it helps:** If you need bigger text, you get it everywhere you read, not in one box.\n\n**When you'd use it:** Set it once to whatever is comfortable.\n\n**Try it:** Open **Settings → Text size → Larger**, then look at this page, the chat and a figure. Set it back afterwards if you like.\n\n**Right looks like:** everything you read grows together; nothing overlaps or gets cut off; at the standard size things look exactly as before.",
           "blocks": [
             {
-              "kind": "formula",
-              "id": "sample-size",
-              "title": "Sample size for maximum error E (σ known)",
-              "latex": "n = \\left\\lceil \\left(\\frac{z_{\\alpha/2}\\,\\sigma}{E}\\right)^{2} \\right\\rceil",
-              "caption": "Always round up: rounding down leaves the margin of error slightly larger than E.",
-              "parts": [
+              "kind": "explain",
+              "id": "size-sample",
+              "title": "Sample reading text",
+              "steps": [
                 {
-                  "symbol": "z_{\\alpha/2}",
-                  "label": "Critical z-value",
-                  "role": "About 1.96 for 95% confidence.",
-                  "color": "gold"
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
                 },
                 {
-                  "symbol": "\\sigma",
-                  "label": "Population SD",
-                  "role": "Known spread of the population.",
-                  "color": "violet"
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
                 },
                 {
-                  "symbol": "E",
-                  "label": "Margin of error",
-                  "role": "The half-width you will accept.",
-                  "color": "clay"
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
                 },
                 {
-                  "symbol": "\\left\\lceil \\cdot \\right\\rceil",
-                  "label": "Round up",
-                  "role": "Round a fractional sample size up to the next whole observation.",
-                  "color": "mint"
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
                 }
               ]
             }
-          ]
-        },
-        {
-          "id": "bank-add-table",
-          "title": "Tables render in the Bank",
-          "check": "Press **Add to bank** on this table, then look at it in the Bank card.\n\n**Right:** a real table with typeset math in the Bank card (no raw `|` pipes). It keeps the caption/term explanations for formulas too.",
-          "blocks": [
-            {
-              "kind": "table",
-              "id": "interval-table",
-              "title": "Chapter 8 interval comparison (normal population, σ unknown)",
-              "columns": [
-                "Interval",
-                "Target",
-                "Formula",
-                "As n → ∞"
-              ],
-              "rows": [
-                {
-                  "cells": [
-                    "Confidence (CI)",
-                    "Population mean $\\mu$",
-                    "$\\bar{x} \\pm t_{\\alpha/2,n-1}\\frac{s}{\\sqrt{n}}$",
-                    "Width $\\to 0$"
-                  ]
-                },
-                {
-                  "cells": [
-                    "Prediction (PI)",
-                    "One future item $X_{n+1}$",
-                    "$\\bar{x} \\pm t_{\\alpha/2,n-1}\\, s\\sqrt{1+\\frac{1}{n}}$",
-                    "Width $\\to 2z_{\\alpha/2}\\sigma$"
-                  ]
-                },
-                {
-                  "cells": [
-                    "Tolerance (TI)",
-                    "At least fraction $\\gamma$ of population",
-                    "$\\bar{x} \\pm k s$ ($k$ from table)",
-                    "Width $\\to 2z_{(1-\\gamma)/2}\\sigma$"
-                  ]
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "bank-search",
-          "title": "Search inside the Bank",
-          "check": "In the Bank card's search box type a word from deep inside an entry (e.g. **tolerance**), then a title word. Use ↑/↓, Enter, Esc, Esc.\n\n**Right:** results filter as you type, title hits first, matches highlighted, Enter expands, first Esc clears, second Esc closes and returns focus.",
-          "open": {
-            "command": "find",
-            "arg": "tolerance"
-          }
-        },
-        {
-          "id": "bank-old-cards",
-          "title": "Your old bank cards (ISYE)",
-          "check": "Open **ISYE 3770**. Your desk had 5 separate reference cards.\n\n**Right:** cards that exactly matched a bank entry are tucked away (still in Artifacts); cards with extra text, notes or chat are untouched. Nothing you wrote is missing. Tell me what you see."
-        }
-      ]
-    },
-    {
-      "id": "chat-bar",
-      "title": "Chat bar commands",
-      "pages": [
-        {
-          "id": "slash-list",
-          "title": "Type / for commands",
-          "check": "Click the chat bar and type **/** then **/re**.\n\n**Right:** a list above the chat bar with names, descriptions and shortcuts, same order as ⌘K; it narrows as you type; it doesn't cover the input."
-        },
-        {
-          "id": "slash-complete",
-          "title": "Enter / Tab complete",
-          "check": "Type **/**, use ↓ to **/notebook**, press Enter. Then type **/f** and press Tab.\n\n**Right:** Enter runs Notebook and clears the box; Tab turns **/f** into `/f ` with the caret ready for a search."
-        },
-        {
-          "id": "slash-bank",
-          "title": "/f shows bank matches",
-          "check": "After adding entries on the Bank pages, type **/f sample** (or any word in your bank).\n\n**Right:** up to 5 matching bank entries listed; Enter opens the highlighted one; nothing is sent to the teacher; no match → Enter opens the Bank with your search."
-        },
-        {
-          "id": "slash-esc",
-          "title": "Esc and odd input",
-          "check": "Type **/rev** and press Esc. Type **//hi**. Try Shift+Enter after **/f var**.\n\n**Right:** Esc closes the list but keeps your text; `//hi` shows no list; a newline hides the list."
-        }
-      ]
-    },
-    {
-      "id": "earlier",
-      "title": "Phase 1 + 2 features",
-      "pages": [
-        {
-          "id": "today",
-          "title": "Today card",
-          "check": "Opens today's lead step.\n\n**Right:** one clear lead action, already focused so Enter starts it; reads well in both themes.",
-          "open": {
-            "command": "today"
-          }
-        },
-        {
-          "id": "review",
-          "title": "Review (/review) + practice card",
-          "check": "Opens due review items.\n\n**Right:** items with fresh numbers, I had it / I didn't / lookup buttons, a done summary with the next review day.",
-          "open": {
-            "command": "review"
-          }
-        },
-        {
-          "id": "errors",
-          "title": "Named slips (/errors)",
-          "check": "Opens your mistake ledger.\n\n**Right:** slips grouped by name (sign flip, missing + C, units…) with counts; repeated slips offer one watch-for note.",
-          "open": {
-            "command": "errors"
-          }
-        },
-        {
-          "id": "sheet",
-          "title": "Exam sheet (/sheet)",
-          "check": "Opens the printable sheet.\n\n**Right:** entries laid out cleanly; nothing clipped.",
-          "open": {
-            "command": "sheet"
-          }
-        },
-        {
-          "id": "settings",
-          "title": "Accessibility settings",
-          "check": "Opens Settings. Try text size, spacing, line focus, reduced motion, hide clocks.\n\n**Right:** each setting visibly applies across cards and the chat bar.",
+          ],
           "open": {
             "command": "settings"
           }
         },
         {
-          "id": "palette",
-          "title": "⌘K palette",
-          "check": "Opens the command palette.\n\n**Right:** fast, keyboard-only use works; same commands as the chat bar list.",
+          "id": "reading-line",
+          "title": "Reading line follows mouse and Tab",
+          "check": "**What changed:** With **Settings → Line focus** on, a band marks the line you are reading; it follows your mouse, and with Tab you move block by block and ↑/↓ moves line by line. Other blocks dim. Prompts, equations and buttons are never dimmed.\n\n**Why it helps:** It keeps your place in long explanations and cuts visual noise when focus is hard.\n\n**When you'd use it:** Long explanations, or whenever you find yourself losing your line.\n\n**Try it:** Turn on **Line focus** in Settings. Move the mouse over the text below; then click a paragraph, press Tab, and use ↓ a few times. Try Shift+↓ to select text.\n\n**Right looks like:** the band sits on the line under your mouse; Tab moves to the next paragraph, ↓ moves one line; Shift+↓ still selects text; the question prompt and equations never dim.",
+          "blocks": [
+            {
+              "kind": "explain",
+              "id": "line-sample",
+              "title": "Sample long explanation",
+              "steps": [
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                },
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                },
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                },
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                }
+              ]
+            }
+          ],
           "open": {
-            "command": "commands"
+            "command": "settings"
+          }
+        }
+      ]
+    },
+    {
+      "id": "flow",
+      "title": "Flow pages you flagged",
+      "pages": [
+        {
+          "id": "page-scroll",
+          "title": "Next page starts at its top (long pages)",
+          "check": "**What changed:** Moving to the next page of a Beat now always lands at the top of that page (last time the test page was too short to tell).\n\n**Why it helps:** You start reading each page from its beginning instead of hunting upward.\n\n**When you'd use it:** Every time you click through a Beat's pages.\n\n**Try it:** Scroll to the very **bottom** of this long page, then press the next-page button.\n\n**Right looks like:** the next page (also long) opens with its **first line** just under the card header.",
+          "blocks": [
+            {
+              "kind": "explain",
+              "id": "scroll-a",
+              "title": "Long page one",
+              "steps": [
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                },
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                },
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                },
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "page-scroll-2",
+          "title": "Second long page",
+          "check": "**What changed:** (The landing page for the previous test.)\n\n**Why it helps:** Same as the previous page.\n\n**When you'd use it:** Same as the previous page.\n\n**Try it:** You should have arrived here at the very top. Scroll down to check this page is long too.\n\n**Right looks like:** you landed at the heading **Long page two**, not partway down.",
+          "blocks": [
+            {
+              "kind": "explain",
+              "id": "scroll-b",
+              "title": "Long page two",
+              "steps": [
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                },
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                },
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                },
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "today",
+          "title": "Today: where to start",
+          "check": "**What changed:** The **Today** panel appears when you open a subject (or with `/today`). It picks the single best thing to do first: due review, a slip you keep making, or the next step in your course.\n\n**Why it helps:** It removes the \"where do I even start\" decision at the start of a session, so review doesn't get skipped.\n\n**When you'd use it:** Right when you open a subject.\n\n**Try it:** Press **Open it** below.\n\n**Right looks like:** one clear first action you can start with Enter. Note whether it should be bigger or more prominent; the interface clean-up you approved will move it.",
+          "open": {
+            "command": "today"
           }
         },
         {
-          "id": "notebook",
-          "title": "Notebook",
-          "check": "Opens the Notebook.\n\n**Right:** your saved items are there and readable.",
+          "id": "sheet",
+          "title": "Exam sheet from your bank",
+          "check": "**What changed:** `/sheet` builds a printable exam reference sheet from your **confirmed** bank entries, in the order you pick.\n\n**Why it helps:** Your allowed exam sheet is assembled from what you actually saved and checked. Looking at an entry that's on your sheet doesn't count as extra help, because you'll have the sheet in the exam.\n\n**When you'd use it:** Before an exam that allows a formula sheet.\n\n**Try it:** Make sure you confirmed both entries on the Bank pages. Press **Open it**, add both entries, reorder them, then look at the print preview.\n\n**Right looks like:** both entries are listed, reordering works, and the printable sheet shows the formula and table cleanly with nothing clipped.",
           "open": {
-            "command": "notebook"
+            "command": "sheet"
           }
         },
         {
           "id": "session-line",
           "title": "Last-session line",
-          "check": "Go **Back** to Subjects after doing something here.\n\n**Right:** one short line under the subject summarising the session, with a Dismiss button."
+          "check": "**What changed:** When you leave a subject after a session that changed something, the Subjects screen shows one short line saying what changed (e.g. **2 entries confirmed · next review Thu**).\n\n**Why it helps:** You leave each session knowing what you got done and when to come back, without any score or streak.\n\n**When you'd use it:** Every time you finish a session and go back to Subjects.\n\n**Try it:** Having confirmed the two bank entries during this check, press **Back** to Subjects.\n\n**Right looks like:** a line under the header like **2 entries confirmed**, with a Dismiss button. (It only appears when something changed: confirmed entries, new review items, or a slip seen twice.)"
         }
       ]
     }

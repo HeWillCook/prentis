@@ -86,7 +86,7 @@ export const sliderControl = z.strictObject({
 const coordinate = z.union([number,scalar])
 const mark = {
   x: coordinate, y: coordinate, label: label.optional(),
-  color: z.enum(['mint','gold','clay','violet','ink']).optional(),
+  color: z.enum(['mint','gold','clay','violet','ink','sky']).optional(),
 }
 const line = { ...mark, toX:coordinate, toY:coordinate }
 const sketch = z.strictObject({
@@ -104,7 +104,7 @@ const sketch = z.strictObject({
 const stop=z.strictObject({at:number,cue:label,target:z.int().positive().max(7).optional(),mark:z.int().positive().max(48).optional(),notice:z.string().trim().min(1).max(240).optional()})
 // Parametrized statistics figure: the teacher supplies numbers and formulas in t; the app
 // draws axes, normal curves, shaded normal areas, critical lines, intervals and readouts.
-const pigment = z.enum(['mint','gold','clay','violet','ink'])
+const pigment = z.enum(['mint','gold','clay','violet','ink','sky'])
 const statsCurve = z.strictObject({
   label, mean: coordinate, sd: coordinate, color: pigment.optional(),
 }).refine((c) => typeof c.sd !== 'number' || c.sd > 0)

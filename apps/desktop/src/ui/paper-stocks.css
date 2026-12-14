@@ -6,8 +6,15 @@
   --accent: #b1d3ff; --action: #bddaff; --action-side: #668fbc; --on-action: #0c2341;
   --key-face: #182c48; --key-side: #071222; --key-stroke: #6786ad; --key-glyph: var(--accent);
   --past: #233e60; --past-side: #3e5878; --on-past: var(--ink);
-  --grid: #a1cfff10; --major: #bad8ff17; --ochre: #ffcf83;
-  --mint: #82ddbd; --clay: #ffae84; --violet: #ccb5ff;
+  --grid: #a1cfff10; --major: #bad8ff17; --ochre: #ffe066;
+  --mint: #74d9b4; --clay: #ff665c; --violet: #ccb5ff; --sky: #4fc8ff;
+  /* Fill-only tokens keep shaded regions and legend chips distinct at render opacity. */
+  --mint-fill: #3fe0b0; --ochre-fill: #ffe066; --clay-fill: #ff5a50;
+  --violet-fill: #bb8cff; --ink-fill: #ffffff; --sky-fill: #00b8ff;
+  --document-accent: var(--sky);
+  /* Formula term underlines stay equally legible against canvas and nav in this theme. */
+  --underline-mint: #9af0d9; --underline-gold: #ffe9a0; --underline-clay: #ff8e86;
+  --underline-violet: #e0d0ff; --underline-ink: #f5f8ff; --underline-sky: #a6dcff;
 }
 :root[data-theme=light] {
   --canvas: #fffef8; --nav: #f5f3ec; --desk: #e2e0d8;
@@ -15,6 +22,11 @@
   --accent: #194dbb; --action: var(--accent); --action-side: #103b8b; --on-action: white;
   --key-face: #fffefb; --key-side: #b7c3cf; --key-stroke: #99b3d3;
   --past: #e3ecfa; --past-side: #99b3d3;
-  --grid: #2564ad12; --major: #2564ad18; --ochre: #895117;
-  --mint: #12745b; --clay: #a94719; --violet: #6844ad;
+  --grid: #2564ad12; --major: #2564ad18; --ochre: #755700;
+  --mint: #12745b; --clay: #b3261e; --violet: #6844ad; --sky: #00708f;
+  --mint-fill: #0a9a6e; --ochre-fill: #caa000; --clay-fill: #b3261e;
+  --violet-fill: #8a2fd0; --ink-fill: #1f2937; --sky-fill: #0066e0;
+  --document-accent: var(--sky);
+  --underline-mint: #0b6550; --underline-gold: #755700; --underline-clay: #a5221b;
+  --underline-violet: #5f3da4; --underline-ink: #122f5e; --underline-sky: #075c7d;
 }

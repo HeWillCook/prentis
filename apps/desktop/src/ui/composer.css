@@ -14,7 +14,7 @@
   max-height: min(220px, 34dvh);
   overflow-x: hidden;
   overflow-y: auto;
-  font-size: calc(0.86rem * var(--access-type, 1));
+  font-size: 0.86rem;
 }
 .composer-suggest li {
   display: flex;
@@ -35,7 +35,7 @@
 .composer-suggest .slash {
   flex: none;
   font-family: var(--mono);
-  font-size: calc(0.82rem * var(--access-type, 1));
+  font-size: 0.82rem;
   white-space: nowrap;
 }
 .composer-suggest .suggest-title {
@@ -51,7 +51,7 @@
   max-width: 55%;
   margin-inline-start: auto;
   color: var(--muted);
-  font-size: calc(0.74rem * var(--access-type, 1));
+  font-size: 0.74rem;
   line-height: 1.3;
   text-align: right;
   white-space: normal;
@@ -60,7 +60,7 @@
 .composer-suggest li > kbd {
   flex: none;
   margin-inline-start: auto;
-  font: calc(0.72rem * var(--access-type, 1)) var(--mono);
+  font: 0.72rem var(--mono);
   border: 1px solid var(--line);
   border-radius: 3px;
   padding: 1px 5px;
@@ -81,7 +81,7 @@
 }
 .composer-command-note {
   color: var(--muted);
-  font-size: calc(0.76rem * var(--access-type, 1));
+  font-size: 0.76rem;
 }
 @media (max-width: 520px) {
   .composer-suggest li {
