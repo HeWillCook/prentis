@@ -98,6 +98,7 @@ import {
   type Command,
   type CommandId,
   type QuickItem,
+  type Refusal,
 } from '../app'
 import {
   blankWork,
@@ -162,6 +163,27 @@ function fastCheck(focus?: string) {
 const walkthroughAsk =
   'Walk me through this method before I try. Show how each step works and why, using a nearby example. Keep my current problem open.'
 const hintAsk = (level: number) => 'Give me a level ' + level + ' hint (of 3) for this step without revealing the answer.'
+
+// What a turn says for assistive technology: its labels in order, then where Undo lives,
+// but only when some change actually has an Undo to find.
+export function changesNote(items: { label: string; undo?: () => void }[]): string {
+  if (!items.length) return ''
+  return items.map((c) => c.label).join('. ') + (items.some((c) => c.undo) ? '. Undo is in History.' : '')
+}
+
+// A chip's Undo asks the change first: when the record has moved past it, the refusal
+// is announced and the chip stays instead of vanishing with nothing undone.
+export type SavedChip = { label: string; undo?: () => void; refusal?: (data: Subject) => Refusal | undefined }
+export function undoChip(chip: SavedChip, data: Subject, announce: (note: string) => void): boolean {
+  if (!chip.undo) return true
+  const refusal = chip.refusal?.(data)
+  if (refusal) {
+    announce(refusal)
+    return false
+  }
+  chip.undo()
+  return true
+}
 
 export function StudyRoom({
   port,
@@ -232,8 +254,7 @@ export function StudyRoom({
   const [arrivalNote, announceArrival] = useState('')
   // Saved changes are named for assistive technology; their Undo lives in History.
   const [changeNote, announceChanges] = useState('')
-  const sayChanges = (items: { label: string }[]) =>
-    announceChanges(items.length ? items.map((c) => c.label).join('. ') + '. Undo is in History.' : '')
+  const sayChanges = (items: { label: string; undo?: () => void }[]) => announceChanges(changesNote(items))
   // A key dispute is a saved change like parking: a chip in History, announced once, with an
   // Undo that changes only that one dispute entry.
   function saveKeyDispute(entry: number, result: KeyDisputeResult) {
@@ -396,7 +417,7 @@ export function StudyRoom({
   const [unavailable, setUnavailable] = useState(0)
   const [profile, setProfile] = useState<LearnerProfile>()
   // What the last reply saved, shown once under it with Undo. Cleared by the next reply.
-  const [chips, setChips] = useState<{ entry: number; items: { label: string; undo?: () => void }[] }>()
+  const [chips, setChips] = useState<{ entry: number; items: SavedChip[] }>()
   const [offerClosed, closeOffer] = useState(false)
   const [profileView, showProfileView] = useState(false)
   useEffect(() => {
@@ -861,11 +882,12 @@ export function StudyRoom({
       // The reply is on the desk: the teacher may perform now, even while a profile note is still saving.
       setReplyLanded(true)
       const landed = mainThread(turn.data).entries.length - 1
-      const items: { label: string; undo?: () => void }[] = turn.saved
+      const items: SavedChip[] = turn.saved
         .filter((change) => change.kind !== 'module')
         .map((change) => ({
           label: change.label,
           undo: change.undo && (() => edit(change.undo!(journal.data))),
+          refusal: change.refusal,
         }))
       setChips({ entry: landed, items })
       sayChanges(items)
@@ -1326,8 +1348,8 @@ export function StudyRoom({
                                       <button
                                         disabled={locked}
                                         onClick={() => {
-                                          chip.undo!()
-                                          setChips({ ...chips, items: chips.items.filter((_, k) => k !== c) })
+                                          if (undoChip(chip, journal.data, announceChanges))
+                                            setChips({ ...chips, items: chips.items.filter((_, k) => k !== c) })
                                         }}
                                       >
                                         Undo

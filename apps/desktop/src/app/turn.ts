@@ -1,4 +1,7 @@
-import type { EvidenceRecord, ModuleUpdate, ProfilePatch, Share, Subject, TeacherReply } from '../contracts'
+import type { BankSource, EvidenceRecord, ModuleUpdate, ProfilePatch, Share, Subject, TeacherReply } from '../contracts'
+import type { BankCandidateDraft, BankCandidates, TeacherOutput } from '../agent'
+import { maxBankCandidates } from '../agent'
+import { proposeBankEntries, type BankProposal } from './bank'
 import { acceptPlan, changeMain, finishLesson, guidance, mainThread, revertPath } from './guidance'
 import {
   advancePath,
@@ -63,10 +66,37 @@ function foldReplyIntoBeat(reply: TeacherReply): TeacherReply {
   }
 }
 
+// A proposal names the upload it came from only when its label exactly names one of the
+// subject's uploads, it cites a page, and that page lies on the upload. A page past the
+// last one is the teacher's own account of the source, labelled the same, so an upload
+// never claims a page it does not have.
+function bankSource(data: Subject, source: BankCandidateDraft['source']): BankSource {
+  if (source?.page !== undefined) {
+    const upload = data.sources.find((item) => item.name === source.label)
+    if (upload && (upload.count === undefined || source.page <= upload.count))
+      return { kind: 'upload', label: source.label, uploadId: upload.id, page: source.page }
+  }
+  return { kind: 'teacher', label: source?.label ?? 'From the teacher' }
+}
+
+// One chip says exactly what a turn did to the bank: what went in unverified, what was
+// already there, and what was left out. The verify queue lands separately, so the wording
+// states the fact rather than promising a check.
+function bankLabel(added: number, proposed: BankProposal, bank: BankCandidates): string {
+  const parts = [added ? `Bank: ${added} added, not yet confirmed` : 'Bank: nothing added']
+  if (proposed.repeats) parts.push(`${proposed.repeats} already there`)
+  if (proposed.duplicates) parts.push(`${proposed.duplicates} already in your bank`)
+  if (bank.dropped) parts.push(`${bank.dropped} left out`)
+  if (bank.overCap) parts.push(`${bank.overCap} over the ${maxBankCandidates}-per-turn limit`)
+  if (proposed.invalid) parts.push(`${proposed.invalid} not a complete entry`)
+  if (proposed.overCap) parts.push(`${proposed.overCap} over the 2,000-entry limit`)
+  return parts.join(' · ')
+}
+
 export function finishTurn(
   sent: Subject,
   live: Subject,
-  reply: TeacherReply,
+  output: TeacherOutput,
   share: Share,
   clock: Clock,
 ): {
@@ -76,6 +106,9 @@ export function finishTurn(
   profile?: ProfilePatch
   workspaceResult?: Omit<WorkspaceTurnResult, 'data' | 'saved'>
 } {
+  // Bank proposals travel beside the reply, never inside its conversation entry: what
+  // the teacher proposes is data for the bank, and only the bank's own change is saved.
+  const { bank, ...reply } = output
   const original = mainThread(sent)
   const board = original.entries[original.current]
   const focus = readFocus(share)
@@ -210,6 +243,25 @@ export function finishTurn(
     const result = applyStruggles(data, reply.struggle, clock)
     data = result.data
     if (result.saved) saved.push(result.saved)
+  }
+
+  // The teacher proposes; the learner confirms later. Every entry the bank keeps is
+  // unverified, and Undo removes exactly the entries this turn proposed. A hint or check
+  // reply never proposes: what it says is about work already on the desk.
+  if (bank && !share.check) {
+    const proposed = proposeBankEntries(
+      data,
+      bank.candidates.map((candidate) => ({
+        ...candidate,
+        source: bankSource(data, candidate.source),
+        by: 'teacher' as const,
+      })),
+      clock,
+    )
+    data = proposed.data
+    // One chip, and it says what was left out as plainly as what went in.
+    const label = bankLabel(proposed.added, proposed, bank)
+    saved.push(proposed.saved ? { ...proposed.saved, label } : { kind: 'bank', label })
   }
 
   if (guidance(live).phase === 'learning') {
