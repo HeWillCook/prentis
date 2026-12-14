@@ -3,6 +3,7 @@ import { fireEvent, render } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import { activity } from '../src/contracts'
 import { CanvasView } from '../src/ui/CanvasView'
+import { AccessScaleProvider } from '../src/ui/accessScale'
 import { FigureLabel } from '../src/ui/FigureLabel'
 import { animateFigure as animateSvg } from '../src/ui/figureMotion'
 
@@ -80,21 +81,44 @@ test('the full dy sequence includes the reset after a subscript', () => {
   expect(dy).toEqual([0, 3, -3])
 })
 
-test('a very long sketch label is truncated with an ellipsis and keeps the full text in a title', () => {
+test('a very long sketch label is truncated with an ellipsis and keeps the full text in a hover title', () => {
   const full = 'A very long label '.repeat(5).trim()
-  const tool = sketchTool([{ kind: 'text', label: full, x: 240, y: 100 }])
+  const tool = sketchTool([
+    { kind: 'text', label: 'Short label', x: 120, y: 70 },
+    { kind: 'text', label: full, x: 240, y: 100 },
+  ])
   if (tool.kind !== 'canvas') throw new Error('expected canvas')
   const { container } = render(<CanvasView tool={tool} identity="sketch-long" value={1} change={() => {}} />)
-  const text = container.querySelector('.sketch-labels text:not([aria-hidden="true"])')!
-  expect(text.textContent).toMatch(/…$/)
-  expect(text.textContent!.length).toBeLessThan(full.length)
-  expect(container.querySelector('.sketch-labels title')?.textContent).toBe(full)
-  const runs = [...text.querySelectorAll('tspan')]
+  const labels = container.querySelector<SVGGElement>('.sketch-labels')!
+  const readable = [...labels.querySelectorAll<SVGTextElement>('text:not([aria-hidden="true"])')]
+  const longText = readable.find((node) => node.textContent?.endsWith('…'))!
+  expect(longText).toBeTruthy()
+  expect(longText.textContent!.length).toBeLessThan(full.length)
+  const titles = labels.querySelectorAll('title')
+  expect(titles).toHaveLength(1)
+  expect(titles[0]!.textContent).toBe(full)
+  const hoverTarget = titles[0]!.parentElement!
+  expect(hoverTarget.tagName.toLowerCase()).toBe('rect')
+  expect(hoverTarget.getAttribute('pointer-events')).toBe('all')
+  expect(hoverTarget.closest('.sketch-labels')).toBe(labels)
+  expect(Number(hoverTarget.getAttribute('width'))).toBeGreaterThan(0)
+  expect(Number(hoverTarget.getAttribute('height'))).toBeGreaterThan(0)
+  // Only the truncated label has a pointer-reachable hover target.
+  expect(labels.querySelectorAll('[pointer-events="all"]')).toHaveLength(1)
+  const handles = container.querySelector<SVGGElement>('.sketch-handles')!
+  expect(labels.compareDocumentPosition(handles) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  const runs = [...longText.querySelectorAll('tspan')]
   const firstX = Number(runs[0]!.getAttribute('data-run-x'))
   const last = runs[runs.length - 1]!
   const end = Number(last.getAttribute('data-run-x')) + Number(last.getAttribute('data-run-width'))
   expect(firstX).toBeGreaterThanOrEqual(-8)
   expect(end).toBeLessThanOrEqual(488)
+
+  const shortOnly = sketchTool([{ kind: 'text', label: 'Short label', x: 120, y: 70 }])
+  if (shortOnly.kind !== 'canvas') throw new Error('expected canvas')
+  const shortView = render(<CanvasView tool={shortOnly} identity="sketch-short" value={1} change={() => {}} />)
+  expect(shortView.container.querySelector('.sketch-labels title')).toBeNull()
+  expect(shortView.container.querySelector('.sketch-labels [pointer-events="all"]')).toBeNull()
 })
 
 test('draggable sketch marks have a visible grip, an accessible slider name, CSS affordances and arrow-key dragging', () => {
@@ -222,5 +246,95 @@ test('overline geometry uses measured run advances and sits higher over uppercas
   } finally {
     if (original) Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', original)
     else Reflect.deleteProperty(SVGElement.prototype, 'getComputedTextLength')
+  }
+})
+
+test('standalone CI and PI captions render in full at normal and larger text sizes', () => {
+  const ci = '95% CI for μ (shrinks toward 0)'
+  const pi = '95% PI for X_(n+1) (hits a floor)'
+  const tool = sketchTool([
+    { kind: 'text', label: ci, x: 240, y: 76 },
+    { kind: 'text', label: pi, x: 240, y: 156 },
+  ])
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  for (const scale of [1, 1.25]) {
+    const { container, unmount } = render(
+      <AccessScaleProvider scale={scale}>
+        <CanvasView tool={tool} identity={`sketch-captions-${scale}`} value={1} change={() => {}} />
+      </AccessScaleProvider>,
+    )
+    const readable = [...container.querySelectorAll<SVGTextElement>('.sketch-labels text:not([aria-hidden="true"])')]
+    const joined = readable.map((node) => node.textContent ?? '').join('|')
+    expect(joined).toContain(ci)
+    expect(joined).toContain('95% PI for Xn+1 (hits a floor)')
+    expect(joined).not.toContain('…')
+    expect(container.querySelector('.sketch-labels title')).toBeNull()
+    expect(container.querySelector('.sketch-labels [pointer-events="all"]')).toBeNull()
+    expect(readable.every((node) => node.style.fontSize === `${12 * scale}px`)).toBe(true)
+    unmount()
+  }
+})
+
+test('the actual CI and PI sketch keeps both captions on one line at normal and larger text sizes', () => {
+  const here = new URL(import.meta.url)
+  const review = JSON.parse(readFileSync(new URL('../review/visual-check.json', here), 'utf8')) as {
+    sections: Array<{ pages: Array<{ id?: string; blocks?: unknown[] }> }>
+  }
+  const page = review.sections.flatMap((section) => section.pages).find((entry) => entry.id === 'sketch-labels')
+  expect(page).toBeTruthy()
+  const marks = (page!.blocks as Array<{ marks?: Array<{ kind: string; label?: string; x?: number }> }>)[0]!.marks!
+  expect(
+    marks
+      .filter((mark) => mark.kind === 'text' && /^95% (CI|PI)/.test(mark.label ?? ''))
+      .map((mark) => [mark.label, mark.x]),
+  ).toEqual([
+    ['95% CI for μ (shrinks toward 0)', 240],
+    ['95% PI for X_(n+1) (hits a floor)', 240],
+  ])
+  const tool = activity.parse({
+    kind: 'canvas',
+    version: 1,
+    title: 'CI and PI sketch',
+    control: { label: 't', min: 0, max: 2, start: 1, step: 1 },
+    blocks: page!.blocks,
+  })
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  for (const scale of [1, 1.25]) {
+    const { container, unmount } = render(
+      <AccessScaleProvider scale={scale}>
+        <CanvasView tool={tool} identity={`sketch-ci-pi-${scale}`} value={1} change={() => {}} />
+      </AccessScaleProvider>,
+    )
+    const readable = [...container.querySelectorAll<SVGTextElement>('.sketch-labels text:not([aria-hidden="true"])')]
+    const texts = readable.map((node) => node.textContent ?? '')
+    expect(texts).toContain('95% CI for μ (shrinks toward 0)')
+    expect(texts).toContain('95% PI for Xn+1 (hits a floor)')
+    expect(texts.filter((text) => text.includes('shrinks toward 0'))).toHaveLength(1)
+    expect(texts.filter((text) => text.includes('hits a floor'))).toHaveLength(1)
+    expect(texts.some((text) => text.includes('…'))).toBe(false)
+    expect(container.querySelector('.sketch-labels title')).toBeNull()
+    const captionNodes = readable.filter((node) => /95% (CI|PI)/.test(node.textContent ?? ''))
+    expect(captionNodes).toHaveLength(2)
+    for (const node of captionNodes) expect(Number(node.getAttribute('x'))).toBeCloseTo(240, 5)
+    expect(container.querySelectorAll('.sketch-labels text[aria-hidden="true"]')).toHaveLength(readable.length)
+    unmount()
+  }
+})
+
+test('a constrained callout wraps onto two lines using the larger line spacing', () => {
+  const tool = sketchTool([{ kind: 'line', x: 120, y: 150, toX: 180, toY: 150, label: '95% CI for μ (shrinks toward 0)' }])
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  for (const scale of [1, 1.16]) {
+    const { container, unmount } = render(
+      <AccessScaleProvider scale={scale}>
+        <CanvasView tool={tool} identity={`sketch-wrap-${scale}`} value={1} change={() => {}} />
+      </AccessScaleProvider>,
+    )
+    const readable = [...container.querySelectorAll<SVGTextElement>('.sketch-labels text:not([aria-hidden="true"])')]
+    const lines = readable.filter((node) => (node.textContent ?? '').includes('95% CI') || (node.textContent ?? '').includes('shrinks'))
+    expect(lines.map((node) => node.textContent)).toEqual(['95% CI for μ', '(shrinks toward 0)'])
+    const ys = lines.map((node) => Number(node.getAttribute('y')))
+    expect(ys[1]! - ys[0]!).toBeCloseTo(16 * scale, 5)
+    unmount()
   }
 })

@@ -3,7 +3,7 @@ import type { Canvas, Formula } from '../contracts'
 import { calculate } from '../teaching-tools'
 import { useAccessScale } from './accessScale'
 import { FigureLabel } from './FigureLabel'
-import { fitSketchLabelRuns, SKETCH_LABEL_MAX_TEXT_WIDTH } from './sketchLabel'
+import { SKETCH_LABEL_FONT_SIZE, SKETCH_LABEL_LINE_HEIGHT } from './sketchLabel'
 import { Illustration } from './Illustration'
 import { MathText } from './MathText'
 import { placeSketchLabels, type LabelRequest, type SketchBox } from './sketchLayout'
@@ -228,6 +228,59 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
             </g>
           ))}
         </g>
+        <g className="sketch-labels" pointerEvents="none">
+          {valid.map(({ index: i, mark, color, labelIdx }) => {
+            if (!mark.label || labelIdx === undefined) return null
+            const pos = placedLabels[labelIdx]!
+            const labelFontSize = SKETCH_LABEL_FONT_SIZE * scale
+            const { plan } = pos
+            return (
+              <g key={i}>
+                {plan.truncated && (
+                  <rect
+                    className="sketch-label-tooltip"
+                    x={pos.box.l}
+                    y={pos.box.t}
+                    width={Math.max(0, pos.box.r - pos.box.l)}
+                    height={Math.max(0, pos.box.b - pos.box.t)}
+                    fill="transparent"
+                    stroke="none"
+                    pointerEvents="all"
+                  >
+                    <title>{mark.label}</title>
+                  </rect>
+                )}
+                {pos.leader && (
+                  <line
+                    x1={pos.leader.x1}
+                    y1={pos.leader.y1}
+                    x2={pos.leader.x2}
+                    y2={pos.leader.y2}
+                    stroke={color}
+                    strokeWidth="1"
+                    strokeOpacity=".45"
+                    strokeDasharray="3 2"
+                  />
+                )}
+                {plan.lines.map((line, lineIndex) => (
+                  <FigureLabel
+                    key={lineIndex}
+                    text={line}
+                    fitted={plan.fitted[lineIndex]}
+                    x={pos.x}
+                    y={pos.y + lineIndex * SKETCH_LABEL_LINE_HEIGHT * scale}
+                    fill={color}
+                    haloWidth={4.5}
+                    textAnchor={pos.anchor}
+                    fontSize={labelFontSize}
+                    maxWidth={pos.maxWidth}
+                    fontWeight={550}
+                  />
+                ))}
+              </g>
+            )
+          })}
+        </g>
         <g className="sketch-handles">
           {valid.map(({ index: i, mark, color, x, y, a, b, cx, cy, handle, motion }) =>
             handle ? (
@@ -271,51 +324,59 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                     strokeLinecap="round"
                   />
                 </g>
-                {mark.kind === 'quad' && (
-                  <path d={`M${x} ${y}Q${cx} ${cy} ${a} ${b}`} fill="none" stroke="transparent" strokeWidth="20" />
+                {mark.kind === 'dot' && (
+                  <circle className="move-body" cx={x} cy={y} r={a} fill="transparent" stroke="none" pointerEvents="all" />
                 )}
-                {mark.kind !== 'dot' && mark.kind !== 'ring' && mark.kind !== 'box' && mark.kind !== 'quad' && mark.kind !== 'text' && (
-                  <line x1={x} y1={y} x2={a} y2={b} stroke="transparent" strokeWidth="20" />
+                {mark.kind === 'ring' && (
+                  <circle
+                    className="move-body"
+                    cx={x}
+                    cy={y}
+                    r={a}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth="20"
+                    pointerEvents="stroke"
+                  />
+                )}
+                {mark.kind === 'box' && (
+                  <rect
+                    className="move-body"
+                    x={x}
+                    y={y}
+                    width={a}
+                    height={b}
+                    rx={4}
+                    fill="transparent"
+                    stroke="none"
+                    pointerEvents="all"
+                  />
+                )}
+                {mark.kind === 'quad' && (
+                  <path
+                    className="move-body"
+                    d={`M${x} ${y}Q${cx} ${cy} ${a} ${b}`}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth="20"
+                    pointerEvents="stroke"
+                  />
+                )}
+                {(mark.kind === 'line' || mark.kind === 'arrow') && (
+                  <line
+                    className="move-body"
+                    x1={x}
+                    y1={y}
+                    x2={a}
+                    y2={b}
+                    stroke="transparent"
+                    strokeWidth="20"
+                    pointerEvents="stroke"
+                  />
                 )}
               </g>
             ) : null,
           )}
-        </g>
-        <g className="sketch-labels">
-          {valid.map(({ index: i, mark, color, labelIdx }) => {
-            if (!mark.label || labelIdx === undefined) return null
-            const pos = placedLabels[labelIdx]!
-            const labelFontSize = 12 * scale
-            const truncated = fitSketchLabelRuns(mark.label, SKETCH_LABEL_MAX_TEXT_WIDTH * scale, labelFontSize).truncated
-            return (
-              <g key={i}>
-                {truncated && <title>{mark.label}</title>}
-                {pos.leader && (
-                  <line
-                    x1={pos.leader.x1}
-                    y1={pos.leader.y1}
-                    x2={pos.leader.x2}
-                    y2={pos.leader.y2}
-                    stroke={color}
-                    strokeWidth="1"
-                    strokeOpacity=".45"
-                    strokeDasharray="3 2"
-                  />
-                )}
-                <FigureLabel
-                  text={mark.label}
-                  x={pos.x}
-                  y={pos.y}
-                  fill={color}
-                  haloWidth={4.5}
-                  textAnchor={pos.anchor}
-                  fontSize={labelFontSize}
-                  maxWidth={SKETCH_LABEL_MAX_TEXT_WIDTH * scale}
-                  fontWeight={550}
-                />
-              </g>
-            )
-          })}
         </g>
       </Illustration>
       <small>

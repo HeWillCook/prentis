@@ -1,5 +1,12 @@
 import { expect, test } from 'vitest'
-import { fitSketchLabelRuns, sketchLabelRuns, sketchLabelWidth } from './sketchLabel'
+import {
+  fitSketchLabelRuns,
+  planSketchLabel,
+  sketchLabelRuns,
+  sketchLabelWidth,
+  SKETCH_LABEL_LINE_HEIGHT,
+  SKETCH_LABEL_MAX_TEXT_WIDTH,
+} from './sketchLabel'
 
 test('combining overlines become an overline run instead of a shifted combining mark', () => {
   const runs = sketchLabelRuns('x̄ = 100')
@@ -104,4 +111,88 @@ test('very long labels truncate with an ellipsis within the sheet width', () => 
   expect(full.startsWith(fitted.runs.map((run) => run.text).join('').slice(0, -1))).toBe(true)
   const short = fitSketchLabelRuns('Point A', 192)
   expect(short.truncated).toBe(false)
+})
+
+test('real caption labels measure accurately and callouts wrap to a second line before truncating', () => {
+  const ci = '95% CI for μ (shrinks toward 0)'
+  const pi = '95% PI for X_(n+1) (hits a floor)'
+  // At fontSize 12 the fixed callout cap cuts both labels mid-word.
+  const cappedCi = fitSketchLabelRuns(ci, SKETCH_LABEL_MAX_TEXT_WIDTH, 12)
+  expect(cappedCi.truncated).toBe(true)
+  expect(cappedCi.runs.map((run) => run.text).join('')).toBe('95% CI for μ (shrinks towar…')
+  const cappedPi = fitSketchLabelRuns(pi, SKETCH_LABEL_MAX_TEXT_WIDTH, 12)
+  expect(cappedPi.truncated).toBe(true)
+  expect(cappedPi.runs.map((run) => run.text).join('')).toMatch(/\(hits a floo…$/)
+
+  // With the room a centred 480-wide sheet actually provides, both captions fit whole.
+  for (const [label, width] of [
+    [ci, 210.8],
+    [pi, 198.288],
+  ] as const) {
+    const plan = planSketchLabel(label, 468, 12)
+    expect(plan.truncated).toBe(false)
+    expect(plan.lines).toEqual([label])
+    expect(plan.width).toBeCloseTo(width, 2)
+  }
+
+  // A callout that would be cut wraps onto a second line at word boundaries.
+  const wrapped = planSketchLabel(pi, SKETCH_LABEL_MAX_TEXT_WIDTH, 12, { wrap: true })
+  expect(wrapped.truncated).toBe(false)
+  expect(wrapped.lines).toHaveLength(2)
+  expect(wrapped.lines.join(' ')).toBe(pi)
+  expect(wrapped.width).toBeLessThanOrEqual(SKETCH_LABEL_MAX_TEXT_WIDTH)
+  expect(wrapped.fitted.every((line) => !line.truncated && line.width <= SKETCH_LABEL_MAX_TEXT_WIDTH)).toBe(true)
+
+  // A caption never wraps; when it truly does not fit it truncates with an ellipsis.
+  expect(planSketchLabel(pi, SKETCH_LABEL_MAX_TEXT_WIDTH, 12).truncated).toBe(true)
+
+  // Too long even for two lines falls back to the single-line ellipsis.
+  const long = 'A very long label '.repeat(20)
+  const fallback = planSketchLabel(long, SKETCH_LABEL_MAX_TEXT_WIDTH, 12, { wrap: true })
+  expect(fallback.truncated).toBe(true)
+  expect(fallback.lines).toHaveLength(1)
+  expect(fallback.fitted[0]!.runs.map((run) => run.text).join('')).toMatch(/…$/)
+})
+
+test('callout wrapping keeps scripts intact within each line', () => {
+  const label = '95% PI for X_(n+1) (hits a floor)'
+  const wrapped = planSketchLabel(label, SKETCH_LABEL_MAX_TEXT_WIDTH, 12, { wrap: true })
+  expect(wrapped.truncated).toBe(false)
+  expect(wrapped.lines.some((line) => line.includes('X_(n+1)'))).toBe(true)
+  const scripts = wrapped.fitted.flatMap((line) => line.runs.filter((run) => run.script === 'sub').map((run) => run.text))
+  expect(scripts).toEqual(['n+1'])
+})
+
+test('narrow callouts balance the break across two lines instead of orphaning the last word', () => {
+  expect(SKETCH_LABEL_LINE_HEIGHT).toBeGreaterThanOrEqual(16)
+  const cases = [
+    ['95% CI for μ (shrinks toward 0)', ['95% CI for μ', '(shrinks toward 0)']],
+    ['95% PI for X_(n+1) (hits a floor)', ['95% PI for X_(n+1)', '(hits a floor)']],
+  ] as const
+  for (const [label, expected] of cases) {
+    const plan = planSketchLabel(label, SKETCH_LABEL_MAX_TEXT_WIDTH, 12, { wrap: true })
+    expect(plan.truncated).toBe(false)
+    expect(plan.lines).toEqual(expected)
+    expect(plan.lines.join(' ')).toBe(label)
+    expect(plan.fitted).toHaveLength(2)
+    for (const line of plan.fitted) {
+      expect(line.truncated).toBe(false)
+      expect(line.width).toBeLessThanOrEqual(SKETCH_LABEL_MAX_TEXT_WIDTH)
+      expect(line.width).toBeGreaterThan(60)
+    }
+    expect(plan.lines.every((line) => line.trim().split(/\s+/).length > 1)).toBe(true)
+  }
+  const label = '95% PI for X_(n+1) (hits a floor)'
+  const scripts = planSketchLabel(label, SKETCH_LABEL_MAX_TEXT_WIDTH, 12, { wrap: true })
+    .fitted.flatMap((line) => line.runs.filter((run) => run.script === 'sub').map((run) => run.text))
+  expect(scripts).toEqual(['n+1'])
+})
+
+test('a label needing a third line falls back to a single truncated line', () => {
+  const label = 'one two three four five six seven eight nine ten eleven twelve'
+  const plan = planSketchLabel(label, 100, 12, { wrap: true })
+  expect(plan.truncated).toBe(true)
+  expect(plan.lines).toHaveLength(1)
+  expect(plan.fitted).toHaveLength(1)
+  expect(plan.fitted[0]!.runs.map((run) => run.text).join('')).toMatch(/…$/)
 })

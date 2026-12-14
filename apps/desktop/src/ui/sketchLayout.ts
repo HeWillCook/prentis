@@ -1,4 +1,10 @@
-import { sketchLabelWidth } from './sketchLabel'
+import {
+  prepareSketchLabel,
+  SKETCH_LABEL_FONT_SIZE,
+  SKETCH_LABEL_LINE_HEIGHT,
+  SKETCH_LABEL_MAX_TEXT_WIDTH,
+  type SketchLabelPlan,
+} from './sketchLabel'
 
 export type SketchBox = { l: number; r: number; t: number; b: number }
 
@@ -18,6 +24,10 @@ export type PlacedLabel = {
   y: number
   anchor: 'start' | 'middle' | 'end'
   box: SketchBox
+  /** Fitted lines and widths planned for this exact candidate; render this without replanning. */
+  plan: SketchLabelPlan
+  /** Width limit used to plan this label (matching the anchor and candidate x). */
+  maxWidth: number
   /** Present when the label had to move far enough from its mark that a thin leader line helps. */
   leader?: { x1: number; y1: number; x2: number; y2: number }
 }
@@ -33,13 +43,31 @@ function safeScale(scale: number) {
   return Number.isFinite(scale) && scale > 0 ? scale : 1
 }
 
-function estimateWidth(text: string, scale = 1): number {
-  return sketchLabelWidth(text) * safeScale(scale)
+/** Horizontal room a label anchored at `x` has inside the padded 480-wide sheet. */
+export function availableLabelWidth(x: number, anchor: 'start' | 'middle' | 'end', scale = 1): number {
+  const s = safeScale(scale)
+  const left = PAD_X * s
+  const right = VIEW_W - PAD_X * s
+  const at = Number.isFinite(x) ? x : VIEW_W / 2
+  if (anchor === 'start') return Math.max(0, right - at)
+  if (anchor === 'end') return Math.max(0, at - left)
+  return Math.max(0, 2 * Math.min(at - left, right - at))
 }
 
-function boxFor(x: number, y: number, anchor: 'start' | 'middle' | 'end', width: number, scale = 1): SketchBox {
+function lineExtra(lines = 1, scale = 1): number {
+  return Math.max(0, lines - 1) * SKETCH_LABEL_LINE_HEIGHT * scale
+}
+
+function boxFor(
+  x: number,
+  y: number,
+  anchor: 'start' | 'middle' | 'end',
+  width: number,
+  scale = 1,
+  lines = 1,
+): SketchBox {
   const l = anchor === 'start' ? x : anchor === 'end' ? x - width : x - width / 2
-  return { l, r: l + width, t: y - 12 * scale, b: y + 3 * scale }
+  return { l, r: l + width, t: y - 12 * scale, b: y + 3 * scale + lineExtra(lines, scale) }
 }
 
 function clampPosition(
@@ -48,13 +76,16 @@ function clampPosition(
   anchor: 'start' | 'middle' | 'end',
   width: number,
   scale = 1,
+  lines = 1,
 ): { x: number; y: number; box: SketchBox } {
-  const y = Math.max(MIN_Y * scale, Math.min(VIEW_H - (VIEW_H - MAX_Y) * scale, rawY))
+  const extra = lineExtra(lines, scale)
+  const maxY = Math.max(MIN_Y * scale, VIEW_H - (VIEW_H - MAX_Y) * scale - extra)
+  const y = Math.max(MIN_Y * scale, Math.min(maxY, rawY))
   let l = anchor === 'start' ? rawX : anchor === 'end' ? rawX - width : rawX - width / 2
   if (l < PAD_X * scale) l = PAD_X * scale
   if (l + width > VIEW_W - PAD_X * scale) l = Math.max(PAD_X * scale, VIEW_W - PAD_X * scale - width)
   const x = anchor === 'start' ? l : anchor === 'end' ? l + width : l + width / 2
-  return { x, y, box: { l, r: l + width, t: y - 12 * scale, b: y + 3 * scale } }
+  return { x, y, box: { l, r: l + width, t: y - 12 * scale, b: y + 3 * scale + extra } }
 }
 
 function boxesOverlap(a: SketchBox, b: SketchBox, mx = 4, my = 3): boolean {
@@ -75,9 +106,17 @@ export function placeSketchLabels(
   const s = safeScale(scale)
   const placed: SketchBox[] = []
   return requests.map((req) => {
-    const w = estimateWidth(req.text, s)
     const { ax, ay, pad, isText } = req
     const preferredAnchor: 'start' | 'middle' | 'end' = ax < 70 * s ? 'start' : ax > VIEW_W - 70 * s ? 'end' : 'middle'
+    const planner = prepareSketchLabel(req.text, SKETCH_LABEL_FONT_SIZE * s)
+    const planCandidate = (cand: { x: number; y: number; anchor: 'start' | 'middle' | 'end' }) => {
+      const maxWidth = isText ? availableLabelWidth(cand.x, cand.anchor, s) : SKETCH_LABEL_MAX_TEXT_WIDTH * s
+      const plan = planner.plan(maxWidth, { wrap: !isText })
+      const lines = plan.lines.length
+      const estimate = Math.max(24 * s, plan.width + 8 * s)
+      const width = isText ? Math.min(estimate, Math.max(24 * s, maxWidth)) : estimate
+      return { plan, maxWidth, width, clamped: clampPosition(cand.x, cand.y, cand.anchor, width, s, lines) }
+    }
 
     const candidates: Array<{ x: number; y: number; anchor: 'start' | 'middle' | 'end' }> = isText
       ? [
@@ -110,9 +149,19 @@ export function placeSketchLabels(
       candidates.push({ x: ax + dx * s, y: ay + 4 * s, anchor: dx > 0 ? 'start' : 'end' })
     }
 
-    let best: { x: number; y: number; anchor: 'start' | 'middle' | 'end'; box: SketchBox; cost: number } | undefined
+    let best:
+      | {
+          x: number
+          y: number
+          anchor: 'start' | 'middle' | 'end'
+          box: SketchBox
+          cost: number
+          plan: SketchLabelPlan
+          maxWidth: number
+        }
+      | undefined
     for (const cand of candidates) {
-      const clamped = clampPosition(cand.x, cand.y, cand.anchor, w, s)
+      const { plan, maxWidth, clamped } = planCandidate(cand)
       let cost = 0
       for (const other of placed) {
         if (boxesOverlap(clamped.box, other, 4 * s, 3 * s)) cost += 10000
@@ -126,13 +175,35 @@ export function placeSketchLabels(
       const cy = (clamped.box.t + clamped.box.b) / 2
       cost += Math.hypot(cx - ax, cy - ay) * 0.55
       if (!best || cost < best.cost) {
-        best = { x: clamped.x, y: clamped.y, anchor: cand.anchor, box: clamped.box, cost }
+        best = {
+          x: clamped.x,
+          y: clamped.y,
+          anchor: cand.anchor,
+          box: clamped.box,
+          cost,
+          plan,
+          maxWidth,
+        }
         // Fast path: zero collisions and very close to the mark.
         if (cost < 28 * s) break
       }
     }
 
-    const chosen = best ?? { ...clampPosition(ax, ay - pad - 6 * s, preferredAnchor, w, s), anchor: preferredAnchor }
+    const chosen =
+      best ??
+      (() => {
+        const fallback = { x: ax, y: ay - pad - 6 * s, anchor: preferredAnchor }
+        const { plan, maxWidth, clamped } = planCandidate(fallback)
+        return {
+          x: clamped.x,
+          y: clamped.y,
+          anchor: preferredAnchor,
+          box: clamped.box,
+          cost: 0,
+          plan,
+          maxWidth,
+        }
+      })()
     placed.push(chosen.box)
 
     // Draw a subtle leader line when a non-text label had to move noticeably away from its mark.
@@ -144,7 +215,15 @@ export function placeSketchLabels(
         ? { x1: ax, y1: ay, x2: cx, y2: cy }
         : undefined
 
-    return { x: chosen.x, y: chosen.y, anchor: chosen.anchor, box: chosen.box, leader }
+    return {
+      x: chosen.x,
+      y: chosen.y,
+      anchor: chosen.anchor,
+      box: chosen.box,
+      plan: chosen.plan,
+      maxWidth: chosen.maxWidth,
+      leader,
+    }
   })
 }
 
