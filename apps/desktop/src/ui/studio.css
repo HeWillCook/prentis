@@ -13,6 +13,10 @@
 .subject-row > svg { margin-left:auto; color:var(--muted); }
 .subject-row .key { display:grid; flex:none; width:46px; height:43px; place-items:center; border-radius:10px; }
 .subject-row .key svg { width:24px; height:24px; color:var(--accent); }
+.folder-name .dev-tag {
+  display: inline-block; margin-left: 8px; padding: 1px 6px; border: 1px solid var(--line);
+  border-radius: 4px; font-size: .72rem; font-weight: 550; color: var(--muted); vertical-align: middle;
+}
 .study-line, .study-top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:space-between; }
 .studio-home .study-line { margin:14px 0 20px; justify-content:flex-start; gap:16px; }
 /* One line about what the last visit changed (LA28). It sits with the subjects, is

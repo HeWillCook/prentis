@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import {
-  addModule,
   commands,
   createActivityModule,
   ensureWorkspace,
@@ -21,6 +20,7 @@ import {
   type VisualCheckNote,
   type VisualCheckReview,
   type VisualCheckStatus,
+  type WorkspaceModule,
 } from '../contracts'
 
 // Developer-only visual check harness. This module is reached exclusively through guarded
@@ -30,6 +30,14 @@ export const VISUAL_CHECK_SUBJECT_NAME = 'Prentis visual check'
 export const VISUAL_CHECK_SUBJECT_ID = 'prentis-visual-check'
 export const VISUAL_CHECK_MODULE_ID = 'visual-check'
 export const VISUAL_CHECK_COMMAND_ID = 'visual-check'
+export const VISUAL_CHECK_DEFAULT_SECTION_ID = 'main'
+export const VISUAL_CHECK_DEFAULT_SECTION_TITLE = 'Pages'
+export const VISUAL_CHECK_PAGES_PER_SECTION = 8
+export const VISUAL_CHECK_TOTAL_PAGES = 80
+export const VISUAL_CHECK_MAX_SECTIONS = 20
+// Module ids must satisfy the contract's 64-character id limit.
+export const VISUAL_CHECK_SECTION_ID_MAX =
+  64 - `${VISUAL_CHECK_MODULE_ID}-`.length
 
 export type VisualCheckIssue = { path: string; message: string }
 export type VisualCheckOpen = { command: CommandId; arg?: string }
@@ -50,11 +58,18 @@ export type VisualCheckErrorPage = {
   issues: VisualCheckIssue[]
 }
 export type VisualCheckPage = VisualCheckOkPage | VisualCheckErrorPage
-export type VisualCheckContent = { version: string; title: string; pages: VisualCheckPage[] }
+export type VisualCheckSection = { id: string; title: string; pages: VisualCheckPage[] }
+export type VisualCheckContent = { version: string; title: string; sections: VisualCheckSection[] }
 
-const commandId = z.string().refine(
-  (value): value is CommandId => commands.some((command) => command.id === value),
-  { message: 'Unknown command id' },
+const localCommandId = z.string().refine(
+  (value): value is CommandId =>
+    commands.some((command) => command.id === value && command.uses === 'local'),
+  { message: 'Unknown command id or command is not local' },
+)
+
+const sectionId = z.string().regex(
+  new RegExp(`^[a-zA-Z0-9_-]{1,${VISUAL_CHECK_SECTION_ID_MAX}}$`),
+  { message: `Section ids must be 1-${VISUAL_CHECK_SECTION_ID_MAX} letters, numbers, "_" or "-"` },
 )
 
 const pageSchema = z.strictObject({
@@ -64,25 +79,40 @@ const pageSchema = z.strictObject({
   blocks: z.array(beatBlock).min(1).max(9).optional(),
   open: z
     .strictObject({
-      command: commandId,
+      command: localCommandId,
       arg: z.string().trim().min(1).max(300).optional(),
     })
     .optional(),
 })
 
-const envelopeSchema = z.strictObject({
-  version: z.string().trim().min(1).max(80),
-  title: z.string().trim().min(1).max(300),
-  pages: z.array(z.unknown()).min(1).max(8),
+const envelopeSchema = z
+  .strictObject({
+    version: z.string().trim().min(1).max(80),
+    title: z.string().trim().min(1).max(300),
+    sections: z.array(z.unknown()).min(1).max(VISUAL_CHECK_MAX_SECTIONS).optional(),
+    pages: z.array(z.unknown()).min(1).max(VISUAL_CHECK_PAGES_PER_SECTION).optional(),
+  })
+  .refine((value) => (value.sections !== undefined) !== (value.pages !== undefined), {
+    message: 'Provide either sections or legacy pages.',
+  })
+
+const sectionSchema = z.strictObject({
+  id: sectionId,
+  title: z.string().trim().min(1).max(160),
+  pages: z.array(z.unknown()).min(1).max(VISUAL_CHECK_PAGES_PER_SECTION),
 })
 
 const clip = (text: string, max: number) => (text.length <= max ? text : text.slice(0, max).trimEnd())
 
-function issuesOf(error: z.ZodError): VisualCheckIssue[] {
-  return error.issues.map((issue) => ({
-    path: issue.path.length ? issue.path.map(String).join('.') : 'page',
-    message: issue.message,
-  }))
+function issuesOf(error: z.ZodError, prefix?: string): VisualCheckIssue[] {
+  return error.issues.map((issue) => {
+    const path = issue.path.map(String)
+    const full = prefix ? [prefix, ...path] : path
+    return {
+      path: full.length ? full.join('.') : (prefix ?? 'page'),
+      message: issue.message,
+    }
+  })
 }
 
 function issueText(issues: VisualCheckIssue[]) {
@@ -93,14 +123,20 @@ function invalidContent(title: string, issues: VisualCheckIssue[]): VisualCheckC
   return {
     version: 'invalid',
     title,
-    pages: [
+    sections: [
       {
-        kind: 'error',
         id: 'content',
-        displayId: 'content',
-        title: 'Invalid content file',
-        issues,
-        check: `Invalid content file:\n\n${issueText(issues)}`,
+        title: 'Invalid content',
+        pages: [
+          {
+            kind: 'error',
+            id: 'content',
+            displayId: 'content',
+            title: 'Invalid content file',
+            issues,
+            check: `Invalid content file:\n\n${issueText(issues)}`,
+          },
+        ],
       },
     ],
   }
@@ -112,6 +148,22 @@ function rawField(raw: unknown, key: string): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
+function uniqueId(
+  base: string,
+  seen: Set<string>,
+  start: number,
+  max = 64,
+): string {
+  let candidate = base
+  let suffix = start
+  while (seen.has(candidate)) {
+    const tail = `-${suffix++}`
+    candidate = `${clip(base, Math.max(1, max - tail.length))}${tail}`
+  }
+  seen.add(candidate)
+  return candidate
+}
+
 function errorPage(
   raw: unknown,
   index: number,
@@ -121,10 +173,7 @@ function errorPage(
   const rawId = rawField(raw, 'id')?.trim()
   const displayId = rawId || `page-${index + 1}`
   const base = rawId && id.safeParse(rawId).success ? rawId : `invalid-page-${index + 1}`
-  let pageId = base
-  let suffix = index + 1
-  while (seen.has(pageId)) pageId = `${base}-${suffix++}`
-  seen.add(pageId)
+  const pageId = uniqueId(base, seen, index + 1)
   const rawTitle = rawField(raw, 'title')?.trim()
   return {
     kind: 'error',
@@ -136,15 +185,42 @@ function errorPage(
   }
 }
 
-export function parseVisualCheckContent(raw: unknown): VisualCheckContent {
-  if (typeof raw === 'string') return parseVisualCheckJson(raw)
-  const envelope = envelopeSchema.safeParse(raw)
-  if (!envelope.success) {
-    return invalidContent('Invalid visual check', issuesOf(envelope.error))
+function errorSection(
+  raw: unknown,
+  index: number,
+  issues: VisualCheckIssue[],
+  seenSections: Set<string>,
+  seenPages: Set<string>,
+): VisualCheckSection {
+  const rawId = rawField(raw, 'id')?.trim()
+  const rawTitle = rawField(raw, 'title')?.trim()
+  const displayId = rawId || `section-${index + 1}`
+  const sectionId = uniqueId(
+    `invalid-section-${index + 1}`,
+    seenSections,
+    index + 1,
+    VISUAL_CHECK_SECTION_ID_MAX,
+  )
+  const pageId = uniqueId(`section-error-${index + 1}`, seenPages, index + 1)
+  return {
+    id: sectionId,
+    title: clip(rawTitle ? `Invalid section: ${rawTitle}` : `Invalid section ${index + 1}`, 160),
+    pages: [
+      {
+        kind: 'error',
+        id: pageId,
+        displayId,
+        title: clip(rawTitle ? `Invalid section: ${rawTitle}` : `Invalid section ${index + 1}`, 160),
+        issues,
+        check: `Invalid section \`${displayId}\`:\n\n${issueText(issues)}`,
+      },
+    ],
   }
-  const seen = new Set<string>()
+}
+
+function parsePages(rawPages: unknown[], seen: Set<string>): VisualCheckPage[] {
   const pages: VisualCheckPage[] = []
-  envelope.data.pages.forEach((rawPage, index) => {
+  rawPages.forEach((rawPage, index) => {
     const parsed = pageSchema.safeParse(rawPage)
     if (!parsed.success) {
       pages.push(errorPage(rawPage, index, issuesOf(parsed.error), seen))
@@ -186,7 +262,85 @@ export function parseVisualCheckContent(raw: unknown): VisualCheckContent {
       ...(page.open ? { open: page.open as VisualCheckOpen } : {}),
     })
   })
-  return { version: envelope.data.version, title: envelope.data.title, pages }
+  return pages
+}
+
+export function parseVisualCheckContent(raw: unknown): VisualCheckContent {
+  if (typeof raw === 'string') return parseVisualCheckJson(raw)
+  const envelope = envelopeSchema.safeParse(raw)
+  if (!envelope.success) {
+    return invalidContent('Invalid visual check', issuesOf(envelope.error))
+  }
+  const seenPages = new Set<string>()
+  const seenSections = new Set<string>()
+  if (!envelope.data.sections) {
+    const pages = parsePages(envelope.data.pages ?? [], seenPages)
+    return {
+      version: envelope.data.version,
+      title: envelope.data.title,
+      sections: [
+        {
+          id: VISUAL_CHECK_DEFAULT_SECTION_ID,
+          title: VISUAL_CHECK_DEFAULT_SECTION_TITLE,
+          pages,
+        },
+      ],
+    }
+  }
+  const totalPages = envelope.data.sections.reduce<number>((total, rawSection) => {
+    if (!rawSection || typeof rawSection !== 'object' || Array.isArray(rawSection)) return total
+    const pages = (rawSection as Record<string, unknown>).pages
+    return total + (Array.isArray(pages) ? pages.length : 0)
+  }, 0)
+  if (totalPages > VISUAL_CHECK_TOTAL_PAGES) {
+    return invalidContent('Invalid visual check', [
+      {
+        path: 'sections',
+        message: `At most ${VISUAL_CHECK_TOTAL_PAGES} pages are allowed in total.`,
+      },
+    ])
+  }
+  const sections: VisualCheckSection[] = []
+  envelope.data.sections.forEach((rawSection, index) => {
+    const parsed = sectionSchema.safeParse(rawSection)
+    if (!parsed.success) {
+      sections.push(
+        errorSection(
+          rawSection,
+          index,
+          issuesOf(parsed.error, `sections.${index}`),
+          seenSections,
+          seenPages,
+        ),
+      )
+      return
+    }
+    const section = parsed.data
+    if (seenSections.has(section.id)) {
+      sections.push(
+        errorSection(
+          rawSection,
+          index,
+          [
+            {
+              path: `sections.${index}.id`,
+              message: `Duplicate section id "${section.id}". Section ids must be unique.`,
+            },
+          ],
+          seenSections,
+          seenPages,
+        ),
+      )
+      return
+    }
+    seenSections.add(section.id)
+    sections.push({
+      id: section.id,
+      title: section.title,
+      pages: parsePages(section.pages, seenPages),
+    })
+  })
+  return { version: envelope.data.version, title: envelope.data.title, sections }
 }
 
 export function parseVisualCheckJson(raw: string): VisualCheckContent {
@@ -199,6 +353,18 @@ export function parseVisualCheckJson(raw: string): VisualCheckContent {
     ])
   }
   return parseVisualCheckContent(parsed)
+}
+
+export function visualCheckModuleId(sectionIdValue: string): string {
+  return `${VISUAL_CHECK_MODULE_ID}-${clip(sectionIdValue, VISUAL_CHECK_SECTION_ID_MAX)}`
+}
+
+export function isVisualCheckModuleId(value: string): boolean {
+  return value === VISUAL_CHECK_MODULE_ID || value.startsWith(`${VISUAL_CHECK_MODULE_ID}-`)
+}
+
+export function visualCheckPages(content: VisualCheckContent): VisualCheckPage[] {
+  return content.sections.flatMap((section) => section.pages)
 }
 
 function chunks(text: string, limit = 1200, max = 10): string[] {
@@ -220,8 +386,8 @@ function noteBlocks(text: string): BeatBlock[] {
   return chunks(text).map((chunk) => ({ kind: 'note', text: chunk }) as BeatBlock)
 }
 
-export function buildVisualCheckBeat(content: VisualCheckContent): Beat {
-  const stages: BeatStage[] = content.pages.map((page) => {
+export function buildVisualCheckSectionBeat(section: VisualCheckSection): Beat {
+  const stages: BeatStage[] = section.pages.map((page) => {
     const notes = noteBlocks(page.check).slice(0, 10)
     const blocks: BeatBlock[] =
       page.kind === 'ok'
@@ -235,7 +401,7 @@ export function buildVisualCheckBeat(content: VisualCheckContent): Beat {
   })
   // The existing Beat contract rejects a Beat made only of notes. An open/check-only page
   // still has to render, so its note becomes a one-step explanation instead.
-  if (!stages.some((stage) => stage.blocks.some((block) => block.kind !== 'note'))) {
+  if (stages.length > 0 && !stages.some((stage) => stage.blocks.some((block) => block.kind !== 'note'))) {
     const first = stages[0]!
     const firstBlock = first.blocks[0]
     const say = firstBlock && firstBlock.kind === 'note' ? firstBlock.text : first.label
@@ -244,7 +410,7 @@ export function buildVisualCheckBeat(content: VisualCheckContent): Beat {
       blocks: [{ kind: 'explain', title: 'Check', steps: [{ say }] }, ...first.blocks.slice(1)],
     }
   }
-  const title = clip(content.title.trim() || VISUAL_CHECK_SUBJECT_NAME, 300)
+  const title = clip(`Visual check · ${section.title.trim() || section.id}`, 300)
   const draft = { kind: 'beat' as const, version: 1 as const, title, archetype: 'synthesis' as const, stages }
   const parsed = beat.safeParse(draft)
   if (parsed.success) return parsed.data
@@ -263,6 +429,19 @@ export function buildVisualCheckBeat(content: VisualCheckContent): Beat {
       },
     ],
   })
+}
+
+export function buildVisualCheckBeat(content: VisualCheckContent, sectionIdValue?: string): Beat {
+  const section =
+    (sectionIdValue
+      ? content.sections.find((candidate) => candidate.id === sectionIdValue)
+      : content.sections[0]) ??
+    content.sections[0] ?? {
+      id: 'content',
+      title: 'Invalid content',
+      pages: [],
+    }
+  return buildVisualCheckSectionBeat(section)
 }
 
 export function updateVisualCheckNote(
@@ -294,12 +473,24 @@ export function completeVisualCheck(data: Subject, now: number): Subject {
   return { ...data, visualCheck: { ...review, doneAt: now } }
 }
 
+export function isFolderBackedSubject(data: Subject): boolean {
+  return data.sources.some((source) => source.disk !== undefined)
+}
+
+export async function folderBackedFor(port: StudioPort, id: string): Promise<boolean> {
+  if (!port.folder?.status) return false
+  try {
+    return (await port.folder.status(id)) !== null
+  } catch {
+    return true
+  }
+}
+
 export function reconcileVisualCheckSubject(
   data: Subject,
   content: VisualCheckContent,
   now: number,
 ): Subject {
-  const beat = buildVisualCheckBeat(content)
   let next = data
   let changed = false
   if (!data.visualCheck) {
@@ -311,29 +502,43 @@ export function reconcileVisualCheckSubject(
     changed = true
   }
 
-  const existing = ensureWorkspace(next).modules.find((m) => m.id === VISUAL_CHECK_MODULE_ID)
-  if (!existing || existing.kind !== 'activity' || existing.tool.kind !== 'beat') {
-    next = addModule(next, createActivityModule(VISUAL_CHECK_MODULE_ID, beat, now, [], 'local'))
-    changed = true
-  } else {
-    const sameTool = JSON.stringify(existing.tool) === JSON.stringify(beat)
-    const sameOpen = existing.open && !existing.minimized && existing.title === beat.title
-    if (!sameTool || !sameOpen) {
+  const ws = ensureWorkspace(next)
+  const existingVisual = ws.modules.filter((module) => isVisualCheckModuleId(module.id))
+  const desired: WorkspaceModule[] = content.sections.map((section, index) => {
+    const moduleId = visualCheckModuleId(section.id)
+    const built = buildVisualCheckSectionBeat(section)
+    const existing = existingVisual.find((module) => module.id === moduleId)
+    if (existing && existing.kind === 'activity' && existing.tool.kind === 'beat') {
+      const sameTool =
+        JSON.stringify(existing.tool) === JSON.stringify(built) && existing.title === built.title
+      if (sameTool) return existing
       const { minimized: _minimized, ...rest } = existing
-      const replacement = {
+      return {
         ...rest,
-        open: true,
-        title: beat.title,
-        tool: beat,
-        work: sameTool ? existing.work : { ...blankWork, beat: { stage: 0 } },
+        title: built.title,
+        tool: built,
+        work: { ...blankWork, beat: { stage: 0 } },
       }
-      next = withWorkspace(next, (workspace) => ({
-        ...workspace,
-        modules: workspace.modules.map((m) => (m.id === VISUAL_CHECK_MODULE_ID ? replacement : m)),
-        focused: VISUAL_CHECK_MODULE_ID,
-      }))
-      changed = true
     }
+    const created = createActivityModule(moduleId, built, now, [], 'local')
+    // First section open on the desk; the others are present and openable without tucking it.
+    return index === 0 ? created : { ...created, open: false }
+  })
+  const sameVisual =
+    existingVisual.length === desired.length &&
+    existingVisual.every((module, index) => module === desired[index])
+  if (!sameVisual) {
+    const firstVisualIndex = ws.modules.findIndex((module) => isVisualCheckModuleId(module.id))
+    const others = ws.modules.filter((module) => !isVisualCheckModuleId(module.id))
+    const insertAt =
+      firstVisualIndex >= 0
+        ? ws.modules
+            .slice(0, firstVisualIndex)
+            .filter((module) => !isVisualCheckModuleId(module.id)).length
+        : others.length
+    const modules = [...others.slice(0, insertAt), ...desired, ...others.slice(insertAt)]
+    next = withWorkspace(next, (workspace) => ({ ...workspace, modules }))
+    changed = true
   }
   return changed ? next : data
 }
@@ -352,15 +557,25 @@ export async function ensureVisualCheckSubject(
   now: number,
 ): Promise<{ data: Subject; revision: number; created: boolean; updated: boolean }> {
   const rows = await port.list()
-  const match =
-    rows.find((row) => row.id === VISUAL_CHECK_SUBJECT_ID) ??
-    rows.find((row) => row.name === VISUAL_CHECK_SUBJECT_NAME)
+  const match = rows.find((row) => row.id === VISUAL_CHECK_SUBJECT_ID)
   if (!match) {
     const data = buildVisualCheckSubject(content, now)
     const revision = await port.save(data, 0)
     return { data, revision, created: true, updated: false }
   }
+  const folderBacked = await folderBackedFor(port, match.id)
   const current = await port.load(match.id)
+  if (
+    folderBacked ||
+    isFolderBackedSubject(current.data) ||
+    current.data.id !== VISUAL_CHECK_SUBJECT_ID ||
+    current.data.name !== VISUAL_CHECK_SUBJECT_NAME
+  ) {
+    console.warn(
+      `Visual check subject id "${VISUAL_CHECK_SUBJECT_ID}" is occupied by something unexpected; leaving it untouched.`,
+    )
+    return { data: current.data, revision: current.revision, created: false, updated: false }
+  }
   const next = reconcileVisualCheckSubject(current.data, content, now)
   if (next === current.data) {
     return { data: current.data, revision: current.revision, created: false, updated: false }

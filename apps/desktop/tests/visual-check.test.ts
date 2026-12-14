@@ -1,5 +1,11 @@
-import { expect, test } from 'vitest'
-import { newSubject, parseSlash, commands, commandsFor, ensureWorkspace } from '../src/app'
+import { expect, test, vi } from 'vitest'
+import {
+  newSubject,
+  parseSlash,
+  commands,
+  commandsFor,
+  ensureWorkspace,
+} from '../src/app'
 import { subject as subjectSchema, type StudioPort, type Subject } from '../src/contracts'
 import {
   VISUAL_CHECK_MODULE_ID,
@@ -9,9 +15,12 @@ import {
   buildVisualCheckSubject,
   completeVisualCheck,
   ensureVisualCheckSubject,
+  isVisualCheckModuleId,
   parseVisualCheckContent,
   reconcileVisualCheckSubject,
   updateVisualCheckNote,
+  visualCheckModuleId,
+  visualCheckPages,
 } from '../src/ui/visualCheckLogic'
 
 const content = (version = '1') => ({
@@ -55,6 +64,66 @@ const content = (version = '1') => ({
   ],
 })
 
+const section = (id: string, count: number, check = id) => ({
+  id,
+  title: `Section ${id}`,
+  pages: Array.from({ length: count }, (_, index) => ({
+    id: `${id}-p${index + 1}`,
+    title: `${id} page ${index + 1}`,
+    check: `Check ${check} page ${index + 1}.`,
+  })),
+})
+
+const manyContent = (version = '1', override?: { id: string; check: string }) => ({
+  version,
+  title: 'Many pages',
+  sections: ['alpha', 'beta', 'gamma', 'delta'].map((id) => {
+    const built = section(id, 7)
+    if (override?.id !== id) return built
+    return {
+      ...built,
+      pages: built.pages.map((page, index) =>
+        index === 0 ? { ...page, check: override.check } : page,
+      ),
+    }
+  }),
+})
+
+function makePort(
+  rows: Map<string, { data: Subject; revision: number }>,
+  options: { folderStatus?: (id: string) => Promise<string | null> } = {},
+) {
+  const saves: { id: string; revision: number }[] = []
+  const port: StudioPort = {
+    ...(options.folderStatus
+      ? {
+          folder: {
+            status: options.folderStatus,
+          } as unknown as StudioPort['folder'],
+        }
+      : {}),
+    list: async () => [...rows.values()].map((row) => ({ id: row.data.id, name: row.data.name })),
+    load: async (id) => {
+      const row = rows.get(id)
+      if (!row) throw Error('missing')
+      return { data: subjectSchema.parse(row.data), revision: row.revision }
+    },
+    save: async (data, revision) => {
+      const parsed = subjectSchema.parse(data)
+      saves.push({ id: parsed.id, revision })
+      rows.set(parsed.id, { data: parsed, revision: revision + 1 })
+      return revision + 1
+    },
+    findMaterials: async () => [],
+    readMaterial: async () => [],
+    setup: async () => 'ready',
+    preview: async () => '',
+    teach: async () => '',
+    cancel: async () => {},
+  }
+  return { port, saves }
+}
+
 test('content validation turns a bad page into an error page that lists its zod issues', () => {
   const parsed = parseVisualCheckContent({
     version: '3',
@@ -76,7 +145,10 @@ test('content validation turns a bad page into an error page that lists its zod 
     ],
   })
   expect(parsed.version).toBe('3')
-  const bad = parsed.pages[1]!
+  expect(parsed.sections).toHaveLength(1)
+  expect(parsed.sections[0]!.id).toBe('main')
+  const pages = visualCheckPages(parsed)
+  const bad = pages[1]!
   expect(bad.kind).toBe('error')
   if (bad.kind === 'error') {
     expect(bad.displayId).toBe('bad-page')
@@ -84,9 +156,10 @@ test('content validation turns a bad page into an error page that lists its zod 
     expect(bad.check).toContain('bad-page')
     expect(bad.check).toContain('blocks.0.latex')
   }
-  const badCommand = parsed.pages[2]!
+  const badCommand = pages[2]!
   expect(badCommand.kind).toBe('error')
-  if (badCommand.kind === 'error') expect(badCommand.issues.some((i) => i.message.includes('Unknown command'))).toBe(true)
+  if (badCommand.kind === 'error')
+    expect(badCommand.issues.some((i) => i.message.includes('Unknown command'))).toBe(true)
 
   const beat = buildVisualCheckBeat(parsed)
   expect(beat.stages.map((stage) => stage.id)).toEqual(['good', 'bad-page', 'bad-command'])
@@ -95,13 +168,61 @@ test('content validation turns a bad page into an error page that lists its zod 
   expect(firstBadBlock.kind === 'note' ? firstBadBlock.text : '').toContain('blocks.0.latex')
 })
 
+test('Open it rejects teacher and compose commands and keeps local commands', () => {
+  const parsed = parseVisualCheckContent({
+    version: '1',
+    title: 'Commands',
+    pages: [
+      { id: 'next-page', title: 'Next', check: 'Open next.', open: { command: 'next' } },
+      { id: 'similar-page', title: 'Similar', check: 'Open similar.', open: { command: 'similar' } },
+      { id: 'topic-page', title: 'Topic', check: 'Compose topic.', open: { command: 'topic' } },
+      {
+        id: 'visual-page',
+        title: 'Visual',
+        check: 'Open visual check.',
+        open: { command: 'visual-check' },
+      },
+      { id: 'review-page', title: 'Review', check: 'Open review.', open: { command: 'review' } },
+    ],
+  })
+  const pages = visualCheckPages(parsed)
+  for (const page of pages.slice(0, 3)) {
+    expect(page.kind).toBe('error')
+    if (page.kind === 'error') {
+      expect(page.issues.some((issue) => issue.message.includes('Unknown command'))).toBe(true)
+    }
+  }
+  expect(pages[3]!.kind).toBe('ok')
+  expect(pages[4]!.kind).toBe('ok')
+  if (pages[4]!.kind === 'ok') expect(pages[4]!.open).toEqual({ command: 'review' })
+})
+
+test('error page ids keep the id schema length when a duplicate needs a suffix', () => {
+  const long = 'a'.repeat(64)
+  const parsed = parseVisualCheckContent({
+    version: '1',
+    title: 'Long ids',
+    pages: [
+      { id: long, title: 'First', check: 'Look.' },
+      { id: long, title: 'Second', check: 'Look again.' },
+    ],
+  })
+  const pages = visualCheckPages(parsed)
+  expect(pages[0]!.kind).toBe('ok')
+  const error = pages[1]!
+  expect(error.kind).toBe('error')
+  expect(error.id).toBe('a'.repeat(62) + '-2')
+  expect(error.id.length).toBeLessThanOrEqual(64)
+  expect(error.id).toMatch(/^[a-zA-Z0-9_-]{1,64}$/)
+})
+
 test('a check-only page still builds a valid Beat', () => {
   const parsed = parseVisualCheckContent({
     version: '1',
     title: 'Only checks',
     pages: [{ id: 'one', title: 'One', check: 'Only a check.' }],
   })
-  expect(parsed.pages[0]!.kind).toBe('ok')
+  expect(visualCheckPages(parsed)[0]!.kind).toBe('ok')
   const beat = buildVisualCheckBeat(parsed)
   expect(beat.stages).toHaveLength(1)
   expect(beat.stages[0]!.blocks.some((block) => block.kind !== 'note')).toBe(true)
@@ -109,7 +230,12 @@ test('a check-only page still builds a valid Beat', () => {
 
 test('version change replaces the Beat content and preserves notes keyed by page id', () => {
   const first = buildVisualCheckSubject(parseVisualCheckContent(content('1')), 1000)
-  let saved = updateVisualCheckNote(first, 'formula-page', { status: 'needs-work', text: 'Spacing is tight' }, 2000)
+  let saved = updateVisualCheckNote(
+    first,
+    'formula-page',
+    { status: 'needs-work', text: 'Spacing is tight' },
+    2000,
+  )
   saved = updateVisualCheckNote(saved, 'table-page', { status: 'looks-right', text: '' }, 2100)
   saved = completeVisualCheck(saved, 2200)
 
@@ -121,7 +247,12 @@ test('version change replaces the Beat content and preserves notes keyed by page
     },
     doneAt: 2200,
   })
-  expect(ensureWorkspace(saved).modules.filter((m) => m.id === VISUAL_CHECK_MODULE_ID)).toHaveLength(1)
+  const mainId = visualCheckModuleId('main')
+  expect(ensureWorkspace(saved).modules.filter((m) => m.id === mainId)).toHaveLength(1)
+  expect(isVisualCheckModuleId(mainId)).toBe(true)
+  expect(isVisualCheckModuleId(VISUAL_CHECK_MODULE_ID)).toBe(true)
+  expect(isVisualCheckModuleId('visual-checker')).toBe(false)
+  expect(isVisualCheckModuleId('activity')).toBe(false)
 
   const nextContent = parseVisualCheckContent({
     ...content('2'),
@@ -133,7 +264,7 @@ test('version change replaces the Beat content and preserves notes keyed by page
   expect(next.visualCheck?.notes['formula-page']).toEqual(saved.visualCheck!.notes['formula-page'])
   expect(next.visualCheck?.notes['table-page']).toEqual(saved.visualCheck!.notes['table-page'])
   expect(next.visualCheck?.doneAt).toBeUndefined()
-  const mod = ensureWorkspace(next).modules.find((m) => m.id === VISUAL_CHECK_MODULE_ID)!
+  const mod = ensureWorkspace(next).modules.find((m) => m.id === mainId)!
   expect(mod.kind === 'activity' && mod.tool.kind === 'beat').toBe(true)
   if (mod.kind === 'activity' && mod.tool.kind === 'beat') {
     expect(mod.tool.stages.map((stage) => stage.id)).toEqual(['formula-page', 'new-page'])
@@ -162,27 +293,7 @@ test('the dev subject is created once, leaves other subjects alone, and refreshe
   const rows = new Map<string, { data: Subject; revision: number }>()
   const other = newSubject('real-subject', 'Real subject')
   rows.set(other.id, { data: other, revision: 1 })
-  const saves: { id: string; revision: number }[] = []
-  const port: StudioPort = {
-    list: async () => [...rows.values()].map((row) => ({ id: row.data.id, name: row.data.name })),
-    load: async (id) => {
-      const row = rows.get(id)
-      if (!row) throw Error('missing')
-      return { data: subjectSchema.parse(row.data), revision: row.revision }
-    },
-    save: async (data, revision) => {
-      const parsed = subjectSchema.parse(data)
-      saves.push({ id: parsed.id, revision })
-      rows.set(parsed.id, { data: parsed, revision: revision + 1 })
-      return revision + 1
-    },
-    findMaterials: async () => [],
-    readMaterial: async () => [],
-    setup: async () => 'ready',
-    preview: async () => '',
-    teach: async () => '',
-    cancel: async () => {},
-  }
+  const { port, saves } = makePort(rows)
   const parsed = parseVisualCheckContent(content('1'))
   const created = await ensureVisualCheckSubject(port, parsed, 1000)
   expect(created.created).toBe(true)
@@ -190,12 +301,15 @@ test('the dev subject is created once, leaves other subjects alone, and refreshe
   expect(created.data.name).toBe(VISUAL_CHECK_SUBJECT_NAME)
   expect(rows.size).toBe(2)
   expect(rows.get('real-subject')?.data).toEqual(other)
-  expect(ensureWorkspace(created.data).modules.filter((m) => m.id === VISUAL_CHECK_MODULE_ID)).toHaveLength(1)
+  expect(
+    ensureWorkspace(created.data).modules.filter((m) => m.id === visualCheckModuleId('main')),
+  ).toHaveLength(1)
 
   const again = await ensureVisualCheckSubject(port, parsed, 1500)
   expect(again.created).toBe(false)
   expect(again.updated).toBe(false)
   expect(saves).toHaveLength(1)
+  expect(reconcileVisualCheckSubject(created.data, parsed, 1600)).toBe(created.data)
   expect([...rows.values()].filter((row) => row.data.name === VISUAL_CHECK_SUBJECT_NAME)).toHaveLength(1)
 
   rows.set(created.data.id, {
@@ -207,6 +321,235 @@ test('the dev subject is created once, leaves other subjects alone, and refreshe
   expect(changed.data.visualCheck?.version).toBe('2')
   expect(changed.data.visualCheck?.notes['formula-page']?.text).toBe('Keep me')
   expect(rows.get('real-subject')?.data).toEqual(other)
+})
+
+test('a real subject named like the dev subject is never matched or modified by name', async () => {
+  const rows = new Map<string, { data: Subject; revision: number }>()
+  const real = newSubject('real-1', VISUAL_CHECK_SUBJECT_NAME)
+  rows.set(real.id, { data: real, revision: 4 })
+  const { port, saves } = makePort(rows)
+  const contentFile = parseVisualCheckContent(content('1'))
+
+  const result = await ensureVisualCheckSubject(port, contentFile, 1000)
+  expect(result.created).toBe(true)
+  expect(result.data.id).toBe(VISUAL_CHECK_SUBJECT_ID)
+  expect(rows.get('real-1')).toEqual({ data: real, revision: 4 })
+  expect(saves.map((save) => save.id)).toEqual([VISUAL_CHECK_SUBJECT_ID])
+})
+
+test('a folder-backed or unexpected row with the dev id is never written', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const contentFile = parseVisualCheckContent(content('1'))
+    const base = buildVisualCheckSubject(contentFile, 500)
+
+    const byDisk = new Map<string, { data: Subject; revision: number }>()
+    const withDisk: Subject = {
+      ...base,
+      sources: [
+        {
+          id: 'source-1',
+          name: 'notes.pdf',
+          disk: { path: 'notes.pdf', size: 12, stamp: 'stamp' },
+        },
+      ],
+    }
+    byDisk.set(withDisk.id, { data: withDisk, revision: 3 })
+    const diskPort = makePort(byDisk)
+    const diskResult = await ensureVisualCheckSubject(diskPort.port, contentFile, 1000)
+    expect(diskResult.updated).toBe(false)
+    expect(diskPort.saves).toHaveLength(0)
+    expect(byDisk.get(withDisk.id)).toEqual({ data: withDisk, revision: 3 })
+    expect(warn).toHaveBeenCalled()
+
+    const byFolder = new Map<string, { data: Subject; revision: number }>()
+    byFolder.set(base.id, { data: base, revision: 2 })
+    const folderPort = makePort(byFolder, {
+      folderStatus: async (id) => (id === base.id ? '/Users/dev/Study' : null),
+    })
+    const folderResult = await ensureVisualCheckSubject(folderPort.port, contentFile, 1000)
+    expect(folderResult.updated).toBe(false)
+    expect(folderPort.saves).toHaveLength(0)
+    expect(byFolder.get(base.id)).toEqual({ data: base, revision: 2 })
+    expect(warn).toHaveBeenCalledTimes(2)
+  } finally {
+    warn.mockRestore()
+  }
+})
+
+test('many pages split into section modules, first open, others present and openable', () => {
+  const parsed = parseVisualCheckContent(manyContent())
+  expect(parsed.sections).toHaveLength(4)
+  expect(visualCheckPages(parsed)).toHaveLength(28)
+  const subject = buildVisualCheckSubject(parsed, 1000)
+  const ws = ensureWorkspace(subject)
+  const modules = ws.modules.filter((m) => isVisualCheckModuleId(m.id))
+  expect(modules.map((m) => m.id)).toEqual(
+    ['alpha', 'beta', 'gamma', 'delta'].map((id) => visualCheckModuleId(id)),
+  )
+  for (const mod of modules) {
+    expect(mod.id.length).toBeLessThanOrEqual(64)
+    expect(mod.kind).toBe('activity')
+    if (mod.kind === 'activity' && mod.tool.kind === 'beat') {
+      expect(mod.tool.stages).toHaveLength(7)
+      expect(mod.tool.title).toBe(`Visual check · Section ${mod.id.slice('visual-check-'.length)}`)
+    }
+  }
+  expect(modules[0]!.open).toBe(true)
+  expect(modules.slice(1).every((mod) => !mod.open)).toBe(true)
+  expect(ws.focused).toBe(modules[0]!.id)
+})
+
+test('page ids are globally unique across sections', () => {
+  const parsed = parseVisualCheckContent({
+    version: '1',
+    title: 'Duplicate ids',
+    sections: [
+      { id: 'one', title: 'One', pages: [{ id: 'shared', title: 'First', check: 'Check.' }] },
+      { id: 'two', title: 'Two', pages: [{ id: 'shared', title: 'Second', check: 'Check.' }] },
+    ],
+  })
+  const pages = visualCheckPages(parsed)
+  expect(pages[0]!.kind).toBe('ok')
+  expect(pages[1]!.kind).toBe('error')
+  if (pages[1]!.kind === 'error') {
+    expect(pages[1]!.issues.some((issue) => issue.message.includes('Duplicate page id'))).toBe(true)
+  }
+})
+
+test('changing one section resets only that section work', () => {
+  const initial = parseVisualCheckContent(manyContent())
+  let subject = buildVisualCheckSubject(initial, 1000)
+  subject = updateVisualCheckNote(subject, 'alpha-p1', { text: 'Keep alpha note' }, 1100)
+  const ws = ensureWorkspace(subject)
+  subject = {
+    ...subject,
+    workspace: {
+      ...ws,
+      modules: ws.modules.map((mod) =>
+        mod.id === visualCheckModuleId('alpha') && mod.kind === 'activity'
+          ? { ...mod, work: { ...mod.work, beat: { stage: 2 } } }
+          : mod.id === visualCheckModuleId('gamma') && mod.kind === 'activity'
+            ? { ...mod, work: { ...mod.work, beat: { stage: 3 } } }
+            : mod,
+      ),
+    },
+  }
+  subject = subjectSchema.parse(subject)
+
+  const next = reconcileVisualCheckSubject(
+    subject,
+    parseVisualCheckContent(manyContent('1', { id: 'beta', check: 'Changed beta' })),
+    2000,
+  )
+  const modules = ensureWorkspace(next).modules
+  const byId = (id: string) => modules.find((mod) => mod.id === visualCheckModuleId(id))!
+  const alpha = byId('alpha')
+  const gamma = byId('gamma')
+  expect(alpha.kind === 'activity' && alpha.work.beat?.stage).toBe(2)
+  expect(gamma.kind === 'activity' && gamma.work.beat?.stage).toBe(3)
+  const beta = byId('beta')
+  expect(beta.kind).toBe('activity')
+  if (beta.kind === 'activity' && beta.tool.kind === 'beat') {
+    expect(beta.work.beat?.stage).toBe(0)
+    expect(beta.tool.stages[0]!.blocks[0]).toMatchObject({ kind: 'explain' })
+  }
+  expect(next.visualCheck?.notes['alpha-p1']?.text).toBe('Keep alpha note')
+})
+
+test('removed sections and the legacy visual-check module are cleaned up in one pass', () => {
+  const initial = parseVisualCheckContent({
+    version: '1',
+    title: 'Cleanup',
+    sections: [section('alpha', 2), section('beta', 2), section('gamma', 2)],
+  })
+  let subject = buildVisualCheckSubject(initial, 1000)
+  const ws = ensureWorkspace(subject)
+  subject = subjectSchema.parse({
+    ...subject,
+    workspace: {
+      ...ws,
+      modules: [
+        ...ws.modules,
+        {
+          ...ws.modules[0]!,
+          id: VISUAL_CHECK_MODULE_ID,
+          title: 'Legacy visual check',
+        },
+      ],
+    },
+  })
+  const next = reconcileVisualCheckSubject(
+    subject,
+    parseVisualCheckContent({
+      version: '1',
+      title: 'Cleanup',
+      sections: [section('alpha', 2), section('gamma', 2), section('epsilon', 2)],
+    }),
+    2000,
+  )
+  const modules = ensureWorkspace(next).modules
+  expect(modules.some((mod) => mod.id === VISUAL_CHECK_MODULE_ID)).toBe(false)
+  expect(modules.some((mod) => mod.id === visualCheckModuleId('beta'))).toBe(false)
+  expect(modules.map((mod) => mod.id).filter(isVisualCheckModuleId)).toEqual(
+    ['alpha', 'gamma', 'epsilon'].map((id) => visualCheckModuleId(id)),
+  )
+  const epsilon = modules.find((mod) => mod.id === visualCheckModuleId('epsilon'))!
+  expect(epsilon.open).toBe(false)
+  expect(modules.find((mod) => mod.id === visualCheckModuleId('alpha'))!.open).toBe(true)
+})
+
+test('notes survive page moves and version bumps', () => {
+  const first = parseVisualCheckContent({
+    version: '1',
+    title: 'Moves',
+    sections: [
+      {
+        id: 'one',
+        title: 'One',
+        pages: [
+          { id: 'a', title: 'A', check: 'Check A.' },
+          { id: 'b', title: 'B', check: 'Check B.' },
+        ],
+      },
+      { id: 'two', title: 'Two', pages: [{ id: 'c', title: 'C', check: 'Check C.' }] },
+    ],
+  })
+  let subject = buildVisualCheckSubject(first, 1000)
+  subject = updateVisualCheckNote(subject, 'a', { status: 'needs-work', text: 'A note' }, 1100)
+  subject = completeVisualCheck(subject, 1200)
+  const moved = parseVisualCheckContent({
+    version: '2',
+    title: 'Moves',
+    sections: [
+      {
+        id: 'two',
+        title: 'Two v2',
+        pages: [
+          { id: 'c', title: 'C', check: 'Check C.' },
+          { id: 'a', title: 'A', check: 'Check A.' },
+        ],
+      },
+      { id: 'one', title: 'One', pages: [{ id: 'b', title: 'B', check: 'Check B.' }] },
+    ],
+  })
+  const next = reconcileVisualCheckSubject(subject, moved, 3000)
+  expect(next.visualCheck?.version).toBe('2')
+  expect(next.visualCheck?.notes['a']).toEqual({
+    status: 'needs-work',
+    text: 'A note',
+    at: 1100,
+  })
+  expect(next.visualCheck?.doneAt).toBeUndefined()
+  const two = ensureWorkspace(next).modules.find(
+    (mod) => mod.id === visualCheckModuleId('two'),
+  )!
+  expect(two.kind === 'activity' && two.tool.kind === 'beat').toBe(true)
+  if (two.kind === 'activity' && two.tool.kind === 'beat') {
+    expect(two.tool.stages.map((stage) => stage.id)).toEqual(['c', 'a'])
+  }
+  const edited = updateVisualCheckNote(next, 'a', { text: 'Updated after move' }, 3100)
+  expect(edited.visualCheck?.notes['a']?.text).toBe('Updated after move')
 })
 
 test('/visual-check is a dev command in the shared registry', () => {

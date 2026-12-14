@@ -37,8 +37,7 @@ export function readVisualCheckSubject(dbPath) {
   if (!existsSync(dbPath)) throw new Error(`Study database not found: ${dbPath}`)
   const sql =
     `SELECT id, name, body FROM study_subjects ` +
-    `WHERE id = '${SUBJECT_ID}' OR name = '${SUBJECT_NAME}' ` +
-    `ORDER BY CASE WHEN id = '${SUBJECT_ID}' THEN 0 ELSE 1 END LIMIT 1`
+    `WHERE id = '${SUBJECT_ID}' LIMIT 1`
   const result = spawnSync('sqlite3', ['-readonly', '-json', dbPath, sql], { encoding: 'utf8' })
   if (result.error) throw result.error
   if (result.status !== 0) {
@@ -66,13 +65,26 @@ export function readVisualCheckSubject(dbPath) {
   }
 }
 
-export function readPages(contentPath) {
+function pageList(rawPages) {
+  if (!Array.isArray(rawPages)) return []
+  return rawPages
+    .filter((page) => page && typeof page === 'object' && typeof page.id === 'string')
+    .map((page) => ({ id: page.id, title: typeof page.title === 'string' ? page.title : page.id }))
+}
+
+export function readContent(contentPath) {
   try {
     const parsed = JSON.parse(readFileSync(contentPath, 'utf8'))
+    if (Array.isArray(parsed.sections)) {
+      return parsed.sections
+        .filter((section) => section && typeof section === 'object')
+        .map((section) => ({
+          title: typeof section.title === 'string' ? section.title : undefined,
+          pages: pageList(section.pages),
+        }))
+    }
     if (Array.isArray(parsed.pages)) {
-      return parsed.pages
-        .filter((page) => page && typeof page === 'object' && typeof page.id === 'string')
-        .map((page) => ({ id: page.id, title: typeof page.title === 'string' ? page.title : page.id }))
+      return [{ title: undefined, pages: pageList(parsed.pages) }]
     }
   } catch {
     // Fall back to the ids kept in the notes below.
@@ -80,7 +92,17 @@ export function readPages(contentPath) {
   return []
 }
 
-export function formatNotes(subject, pages) {
+export function readPages(contentPath) {
+  return readContent(contentPath).flatMap((section) => section.pages)
+}
+
+export function formatNotes(subject, input) {
+  const sections =
+    Array.isArray(input) &&
+    input.length > 0 &&
+    input.every((item) => item && typeof item === 'object' && Array.isArray(item.pages))
+      ? input
+      : [{ title: undefined, pages: input ?? [] }]
   const seen = new Set()
   const lines = [
     `${SUBJECT_NAME} notes`,
@@ -99,9 +121,12 @@ export function formatNotes(subject, pages) {
     lines.push(`Note: ${note?.text ?? ''}`)
     lines.push('')
   }
-  for (const page of pages) print(page)
-  for (const id of Object.keys(subject.notes)) {
-    if (!seen.has(id)) print({ id, title: '(not in content file)' })
+  for (const section of sections) {
+    if (section.title) {
+      lines.push(`## ${section.title}`)
+      lines.push('')
+    }
+    for (const page of section.pages ?? []) print(page)
   }
   return lines.join('\n').trimEnd() + '\n'
 }
@@ -113,12 +138,13 @@ export function main(argv = process.argv.slice(2)) {
     ? resolve(args.content)
     : resolve(import.meta.dirname, '../review/visual-check.json')
   const subject = readVisualCheckSubject(dbPath)
-  const pages = readPages(contentPath)
-  const known = new Set(pages.map((page) => page.id))
-  for (const id of Object.keys(subject.notes)) {
-    if (!known.has(id)) pages.push({ id, title: '(not in content file)' })
-  }
-  process.stdout.write(formatNotes(subject, pages))
+  const sections = readContent(contentPath)
+  const known = new Set(sections.flatMap((section) => section.pages.map((page) => page.id)))
+  const orphans = Object.keys(subject.notes)
+    .filter((id) => !known.has(id))
+    .map((id) => ({ id, title: '(not in content file)' }))
+  if (orphans.length) sections.push({ title: 'Not in content file', pages: orphans })
+  process.stdout.write(formatNotes(subject, sections))
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

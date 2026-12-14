@@ -678,6 +678,10 @@ export function StudyRoom({
   const note=entry.continuation&&!entry.tool?entry.insight:undefined
   const standaloneWalkthrough=!entry.tool&&!note&&!!method?.walkthrough
   const ws = ensureWorkspace(data)
+  const finalVisualCheckModuleId =
+    import.meta.env.DEV && visualCheckModule
+      ? ws.modules.filter((m) => visualCheckModule.isVisualCheckModuleId(m.id)).at(-1)?.id
+      : undefined
   useEffect(() => {
     if (maximizedId && !ws.modules.some((m) => m.id === maximizedId && m.open && !m.minimized)) setMaximizedId(undefined)
   })
@@ -2908,7 +2912,7 @@ export function StudyRoom({
                           stageFooter={
                             import.meta.env.DEV &&
                             visualCheckModule &&
-                            mod.id === visualCheckModule.VISUAL_CHECK_MODULE_ID
+                            visualCheckModule.isVisualCheckModuleId(mod.id)
                               ? (stage, stageIdx) => {
                                   const Panel = visualCheckModule.VisualCheckPanel
                                   return (
@@ -2917,6 +2921,7 @@ export function StudyRoom({
                                       stageIndex={stageIdx}
                                       stageCount={beatStageCount}
                                       review={data.visualCheck}
+                                      isFinalSection={finalVisualCheckModuleId === mod.id}
                                       onChangeNote={(pageId, patch) =>
                                         edit(
                                           visualCheckModule.updateVisualCheckNote(
@@ -2927,6 +2932,7 @@ export function StudyRoom({
                                           ),
                                         )
                                       }
+                                      onFlush={() => void flush()}
                                       onDone={() =>
                                         edit(visualCheckModule.completeVisualCheck(journal.data, Date.now()))
                                       }

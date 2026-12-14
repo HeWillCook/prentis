@@ -4,8 +4,12 @@ import {
   VISUAL_CHECK_SUBJECT_ID,
   VISUAL_CHECK_SUBJECT_NAME,
   ensureVisualCheckSubject,
+  folderBackedFor,
+  isFolderBackedSubject,
   parseVisualCheckJson,
   reconcileVisualCheckSubject,
+  visualCheckPages,
+  type VisualCheckContent,
 } from './visualCheckLogic'
 import './visual-check.css'
 
@@ -39,7 +43,14 @@ export async function runVisualCheckCommand({
   fail: (text: string) => void
 }) {
   fail('')
-  if (subject.id === VISUAL_CHECK_SUBJECT_ID || subject.name === VISUAL_CHECK_SUBJECT_NAME) {
+  if (subject.id === VISUAL_CHECK_SUBJECT_ID) {
+    const folderBacked = isFolderBackedSubject(subject) || (await folderBackedFor(port, subject.id))
+    if (folderBacked || subject.name !== VISUAL_CHECK_SUBJECT_NAME) {
+      console.warn(
+        `Visual check subject id "${VISUAL_CHECK_SUBJECT_ID}" is occupied by something unexpected; leaving it untouched.`,
+      )
+      return
+    }
     const next = reconcileVisualCheckSubject(subject, visualCheckContent, Date.now())
     if (next !== subject) {
       edit(next)
@@ -66,7 +77,10 @@ export function VisualCheckPanel({
   stageIndex,
   stageCount,
   review,
+  content = visualCheckContent,
+  isFinalSection,
   onChangeNote,
+  onFlush,
   onDone,
   onOpen,
 }: {
@@ -74,11 +88,20 @@ export function VisualCheckPanel({
   stageIndex: number
   stageCount: number
   review?: VisualCheckReview
+  content?: VisualCheckContent
+  isFinalSection?: boolean
   onChangeNote: (pageId: string, patch: { status?: VisualCheckStatus | null; text?: string }) => void
+  onFlush?: () => void
   onDone: () => void
   onOpen: (commandId: string, arg: string) => void
 }) {
-  const page = visualCheckContent.pages.find((candidate) => candidate.id === pageId)
+  const page = visualCheckPages(content).find((candidate) => candidate.id === pageId)
+  const pageSection = content.sections.find((section) =>
+    section.pages.some((candidate) => candidate.id === pageId),
+  )
+  const finalSection =
+    isFinalSection ??
+    (pageSection ? pageSection.id === content.sections.at(-1)?.id : false)
   const note = review?.notes[pageId]
   const status = note?.status
   const text = note?.text ?? ''
@@ -124,6 +147,7 @@ export function VisualCheckPanel({
           placeholder="What looks off, or what should stay?"
           value={text}
           onChange={(event) => onChangeNote(pageId, { text: event.target.value })}
+          onBlur={() => onFlush?.()}
         />
       </label>
       <div className="visual-check-actions">
@@ -132,7 +156,7 @@ export function VisualCheckPanel({
             Open it
           </button>
         )}
-        {stageIndex === stageCount - 1 && (
+        {stageIndex === stageCount - 1 && finalSection && (
           <button type="button" className="outline" onClick={onDone}>
             Done reviewing
           </button>
@@ -144,5 +168,3 @@ export function VisualCheckPanel({
     </section>
   )
 }
-
-

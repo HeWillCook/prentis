@@ -1,10 +1,20 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
+import { closeModule, newSubject, openModule } from '../src/app'
 import { subject as subjectSchema, type StudioPort, type Subject } from '../src/contracts'
 import { StudyRoom } from '../src/ui/StudyRoom'
-import { visualCheckContent } from '../src/ui/VisualCheck'
-import { buildVisualCheckSubject, parseVisualCheckContent } from '../src/ui/visualCheckLogic'
+import {
+  VisualCheckPanel,
+  runVisualCheckCommand,
+  visualCheckContent,
+} from '../src/ui/VisualCheck'
+import {
+  buildVisualCheckSubject,
+  parseVisualCheckContent,
+  visualCheckModuleId,
+  visualCheckPages,
+} from '../src/ui/visualCheckLogic'
 
 const content = (version = '1') => ({
   version,
@@ -47,8 +57,8 @@ const content = (version = '1') => ({
   ],
 })
 
-function makeRoom(input: ReturnType<typeof parseVisualCheckContent>) {
-  const data = buildVisualCheckSubject(input, 1000)
+function makeRoom(input: ReturnType<typeof parseVisualCheckContent>, override?: Subject) {
+  const data = override ?? buildVisualCheckSubject(input, 1000)
   let current: Subject = data
   let revision = 1
   const saved: Subject[] = []
@@ -117,9 +127,30 @@ test('visual check notes autosave, restore with the subject, and Done reviewing 
   expect(room.current().visualCheck?.notes['formula-page']?.text).toBe('Spacing is tight')
 })
 
+test('blurring the note textarea flushes the subject save before the autosave timer', async () => {
+  const user = userEvent.setup()
+  const room = makeRoom(parseVisualCheckContent(content()))
+  const view = render(room.element())
+  const note = await screen.findByLabelText('Note for Claude')
+  await user.type(note, 'Written right before reload')
+  await user.tab()
+  view.unmount()
+  await waitFor(
+    () =>
+      expect(
+        room.saved.some(
+          (saved) => saved.visualCheck?.notes['formula-page']?.text === 'Written right before reload',
+        ),
+      ).toBe(true),
+    { timeout: 1500 },
+  )
+})
+
 test('Open it runs the page command through the room command path', async () => {
   const user = userEvent.setup()
-  const openIndex = visualCheckContent.pages.findIndex((page) => page.kind === 'ok' && !!page.open)
+  const openIndex = visualCheckPages(visualCheckContent).findIndex(
+    (page) => page.kind === 'ok' && !!page.open,
+  )
   expect(openIndex).toBeGreaterThanOrEqual(0)
   const room = makeRoom(visualCheckContent)
   render(room.element())
@@ -157,4 +188,175 @@ test('an invalid page renders an error page listing its zod issues', async () =>
   await user.click(screen.getByRole('button', { name: 'Stage 2: Invalid page: Bad' }))
   expect((await screen.findAllByText(/blocks\.0\.latex/)).length).toBeGreaterThan(0)
   expect(screen.getAllByText(/bad-page/).length).toBeGreaterThan(0)
+})
+
+test('the seed content is one section with the three example pages', () => {
+  expect(visualCheckContent.sections).toHaveLength(1)
+  expect(visualCheckPages(visualCheckContent).map((page) => page.id)).toEqual([
+    'formula-add-to-bank',
+    'table-reference',
+    'open-review',
+  ])
+})
+
+test('Done reviewing appears only on the final section last page', () => {
+  const parsed = parseVisualCheckContent({
+    version: '1',
+    title: 'Many sections',
+    sections: [
+      {
+        id: 'one',
+        title: 'One',
+        pages: [
+          { id: 'one-1', title: 'One 1', check: 'Check one 1.' },
+          { id: 'one-2', title: 'One 2', check: 'Check one 2.' },
+        ],
+      },
+      {
+        id: 'two',
+        title: 'Two',
+        pages: [
+          { id: 'two-1', title: 'Two 1', check: 'Check two 1.' },
+          { id: 'two-2', title: 'Two 2', check: 'Check two 2.' },
+        ],
+      },
+    ],
+  })
+  const base = {
+    content: parsed,
+    stageCount: 2,
+    review: { version: '1', notes: {} },
+    onChangeNote: () => {},
+    onDone: () => {},
+    onOpen: () => {},
+  }
+  const { rerender } = render(<VisualCheckPanel {...base} pageId="one-2" stageIndex={1} />)
+  expect(screen.queryByRole('button', { name: 'Done reviewing' })).toBeNull()
+
+  rerender(<VisualCheckPanel {...base} pageId="two-1" stageIndex={0} />)
+  expect(screen.queryByRole('button', { name: 'Done reviewing' })).toBeNull()
+
+  rerender(<VisualCheckPanel {...base} pageId="two-2" stageIndex={1} />)
+  expect(screen.getByRole('button', { name: 'Done reviewing' })).toBeVisible()
+
+  rerender(<VisualCheckPanel {...base} pageId="one-1" stageIndex={0} />)
+  expect(screen.queryByRole('button', { name: 'Done reviewing' })).toBeNull()
+})
+
+test('StudyRoom shows the review panel on section modules and Done only on the final section', async () => {
+  const user = userEvent.setup()
+  const parsed = parseVisualCheckContent({
+    version: '1',
+    title: 'Many sections',
+    sections: [
+      {
+        id: 'one',
+        title: 'One',
+        pages: [
+          { id: 'one-1', title: 'One 1', check: 'Check one 1.' },
+          { id: 'one-2', title: 'One 2', check: 'Check one 2.' },
+        ],
+      },
+      {
+        id: 'two',
+        title: 'Two',
+        pages: [
+          { id: 'two-1', title: 'Two 1', check: 'Check two 1.' },
+          { id: 'two-2', title: 'Two 2', check: 'Check two 2.' },
+        ],
+      },
+    ],
+  })
+  const initial = buildVisualCheckSubject(parsed, 1000)
+  const focusedFinal = openModule(
+    closeModule(initial, visualCheckModuleId('one')),
+    visualCheckModuleId('two'),
+  )
+  const room = makeRoom(parsed, focusedFinal)
+  render(room.element())
+  await screen.findByLabelText('Note for Claude')
+  expect(screen.queryByRole('button', { name: 'Done reviewing' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: /Stage 2/ }))
+  expect(await screen.findByRole('button', { name: 'Done reviewing' })).toBeVisible()
+})
+
+test('runVisualCheckCommand never locally edits a real subject matched only by name', async () => {
+  const real = newSubject('real-id', 'Prentis visual check')
+  const rows = new Map<string, { data: Subject; revision: number }>([
+    [real.id, { data: real, revision: 2 }],
+  ])
+  const saved: string[] = []
+  const port: StudioPort = {
+    list: async () => [...rows.values()].map((row) => ({ id: row.data.id, name: row.data.name })),
+    load: async (id) => {
+      const row = rows.get(id)
+      if (!row) throw Error('missing')
+      return { data: subjectSchema.parse(row.data), revision: row.revision }
+    },
+    save: async (data, revision) => {
+      const parsed = subjectSchema.parse(data)
+      saved.push(parsed.id)
+      rows.set(parsed.id, { data: parsed, revision: revision + 1 })
+      return revision + 1
+    },
+    findMaterials: async () => [],
+    readMaterial: async () => [],
+    setup: async () => 'ready',
+    preview: async () => '',
+    teach: async () => '',
+    cancel: async () => {},
+  }
+  const edit = vi.fn()
+  const say = vi.fn()
+  const fail = vi.fn()
+  await runVisualCheckCommand({ subject: real, port, edit, say, fail })
+  expect(edit).not.toHaveBeenCalled()
+  expect(saved).toEqual(['prentis-visual-check'])
+  expect(rows.get('real-id')).toEqual({ data: real, revision: 2 })
+})
+
+test('runVisualCheckCommand refuses to write a folder-backed local subject', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const contentFile = parseVisualCheckContent(content('1'))
+    const base = buildVisualCheckSubject(contentFile, 1000)
+    const folderBacked: Subject = {
+      ...base,
+      sources: [
+        {
+          id: 'source-1',
+          name: 'notes.pdf',
+          disk: { path: 'notes.pdf', size: 12, stamp: 'stamp' },
+        },
+      ],
+    }
+    const saved: string[] = []
+    const port: StudioPort = {
+      list: async () => [{ id: folderBacked.id, name: folderBacked.name }],
+      load: async () => ({ data: folderBacked, revision: 1 }),
+      save: async (data) => {
+        saved.push(data.id)
+        return 2
+      },
+      findMaterials: async () => [],
+      readMaterial: async () => [],
+      setup: async () => 'ready',
+      preview: async () => '',
+      teach: async () => '',
+      cancel: async () => {},
+    }
+    const edit = vi.fn()
+    await runVisualCheckCommand({
+      subject: folderBacked,
+      port,
+      edit,
+      say: vi.fn(),
+      fail: vi.fn(),
+    })
+    expect(edit).not.toHaveBeenCalled()
+    expect(saved).toHaveLength(0)
+    expect(warn).toHaveBeenCalled()
+  } finally {
+    warn.mockRestore()
+  }
 })
