@@ -31,17 +31,23 @@ import {
   beatTaskKey,
   interactiveBeatEntries,
   isBeatComplete,
+  beatStageDone,
+  reachBeatStage,
   isInteractiveBeatBlock,
 } from '../app'
 import {
   calculate,
   checkBeatCheckpoint,
   checkBeatMilestone,
+  analyzePhaseLine,
   type LocalCheckResult,
 } from '../teaching-tools'
 import { CanvasBlockView } from './CanvasView'
 import { MathEntry, formatMath } from './MathEntry'
 import { MathText } from './MathText'
+import { AnnotatedEquation } from './AnnotatedEquation'
+import { ExplainBlock } from './ExplainBlock'
+import { seededShuffle } from './shuffle'
 import './beat.css'
 
 export type BeatEvidenceEvent = {
@@ -79,6 +85,23 @@ type Props = {
 const fmt = (n?: number) => (n === undefined ? '—' : String(+n.toPrecision(5)))
 const clampMiss = (n: number) => Math.min(50, Math.max(0, n))
 const clampMsg = (msg: string) => msg.slice(0, 400)
+
+
+/**
+ * The explanation leads its stage: the first `explain` block shows right after any opening
+ * notes, ahead of the visuals and questions it talks about. Only the display order changes;
+ * each block keeps its position-based key, so saved work and spotlight targets still match.
+ */
+export function readingOrder(blocks: readonly BeatBlock[]): number[] {
+  const order = blocks.map((_, i) => i)
+  const explain = blocks.findIndex((b) => b.kind === 'explain')
+  if (explain < 0) return order
+  let lead = 0
+  while (lead < explain && blocks[lead]!.kind === 'note') lead++
+  order.splice(explain, 1)
+  order.splice(lead, 0, explain)
+  return order
+}
 
 function CheckpointInput({
   label,
@@ -167,15 +190,17 @@ export function BeatView({
   const stage = tool.stages[stageIdx]!
   const sliderValue = tool.control ? (work.value ?? tool.control.start) : 0
 
-  const [activeFormulaPart, setActiveFormulaPart] = useState<Record<string, number>>({})
-  const [openDerivationLine, setOpenDerivationLine] = useState<Record<string, number | null>>({})
+  // The block a guided explanation is currently talking about (1-based, in the current stage).
+  const [spot, setSpot] = useState<{ stage: number; target: number }>()
+  const spotted = (idx: number) => spot?.stage === stageIdx && spot.target === idx + 1
   const [milestoneFeedback, setMilestoneFeedback] = useState<Record<string, LocalCheckResult | undefined>>({})
   const [openMilestonesLocal, setOpenMilestonesLocal] = useState<Record<string, boolean>>({})
   const checkpointFields = useRef<Map<string, HTMLTextAreaElement>>(new Map())
   const solutionRefs = useRef<Map<string, HTMLDivElement>>(new Map())
 
   const updateBeat = (patch: Partial<BeatWork>, extra?: Partial<Work>) => {
-    const nextBeat: BeatWork = { ...bw, ...patch }
+    const merged: BeatWork = { ...bw, ...patch, stage: bw.stage }
+    const nextBeat: BeatWork = patch.stage === undefined ? merged : reachBeatStage(merged, patch.stage)
     change({ ...extra, index: nextBeat.stage, beat: nextBeat })
   }
 
@@ -191,14 +216,7 @@ export function BeatView({
   const spottedMap = bw.spotted ?? {}
   const variantMap = bw.variantIndex ?? {}
 
-  const stageDone = (sIdx: number) => {
-    const s = tool.stages[sIdx]!
-    const interactive = s.blocks
-      .map((b, i) => ({ b, key: beatBlockKey(sIdx, i) }))
-      .filter(({ b }) => isInteractiveBeatBlock(b))
-    if (!interactive.length) return sIdx < stageIdx
-    return interactive.every(({ key }) => !!completedMap[key])
-  }
+  const stageDone = (sIdx: number) => beatStageDone(tool, bw, sIdx)
 
   const allInteractive = interactiveBeatEntries(tool)
   const beatComplete = isBeatComplete(tool, bw)
@@ -373,7 +391,7 @@ export function BeatView({
       queueMicrotask(() => solutionRefs.current.get(key)?.focus())
     }
 
-    const pointed = point === idx + 1 || point === block.id || point === 'step'
+    const pointed = point === idx + 1 || point === block.id || point === 'step' || spotted(idx)
     const shouldEscalate =
       !status &&
       ((missInfo?.unrecognized ?? 0) >= 2 || (!hasKey && !!missInfo?.count) || missInfo?.lastKind === 'abstain')
@@ -723,9 +741,75 @@ export function BeatView({
     )
   }
 
+  const renderPhaseLine = (block: Extract<BeatBlock, { kind: 'phase-line' }>, key: string, pointed: boolean) => {
+    const analysis = analyzePhaseLine({ f: block.f, variable: block.variable, points: block.points })
+    const v = analysis.ok ? analysis.variable : (block.variable ?? 'y')
+    const num = (n: number) => String(+n.toPrecision(4))
+    const rows: { kind: string; text: string }[] = []
+    if (analysis.ok) {
+      const { points, intervals } = analysis
+      // Top of the line (largest value) first, the way a phase line is read.
+      for (let i = intervals.length - 1; i >= 0; i--) {
+        const below = points[i - 1]
+        const above = points[i]
+        const range =
+          below && above
+            ? `$${num(below.at)} < ${v} < ${num(above.at)}$`
+            : above
+              ? `$${v} < ${num(above.at)}$`
+              : below
+                ? `$${v} > ${num(below.at)}$`
+                : `every $${v}$`
+        const up = intervals[i]!.sign > 0
+        rows.push({ kind: up ? 'up' : 'down', text: `${range}: $${v}' ${up ? '>' : '<'} 0$, so $${v}$ ${up ? 'rises' : 'falls'}` })
+        if (below) rows.push({ kind: below.kind, text: `$${v} = ${num(below.at)}$ · ${below.kind}` })
+      }
+    }
+    const marks: Record<string, string> = { up: '↑', down: '↓', stable: '●', unstable: '○', 'semi-stable': '◐' }
+    return (
+      <div key={key} className={'beat-block beat-phase-line' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
+        <div className="beat-block-head">
+          <span className="beat-block-tag">
+            <MathText>{block.title ?? 'Phase line'}</MathText>
+          </span>
+          <span className="beat-phase-eq">
+            <MathText>{block.equation.includes('$') ? block.equation : `$${block.equation}$`}</MathText>
+          </span>
+        </div>
+        {block.caption && (
+          <p className="beat-phase-caption">
+            <MathText>{block.caption}</MathText>
+          </p>
+        )}
+        {analysis.ok ? (
+          <ol className="beat-phase" aria-label={`Phase line, largest ${v} first`}>
+            {rows.map((row, i) => (
+              <li
+                key={i}
+                data-kind={row.kind}
+                className={row.kind === 'up' || row.kind === 'down' ? 'beat-phase-run' : 'beat-phase-point'}
+              >
+                <span className="beat-phase-mark" aria-hidden="true">
+                  {marks[row.kind]}
+                </span>
+                <span>
+                  <MathText>{row.text}</MathText>
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="beat-phase-unavailable">
+            This phase line doesn’t match its equation, so it isn’t drawn. Ask to have it redrawn.
+          </p>
+        )}
+      </div>
+    )
+  }
+
   const renderBlock = (block: BeatBlock, idx: number) => {
     const key = beatBlockKey(stageIdx, idx)
-    const pointed = point === idx + 1 || ('id' in block && block.id && point === block.id)
+    const pointed = point === idx + 1 || ('id' in block && block.id && point === block.id) || spotted(idx)
 
     if (
       block.kind === 'sketch' ||
@@ -757,7 +841,6 @@ export function BeatView({
     }
 
     if (block.kind === 'formula') {
-      const selPart = activeFormulaPart[key]
       const readoutVal = block.readout ? calculate(block.readout.formula, sliderValue) : undefined
       const pinFormula = () => {
         const bodyParts = [
@@ -772,23 +855,22 @@ export function BeatView({
       return (
         <div key={key} className={'beat-block beat-formula' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
           <div className="beat-block-head">
-            <span className="beat-block-tag">{block.title ?? 'Key Formula'}</span>
+            <span className="beat-block-tag">
+              <MathText>{block.title ?? 'Key Formula'}</MathText>
+            </span>
             <div className="beat-block-tools">
               <button type="button" className="beat-mini-btn" title="Pin formula card to desk" onClick={pinFormula}>
                 <Pin aria-hidden="true" /> Pin to desk
               </button>
-              <button
-                type="button"
-                className="beat-mini-btn"
-                aria-label={`Ask about ${block.title ?? 'formula'}`}
-                onClick={() => ask(`About formula ${block.title ?? ''}: `)}
-              >
-                <MessageSquare aria-hidden="true" /> Ask
-              </button>
             </div>
           </div>
           <div className="beat-formula-hero">
-            <MathText>{`$$${block.latex}$$`}</MathText>
+            <AnnotatedEquation
+              latex={block.latex}
+              parts={block.parts ?? []}
+              label={block.title ?? 'Key formula'}
+              onAsk={(p) => ask(`About term ${p.symbol} (${p.label}): `)}
+            />
           </div>
           {block.caption && (
             <p className="beat-formula-caption">
@@ -801,49 +883,6 @@ export function BeatView({
                 <MathText>{block.readout.label}</MathText>
               </span>
               <strong>{fmt(readoutVal)}</strong>
-            </div>
-          )}
-          {block.parts && block.parts.length > 0 && (
-            <div className="beat-formula-parts">
-              <div className="beat-part-pills" role="group" aria-label="Equation terms">
-                {block.parts.map((p, pi) => (
-                  <button
-                    key={pi}
-                    type="button"
-                    aria-label={`${p.symbol} — ${p.label}`}
-                    aria-pressed={selPart === pi}
-                    className={'beat-part-pill pigment-' + (p.color ?? 'mint') + (selPart === pi ? ' active' : '')}
-                    onClick={() => setActiveFormulaPart((prev) => ({ ...prev, [key]: selPart === pi ? -1 : pi }))}
-                  >
-                    <MathText>{`$${p.symbol}$`}</MathText>
-                    <span>{p.label}</span>
-                  </button>
-                ))}
-              </div>
-              {selPart !== undefined && selPart >= 0 && block.parts[selPart] && (
-                <div className="beat-part-detail" role="region" aria-label={`Details for ${block.parts[selPart]!.label}`}>
-                  <div>
-                    <p>
-                      <strong>
-                        <MathText>{`$${block.parts[selPart]!.symbol}$`}</MathText> · {block.parts[selPart]!.label}:
-                      </strong>{' '}
-                      <MathText>{block.parts[selPart]!.role}</MathText>
-                    </p>
-                    {block.parts[selPart]!.note && (
-                      <small>
-                        <MathText>{block.parts[selPart]!.note!}</MathText>
-                      </small>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="beat-mini-btn"
-                    onClick={() => ask(`About term ${block.parts![selPart]!.symbol} (${block.parts![selPart]!.label}): `)}
-                  >
-                    <MessageSquare aria-hidden="true" /> Ask about this term
-                  </button>
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -862,18 +901,12 @@ export function BeatView({
       return (
         <div key={key} className={'beat-block beat-table' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
           <div className="beat-block-head">
-            <span className="beat-block-tag">{block.title ?? 'Reference Table'}</span>
+            <span className="beat-block-tag">
+              <MathText>{block.title ?? 'Reference Table'}</MathText>
+            </span>
             <div className="beat-block-tools">
               <button type="button" className="beat-mini-btn" onClick={pinTable}>
                 <Pin aria-hidden="true" /> Pin to desk
-              </button>
-              <button
-                type="button"
-                className="beat-mini-btn"
-                aria-label={`Ask about ${block.title ?? 'table'}`}
-                onClick={() => ask(`About table "${block.title ?? ''}": `)}
-              >
-                <MessageSquare aria-hidden="true" /> Ask
               </button>
             </div>
           </div>
@@ -917,23 +950,15 @@ export function BeatView({
     }
 
     if (block.kind === 'derivation') {
-      const openIdx = openDerivationLine[key]
       return (
         <div key={key} className={'beat-block beat-derivation' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
           <div className="beat-block-head">
-            <span className="beat-block-tag">{block.title ?? 'Worked Derivation'}</span>
-            <button
-              type="button"
-              className="beat-mini-btn"
-              aria-label={`Ask about ${block.title ?? 'derivation'}`}
-              onClick={() => ask(`About derivation "${block.title ?? ''}": `)}
-            >
-              <MessageSquare aria-hidden="true" /> Ask
-            </button>
+            <span className="beat-block-tag">
+              <MathText>{block.title ?? 'Worked Derivation'}</MathText>
+            </span>
           </div>
           <ol className="beat-deriv-lines">
             {block.lines.map((line, li) => {
-              const isOpen = openIdx === li
               return (
                 <li key={li}>
                   <div className="beat-deriv-row">
@@ -941,14 +966,9 @@ export function BeatView({
                     <div className="beat-deriv-expr">
                       <MathText>{line.expr.includes('$') ? line.expr : `$${line.expr}$`}</MathText>
                     </div>
-                    <button
-                      type="button"
-                      className={'beat-rule-tag' + (isOpen ? ' active' : '')}
-                      aria-expanded={isOpen}
-                      onClick={() => setOpenDerivationLine((prev) => ({ ...prev, [key]: isOpen ? null : li }))}
-                    >
-                      {line.rule}
-                    </button>
+                    <span className="beat-rule-tag">
+                      <MathText>{line.rule}</MathText>
+                    </span>
                     <button
                       type="button"
                       className="beat-mini-btn"
@@ -958,7 +978,7 @@ export function BeatView({
                       <HelpCircle aria-hidden="true" />
                     </button>
                   </div>
-                  {isOpen && line.why && (
+                  {line.why && (
                     <p className="beat-deriv-why">
                       <MathText>{line.why}</MathText>
                     </p>
@@ -1023,27 +1043,19 @@ export function BeatView({
         <div key={key} className={'beat-block beat-classify' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
           <div className="beat-block-head">
             <span className="beat-block-tag">Classify · Method recognition</span>
-            <div className="beat-block-tools">
-              {status && (
+            {status && (
+              <div className="beat-block-tools">
                 <span className={'beat-status-pill ' + status}>
                   <CheckCircle2 aria-hidden="true" /> Done
                 </span>
-              )}
-              <button
-                type="button"
-                className="beat-mini-btn"
-                aria-label={`Ask about ${block.prompt.slice(0, 60)}`}
-                onClick={() => ask(`About classification "${block.prompt.slice(0, 60)}": `)}
-              >
-                <MessageSquare aria-hidden="true" /> Ask
-              </button>
-            </div>
+              </div>
+            )}
           </div>
           <p className="beat-prompt">
             <MathText>{block.prompt}</MathText>
           </p>
           <ul className="beat-classify-list">
-            {block.items.map((item) => {
+            {seededShuffle(block.items, key + block.prompt).map((item) => {
               const chosen = picks[item.id]
               const correct = chosen === item.category
               return (
@@ -1060,7 +1072,7 @@ export function BeatView({
                         className={'beat-cat-chip' + (chosen === cat ? (correct ? ' ok' : ' wrong') : '')}
                         onClick={() => pickCategory(item.id, cat)}
                       >
-                        {cat}
+                        <MathText>{cat}</MathText>
                       </button>
                     ))}
                   </div>
@@ -1127,21 +1139,13 @@ export function BeatView({
         <div key={key} className={'beat-block beat-spot-error' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
           <div className="beat-block-head">
             <span className="beat-block-tag">Spot the mistake</span>
-            <div className="beat-block-tools">
-              {status && (
+            {status && (
+              <div className="beat-block-tools">
                 <span className={'beat-status-pill ' + status}>
                   <CheckCircle2 aria-hidden="true" /> Found
                 </span>
-              )}
-              <button
-                type="button"
-                className="beat-mini-btn"
-                aria-label={`Ask about ${block.prompt.slice(0, 60)}`}
-                onClick={() => ask(`About spot-the-error "${block.prompt.slice(0, 60)}": `)}
-              >
-                <MessageSquare aria-hidden="true" /> Ask
-              </button>
-            </div>
+              </div>
+            )}
           </div>
           <p className="beat-prompt">
             <MathText>{block.prompt}</MathText>
@@ -1167,7 +1171,11 @@ export function BeatView({
                     <span className="beat-deriv-expr">
                       <MathText>{line.expr.includes('$') ? line.expr : `$${line.expr}$`}</MathText>
                     </span>
-                    {line.label && <small>{line.label}</small>}
+                    {line.label && (
+                      <small>
+                        <MathText>{line.label}</MathText>
+                      </small>
+                    )}
                   </button>
                 </li>
               )
@@ -1225,20 +1233,12 @@ export function BeatView({
         <div key={key} className={'beat-block beat-predict' + (pointed ? ' teacher-point' : '')} tabIndex={pointed ? -1 : undefined}>
           <div className="beat-block-head">
             <span className="beat-block-tag">Predict before reveal</span>
-            <button
-              type="button"
-              className="beat-mini-btn"
-              aria-label={`Ask about ${block.prompt.slice(0, 60)}`}
-              onClick={() => ask(`About prediction "${block.prompt.slice(0, 60)}": `)}
-            >
-              <MessageSquare aria-hidden="true" /> Ask
-            </button>
           </div>
           <p className="beat-prompt">
             <MathText>{block.prompt}</MathText>
           </p>
           <div className="beat-predict-choices" role="group" aria-label="Prediction choices">
-            {block.choices.map((c) => (
+            {seededShuffle(block.choices, key + block.prompt).map((c) => (
               <button
                 key={c}
                 type="button"
@@ -1274,15 +1274,40 @@ export function BeatView({
     }
 
     if (block.kind === 'checkpoint') return renderCheckpoint(block, key, idx)
+    if (block.kind === 'phase-line') return renderPhaseLine(block, key, !!pointed)
+    if (block.kind === 'explain') {
+      const taps: Record<number, string> = {}
+      for (const [k, v] of Object.entries(bw.taps ?? {})) if (k.startsWith(key + ':')) taps[Number(k.slice(key.length + 1))] = v
+      return (
+        <ExplainBlock
+          key={key}
+          block={block}
+          reached={bw.explained?.[key] ?? 0}
+          taps={taps}
+          pointed={!!pointed}
+          onReach={(step) => updateBeat({ explained: { ...(bw.explained ?? {}), [key]: step } })}
+          onTap={(step, choice) => updateBeat({ taps: { ...(bw.taps ?? {}), [`${key}:${step}`]: choice } })}
+          onFocusStep={(step) => {
+            setSpot(step.target ? { stage: stageIdx, target: step.target } : undefined)
+            const c = tool.control
+            if (c && step.at !== undefined && step.at !== sliderValue) {
+              change({ value: Math.min(c.max, Math.max(c.min, step.at)) })
+            }
+          }}
+          ask={ask}
+        />
+      )
+    }
     return null
   }
 
   return (
     <section className="beat-view" data-beat-archetype={tool.archetype}>
-      <div className="beat-meta-strip">
-        {topic && <small className="beat-topic-pill">{topic}</small>}
-        <span className="beat-archetype-pill">{tool.archetype}</span>
-      </div>
+      {topic && (
+        <div className="beat-meta-strip">
+          <small className="beat-topic-pill">{topic}</small>
+        </div>
+      )}
 
       {tool.stages.length > 1 && (
         <nav className="beat-rail" aria-label="Beat stages">
@@ -1325,7 +1350,7 @@ export function BeatView({
         </div>
       )}
 
-      <div className="beat-stage-body">{stage.blocks.map((block, idx) => renderBlock(block, idx))}</div>
+      <div className="beat-stage-body">{readingOrder(stage.blocks).map((idx) => renderBlock(stage.blocks[idx]!, idx))}</div>
 
       {tool.stages.length > 1 && (
         <div className="beat-stage-nav">
@@ -1362,7 +1387,7 @@ export function BeatView({
             </strong>
           </div>
           <div className="beat-wrapup-actions">
-            {firstCheckpointWithVariants && (
+            {firstCheckpointWithVariants ? (
               <button
                 type="button"
                 className="primary"
@@ -1373,7 +1398,11 @@ export function BeatView({
               >
                 <RefreshCw aria-hidden="true" /> Try a fresh one unaided
               </button>
-            )}
+            ) : onPracticeSimilar ? (
+              <button type="button" className="outline" disabled={busy} onClick={() => onPracticeSimilar(beatSummary(tool, bw))}>
+                <RefreshCw aria-hidden="true" /> Try another problem
+              </button>
+            ) : null}
             {onNextBeat && (
               <button
                 type="button"
@@ -1382,16 +1411,6 @@ export function BeatView({
                 onClick={() => onNextBeat(beatSummary(tool, bw))}
               >
                 Next beat <ArrowRight aria-hidden="true" />
-              </button>
-            )}
-            {onPracticeSimilar && (
-              <button type="button" className="suggestion" disabled={busy} onClick={() => onPracticeSimilar(beatSummary(tool, bw))}>
-                Practice another like this
-              </button>
-            )}
-            {onChangeTopic && (
-              <button type="button" className="text-link" disabled={busy} onClick={onChangeTopic}>
-                Change topic
               </button>
             )}
           </div>

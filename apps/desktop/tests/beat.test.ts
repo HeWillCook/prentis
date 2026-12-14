@@ -16,9 +16,11 @@ import {
   recordBeatEvidence,
   beatTaskKey,
   beatBlockHelp,
+  beatStageDone,
+  reachBeatStage,
 } from '../src/app'
 import { shareFocus } from '../src/agent'
-import { activity, blankWork, subject, workspaceModule, type Subject } from '../src/contracts'
+import { activity, beat, beatWork, blankWork, subject, workspaceModule, type Subject } from '../src/contracts'
 import { checkBeatCheckpoint, localCheck, answerKeys, findSpoiler } from '../src/teaching-tools'
 
 const sampleDiffEqBeat = {
@@ -128,6 +130,19 @@ const sampleDiffEqBeat = {
 }
 
 describe('composable beats, symbolic checking, and workspace roles', () => {
+  it('keeps a read-through stage marked done after the learner goes back to it', () => {
+    const tool = activity.parse(sampleDiffEqBeat)
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    expect(beatStageDone(tool, { stage: 0 }, 0)).toBe(false)
+    const moved = reachBeatStage({ stage: 0 }, 1)
+    expect(beatStageDone(tool, moved, 0)).toBe(true)
+    const back = reachBeatStage(moved, 0)
+    expect(back.stage).toBe(0)
+    expect(beatStageDone(tool, back, 0)).toBe(true)
+    // A stage with questions still needs its answers, however far the learner has looked ahead.
+    expect(beatStageDone(tool, reachBeatStage(back, 2), 1)).toBe(false)
+  })
+
   it('validates rich Beat modules and rejects prose-only slop', () => {
     expect(activity.safeParse(sampleDiffEqBeat).success).toBe(true)
 
@@ -249,7 +264,7 @@ describe('composable beats, symbolic checking, and workspace roles', () => {
     })
     data = addModule(data, beat2)
 
-    expect(data.workspace!.modules.find((m) => m.id === 'beat-1')?.minimized).toBe(true)
+    expect(data.workspace!.modules.find((m) => m.id === 'beat-1')?.open).toBe(false)
     expect(data.workspace!.modules.find((m) => m.id === 'detour-2')?.open).toBe(false)
     expect(data.workspace!.modules.find((m) => m.id === 'ref-keep')?.open).toBe(true)
     expect(data.workspace!.modules.find((m) => m.id === 'ref-keep')?.minimized).toBeUndefined()
@@ -266,6 +281,9 @@ describe('composable beats, symbolic checking, and workspace roles', () => {
     const turn = finishTurn(data, data, reply, share, { now: 100, day: '2026-12-13', id: () => 'e1' })
     const brief = JSON.parse(learnerBrief(turn.data, undefined, 100, '2026-12-13', 'lesson'))
     expect(brief.recentArchetypes).toEqual(['intuition'])
+    // The stage-by-stage block kinds of each recent Beat, so the next one can differ.
+    const kinds = parsedBeat.kind === 'beat' ? parsedBeat.stages.map((st) => st.blocks.map((b) => b.kind).join('+')).join(' | ') : ''
+    expect(brief.recentShapes).toEqual([kinds])
   })
 
   it('rejects duplicate block IDs and pulse without control, clamps oversized pins, bounds shareFocus, and isolates per-block evidence', () => {
@@ -739,5 +757,41 @@ describe('composable beats, symbolic checking, and workspace roles', () => {
     const keyedMod = keyedTurn.data.workspace!.modules.find((m) => m.id === 'b-vis')!
     expect(keyedMod.kind === 'activity' && keyedMod.work.beat?.completed?.['2:0']).toBeUndefined()
     expect(keyedTurn.data.evidence ?? []).toHaveLength(0)
+  })
+
+  it('supports deep 8-stage Beats with up to 6 practice variants per checkpoint', () => {
+    const deep = beat.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Linear Regression Complete Module',
+      archetype: 'synthesis',
+      stages: Array.from({ length: 8 }, (_, i) => ({
+        id: `s${i + 1}`,
+        label: `Stage ${i + 1}`,
+        blocks: [
+          {
+            kind: 'explain',
+            steps: [{ say: `Plain-language intuition for part ${i + 1}.` }],
+          },
+          ...(i === 7
+            ? [
+                {
+                  kind: 'checkpoint' as const,
+                  prompt: 'Compute predicted y for x = 2.',
+                  answerExpr: '5',
+                  why: '2*2 + 1 = 5.',
+                  variants: Array.from({ length: 6 }, (_, v) => ({
+                    prompt: `Compute y for x = ${v + 3}.`,
+                    answerExpr: String(2 * (v + 3) + 1),
+                    why: 'Plug into 2x + 1.',
+                  })),
+                },
+              ]
+            : []),
+        ],
+      })),
+    })
+    expect(deep.stages).toHaveLength(8)
+    expect(beatWork.parse({ stage: 7, reached: 7 }).stage).toBe(7)
   })
 })

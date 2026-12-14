@@ -32,6 +32,10 @@ _Avoid_: Course, chapter, static worksheet
 **Artifact**:
 A reusable piece of learning material, such as a simulation or annotated diagram. The same artifact can support many activities.
 
+**Saved**:
+An artifact the learner chose to keep and name with ⌘S. It keeps the definition, never the work done in it, so reopening gives a fresh practice copy. Only the learner saves, renames or removes it. Uploads are always available and are not saved again.
+_Avoid_: Bookmark, favorite, curated
+
 **Attempt**:
 One try at a task, including the learner's work and any help received. Resuming a draft continues the same attempt. Trying again starts a new attempt, but does not undo having seen the solution.
 

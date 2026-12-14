@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -8,13 +8,11 @@ import {
   createReferenceModule,
   localEntry,
   newSubject,
-  snapPresetFrame,
   starter,
 } from '../src/app'
 import { activity, type StudioPort, type StudyStore, type Subject } from '../src/contracts'
 import { Shell } from '../src/ui/Shell'
 import { Studio } from '../src/ui/Studio'
-import { TiledWorkspace } from '../src/ui/TiledWorkspace'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -65,13 +63,13 @@ test('a tile question keeps its draft and cannot be sent while a reply is runnin
   const { user, teach } = room(data)
   teach.mockImplementation(() => new Promise(() => {}))
   await user.click(await screen.findByRole('button', { name: 'Calc' }))
-  await user.click(screen.getByRole('button', { name: 'Ask about Formula sheet' }))
-  const field = screen.getByLabelText('Question for Formula sheet')
+  await user.click(screen.getByRole('button', { name: 'Chat about Formula sheet' }))
+  const field = screen.getByLabelText('Question about Formula sheet')
   await user.type(field, 'What is this?')
   await user.type(screen.getByLabelText('Ask the teacher'), 'Hello{Enter}')
   await waitFor(() => expect(teach).toHaveBeenCalledOnce())
   expect(field).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Send module question' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Send question' })).toBeDisabled()
   expect(field).toHaveValue('What is this?')
   expect(teach).toHaveBeenCalledOnce()
 })
@@ -80,8 +78,8 @@ test('a tile question about an unshared module names it without sending its cont
   const gone = { ...createReferenceModule('ref', sheet, 1), library: true, sourceIds: ['missing'] }
   const { user, teach } = room(withModules(gone))
   await user.click(await screen.findByRole('button', { name: 'Calc' }))
-  await user.click(screen.getByRole('button', { name: 'Ask about Formula sheet' }))
-  await user.type(screen.getByLabelText('Question for Formula sheet'), 'Explain this{Enter}')
+  await user.click(screen.getByRole('button', { name: 'Chat about Formula sheet' }))
+  await user.type(screen.getByLabelText('Question about Formula sheet'), 'Explain this{Enter}')
   await waitFor(() => expect(teach).toHaveBeenCalledOnce())
   const focus = JSON.parse(teach.mock.calls[0]![0].focus!)
   expect(focus).toMatchObject({ moduleId: 'ref', title: 'Formula sheet' })
@@ -91,8 +89,8 @@ test('a tile question about an unshared module names it without sending its cont
 test('a tile question about a shareable module sends its content', async () => {
   const { user, teach } = room(withModules(createReferenceModule('ref', sheet, 1)))
   await user.click(await screen.findByRole('button', { name: 'Calc' }))
-  await user.click(screen.getByRole('button', { name: 'Ask about Formula sheet' }))
-  await user.type(screen.getByLabelText('Question for Formula sheet'), 'Explain this{Enter}')
+  await user.click(screen.getByRole('button', { name: 'Chat about Formula sheet' }))
+  await user.type(screen.getByLabelText('Question about Formula sheet'), 'Explain this{Enter}')
   await waitFor(() => expect(teach).toHaveBeenCalledOnce())
   expect(teach.mock.calls[0]![0].focus).toContain('SECRET-BODY-TEXT')
 })
@@ -116,38 +114,21 @@ test('Stop reports a failed cancel instead of an unhandled rejection', async () 
   teach.mockImplementation(() => new Promise(() => {}))
   await user.click(await screen.findByRole('button', { name: 'Calc' }))
   await user.type(screen.getByLabelText('Ask the teacher'), 'Hello{Enter}')
-  await user.click(await screen.findByRole('button', { name: 'Stop reply' }))
+  await user.click(await screen.findByRole('button', { name: 'Stop' }))
   expect(await screen.findByText(/Couldn’t confirm the stop/)).toBeVisible()
 })
 
-test('a tile ask bar and the snap menu return focus to their buttons on Escape', async () => {
+test('a tile ask bar returns focus to its button on Escape, and cards offer no snap control', async () => {
   const { user } = room(withModules(createReferenceModule('ref', sheet, 1)))
   await user.click(await screen.findByRole('button', { name: 'Calc' }))
-  const ask = screen.getByRole('button', { name: 'Ask about Formula sheet' })
+  const ask = screen.getByRole('button', { name: 'Chat about Formula sheet' })
   await user.click(ask)
   await user.keyboard('{Escape}')
-  expect(screen.queryByLabelText('Question for Formula sheet')).toBeNull()
+  expect(screen.queryByLabelText('Question about Formula sheet')).toBeNull()
   expect(ask).toHaveFocus()
-  const snap = screen.getByRole('button', { name: 'Snap Formula sheet' })
-  await user.click(snap)
-  expect(screen.getAllByRole('menuitem')[0]).toHaveFocus()
-  await user.keyboard('{Escape}')
-  expect(screen.queryByRole('menu')).toBeNull()
-  expect(snap).toHaveFocus()
-})
-
-test('closing the snap menu with Escape does not stop a running reply', async () => {
-  const { user, cancel } = room(withModules(createReferenceModule('ref', sheet, 1)), {
-    teach: vi.fn(() => new Promise<string>(() => {})),
-  })
-  await user.click(await screen.findByRole('button', { name: 'Calc' }))
-  await user.type(screen.getByLabelText('Ask the teacher'), 'Hello{Enter}')
-  await screen.findByRole('button', { name: 'Stop reply' })
-  await user.click(screen.getByRole('button', { name: 'Snap Formula sheet' }))
-  await user.keyboard('{Escape}')
-  expect(screen.queryByRole('menu')).toBeNull()
-  expect(cancel).not.toHaveBeenCalled()
-  expect(screen.getByRole('button', { name: 'Stop reply' })).toBeVisible()
+  // The desk lays itself out, so there is nothing to snap, drag or resize.
+  expect(screen.queryByRole('button', { name: 'Snap Formula sheet' })).toBeNull()
+  expect(document.querySelector('.tile-resize-handle')).toBeNull()
 })
 
 test('focusing a tile by keyboard makes it the focused module', async () => {
@@ -156,64 +137,8 @@ test('focusing a tile by keyboard makes it the focused module', async () => {
   const first = screen.getByRole('article', { name: 'First' })
   await user.click(first)
   expect(first).toHaveClass('focused')
-  act(() => screen.getByRole('button', { name: 'Ask about Second' }).focus())
+  act(() => screen.getByRole('button', { name: 'Chat about Second' }).focus())
   await waitFor(() => expect(screen.getByRole('article', { name: 'Second' })).toHaveClass('focused'))
-})
-
-function stage(onMoveResize = vi.fn(), onSnapPreset = vi.fn()) {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-    x: 0, y: 0, left: 0, top: 0, right: 1280, bottom: 700, width: 1280, height: 700, toJSON: () => ({}),
-  })
-  const mod = { ...createReferenceModule('ref', sheet, 1), frame: snapPresetFrame('left') }
-  render(
-    <TiledWorkspace
-      modules={[mod]}
-      arrivals={[]}
-      onArrivalConsumed={() => {}}
-      teacherBusy={false}
-      teacherStage=""
-      onMoveResize={onMoveResize}
-      onSnapPreset={onSnapPreset}
-      onRestore={() => {}}
-      onCloseMinimized={() => {}}
-      emptyState={null}
-      renderTile={(m, o) => (
-        <div data-testid="header" onPointerDown={o.onStartMove}>
-          {m.title}
-        </div>
-      )}
-    />,
-  )
-  const move = (x: number, y: number) =>
-    window.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y, bubbles: true }))
-  const up = () => window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
-  const down = (x: number, y: number) =>
-    fireEvent(screen.getByTestId('header'), new MouseEvent('pointerdown', { clientX: x, clientY: y, button: 0, bubbles: true }))
-  return { move, up, down, onMoveResize, onSnapPreset }
-}
-
-test('a click or a jitter on a window header commits nothing', () => {
-  const { down, move, up, onMoveResize, onSnapPreset } = stage()
-  down(100, 20)
-  up()
-  down(100, 20)
-  move(101, 21)
-  up()
-  expect(onMoveResize).not.toHaveBeenCalled()
-  expect(onSnapPreset).not.toHaveBeenCalled()
-})
-
-test('a drag moves the window, and snaps only when the card is pushed past a wall', () => {
-  const { down, move, up, onMoveResize, onSnapPreset } = stage()
-  down(100, 20)
-  act(() => move(300, 20))
-  up()
-  expect(onMoveResize).toHaveBeenCalledOnce()
-  expect(onSnapPreset).not.toHaveBeenCalled()
-  down(100, 20)
-  act(() => move(1275, 20))
-  up()
-  expect(onSnapPreset).toHaveBeenCalledWith('ref', 'right')
 })
 
 test('a failed save while closing is reported and offers to close without saving', async () => {
@@ -259,12 +184,12 @@ test('something the teacher adds while a tile fills the desk is shown, not hidde
   expect(screen.queryByRole('button', { name: 'Restore Solve by integrating factor' })).not.toBeInTheDocument()
 })
 
-test('a tile the teacher changes from the chat comes back from the tray and out from behind a full desk', async () => {
+test('a closed tile the teacher changes from the chat comes back out from behind a full desk', async () => {
   const data = withModules(createActivityModule('act', twoStep, 1), createReferenceModule('ref', sheet, 2))
   const { user, teach } = room(data)
   teach.mockResolvedValue(JSON.stringify({ text: 'Added it.', updateModule: { moduleId: 'ref', appendSections: [{ body: 'ADDED-SECTION' }] } }))
   await user.click(await screen.findByRole('button', { name: 'Calc' }))
-  await user.click(screen.getByRole('button', { name: 'Minimize Formula sheet' }))
+  await user.click(screen.getByRole('button', { name: 'Close Formula sheet' }))
   await user.click(screen.getByRole('button', { name: 'Maximize Solve by integrating factor' }))
   await user.type(screen.getByLabelText('Ask the teacher'), 'Add the shift rule to my formula sheet{Enter}')
   await waitFor(() => expect(screen.getByText('ADDED-SECTION')).toBeInTheDocument())
@@ -297,4 +222,52 @@ test('a reply that adds a tile while the conversation view is open brings the de
   await user.type(screen.getByLabelText('Ask the teacher'), 'Give me the Laplace pairs{Enter}')
   await waitFor(() => expect(screen.getByText('PAIR-BODY')).toBeInTheDocument())
   expect(screen.getByRole('button', { name: 'Maximize Laplace pairs' })).toBeInTheDocument()
+})
+
+test('a module chat streams quick answers beside a running main reply, never prefills the box, and keeps Escape local', async () => {
+  const data = withModules(createReferenceModule('ref', sheet, 1))
+  let finishChat!: (value: string) => void
+  const chat = vi.fn<NonNullable<StudioPort['chat']>>(
+    (_share, _approved, onText) =>
+      new Promise<string>((resolve) => {
+        onText?.('It comes from ')
+        finishChat = resolve
+      }),
+  )
+  const previewChat = vi.fn<NonNullable<StudioPort['previewChat']>>(async (s) => s.focus ?? '')
+  const { user, teach, cancel } = room(data, { chat, previewChat, cancelChat: vi.fn(async () => {}) })
+  teach.mockImplementation(() => new Promise(() => {}))
+
+  await user.click(await screen.findByRole('button', { name: 'Calc' }))
+  // Start a long main lesson turn.
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Build a big lesson{Enter}')
+  await waitFor(() => expect(teach).toHaveBeenCalledOnce())
+
+  // Open chat from a section's Ask button: the input stays empty and the part is shown as a removable chip.
+  const tile = screen.getByRole('article', { name: 'Formula sheet' })
+  await user.click(within(tile).getByRole('button', { name: /Ask about/i }))
+  const field = screen.getByLabelText('Question about Formula sheet')
+  expect(field).toHaveValue('')
+  expect(within(tile).getByText(/About/)).toBeVisible()
+  expect(within(tile).getByRole('button', { name: /Change the module instead/i })).toBeDisabled()
+
+  // Pressing Escape inside the module chat closes it without cancelling the running main reply.
+  await user.keyboard('{Escape}')
+  expect(screen.queryByLabelText('Question about Formula sheet')).toBeNull()
+  expect(cancel).not.toHaveBeenCalled()
+
+  // Reopen and send a quick question while the main turn is still running.
+  await user.click(screen.getByRole('button', { name: 'Chat about Formula sheet' }))
+  const input = screen.getByLabelText('Question about Formula sheet')
+  await user.type(input, 'Why does it work?{Enter}')
+  await waitFor(() => expect(chat).toHaveBeenCalledOnce())
+  // Only what the learner typed is sent as `check`; module content rides in `focus`.
+  expect(chat.mock.calls[0]![0].check).toBe('Why does it work?')
+  expect(chat.mock.calls[0]![0].focus).toContain('SECRET-BODY-TEXT')
+  expect(screen.getByText('It comes from')).toBeVisible()
+
+  act(() => finishChat('It comes from integration by parts.'))
+  await waitFor(() => expect(screen.getByText('It comes from integration by parts.')).toBeVisible())
+  // Count badge shows both learner + teacher messages.
+  expect(screen.getByRole('button', { name: 'Close chat about Formula sheet' })).toHaveTextContent('2')
 })

@@ -1,4 +1,6 @@
-import type { Beat, BeatBlock, BeatWork, EvidenceRecord } from '../contracts'
+import { analyzePhaseLine } from '../teaching-tools'
+import type { FocusChecks } from '../agent'
+import { beat as beatSchema, type Beat, type BeatBlock, type BeatWork, type EvidenceRecord, type ReferenceSheet, type Walkthrough } from '../contracts'
 
 // Compact, collision-free key guaranteed <= 16 chars (well within beatWork's 64-char schema cap).
 export function beatBlockKey(stageIdx: number, blockIdx: number): string {
@@ -22,9 +24,24 @@ export function interactiveBeatEntries(tool: Beat) {
   )
 }
 
+// Moving to a stage remembers the furthest one opened.
+export function reachBeatStage(bw: BeatWork, stage: number): BeatWork {
+  return { ...bw, stage, reached: Math.max(bw.reached ?? 0, bw.stage, stage) }
+}
+
+// A stage with questions is done when they are answered. A read-through stage is done once the
+// learner has moved past it, and stays done if they come back to it.
+export function beatStageDone(tool: Beat, bw: BeatWork, stageIdx: number): boolean {
+  const interactive = interactiveBeatEntries(tool).filter((e) => e.sIdx === stageIdx)
+  if (!interactive.length) return stageIdx < Math.max(bw.reached ?? 0, bw.stage)
+  const completed = bw.completed ?? {}
+  return interactive.every(({ key }) => !!completed[key])
+}
+
 export function isBeatComplete(tool: Beat, bw: BeatWork): boolean {
   const interactive = interactiveBeatEntries(tool)
-  if (!interactive.length) return Math.min(bw.stage, tool.stages.length - 1) === tool.stages.length - 1
+  const furthest = Math.max(bw.reached ?? 0, bw.stage)
+  if (!interactive.length) return Math.min(furthest, tool.stages.length - 1) === tool.stages.length - 1
   const completed = bw.completed ?? {}
   return interactive.every(({ key }) => !!completed[key])
 }
@@ -73,4 +90,83 @@ export function beatSummary(tool: Beat, bw: BeatWork): string {
     `${cleanCount} clean, ${assistedCount} with help, ${revealedCount} revealed.`,
     ...(slips.length ? [`Slips/traps seen: ${[...new Set(slips)].join(', ')}.`] : []),
   ].join(' ')
+}
+
+const NOTE_MAX = 1200
+const STAGE_BLOCKS = 10
+const MAX_STAGES = 8
+
+function notesFor(parts: string[][]): BeatBlock[] | undefined {
+  const blocks: BeatBlock[] = []
+  for (const part of parts) {
+    const joined = part.join('\n')
+    if (joined.length <= NOTE_MAX) blocks.push({ kind: 'note', text: joined })
+    else if (part.every((p) => p.length <= NOTE_MAX)) blocks.push(...part.map((text) => ({ kind: 'note' as const, text })))
+    else return undefined
+  }
+  return blocks.length && blocks.length <= STAGE_BLOCKS ? blocks : undefined
+}
+
+function stageId(tool: Beat, base: string): string {
+  const taken = new Set(tool.stages.map((s) => s.id))
+  let n = 1
+  while (taken.has(n === 1 ? base : base + n)) n++
+  return n === 1 ? base : base + n
+}
+
+const stageLabel = (text: string) => (text.length > 160 ? text.slice(0, 159).trimEnd() + '…' : text)
+
+/**
+ * A new Beat holds its own teaching. A walkthrough sent with it becomes its opening
+ * stage (each move with its reason in view) and a reference sheet its closing stage,
+ * so nothing that explains the Beat opens beside it. Whatever does not fit the Beat's
+ * limits is reported back unfolded.
+ */
+export function foldIntoBeat(
+  tool: Beat,
+  extra: { walkthrough?: Walkthrough; reference?: ReferenceSheet },
+): { tool: Beat; walkthrough: boolean; reference: boolean } {
+  let next = tool
+  const fits = (candidate: Beat) => candidate.stages.length <= MAX_STAGES && beatSchema.safeParse(candidate).success
+  let walkthrough = false
+  let reference = false
+  // Its own stage first; with no stage left, the top of the first stage (or the end of the last).
+  const place = (blocks: BeatBlock[], label: string, base: string, atStart: boolean): Beat | undefined => {
+    const own = { id: stageId(next, base), label: stageLabel(label), blocks }
+    const asStage = { ...next, stages: atStart ? [own, ...next.stages] : [...next.stages, own] }
+    if (fits(asStage)) return asStage
+    const i = atStart ? 0 : next.stages.length - 1
+    const host = next.stages[i]!
+    const merged = { ...host, blocks: atStart ? [...blocks, ...host.blocks] : [...host.blocks, ...blocks] }
+    const inStage = { ...next, stages: next.stages.map((s, j) => (j === i ? merged : s)) }
+    return merged.blocks.length <= STAGE_BLOCKS && fits(inStage) ? inStage : undefined
+  }
+  // A step held back as a spoiler stays out of sight in its own card; folding it would show it.
+  if (extra.walkthrough && !extra.walkthrough.steps.some((s) => s.held)) {
+    // One guided explanation: each move with its reason, revealed a step at a time.
+    const explain: BeatBlock = {
+      kind: 'explain',
+      title: extra.walkthrough.title,
+      steps: extra.walkthrough.steps.map((s) => ({ say: `${s.how}\n\n**Why:** ${s.why}` })),
+    }
+    const placed = place([explain], extra.walkthrough.title, 'why', true)
+    if (placed) {
+      next = placed
+      walkthrough = true
+    }
+  }
+  if (extra.reference) {
+    const blocks = notesFor(extra.reference.sections.map((s) => (s.heading ? [s.heading, s.body] : [s.body])))
+    const placed = blocks && place(blocks, extra.reference.title, 'sheet', false)
+    if (placed) {
+      next = placed
+      reference = true
+    }
+  }
+  return { tool: next, walkthrough, reference }
+}
+
+/** What the teacher is told about the learner's view needs the local math engine for phase lines. */
+export const focusChecks: FocusChecks = {
+  phaseLineDrawn: (b) => analyzePhaseLine({ f: b.f, variable: b.variable, points: b.points }).ok,
 }

@@ -10,9 +10,11 @@ import {
 } from 'lucide-react'
 import { BeatView } from './BeatView'
 import { ComposerDock } from './ComposerDock'
+import { CommandPalette, SaveDialog } from './CommandPalette'
 import { FileViewer } from './FileViewer'
 import { MethodGuide } from './MethodGuide'
 import { ModuleTile } from './ModuleTile'
+import { ChatBubble, ModuleChat } from './ModuleChat'
 import { Notebook } from './Notebook'
 import { ReferenceView } from './ReferenceView'
 import { TeacherStatus } from './TeacherStatus'
@@ -53,15 +55,12 @@ import {
   type Checkpoint,
   ensureWorkspace,
   openModule,
-  minimizeModule,
-  restoreModule,
-  moveResizeModule,
-  snapModuleFrame,
   closeModule,
   deleteModule,
   focusModule,
   updateModuleWork,
   updateModulePart,
+  updateModuleCompanionWork,
   updateModuleDocument,
   dismissModuleIntro,
   revealModuleIntroSpoiler,
@@ -72,6 +71,27 @@ import {
   addModule,
   describeModuleFocus,
   canShareModule,
+  addChatMessage,
+  chatAbout,
+  chatFocus,
+  holdBackText,
+  revealChatSpoiler,
+  beatSummary,
+  isBeatComplete,
+  isPracticeCopy,
+  saveModule,
+  savedFor,
+  openSaved,
+  renameSaved,
+  removeSaved,
+  suggestSavedName,
+  parseSlash,
+  quickItems,
+  searchWithPage,
+  findMentions,
+  type Command,
+  type CommandId,
+  type QuickItem,
 } from '../app'
 import {
   blankWork,
@@ -174,6 +194,8 @@ export function StudyRoom({
   const view = useWorkbenchView({ inLesson: visible && page === 'Learn', guided: !!entry.tool })
   const { narrow, setDrawing, reveal } = view
   const [book,showBook]=useState(false)
+  const [palette, showPalette] = useState<'all' | 'open'>()
+  const [naming, nameCard] = useState<{ moduleId: string; savedId?: string; suggested: string }>()
   const [history,showHistory]=useState(false)
   const [maximizedId, setMaximizedId] = useState<string>()
   // What the learner just asked for must be on screen, so a different maximized tile steps aside.
@@ -184,9 +206,23 @@ export function StudyRoom({
   const [pulse, setPulse] = useState<PulseTarget>()
   const [askOpenId, setAskOpenId] = useState<string | null>(null)
   const [askDrafts, setAskDrafts] = useState<Record<string, string>>({})
+  // Module chats: what each question is about, the answer streaming in, and the one chat answering.
+  const [chatAbouts, setChatAbouts] = useState<Record<string, string | undefined>>({})
+  const [chatStream, setChatStream] = useState<Record<string, string>>({})
+  const [chatBusyId, setChatBusyId] = useState<string | null>(null)
+  const [chatErrors, setChatErrors] = useState<Record<string, string>>({})
+  const chatBubbles = useRef<Map<string, HTMLButtonElement | null>>(new Map())
+  const openChat = (moduleId: string, prefix?: string) => {
+    setAskOpenId(moduleId)
+    if (prefix !== undefined) setChatAbouts((a) => ({ ...a, [moduleId]: chatAbout(prefix) }))
+  }
   const [busyModuleId, setBusyModuleId] = useState<string | null>(null)
   const [tileUndo, setTileUndo] = useState<Record<string, { label: string; undo: () => void }>>({})
   const [arrivalNote, announceArrival] = useState('')
+  // Saved changes are named for assistive technology; their Undo lives in History.
+  const [changeNote, announceChanges] = useState('')
+  const sayChanges = (items: { label: string }[]) =>
+    announceChanges(items.length ? items.map((c) => c.label).join('. ') + '. Undo is in History.' : '')
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   const active = activeExplanation(thread)
   const method=currentMethod(thread)
@@ -265,7 +301,11 @@ export function StudyRoom({
   const library = rawFiles.length > 0
   const [stage, setStage] = useState('')
   const [busy, setBusy] = useState(false)
+  // When the current request started, so its elapsed time survives the status being drawn again.
+  const [busySince, setBusySince] = useState(0)
   const [error, fail] = useState('')
+  // What a local command just did. It sits with the teacher's bubble and clears on the next command or message.
+  const [notice, setNotice] = useState('')
   const [sessionStart, resetContext] = useState(mainThread(initial.data).entries.length)
   const [unavailable, setUnavailable] = useState(0)
   const [profile, setProfile] = useState<LearnerProfile>()
@@ -385,6 +425,194 @@ export function StudyRoom({
     setDrawing(false)
     focusDraft.current = true
   }
+  // Quick open, saving and slash commands. Everything here except nextBeat and similarBeat is local:
+  // it changes the desk or the saved list and sends nothing to the teacher.
+  type BeatModule = Extract<WorkspaceModule, { kind: 'activity' }>
+  function focusedCard() {
+    const lws = ensureWorkspace(journal.data)
+    return lws.modules.find((m) => m.id === lws.focused && m.open && !m.minimized)
+  }
+  function completedBeat(): BeatModule | undefined {
+    const lws = ensureWorkspace(journal.data)
+    const beats = lws.modules.filter(
+      (m): m is BeatModule =>
+        m.kind === 'activity' && m.tool.kind === 'beat' && m.open && !m.minimized && !isPracticeCopy(m),
+    )
+    const beat = beats.find((m) => m.id === lws.focused) ?? beats.at(-1)
+    return beat?.tool.kind === 'beat' && isBeatComplete(beat.tool, beat.work.beat ?? { stage: 0 }) ? beat : undefined
+  }
+  function nextBeat(summary: string) {
+    void submit('send', undefined, `${summary} Give me the next adaptive Beat.`, 'next')
+  }
+  function similarBeat(summary: string) {
+    void submit('send', undefined, `${summary} Give me another fresh Beat on this exact skill.`, 'next')
+  }
+  function changeTopic() {
+    ask('Let’s switch topics to ')
+  }
+  function unavailableCommand(id: CommandId): string | undefined {
+    const card = page === 'Learn' ? focusedCard() : undefined
+    const needsCard = page === 'Learn' ? 'Click a card on the desk first.' : 'Go to Learn to use the cards on your desk.'
+    switch (id) {
+      case 'save':
+        if (!card) return needsCard
+        if (card.kind === 'document') return 'Uploads are always in quick open (⌘O).'
+        return undefined
+      case 'rename':
+        if (!card) return needsCard
+        return savedFor(journal.data, card) ? undefined : 'Save this card first (⌘S).'
+      case 'close':
+        return card ? undefined : needsCard
+      case 'back':
+        if (!thread.returnTo) return 'You are already at your work.'
+        return busy ? 'Wait for the current reply to finish.' : undefined
+      case 'next':
+      case 'similar':
+        if (busy || otherTeacher || full) return 'Wait for the current reply to finish.'
+        return completedBeat() ? undefined : 'Finish the Beat on your desk first.'
+      case 'topic':
+        return locked ? 'Wait for the current reply to finish.' : undefined
+      default:
+        return undefined
+    }
+  }
+  // Opens a file, saved item or desk card locally and returns the card it landed on.
+  function openQuickItem(item: QuickItem, page?: number) {
+    const live = journal.data
+    let result: { data: Subject; moduleId: string } | undefined
+    if (item.kind === 'upload') {
+      const source = live.sources.find((s) => s.id === item.sourceId)
+      const card = ensureWorkspace(live).modules.find((m) => m.kind === 'document' && m.sourceId === item.sourceId)
+      const at = Math.max(1, Math.min(2000, page ?? (card?.kind === 'document' ? card.page : 1)))
+      if (source) result = openDocumentSource(live, source, at, Date.now())
+    } else if (item.moduleId) {
+      result = { data: openModule(live, item.moduleId), moduleId: item.moduleId }
+    } else if (item.savedId) {
+      result = openSaved(live, item.savedId, Date.now())
+    }
+    if (!result) return undefined
+    edit(result.data)
+    return result.moduleId
+  }
+  function pickQuick(item: QuickItem, page?: number) {
+    const id = openQuickItem(item, page)
+    if (!id) {
+      fail('That item is no longer available.')
+      return
+    }
+    showTiles([id])
+    go('Learn')
+    showActivity()
+  }
+  function mentionItem(item: QuickItem) {
+    const text = '@' + item.label + ' '
+    const combined = draft + (draft && !/\s$/.test(draft) ? ' ' : '') + text
+    if (combined.length > 4000) {
+      fail('Shorten your question before mentioning another item.')
+      return
+    }
+    compose(combined)
+    go('Learn')
+    focusDraft.current = true
+    input.current?.focus()
+  }
+  function say(text: string) {
+    fail('')
+    setNotice(text)
+  }
+  function finishSave(moduleId: string, name: string) {
+    const result = saveModule(journal.data, moduleId, Date.now(), name, localDay())
+    if (result.status === 'saved') {
+      edit(result.data)
+      say('Saved “' + result.item.name + '”. Find it with ⌘O.')
+    } else if (result.status === 'exists') say('Already saved as “' + result.item.name + '”.')
+    else if (result.status === 'full') fail('You have 150 saved items. Remove one in Notebook to save another.')
+    else if (result.status === 'upload') say('Uploads are always in quick open (⌘O).')
+  }
+  function saveFocused(name = '') {
+    const blocked = unavailableCommand('save')
+    if (blocked) {
+      say(blocked)
+      return
+    }
+    const card = focusedCard()!
+    const existing = savedFor(journal.data, card)
+    if (existing) {
+      say('Already saved as “' + existing.name + '”. Type /rename to change the name.')
+      return
+    }
+    if (name.trim()) finishSave(card.id, name)
+    else nameCard({ moduleId: card.id, suggested: suggestSavedName(journal.data, card, localDay()) })
+  }
+  function runCommand(command: Command, arg: string) {
+    const blocked = unavailableCommand(command.id)
+    setNotice('')
+    if (blocked) {
+      fail(blocked)
+      return
+    }
+    fail('')
+    const card = focusedCard()
+    switch (command.id) {
+      case 'open': {
+        if (!arg) {
+          showPalette('open')
+          return
+        }
+        const found = searchWithPage(quickItems(journal.data), arg)
+        const top = found.results[0]
+        if (!top) fail('Nothing matches “' + arg + '”. Press ⌘O to browse.')
+        else pickQuick(top, top.kind === 'upload' ? found.page : undefined)
+        return
+      }
+      case 'commands':
+        showPalette('all')
+        return
+      case 'save':
+        saveFocused(arg)
+        return
+      case 'rename': {
+        const saved = savedFor(journal.data, card!)!
+        if (!arg) nameCard({ moduleId: card!.id, savedId: saved.id, suggested: saved.name })
+        else {
+          edit(renameSaved(journal.data, saved.id, arg))
+          say('Renamed to “' + arg.trim() + '”.')
+        }
+        return
+      }
+      case 'notebook':
+        showBook(true)
+        return
+      case 'close':
+        if (maximizedId === card!.id) setMaximizedId(undefined)
+        edit(closeModule(journal.data, card!.id))
+        return
+      case 'back':
+        restoring.current = thread.returnTo?.scroll ?? 0
+        edit(returnToWork(journal.data))
+        showHistory(false)
+        go('Learn')
+        return
+      case 'next':
+      case 'similar': {
+        const beat = completedBeat()!
+        if (beat.tool.kind !== 'beat') return
+        const summary = beatSummary(beat.tool, beat.work.beat ?? { stage: 0 })
+        if (command.id === 'next') nextBeat(summary)
+        else similarBeat(summary)
+        return
+      }
+      case 'topic':
+        changeTopic()
+        return
+    }
+  }
+  const latest = useRef({ runCommand })
+  latest.current = { runCommand }
+  // The dock clears the box before running a command; run it against the next render so a teacher
+  // command never keeps the stale "/next" as a draft.
+  const runAfterClear = (command: Command, arg: string) =>
+    window.setTimeout(() => latest.current.runCommand(command, arg))
   const currentRequest = useRef(false)
   const lastLocal = useRef('')
   const [checking, checkStep] = useState<Checkpoint>()
@@ -419,6 +647,23 @@ export function StudyRoom({
     request?: 'next' | 'recall',
     targetModuleId?: string,
   ) {
+    setNotice('')
+    // A message that starts with / runs a command and never reaches the teacher, even mid-reply.
+    let typed = draft
+    if (!checkpoint && !directQuestion && (mode === 'send' || mode === 'steer')) {
+      const slash = parseSlash(draft)
+      // The note under the message box already says why a blocked or unknown command did nothing.
+      if (slash.kind === 'command') {
+        if (unavailableCommand(slash.command.id)) return
+        compose('')
+        // Run against the next render, so a teacher command sees the cleared box rather than "/next".
+        const { command } = slash
+        window.setTimeout(() => latest.current.runCommand(command, slash.arg))
+        return
+      }
+      if (slash.kind === 'partial' || slash.kind === 'unknown') return
+      if (slash.kind === 'escaped') typed = slash.text
+    }
     const steering = mode === 'steer'
     if (
       otherTeacher ||
@@ -426,14 +671,14 @@ export function StudyRoom({
       thread.entries.length >= 500
     )
       return
-    if (!checkpoint && !directQuestion && (mode === 'start' ? !canStart : !draft.trim())) return
+    if (!checkpoint && !directQuestion && (mode === 'start' ? !canStart : !typed.trim())) return
     const question =
       directQuestion ??
       (steering
-        ? steerQuestion(thread.draft, draft)
+        ? steerQuestion(thread.draft, typed)
         : mode === 'start'
           ? firstLessonRequest
-          : draft)
+          : typed)
     if (question.length > 4000) {
       fail('Shorten your direction to fit the 4,000 character message limit.')
       return
@@ -442,6 +687,11 @@ export function StudyRoom({
       const keepDraft =
         directQuestion && (thread.nextDraft?.trim() || thread.draft.trim()) ? (thread.nextDraft ?? thread.draft) : undefined
       update({ draft: question, nextDraft: keepDraft })
+    }
+    if (!checkpoint && !directQuestion && mode === 'send' && !targetModuleId) {
+      const mentioned = findMentions(question, quickItems(journal.data))
+      const opened = mentioned.map((item) => openQuickItem(item)).filter((id): id is string => !!id)
+      if (opened.length) targetModuleId = opened[0]
     }
     const rawSnapshot = journal.data
     const snapshot: Subject = rawSnapshot.workspace
@@ -457,10 +707,12 @@ export function StudyRoom({
     setBusyModuleId(targetModuleId ?? null)
     if (!checkpoint && !targetModuleId) input.current?.focus({ preventScroll: true })
     setBusy(true)
+    setBusySince(Date.now())
     setReplyLanded(false)
     setStage(steering ? 'Redirecting' : 'Preparing message')
     fail('')
     announceArrival('')
+    announceChanges('')
     let started = false
     try {
       if (steering) await port.cancel()
@@ -527,6 +779,7 @@ export function StudyRoom({
           undo: change.undo && (() => edit(change.undo!(journal.data))),
         }))
       setChips({ entry: landed, items })
+      sayChanges(items)
       const modChange = turn.saved.find((c) => c.kind === 'module')
       if (turn.workspaceResult?.updatedModuleId && modChange?.undo) {
         const modId = turn.workspaceResult.updatedModuleId
@@ -552,6 +805,16 @@ export function StudyRoom({
         turn.workspaceResult?.anchored?.moduleId,
       ].filter((m): m is string => !!m)
       showTiles(tilesShown)
+      // When a reply lands inside a module's chat (e.g. Hint or an in-module question without a
+      // separate inline pointer note), open that module's chat so the learner sees it immediately.
+      // Never steal focus during a Guided exercise step check (MathBench shows its feedback inline).
+      if (turn.workspaceResult?.anchored && checkpoint?.location !== 'exercise') {
+        const aMod = ensureWorkspace(turn.data).modules.find((m) => m.id === turn.workspaceResult!.anchored!.moduleId)
+        const hasInlineNote = aMod?.notes.some((n) => n.id === turn.workspaceResult!.anchored!.noteId)
+        if (aMod && !hasInlineNote && aMod.chat?.length) {
+          setAskOpenId(aMod.id)
+        }
+      }
       const spawned = reply.plan ? [] : (turn.workspaceResult?.spawned ?? [])
       if (spawned.length) {
         setTileArrivals((waiting) => [...waiting.filter((k) => !spawned.includes(k)), ...spawned])
@@ -610,7 +873,10 @@ export function StudyRoom({
             items.push({ label: 'Couldn’t save to your profile' })
           }
         }
-        if (id === generation.current) setChips({ entry: landed, items: [...items] })
+        if (id === generation.current) {
+          setChips({ entry: landed, items: [...items] })
+          sayChanges(items)
+        }
       }
       const shown = turn.reply
       // A new or changed tile is what the learner asked to see, so the desk comes back into view.
@@ -665,7 +931,7 @@ export function StudyRoom({
   useEffect(() => {
     if (!busy || !visible) return
     const interrupt = (e: KeyboardEvent) => {
-      const inAskBar = e.target instanceof Element && !!e.target.closest('.tile-ask-bar')
+      const inAskBar = e.target instanceof Element && !!e.target.closest('.module-chat')
       if (e.key === 'Escape' && !e.defaultPrevented && !inAskBar && !e.isComposing && !document.querySelector('dialog[open]')) {
         e.preventDefault()
         stop()
@@ -674,8 +940,92 @@ export function StudyRoom({
     window.addEventListener('keydown', interrupt)
     return () => window.removeEventListener('keydown', interrupt)
   }, [busy, stage, visible, narrow, showChat])
+  // ⌘K commands, ⌘O open, ⌘S save. Local only: none of these sends anything to the teacher.
+  useEffect(() => {
+    if (!visible) return
+    const keys = (e: KeyboardEvent) => {
+      const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+      if (!(e.metaKey || (!mac && e.ctrlKey)) || e.altKey || e.shiftKey || e.isComposing) return
+      const key = e.key.toLowerCase()
+      if (key !== 'k' && key !== 'o' && key !== 's') return
+      e.preventDefault()
+      if (document.querySelector('dialog[open]')) return
+      if (key === 's') saveFocused()
+      else showPalette(key === 'k' ? 'all' : 'open')
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  })
   if (!visible) return null
   const provider = providerName(model)
+  // A quick question in one module's chat: the fast lane, beside any lesson turn, never touching the desk.
+  async function sendChat(moduleId: string, text: string) {
+    if (chatBusyId || !port.chat || !port.previewChat) return
+    const about = chatAbouts[moduleId]
+    const before = ensureWorkspace(journal.data).modules.find((m) => m.id === moduleId)
+    if (!before) return
+    edit(addChatMessage(journal.data, moduleId, { from: 'learner', text, ...(about ? { about } : {}), at: Date.now() }))
+    setAskDrafts((d) => ({ ...d, [moduleId]: '' }))
+    setChatAbouts((a) => ({ ...a, [moduleId]: undefined }))
+    setChatErrors((e) => ({ ...e, [moduleId]: '' }))
+    setChatStream((c) => ({ ...c, [moduleId]: '' }))
+    setChatBusyId(moduleId)
+    try {
+      const revision = await flush()
+      if (!revision) throw 'Your question could not be saved. Try again.'
+      const live = journal.data
+      const mod = ensureWorkspace(live).modules.find((m) => m.id === moduleId) ?? before
+      // An unshareable module is named only: its content never leaves the app.
+      const base = canShareModule(live, mod, refs)
+        ? describeModuleFocus(mod, live)
+        : { moduleId: mod.id, moduleKind: mod.kind, title: mod.title }
+      const { since: _since, ...context } = lessonContext(live, sessionStart, refs, undefined, moduleId)
+      const share: Share = {
+        id: data.id,
+        revision,
+        install,
+        model,
+        refs,
+        ...context,
+        previous: false,
+        catalog: false,
+        proposal: false,
+        check: text,
+        focus: chatFocus(base, before, about),
+        brief: learnerBrief(live, profile, Date.now(), localDay(), 'check'),
+      }
+      const board =
+        mod.kind === 'activity'
+          ? { tool: mod.tool, work: mod.work }
+          : mod.kind === 'walkthrough' && mod.companion
+            ? { tool: mod.companion, work: mod.companionWork ?? blankWork }
+            : (() => {
+                const act = ensureWorkspace(live).modules.find((m) => m.open && m.kind === 'activity')
+                return act?.kind === 'activity' ? { tool: act.tool, work: act.work } : undefined
+              })()
+      const approved = await port.previewChat(share)
+      const raw = await port.chat(share, approved, (soFar) =>
+        setChatStream((c) => ({ ...c, [moduleId]: holdBackText(soFar, board, true).text })),
+      )
+      const held = holdBackText(raw.trim(), board)
+      edit(
+        addChatMessage(journal.data, moduleId, {
+          from: 'teacher',
+          text: held.text.slice(0, 8000),
+          ...(held.spoiler ? { spoiler: held.spoiler.slice(0, 8000) } : {}),
+          at: Date.now(),
+        }),
+      )
+    } catch (problem) {
+      if (problem !== 'Stopped.' && problem !== 'Cancelled') {
+        setChatErrors((e) => ({ ...e, [moduleId]: typeof problem === 'string' ? problem : 'The answer didn’t arrive. Try again.' }))
+      }
+    } finally {
+      setChatBusyId(null)
+      setChatStream((c) => ({ ...c, [moduleId]: '' }))
+    }
+  }
+
   const scope = JSON.stringify([data.id, thread.id, install, model, data.sources.map((s) => s.id), refs])
   const previousBoard=thread.entries.findLastIndex((e,i)=>i<thread.current&&(!!e.tool||!!e.walkthrough)&&!e.continuation&&(!e.topicId||e.topicId===entry.topicId))
   const onBoard=(e:Entry)=>e.boardAt===thread.current&&(e.sentWork||!e.position||e.position.index===entry.work.index)
@@ -864,7 +1214,15 @@ export function StudyRoom({
                               </button>
                             )}
                             {e.parkId && data.parked?.some((p) => p.id === e.parkId) && (
-                              <button className="suggestion" disabled={locked} onClick={() => edit(unpark(journal.data, e.parkId!))}>
+                              <button
+                                className="suggestion"
+                                disabled={locked}
+                                onClick={() => {
+                                  // Staying on the parked step brings its board back into view.
+                                  edit(unpark(journal.data, e.parkId!))
+                                  changePane(true)
+                                }}
+                              >
                                 Stay on this
                               </button>
                             )}
@@ -982,7 +1340,7 @@ export function StudyRoom({
                   {busy && (
                     <article>
                       {(sending || checking) && <p className="learner"><MathText>{checking?.check ?? thread.draft}</MathText></p>}
-                      <TeacherStatus stage={stage} />
+                      <TeacherStatus stage={stage} since={busySince} />
                     </article>
                   )}
                   {unavailable > 0 && (
@@ -1049,9 +1407,9 @@ export function StudyRoom({
             {port.folder.warning(data.id) ? ' · Check sync' : ''}
           </button>
         )}
-        {busy && currentRequest.current && (
+        {busy && currentRequest.current && (page !== 'Learn' || (narrow && !showChat)) && (
           <button
-            className={page === 'Learn' && showChat ? 'compact-interrupt' : 'interrupt'}
+            className="interrupt"
             aria-label="Stop reply"
             onClick={stop}
           >
@@ -1080,22 +1438,17 @@ export function StudyRoom({
         )}
       </div>
       <p className="arrival-announce" aria-live="polite">{arrivalNote}</p>
+      <p className="arrival-announce" aria-live="polite">{changeNote}</p>
       <div className="workspace guide-workspace">
         <SubjectNav data={data} page={page} go={go} disabled={locked}>{page==="Learn"&&showBench&&(                <div className="board-tools">
-                  {!narrow&&<button className="history-switch" aria-label="Hide workbench" title="View lesson conversation" onClick={()=>changePane(false)}><PanelRight/>History</button>}
+                  {!narrow&&<button className="history-switch" aria-label="Hide workbench" title="View lesson chat log" onClick={()=>changePane(false)}><PanelRight/>Chat log</button>}
                   {narrow&&<button aria-label="Open workbench" onClick={()=>changePane(true)}>Focus board</button>}
-                  {previousBoard>=0&&!thread.returnTo&&<button className="previous-board" disabled={locked} title="Return to previous activity" onClick={()=>{update({current:previousBoard});showActivity()}}>
-                   <ArrowLeft/><MathText>{thread.entries[previousBoard]!.tool?.title??thread.entries[previousBoard]!.walkthrough?.title??''}</MathText>
-                  </button>}
-                  {entry.tool&&<PracticeMode />}
-                  <span role="status" className="help-notice">
-                    {active ? 'Teacher explanation available. ' + active.help.action.label : ''}
-                  </span>
+                  {ws.modules.some((m) => m.open && !m.minimized && m.kind === 'activity' && m.tool.kind !== 'beat') && <PracticeMode />}
                   {narrow && (
                     <button
                       className="icon"
                       ref={view.backToChat}
-                      title="History" aria-label="Back to chat"
+                      title="Chat log" aria-label="Back to chat"
                       onClick={() => changePane(false)}
                     >
                       <PanelRight />
@@ -1162,16 +1515,6 @@ export function StudyRoom({
             )}
             {(() => {
               const lastEntry = thread.entries.at(-1)
-              const activeParkId =
-                lastEntry?.parkId && data.parked?.some((p) => p.id === lastEntry.parkId)
-                  ? lastEntry.parkId
-                  : undefined
-              const activeRecall = lastEntry?.recall
-              const recalledItem = activeRecall ? items.get(activeRecall.key) : undefined
-              const recalledFile =
-                activeRecall && activeRecall.key.startsWith('source-')
-                  ? data.sources.find((s) => s.id === activeRecall.key.slice(7))
-                  : undefined
               // Desks saved before replies stopped setting status may still hold a module's message there
               // (status is stored cut to 1000 characters).
               const statusShownInModule =
@@ -1181,27 +1524,11 @@ export function StudyRoom({
                     m.intro?.text.slice(0, 1000) === ws.status ||
                     m.notes.some((n) => n.text.slice(0, 1000) === ws.status),
                 )
+              // After a turn the bubble stays empty unless the reply has nowhere else to be (no card took it).
+              // Saved changes with Undo, Stay on this, recalls and Try another way live in History.
               const showGlobalStatusText = !!ws.status && !statusShownInModule
-              // A reply left on a module has no Home status, so nothing (not even this offer) re-attaches to the sprite.
-              const showAnotherWay =
-                !busy &&
-                showGlobalStatusText &&
-                lastEntry?.origin === 'agent' &&
-                !lastEntry.tool &&
-                !lastEntry.help &&
-                !lastEntry.plan &&
-                !lastEntry.requestedMethod &&
-                !lastEntry.visualUnavailable
               const hasBubbleContent =
-                unavailable > 0 ||
-                !!error ||
-                !!offer ||
-                showGlobalStatusText ||
-                !!lastEntry?.visualUnavailable ||
-                !!activeParkId ||
-                showAnotherWay ||
-                !!(activeRecall && (recalledItem || recalledFile)) ||
-                !!(chips && chips.items.length > 0)
+                unavailable > 0 || !!error || !!offer || showGlobalStatusText || !!lastEntry?.visualUnavailable
               const teacherBubble = hasBubbleContent ? (
                 <div className="roaming-status-body">
                   {unavailable > 0 && (
@@ -1235,67 +1562,6 @@ export function StudyRoom({
                       )}
                     </>
                   )}
-                  {(activeParkId || showAnotherWay || (activeRecall && (recalledItem || recalledFile))) && (
-                    <div className="roaming-status-actions">
-                      {activeRecall && (recalledItem || recalledFile) && (
-                        <button
-                          type="button"
-                          className="suggestion"
-                          disabled={locked}
-                          onClick={() =>
-                            recalledItem
-                              ? open(recalledItem)
-                              : materials({ id: recalledFile!.id, page: 0 })
-                          }
-                        >
-                          Revisit {recalledItem ? recalledItem.entry.tool!.title : recalledFile!.name}
-                        </button>
-                      )}
-                      {showAnotherWay && (
-                        <button
-                          type="button"
-                          className="suggestion"
-                          disabled={locked}
-                          onClick={() => ask(anotherWay)}
-                        >
-                          Try another way
-                        </button>
-                      )}
-                      {activeParkId && (
-                        <button
-                          type="button"
-                          className="suggestion"
-                          disabled={locked}
-                          onClick={() => edit(unpark(journal.data, activeParkId))}
-                        >
-                          Stay on this
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {chips && chips.items.length > 0 && (
-                    <div className="workspace-status-chips">
-                      {chips.items.map((chip, c) => (
-                        <span className="saved-chip" key={c} role="status">
-                          <span>{chip.label}</span>
-                          {chip.undo && (
-                            <>
-                              {' · '}
-                              <button
-                                disabled={locked}
-                                onClick={() => {
-                                  chip.undo!()
-                                  setChips({ ...chips, items: chips.items.filter((_, k) => k !== c) })
-                                }}
-                              >
-                                Undo
-                              </button>
-                            </>
-                          )}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
               ) : undefined
 
@@ -1310,15 +1576,9 @@ export function StudyRoom({
               teacherBusy={busy && !replyLanded}
               busyModuleId={busyModuleId}
               teacherStage={stage}
+              teacherSince={busySince}
               teacherBubble={teacherBubble}
-              teacherAutoOpenKey={[showGlobalStatusText ? (ws.status ?? '') : '', error, offer?.text ?? '', chips?.entry ?? '', unavailable].join('|')}
-              onMoveResize={(id, frame) => edit(moveResizeModule(journal.data, id, frame))}
-              onSnapPreset={(id, preset) => {
-                if (maximizedId === id) setMaximizedId(undefined)
-                edit(snapModuleFrame(journal.data, id, preset))
-              }}
-              onRestore={(id) => edit(restoreModule(journal.data, id))}
-              onCloseMinimized={(id) => edit(closeModule(journal.data, id))}
+              teacherAutoOpenKey={[showGlobalStatusText ? (ws.status ?? '') : '', error, offer?.text ?? '', unavailable].join('|')}
               emptyState={
                 <div className="desk-empty">
                   <h1><MathText>{data.name}</MathText></h1>
@@ -1330,7 +1590,7 @@ export function StudyRoom({
                   </div>
                 </div>
               }
-              renderTile={(mod, { freeMode, moving, resizing, onStartMove, onStartResize, tileRef }) => {
+              renderTile={(mod, { freeMode, tileRef }) => {
                 const modBusy = busy && busyModuleId === mod.id
                 const sectionTargetedNoteIds =
                   mod.kind === 'reference'
@@ -1358,7 +1618,6 @@ export function StudyRoom({
                 const askInsideModule = (q: string) => {
                   if (askBlocked) return
                   setAskDrafts((d) => ({ ...d, [mod.id]: '' }))
-                  setAskOpenId(null)
                   void submit('check', { location: 'walkthrough', focus: moduleFocus(), check: q }, undefined, undefined, mod.id)
                 }
 
@@ -1369,13 +1628,7 @@ export function StudyRoom({
                       sections={mod.sections}
                       notes={mod.notes}
                       highlightedTarget={pulse?.moduleId === mod.id ? pulse.target : undefined}
-                      onAskSection={(num, heading) => {
-                        setAskOpenId(mod.id)
-                        setAskDrafts((d) => ({
-                          ...d,
-                          [mod.id]: (heading ? `About "${heading}": ` : `About section ${num}: `),
-                        }))
-                      }}
+                      onAskSection={(num, heading) => openChat(mod.id, heading ? `About "${heading}": ` : `About section ${num}: `)}
                       onDismissNote={(noteId) => edit(dismissModuleNote(journal.data, mod.id, noteId))}
                       onRevealSpoiler={(noteId) => edit(revealModuleNoteSpoiler(journal.data, mod.id, noteId))}
                     />
@@ -1421,73 +1674,114 @@ export function StudyRoom({
                         return { part: mod.part, step: found === undefined ? undefined : found + 1 }
                       })()
                     : undefined
+                  const walkTopic = (() => {
+                    const tid = mod.topicId ?? entry.topicId
+                    if (!tid || !data.journey) return undefined
+                    const idx = data.journey.steps.findIndex((s) => s.id === tid)
+                    if (idx < 0) return undefined
+                    const step = data.journey.steps[idx]!
+                    return data.journey.steps.length > 1
+                      ? 'Path ' + (idx + 1) + ' of ' + data.journey.steps.length + ' · ' + step.topic
+                      : step.topic
+                  })()
                   body = (
-                    <MethodGuide
-                      method={synthEntry}
-                      retry={false}
-                      busy={busy || !!otherTeacher || full}
-                      shareable={shareable}
-                      provider={provider}
-                      hasExercise={false}
-                      held={modHeld}
-                      showHeld={(part) => {
-                        const live = journal.data
-                        const liveWs = ensureWorkspace(live)
-                        const liveMod = liveWs.modules.find((m) => m.id === mod.id)
-                        if (!liveMod || liveMod.kind !== 'walkthrough') return
-                        const step = liveMod.walkthrough.steps[part]
-                        if (!step) return
-                        const nextSteps = liveMod.walkthrough.steps.map((s, k) =>
-                          k === part ? { how: s.how, why: s.why, ...(s.at !== undefined ? { at: s.at } : {}), ...(s.target !== undefined ? { target: s.target } : {}), ...(s.mark !== undefined ? { mark: s.mark } : {}) } : s,
-                        )
-                        let updated: Subject = {
-                          ...live,
-                          workspace: {
-                            ...liveWs,
-                            modules: liveWs.modules.map((m) =>
-                              m.id === mod.id && m.kind === 'walkthrough'
-                                ? { ...m, walkthrough: { ...m.walkthrough, steps: nextSteps } }
-                                : m,
-                            ),
-                          },
-                        }
-                        const act = liveWs.modules.find((m) => m.open && m.kind === 'activity')
-                        const boardIdx = act?.entryIndex ?? mainThread(live).current
-                        const board = mainThread(live).entries[boardIdx]
-                        const idx = spoiledStep(step.how + '\n' + step.why, board) ?? board?.work.index
-                        updated = revealAt(updated, boardIdx, idx)
-                        edit(updated)
-                      }}
-                      ask={(q) => {
-                        if (q === anotherWay || q.startsWith('I follow this walkthrough.')) {
-                          ask(q)
-                        } else {
-                          setAskOpenId(mod.id)
-                          setAskDrafts((d) => ({ ...d, [mod.id]: q }))
-                        }
-                      }}
-                      request={() => {}}
-                      update={(part, closed) => {
-                        if (closed) {
+                    <div className={mod.companion ? 'walkthrough-with-companion' : undefined}>
+                      <MethodGuide
+                        method={synthEntry}
+                        retry={false}
+                        busy={busy || !!otherTeacher || full}
+                        shareable={shareable}
+                        provider={provider}
+                        hasExercise={false}
+                        held={modHeld}
+                        showHeld={(part) => {
+                          const live = journal.data
+                          const liveWs = ensureWorkspace(live)
+                          const liveMod = liveWs.modules.find((m) => m.id === mod.id)
+                          if (!liveMod || liveMod.kind !== 'walkthrough') return
+                          const step = liveMod.walkthrough.steps[part]
+                          if (!step) return
+                          const nextSteps = liveMod.walkthrough.steps.map((s, k) =>
+                            k === part ? { how: s.how, why: s.why, ...(s.at !== undefined ? { at: s.at } : {}), ...(s.target !== undefined ? { target: s.target } : {}), ...(s.mark !== undefined ? { mark: s.mark } : {}) } : s,
+                          )
+                          let updated: Subject = {
+                            ...live,
+                            workspace: {
+                              ...liveWs,
+                              modules: liveWs.modules.map((m) =>
+                                m.id === mod.id && m.kind === 'walkthrough'
+                                  ? { ...m, walkthrough: { ...m.walkthrough, steps: nextSteps } }
+                                  : m,
+                              ),
+                            },
+                          }
+                          const act = liveWs.modules.find((m) => m.open && m.kind === 'activity')
+                          const boardIdx = act?.entryIndex ?? mainThread(live).current
+                          const board = mainThread(live).entries[boardIdx]
+                          const idx = spoiledStep(step.how + '\n' + step.why, board) ?? board?.work.index
+                          updated = revealAt(updated, boardIdx, idx)
+                          edit(updated)
+                        }}
+                        ask={(q) => {
+                          if (q === anotherWay) {
+                            ask(q)
+                          } else {
+                            openChat(mod.id, q)
+                          }
+                        }}
+                        request={() => {}}
+                        close={() => {
+                          if (maximizedId === mod.id) setMaximizedId(undefined)
                           edit(closeModule(journal.data, mod.id))
-                        } else {
-                          let next = updateModulePart(journal.data, mod.id, part)
-                          const step = mod.walkthrough.steps[Math.min(part, mod.walkthrough.steps.length - 1)]
-                          if (step?.at !== undefined && mod.entryIndex !== undefined) {
-                            const companion = ensureWorkspace(next).modules.find(
-                              (m) => m.open && m.kind === 'activity' && m.entryIndex === mod.entryIndex && m.tool.kind === 'canvas',
-                            )
-                            if (companion?.kind === 'activity' && companion.tool.kind === 'canvas') {
-                              const { min, max } = companion.tool.control
-                              if (step.at >= min && step.at <= max) {
-                                next = updateModuleWork(next, companion.id, { ...companion.work, value: step.at })
+                        }}
+                        update={(part, closed) => {
+                          if (closed) {
+                            edit(closeModule(journal.data, mod.id))
+                          } else {
+                            let next = updateModulePart(journal.data, mod.id, part)
+                            const step = mod.walkthrough.steps[Math.min(part, mod.walkthrough.steps.length - 1)]
+                            if (step?.at !== undefined && mod.entryIndex !== undefined) {
+                              const companion = ensureWorkspace(next).modules.find(
+                                (m) => m.open && m.kind === 'activity' && m.entryIndex === mod.entryIndex && m.tool.kind === 'canvas',
+                              )
+                              if (companion?.kind === 'activity' && companion.tool.kind === 'canvas') {
+                                const { min, max } = companion.tool.control
+                                if (step.at >= min && step.at <= max) {
+                                  next = updateModuleWork(next, companion.id, { ...companion.work, value: step.at })
+                                }
                               }
                             }
+                            edit(next)
                           }
-                          edit(next)
-                        }
-                      }}
-                    />
+                        }}
+                      />
+                      {mod.companion && (
+                        <div className="walkthrough-companion">
+                          <fieldset disabled={locked}>
+                            <PrivateCopy value={!shareable}>
+                              <MathBench
+                                spatial
+                                separateWalkthrough
+                                hideTitle
+                                identity={data.id + ':' + mod.id + ':companion'}
+                                walking
+                                hideStops={mod.companion.kind === 'canvas' && mod.walkthrough.steps.some((s) => s.at !== undefined)}
+                                topic={walkTopic}
+                                tool={mod.companion}
+                                work={mod.companionWork ?? blankWork}
+                                point={activeStep?.target}
+                                mark={activeStep?.mark}
+                                change={(patch) => {
+                                  const nextWork = { ...(mod.companionWork ?? blankWork), ...patch }
+                                  edit(updateModuleCompanionWork(journal.data, mod.id, nextWork))
+                                }}
+                                ask={(q) => openChat(mod.id, q)}
+                              />
+                            </PrivateCopy>
+                          </fieldset>
+                        </div>
+                      )}
+                    </div>
                   )
                 } else if (mod.kind === 'activity' && mod.tool.kind === 'beat') {
                   const latestPoint = [...mod.notes]
@@ -1513,7 +1807,8 @@ export function StudyRoom({
                           visual: data.pendingHelp.visual,
                         }
                       : undefined
-                  const isDetourLike = mod.role === 'detour' || mod.role === 'saved-detour'
+                  // Side examples and reopened saved copies are practice: no evidence, no path moves.
+                  const isDetourLike = isPracticeCopy(mod)
                   body = (
                     <fieldset disabled={locked}>
                       <PrivateCopy value={!shareable}>
@@ -1551,10 +1846,7 @@ export function StudyRoom({
                             }
                             edit(changed)
                           }}
-                          ask={(q) => {
-                            setAskOpenId(mod.id)
-                            setAskDrafts((d) => ({ ...d, [mod.id]: q }))
-                          }}
+                          ask={(q) => openChat(mod.id, q)}
                           onPinReference={(title, sections) => {
                             const pinned = pinBlockAsReference(
                               journal.data,
@@ -1622,23 +1914,9 @@ export function StudyRoom({
                               mod.id,
                             )
                           }}
-                          onNextBeat={(summary) => {
-                            void submit(
-                              'send',
-                              undefined,
-                              `${summary} Give me the next adaptive Beat.`,
-                              'next',
-                            )
-                          }}
-                          onPracticeSimilar={(summary) => {
-                            void submit(
-                              'send',
-                              undefined,
-                              `${summary} Give me another fresh Beat on this exact skill.`,
-                              'next',
-                            )
-                          }}
-                          onChangeTopic={() => ask('Let’s switch topics to ')}
+                          onNextBeat={nextBeat}
+                          onPracticeSimilar={similarBeat}
+                          onChangeTopic={changeTopic}
                         />
                       </PrivateCopy>
                     </fieldset>
@@ -1786,10 +2064,7 @@ export function StudyRoom({
                               : undefined
                           }
                           nextExercise={nextExercise}
-                          ask={(q) => {
-                            setAskOpenId(mod.id)
-                            setAskDrafts((d) => ({ ...d, [mod.id]: q }))
-                          }}
+                          ask={(q) => openChat(mod.id, q)}
                           diagramVisit={diagramVisit}
                           point={(latestPoint?.target as string | number | undefined) ?? syncedStep?.target}
                           mark={latestPoint?.mark ?? syncedStep?.mark}
@@ -1805,37 +2080,86 @@ export function StudyRoom({
                     focused={ws.focused === mod.id}
                     maximized={maximizedId === mod.id}
                     freeMode={freeMode}
-                    moving={moving}
-                    resizing={resizing}
                     busy={modBusy}
                     locked={locked}
-                    askDisabled={askBlocked}
                     undoChip={tileUndo[mod.id]}
                     body={body}
                     sectionTargetedNoteIds={sectionTargetedNoteIds}
-                    askDraft={askDrafts[mod.id] ?? ''}
-                    askOpen={askOpenId === mod.id}
-                    onToggleAsk={() => setAskOpenId((curr) => (curr === mod.id ? null : mod.id))}
-                    onAskDraftChange={(val) => setAskDrafts((d) => ({ ...d, [mod.id]: val }))}
-                    onAskSubmit={askInsideModule}
+                    chatBubble={
+                      <ChatBubble
+                        buttonRef={(el) => {
+                          if (el) chatBubbles.current.set(mod.id, el)
+                          else chatBubbles.current.delete(mod.id)
+                        }}
+                        count={mod.chat?.length ?? 0}
+                        open={askOpenId === mod.id}
+                        busy={chatBusyId === mod.id}
+                        title={mod.title}
+                        onToggle={() => setAskOpenId((curr) => (curr === mod.id ? null : mod.id))}
+                      />
+                    }
+                    chatPanel={
+                      askOpenId === mod.id && (
+                        <ModuleChat
+                          title={mod.title}
+                          messages={mod.chat ?? []}
+                          streaming={chatStream[mod.id]}
+                          busy={chatBusyId === mod.id}
+                          error={chatErrors[mod.id]}
+                          about={chatAbouts[mod.id]}
+                          draft={askDrafts[mod.id] ?? ''}
+                          disabled={
+                            locked
+                              ? 'Unavailable right now'
+                              : chatBusyId && chatBusyId !== mod.id
+                                ? 'Another chat is answering…'
+                                : !port.chat && askBlocked
+                                  ? 'Wait for the current reply…'
+                                  : undefined
+                          }
+                          canChange={!askBlocked}
+                          onDraft={(val) => setAskDrafts((d) => ({ ...d, [mod.id]: val }))}
+                          onClearAbout={() => setChatAbouts((a) => ({ ...a, [mod.id]: undefined }))}
+                          onSend={(text) => (port.chat ? void sendChat(mod.id, text) : askInsideModule(text))}
+                          onChange={(text) => {
+                            const about = chatAbouts[mod.id]
+                            setChatAbouts((a) => ({ ...a, [mod.id]: undefined }))
+                            askInsideModule(about ? `About ${about}: ${text}` : text)
+                          }}
+                          onStop={() => void port.cancelChat?.()}
+                          onReveal={(index) => {
+                            const live = journal.data
+                            const msg = mod.chat?.[index]
+                            let next = revealChatSpoiler(live, mod.id, index)
+                            if (msg?.spoiler) {
+                              const act =
+                                mod.kind === 'activity'
+                                  ? mod
+                                  : ensureWorkspace(live).modules.find((m) => m.open && m.kind === 'activity')
+                              if (act?.kind === 'activity') {
+                                const boardIdx = act.entryIndex ?? mainThread(live).current
+                                const board = mainThread(live).entries[boardIdx]
+                                const idx = spoiledStep(msg.spoiler, board) ?? act.work.index
+                                next = revealAt(next, boardIdx, idx)
+                              }
+                            }
+                            edit(next)
+                          }}
+                          onClose={() => {
+                            setAskOpenId(null)
+                            chatBubbles.current.get(mod.id)?.focus({ preventScroll: true })
+                          }}
+                        />
+                      )
+                    }
                     onFocus={() => {
                       if (ws.focused !== mod.id) edit(focusModule(journal.data, mod.id))
-                    }}
-                    onMinimize={() => {
-                      if (maximizedId === mod.id) setMaximizedId(undefined)
-                      edit(minimizeModule(journal.data, mod.id))
                     }}
                     onClose={() => {
                       if (maximizedId === mod.id) setMaximizedId(undefined)
                       edit(closeModule(journal.data, mod.id))
                     }}
                     onToggleMaximize={() => setMaximizedId((curr) => (curr === mod.id ? undefined : mod.id))}
-                    onStartMove={onStartMove}
-                    onStartResize={onStartResize}
-                    onSnapPreset={(preset) => {
-                      if (maximizedId === mod.id) setMaximizedId(undefined)
-                      edit(snapModuleFrame(journal.data, mod.id, preset))
-                    }}
                     onDismissIntro={() => edit(dismissModuleIntro(journal.data, mod.id))}
                     onRevealIntroSpoiler={() => {
                       const live = journal.data
@@ -1866,7 +2190,7 @@ export function StudyRoom({
                       mod.role === 'detour'
                         ? () => {
                             edit(keepDetourOnDesk(journal.data, mod.id))
-                            notify('Kept example on desk (also available in Notebook).')
+                            nameCard({ moduleId: mod.id, suggested: suggestSavedName(journal.data, mod, localDay()) })
                           }
                         : undefined
                     }
@@ -1897,7 +2221,7 @@ export function StudyRoom({
                 full={full}
                 canStart={canStart}
                 otherTeacher={otherTeacher}
-                hasAnswer={hasAnswer}
+                hasAnswer={hasAnswer && ws.modules.some((m) => m.open && !m.minimized && m.kind === 'activity' && m.tool.kind !== 'beat')}
                 included={included}
                 entryInput={entry.work.input}
                 includeWork={includeWork}
@@ -1905,6 +2229,10 @@ export function StudyRoom({
                 openModel={setup}
                 submit={(mode) => void submit(mode)}
                 stop={stop}
+                items={quickItems(data)}
+                runCommand={runAfterClear}
+                notice={notice}
+                unavailableCommand={unavailableCommand}
               />
             </div>
           </section>
@@ -1935,7 +2263,7 @@ export function StudyRoom({
                   full={full}
                     canStart={canStart}
                   otherTeacher={otherTeacher}
-                  hasAnswer={hasAnswer}
+                  hasAnswer={hasAnswer && ws.modules.some((m) => m.open && !m.minimized && m.kind === 'activity' && m.tool.kind !== 'beat')}
                   included={included}
                   entryInput={entry.work.input}
                   includeWork={includeWork}
@@ -1943,6 +2271,10 @@ export function StudyRoom({
                   openModel={setup}
                   submit={(mode) => void submit(mode)}
                   stop={stop}
+                  items={quickItems(data)}
+                  runCommand={runAfterClear}
+                notice={notice}
+                  unavailableCommand={unavailableCommand}
                 />
               </div>
             {(note||standaloneWalkthrough)&&showBench&&<div className="study-board" ref={panel} tabIndex={-1}>
@@ -1976,9 +2308,37 @@ export function StudyRoom({
         )}
       </div>
       {profileView && <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />}
+      {palette && (
+        <CommandPalette
+          data={data}
+          scope={palette}
+          unavailable={unavailableCommand}
+          close={() => showPalette(undefined)}
+          run={(command) => runCommand(command, '')}
+          pick={pickQuick}
+          mention={mentionItem}
+        />
+      )}
+      {naming && (
+        <SaveDialog
+          title={naming.savedId ? 'Rename saved item' : 'Save to Notebook'}
+          suggested={naming.suggested}
+          close={() => nameCard(undefined)}
+          save={(name) => {
+            if (naming.savedId) {
+              edit(renameSaved(journal.data, naming.savedId, name))
+              say('Renamed to “' + name.trim() + '”.')
+            } else finishSave(naming.moduleId, name)
+          }}
+        />
+      )}
       {book&&<Notebook data={data} busy={busy} close={()=>showBook(false)}
        onOpenModule={(id)=>{edit(openModule(journal.data,id));go('Learn');showHistory(false)}}
        onDeleteModule={(id)=>{if(maximizedId===id)setMaximizedId(undefined);edit(deleteModule(journal.data,id))}}
+       onOpenSaved={(id)=>{const opened=openSaved(journal.data,id,Date.now());if(!opened)return;edit(opened.data);showTiles([opened.moduleId]);go('Learn');showHistory(false)}}
+       onRenameSaved={(id,name)=>edit(renameSaved(journal.data,id,name))}
+       onRemoveSaved={(id)=>edit(removeSaved(journal.data,id))}
+       onSaveModule={(id)=>{const mod=ensureWorkspace(journal.data).modules.find(m=>m.id===id);if(mod)nameCard({moduleId:id,suggested:suggestSavedName(journal.data,mod,localDay())})}}
        write={(ti,i,annotation)=>edit({threads:journal.data.threads.map((t,j)=>j!==ti?t:{...t,entries:t.entries.map((e,k)=>k===i?{...e,annotation}:e)})})}
        open={(ti,i)=>{
         const changed=continueBoard(journal.data,ti,i,panel.current?.scrollTop??0)

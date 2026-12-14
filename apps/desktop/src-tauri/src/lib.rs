@@ -393,19 +393,34 @@ struct Session {
     project: Mutex<Option<(PathBuf, String)>>,
     pending: Mutex<Option<Arc<AtomicBool>>>,
     preview: Mutex<Option<(Value, Value)>>,
+    // A module chat runs beside a lesson turn, with its own ticket, slot and process.
+    chat_pending: Mutex<Option<Arc<AtomicBool>>>,
+    chat_preview: Mutex<Option<(Value, Value)>>,
 }
 impl Session {
-    fn cancel(&self) {
+    fn cancel_lesson(&self) {
         if let Some(flag) = self.pending.lock().unwrap().as_ref() {
             flag.store(true, Ordering::SeqCst)
         }
         self.filing.lock().unwrap().take();
         self.preview.lock().unwrap().take();
     }
+    fn cancel(&self) {
+        self.cancel_lesson();
+        self.cancel_chat();
+    }
+    fn cancel_chat(&self) {
+        if let Some(flag) = self.chat_pending.lock().unwrap().as_ref() {
+            flag.store(true, Ordering::SeqCst)
+        }
+        self.chat_preview.lock().unwrap().take();
+    }
     // The turn's job drops its harness (and the CLI it owns) before it leaves pending.
     fn wait_idle(&self, limit: std::time::Duration) {
         let start = std::time::Instant::now();
-        while self.pending.lock().unwrap().is_some() && start.elapsed() < limit {
+        while (self.pending.lock().unwrap().is_some() || self.chat_pending.lock().unwrap().is_some())
+            && start.elapsed() < limit
+        {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
@@ -413,7 +428,7 @@ impl Session {
 #[tauri::command]
 fn cancel_lesson(window: WebviewWindow) -> Result<(), &'static str> {
     authorize(&window)?;
-    window.state::<Session>().cancel();
+    window.state::<Session>().cancel_lesson();
     Ok(())
 }
 
@@ -495,15 +510,30 @@ async fn teach_lesson(
     let session_window = window.clone();
     with_harness(window, move |dir, cancel| {
         let _ = progress.send("Connecting to Antigravity".into());
-        let fresh = antigravity::ready(
-            &dir.join("harness"),
-            share["install"].as_str().ok_or("Missing harness")?,
-            cancel,
-        )?;
+        let begun = std::time::Instant::now();
+        let session = session_window.state::<Session>();
+        let install = share["install"].as_str().ok_or("Missing harness")?;
+        let harness_dir = dir.join("harness");
+        let fresh = match session
+            .conversations
+            .lock()
+            .unwrap()
+            .cached_harness(&harness_dir, install)
+        {
+            Some(cached) => cached,
+            None => {
+                let checked = antigravity::ready(&harness_dir, install, cancel)?;
+                session
+                    .conversations
+                    .lock()
+                    .unwrap()
+                    .remember_verified(install, &checked);
+                checked
+            }
+        };
         let db = storage::open(&study_file(dir).map_err(|_| "Unavailable")?)
             .map_err(|_| "Could not open study data")?;
         let row = subjects::recheck(&db, &share, &approved)?;
-        let session = session_window.state::<Session>();
         let subject = subjects::key(&share["id"])?;
         let mut scope = antigravity::Scope::new(&share, &prompt, folders::status(&db, subject)?)?;
         let mut harness = {
@@ -525,6 +555,9 @@ async fn teach_lesson(
             )?;
             subjects::recheck(&db, &share, &approved)?;
         }
+        if cfg!(debug_assertions) {
+            eprintln!("[teacher-timing] {} ms before the model starts (sign-in check, data, library)", begun.elapsed().as_millis());
+        }
         let _ = progress.send(
             if fast {
                 "Checking step"
@@ -535,7 +568,7 @@ async fn teach_lesson(
             }
             .into(),
         );
-        let reply = harness.ask_with(
+        let reply = match harness.ask_with(
             &approved,
             share["model"].as_str().ok_or("Select a model")?,
             cancel,
@@ -546,7 +579,13 @@ async fn teach_lesson(
                     let _ = progress.send(phase.into());
                 }
             },
-        )?;
+        ) {
+            Ok(reply) => reply,
+            Err(err) => {
+                session.conversations.lock().unwrap().invalidate_verified();
+                return Err(err);
+            }
+        };
         let checked = subjects::recheck(&db, &share, &approved)?;
         let revision = checked["revision"].as_i64().ok_or("Invalid revision")?;
         if cancel.load(Ordering::SeqCst) {
@@ -603,6 +642,123 @@ async fn teach_lesson(
     .await
 }
 
+#[tauri::command]
+async fn preview_chat(window: WebviewWindow, share: Value) -> Result<Value, &'static str> {
+    authorize(&window)?;
+    let approved = database(window.clone(), Operation::Preview(share.clone())).await?;
+    *window.state::<Session>().chat_preview.lock().unwrap() = Some((share, approved.clone()));
+    Ok(approved)
+}
+
+#[tauri::command]
+fn cancel_chat(window: WebviewWindow) -> Result<(), &'static str> {
+    authorize(&window)?;
+    window.state::<Session>().cancel_chat();
+    Ok(())
+}
+
+// Leaves the chat slot only once the chat job and its harness are gone.
+struct ChatIdle(WebviewWindow);
+impl Drop for ChatIdle {
+    fn drop(&mut self) {
+        if let Ok(mut pending) = self.0.state::<Session>().chat_pending.lock() {
+            pending.take();
+        }
+    }
+}
+
+/// A quick question in a module's chat. It never touches the desk or study data: the
+/// renderer stores the plain-text answer in that module's chat.
+#[tauri::command]
+async fn teach_chat(
+    window: WebviewWindow,
+    share: Value,
+    approved: String,
+    text: Channel<String>,
+) -> Result<String, &'static str> {
+    authorize(&window)?;
+    let ticket = window.state::<Session>().chat_preview.lock().unwrap().take();
+    if ticket
+        .as_ref()
+        .is_none_or(|(scope, payload)| scope != &share || payload != &approved)
+    {
+        return Err("Review the question again before sending.");
+    }
+    let prompt: Value = serde_json::from_str(&approved).map_err(|_| "Invalid preview")?;
+    let dir = window
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "Unavailable")?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let session = window.state::<Session>();
+        let mut pending = session.chat_pending.lock().unwrap();
+        if pending.is_some() {
+            return Err("Wait for the previous answer to finish.");
+        }
+        *pending = Some(cancel.clone());
+    }
+    let owner = window.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let _idle = ChatIdle(owner.clone());
+        let begun = std::time::Instant::now();
+        let session = owner.state::<Session>();
+        let install = share["install"].as_str().ok_or("Missing harness")?;
+        let harness_dir = dir.join("harness");
+        let fresh = match session
+            .conversations
+            .lock()
+            .unwrap()
+            .cached_harness(&harness_dir, install)
+        {
+            Some(cached) => cached,
+            None => {
+                let checked = antigravity::ready(&harness_dir, install, &cancel)?;
+                session
+                    .conversations
+                    .lock()
+                    .unwrap()
+                    .remember_verified(install, &checked);
+                checked
+            }
+        };
+        let db = storage::open(&study_file(&dir).map_err(|_| "Unavailable")?)
+            .map_err(|_| "Could not open study data")?;
+        subjects::recheck(&db, &share, &approved)?;
+        let scope = antigravity::Scope::new(&share, &prompt, Value::Null)?;
+        let mut harness = session.conversations.lock().unwrap().take_chat(&scope, fresh);
+        if cfg!(debug_assertions) {
+            eprintln!("[teacher-timing] chat: {} ms before the model starts", begun.elapsed().as_millis());
+        }
+        let reply = match harness.chat_with(
+            &approved,
+            share["model"].as_str().ok_or("Select a model")?,
+            &cancel,
+            &mut |delta| {
+                if !delta.is_empty() {
+                    let _ = text.send(delta.to_owned());
+                }
+            },
+        ) {
+            Ok(reply) => reply,
+            Err(err) => {
+                session.conversations.lock().unwrap().invalidate_verified();
+                return Err(err);
+            }
+        };
+        if cfg!(debug_assertions) {
+            eprintln!("[teacher-timing] chat: {} ms done", begun.elapsed().as_millis());
+        }
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Stopped.");
+        }
+        session.conversations.lock().unwrap().keep_chat(scope, harness);
+        Ok(reply)
+    })
+    .await;
+    result.map_err(|_| "Antigravity stopped")?
+}
+
 // A stop that lands after the last check must still discard the plan it raced.
 fn store_ticket(
     slot: &Mutex<Option<FilingTicket>>,
@@ -650,6 +806,9 @@ pub fn run() {
             setup_harness,
             teach_lesson,
             cancel_lesson,
+            preview_chat,
+            teach_chat,
+            cancel_chat,
             load_study,
             load_pdf,
             load_profile,

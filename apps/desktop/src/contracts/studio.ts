@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { canvas, answerCheck } from './canvas'
-import { beat, beatWork } from './beat'
+import { beat, beatBlock, beatWork } from './beat'
 import { id } from './activity'
 import {
   evidenceRecord,
@@ -267,7 +267,7 @@ export const walkthrough=z.strictObject({
   how:z.string().trim().min(1).max(900),
   why:z.string().trim().min(1).max(900),
   at:z.number().min(-10000).max(10000).optional(),
-  target:z.int().positive().max(7).optional(),
+  target:z.int().positive().max(10).optional(),
   mark:z.int().positive().max(48).optional(),
   held:z.literal(true).optional(),
  })).min(1).max(6)
@@ -318,9 +318,17 @@ export const moduleUpdate = z
     sections: z.array(referenceSection).min(1).max(24).optional(),
     appendSections: z.array(referenceSection).min(1).max(12).optional(),
     page: z.int().min(1).max(2000).optional(),
+    // Replace single Beat blocks in place, named by stage id and block id (or 1-based position).
+    // Far quicker than resending the whole Beat for a small change.
+    blocks: z
+      .array(z.strictObject({ stage: id, block: z.union([id, z.int().min(1).max(8)]), with: beatBlock }))
+      .min(1)
+      .max(4)
+      .optional(),
   })
   .refine(
     (u) =>
+      u.blocks !== undefined ||
       u.title !== undefined ||
       u.tool !== undefined ||
       u.walkthrough !== undefined ||
@@ -343,6 +351,19 @@ export const moduleNote = z.strictObject({
   dismissed: z.boolean().optional(),
 })
 export type ModuleNote = z.infer<typeof moduleNote>
+// One message in a module's own chat. The learner's text is only what they typed; any context
+// (the module, the part they pointed at) travels separately and is never written into it.
+export const chatMessage = z.strictObject({
+  from: z.enum(['learner', 'teacher']),
+  text: z.string().max(8000),
+  // What the learner pointed at when asking, shown as a small label, e.g. "Derivation, line 2".
+  about: z.string().max(200).optional(),
+  // The teacher's original text when part of it was held back as a spoiler.
+  spoiler: z.string().max(8000).optional(),
+  at: z.int().nonnegative(),
+})
+export type ChatMessage = z.infer<typeof chatMessage>
+export const chatLimit = 80
 export const moduleFrame = z.strictObject({
   x: z.number().min(0).max(0.95),
   y: z.number().min(0).max(0.95),
@@ -363,6 +384,8 @@ const moduleBase = {
   role: z.enum(['primary', 'detour', 'saved-detour']).optional(),
   originModuleId: id.optional(),
   originLabel: title.optional(),
+  // A fresh copy opened from a saved item. It is practice: it never records evidence or moves the path.
+  savedId: id.optional(),
   frame: moduleFrame.optional(),
   intro: moduleIntro.optional(),
   title,
@@ -373,13 +396,24 @@ const moduleBase = {
   library: z.boolean().optional(),
   sourceIds: z.array(id).max(importLimits.files).optional(),
   notes: z.array(moduleNote).max(16),
+  chat: z.array(chatMessage).max(chatLimit).optional(),
   entryIndex: z.int().min(0).max(499).optional(),
 }
 export const workspaceModule = z.discriminatedUnion('kind', [
   z
     .strictObject({ ...moduleBase, kind: z.literal('activity'), tool: activity, work })
     .refine((m) => workMatchesTool(m.tool, m.work)),
-  z.strictObject({ ...moduleBase, kind: z.literal('walkthrough'), walkthrough, part: z.int().min(0).max(5) }),
+  z
+    .strictObject({
+      ...moduleBase,
+      kind: z.literal('walkthrough'),
+      walkthrough,
+      part: z.int().min(0).max(5),
+      // Optional paired visual (canvas/plot/ode/diagram) shown inside the same card so it gets full room.
+      companion: activity.optional(),
+      companionWork: work.optional(),
+    })
+    .refine((m) => !m.companion || !m.companionWork || workMatchesTool(m.companion, m.companionWork)),
   z.strictObject({ ...moduleBase, kind: z.literal('reference'), sections: z.array(referenceSection).min(1).max(24) }),
   z.strictObject({
     ...moduleBase,
@@ -390,6 +424,28 @@ export const workspaceModule = z.discriminatedUnion('kind', [
   }),
 ])
 export type WorkspaceModule = z.infer<typeof workspaceModule>
+// A learner-saved definition. It keeps what the item is, never the work done in it,
+// so reopening starts a fresh copy. The learner owns the name; teacher replies cannot change it.
+const savedBase = {
+  id,
+  name: title,
+  savedAt: z.int().nonnegative(),
+  from: id.optional(),
+  topicId: id.optional(),
+  origin: z.enum(['local', 'agent', 'folder']),
+  refs: z.array(reference).max(8),
+  library: z.boolean().optional(),
+  sourceIds: z.array(id).max(importLimits.files).optional(),
+  // The module's chat travels with it, so reopening a saved item keeps the conversation.
+  chat: z.array(chatMessage).max(chatLimit).optional(),
+}
+export const savedArtifact = z.discriminatedUnion('kind', [
+  z.strictObject({ ...savedBase, kind: z.literal('activity'), tool: activity }),
+  z.strictObject({ ...savedBase, kind: z.literal('walkthrough'), walkthrough, companion: activity.optional() }),
+  z.strictObject({ ...savedBase, kind: z.literal('reference'), sections: z.array(referenceSection).min(1).max(24) }),
+])
+export type SavedArtifact = z.infer<typeof savedArtifact>
+export const savedLimit = 150
 export const workspace = z
   .strictObject({
     modules: z.array(workspaceModule).max(80),
@@ -528,10 +584,12 @@ export const subject = z
     struggles: z.array(struggle).max(40).optional(),
     parked: z.array(parked).max(30).optional(),
     workspace: workspace.optional(),
+    saved: z.array(savedArtifact).max(savedLimit).optional(),
   })
   .refine(
     (s) =>
       s.threads.some((t) => t.id === s.active) &&
+      new Set((s.saved ?? []).map((i) => i.id)).size === (s.saved ?? []).length &&
       new Set(s.threads.map((t) => t.id)).size === s.threads.length &&
       new Set(s.sources.map((t) => t.id)).size === s.sources.length,
   )
@@ -567,6 +625,11 @@ export interface StudioPort {
   preview(share: Share): Promise<string>
   teach(share: Share, approved: string, onStatus?: (stage: string) => void): Promise<string>
   cancel(): Promise<void>
+  // A quick question in a module's own chat: a fast model, plain text, streamed as it arrives.
+  // It runs beside a lesson turn and never changes the desk.
+  previewChat?(share: Share): Promise<string>
+  chat?(share: Share, approved: string, onText?: (soFar: string) => void): Promise<string>
+  cancelChat?(): Promise<void>
   loadProfile?(): Promise<LearnerProfile>
   saveProfile?(profile: LearnerProfile): Promise<void>
 }

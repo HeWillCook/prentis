@@ -1,5 +1,6 @@
 import type { Entry, Explanation, SavedHelp, StudyThread } from '../contracts'
 import { shareFocus } from '../agent'
+import { focusChecks } from './beat'
 
 // Only name visible values. The same list validates a pointer and supplies
 // its original caption for local review after the learner moves on.
@@ -66,7 +67,7 @@ export function bindHelp(thread: StudyThread, action: Explanation): SavedHelp | 
   const item = thread.entries[thread.current]!
   const { tool, work } = item
   if (!tool) return
-  const help: SavedHelp = { at: thread.current, focus: JSON.stringify(shareFocus(tool, work)), action }
+  const help: SavedHelp = { at: thread.current, focus: JSON.stringify(shareFocus(tool, work, focusChecks)), action }
   if (action.kind === 'point') {
     if(action.mark){
      const block=tool.kind==='canvas'&&typeof action.target==='number'?tool.blocks[action.target-1]:undefined
@@ -102,7 +103,7 @@ export function activeExplanation(thread: StudyThread) {
 export function visibleLesson(thread: StudyThread, includeHelp: boolean) {
   const entry = thread.entries[thread.current]!
   if(entry.continuation&&!entry.tool&&entry.insight)return JSON.stringify({kind:'reference',...entry.insight})
-  const focus = shareFocus(entry.tool, entry.work)
+  const focus = shareFocus(entry.tool, entry.work, focusChecks)
   if (!focus) return ''
   const current = includeHelp && activeExplanation(thread)
   const visible = { ...focus, targets: [...targets(entry).keys()] }
@@ -110,7 +111,7 @@ export function visibleLesson(thread: StudyThread, includeHelp: boolean) {
   const { action, variation } = current.help
   const explanation =
     action.kind === 'demonstrate'
-      ? { ...action, tool: shareFocus(action.tool, current.entry.work) }
+      ? { ...action, tool: shareFocus(action.tool, current.entry.work, focusChecks) }
       : action.kind === 'compare' && variation !== undefined
         ? { ...action, ...('sample' in action ? { sample: variation } : { initial: variation }) }
         : action

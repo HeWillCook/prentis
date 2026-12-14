@@ -99,3 +99,21 @@ export function holdBackSpoilers(
   }
   return { reply: out, held }
 }
+
+// The same hold-back for a plain chat reply about one module. Streamed text is shown only up
+// to its last complete word, so a number never shows half-typed before it can be recognised.
+export function holdBackText(
+  text: string,
+  board: { tool: Activity; work: Work } | undefined,
+  streaming = false,
+): { text: string; spoiler?: string } {
+  const shown = streaming ? text.slice(0, Math.max(text.lastIndexOf(' '), text.lastIndexOf('\n')) + 1) : text
+  const keys =
+    board && !board.work.shown
+      ? board.tool.kind === 'beat'
+        ? answerKeys(board.tool, 0, board.work.beat?.completed ?? {})
+        : answerKeys(board.tool, board.work.index)
+      : []
+  const held = keys.length ? redact(shown, keys) : undefined
+  return held === undefined ? { text: shown } : { text: held, spoiler: text }
+}

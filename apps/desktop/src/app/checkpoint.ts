@@ -1,4 +1,5 @@
 import { shareFocus } from '../agent'
+import { focusChecks } from './beat'
 import type { Activity, SavedHelp, Work } from '../contracts'
 import { targets } from './explanation'
 import { localCheck } from '../teaching-tools'
@@ -11,7 +12,7 @@ export type Checkpoint = {
 }
 
 export function checkpoint(tool: Activity, work: Work, location: Exclude<Checkpoint['location'],'walkthrough'>): Checkpoint {
-  const visible = shareFocus(tool, work)!
+  const visible = shareFocus(tool, work, focusChecks)!
   const response =
     tool.kind === 'quiz' ||
     tool.kind === 'cards' ||

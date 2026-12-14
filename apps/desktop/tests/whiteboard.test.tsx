@@ -178,7 +178,7 @@ test('canvas supports overlaid comparison curves, powers/logs, and curved/ring/t
  await user.click(await screen.findByRole('button',{name:'ODE'}))
  expect(screen.getByText(/Linear approximation x/)).toBeVisible()
  expect(screen.getByRole('img',{name:/Neighborhood around the critical point/})).toBeVisible()
- expect(screen.getByRole('button',{name:'Local region'})).toBeVisible()
+ expect(screen.getByText('Local region')).toBeVisible()
 })
 
 test('a conceptual question can open a standalone walkthrough, let the learner ask about any part, and share that exact part',async()=>{
@@ -242,7 +242,7 @@ test('every JSON reply, canvas, and beat example in lesson.txt passes the live p
 test('the lesson prompt documents memory fields',()=>{
  for(const field of ['"overview"','"struggle"','"profile"','"park"','"pathStep"','hintLevel','"recall"','"learner"'])
   expect(lessonPrompt).toContain(field)
- expect(lessonPrompt.length).toBeLessThan(26500)
+ expect(lessonPrompt.length).toBeLessThan(30500)
 })
 
 test('walkthrough steps synchronize the canvas slider and spotlight mark while preserving manual control',async()=>{
@@ -296,7 +296,7 @@ test('2D vector field block renders trajectories and sketch nudges colliding lab
  expect(Math.abs(ys[0]!-ys[1]!)).toBeGreaterThanOrEqual(16)
 })
 
-test('notebook groups curated study ideas by topic and lets learners toggle all activities',async()=>{
+test('notebook keeps only what the learner saved or annotated, with everything else in History',async()=>{
  const user=userEvent.setup()
  const plainQuiz=activity.parse({kind:'quiz',title:'Quick drill',choices:['A','B'],answer:'A',why:'Because A.'})
  let data=changeMain(newSubject('one','ODE'),{
@@ -313,11 +313,17 @@ test('notebook groups curated study ideas by topic and lets learners toggle all 
  await user.click(await screen.findByRole('button',{name:'ODE'}))
  await user.click(screen.getByRole('button',{name:'Notebook'}))
  const book=screen.getByRole('dialog',{name:'Notebook'})
+ // Nothing is saved yet, so History opens: every explanation and activity stays recoverable, grouped by topic.
+ expect(within(book).getByRole('button',{name:'History'})).toHaveAttribute('aria-pressed','true')
  expect(within(book).getByRole('heading',{name:'Dirac delta'})).toBeVisible()
  expect(within(book).getByText('Impulse as area')).toBeVisible()
- expect(within(book).queryByText('Quick drill')).toBeNull()
- await user.click(within(book).getByRole('button',{name:/All activities/}))
  expect(within(book).getByText('Quick drill')).toBeVisible()
+ // Writing a note is an explicit act, so the page joins Saved.
+ await user.click(within(book).getAllByRole('button',{name:/Add a note/})[0]!)
+ await user.type(within(book).getByLabelText('Personal note'),'Area under the force')
+ await user.click(within(book).getByRole('button',{name:/^Saved/}))
+ expect(within(book).getByText('Impulse as area')).toBeVisible()
+ expect(within(book).queryByText('Quick drill')).toBeNull()
 })
 
 test('a nested canvas demonstration on a text exercise promotes beside the walkthrough and syncs with its steps',async()=>{
@@ -354,16 +360,16 @@ test('a nested canvas demonstration on a text exercise promotes beside the walkt
   findMaterials:async()=>[],readMaterial:async()=>[],preview:async s=>s.focus,teach:async()=>'{}',setup:async()=>'ready',cancel:async()=>{}}
  render(<Shell mode="local" studio={port}/>)
  await user.click(await screen.findByRole('button',{name:'ODE'}))
- // Demonstration and walkthrough open in their own independent tiles beside the problem tile
+ // Demonstration and walkthrough combine into one card beside the problem tile so the visual has room
  const tiles=[...document.querySelectorAll<HTMLElement>('.module-tile')]
- expect(tiles.length).toBe(3)
- const demoTile=tiles.find(t=>t.getAttribute('aria-label')==='Compare curve and tangent')!
- expect(demoTile).toBeTruthy()
+ expect(tiles.length).toBe(2)
+ const walkTile=tiles.find(t=>t.getAttribute('aria-label')==='Why linearization works')!
+ expect(walkTile).toBeTruthy()
  expect(screen.queryByRole('button',{name:'View explanation'})).toBeNull()
- // Advancing the walkthrough must synchronize the demonstration canvas slider
- const slider=within(demoTile).getByRole('slider')
+ // Advancing the walkthrough synchronizes the companion canvas slider inside the same card
+ const slider=within(walkTile).getByRole('slider')
  expect(slider).toHaveValue('0.2')
- await user.click(screen.getByRole('button',{name:/Next part/}))
+ await user.click(within(walkTile).getByRole('button',{name:/Next part/}))
  expect(slider).toHaveValue('1.2')
 })
 
@@ -403,7 +409,7 @@ test('a pure conceptual canvas without a question hides Try it myself and collap
  expect(screen.getByText('Regenerated at 2 mm.')).toBeVisible()
 })
 
-test('finishing a conceptual walkthrough offers a direct bridge to practice, and answering the final guided step right offers next-step navigation without revealing first',async()=>{
+test('finishing a conceptual walkthrough closes the card without prompting for practice',async()=>{
  const user=userEvent.setup()
  const concept=activity.parse({
   kind:'canvas',version:1,title:'How an axon fires',
@@ -428,11 +434,11 @@ test('finishing a conceptual walkthrough offers a direct bridge to practice, and
  await user.click(await screen.findByRole('button',{name:'Science'}))
  // Pathway orientation visible in board kicker
  expect(screen.getByText(/Path 1 of 2 · Axon model/)).toBeVisible()
- // At last step of pure conceptual walkthrough, clicking "Ready to try one" sends immediately
+ // At last step of pure conceptual walkthrough, clicking "Done" closes the walkthrough card without asking for practice
  await user.click(screen.getByRole('button',{name:/Next part/}))
- await user.click(screen.getByRole('button',{name:/Ready to try one/}))
- await waitFor(()=>expect(teach).toHaveBeenCalledOnce())
- expect(mainThread(data).entries.at(-1)?.question).toMatch(/practice problem/i)
+ await user.click(screen.getByRole('button',{name:/Done/}))
+ expect(teach).not.toHaveBeenCalled()
+ expect(screen.queryByRole('article',{name:'Signal regen'})).toBeNull()
 
  // Switch to quiz entry (final step), answer correctly in Independent/Guided without clicking Show step
  data=changeMain(data,{current:1,draft:''})
@@ -529,28 +535,22 @@ test('promoted visual explanation slides beside the problem and supports Expand 
  await user.type(screen.getByLabelText('Ask the teacher'),'Show me visually{Enter}')
  const maxBtn=await screen.findByRole('button',{name:'Maximize Slope field view'})
  expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
- // There is always exactly ONE teacher sprite on screen, and the teacher's message lives inside the spawned module
+ // There is always exactly ONE teacher sprite on screen, and no dismissible intro banner on the spawned card
  expect(document.querySelectorAll('.teacher-sprite')).toHaveLength(1)
- expect(document.querySelector('[aria-label="Slope field view"]')).toHaveTextContent('Watch how the slope field behaves.')
+ expect(document.querySelector('[aria-label="Slope field view"] .module-intro-note')).toBeNull()
  expect(document.querySelector('.desk-maximized-wrap')).toBeNull()
  await user.click(maxBtn)
  expect(document.querySelector('.desk-maximized-wrap')).not.toBeNull()
  await user.click(screen.getByRole('button',{name:'Restore Slope field view'}))
  expect(document.querySelector('.desk-maximized-wrap')).toBeNull()
 
- // Yellow minimize button tucks a module into the bottom-right corner tray without closing the other card
- await user.click(screen.getByRole('button',{name:'Minimize Slope field view'}))
- expect(document.querySelectorAll('.module-tile')).toHaveLength(1)
- expect(document.querySelector('.minimized-tray')).toHaveTextContent('Slope field view')
- // Clicking the tray chip restores the module right back onto the workspace
- await user.click(screen.getByRole('button',{name:'Restore Slope field view'}))
- expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
+ // Closing removes the card cleanly (no Shelf tray) and leaves the other card untouched
  expect(document.querySelector('.minimized-tray')).toBeNull()
+ await user.click(screen.getByRole('button',{name:'Close Slope field view'}))
+ expect(document.querySelectorAll('.module-tile')).toHaveLength(1)
 
- // Quick snap menu snaps a module to a corner without affecting the other module
- await user.click(screen.getByRole('button',{name:'Snap Slope field view'}))
- await user.click(screen.getByRole('menuitem',{name:'Top-right'}))
- expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
+ // The desk places cards itself: there is no snap menu to move them around
+ expect(document.querySelector('.ctrl-snap')).toBeNull()
 })
 
 test('parseLesson normalizes common visual quirks (color aliases, missing version, step rounding) while rejecting unsafe operators',()=>{
@@ -692,6 +692,11 @@ function onPathSubject():Subject{
   {id:'sampling',topic:'Sampling',task:'Means',minutes:20},{id:'intervals',topic:'Intervals',task:'CIs',minutes:20}],
   next:'sampling',reason:'Start with sampling.',accepted:0,archived:[]}}
 }
+async function openHistory(){
+ const toggle=screen.queryByRole('button',{name:'Hide workbench'})
+ if(toggle)await userEvent.setup().click(toggle)
+}
+
 function room(initial:Subject,extra:Partial<StudioPort>={}){
  const user=userEvent.setup()
  let data=initial
@@ -709,6 +714,8 @@ test('an overview reply shows a chip and Undo removes the field',async()=>{
  await click('Stats')
  teach.mockResolvedValueOnce(JSON.stringify({text:'Noted the final.',overview:{kind:'exam',title:'Final',dates:[{label:'Final',date:'2026-12-18'}]}}))
  await ask('My final is on the 18th')
+ // The bubble stays empty after a turn; saved changes and their Undo are in History.
+ await openHistory()
  expect(await screen.findByText('Saved to overview')).toBeVisible()
  await waitFor(()=>expect(saved().overview?.title).toBe('Final'))
  await click('Undo')
@@ -723,6 +730,7 @@ test('Path updated Undo keeps the reply visible',async()=>{
  teach.mockResolvedValueOnce(JSON.stringify({text:'Intervals first; they are quicker points.',tool:starter(true)[1],
   plan:{outcome:'Pass the final',reason:'Quicker points.',next:1,steps:[{topic:'Intervals',task:'CIs',minutes:20},{topic:'Sampling',task:'Means',minutes:20}]}}))
  await ask('What should I do first?')
+ await openHistory()
  expect(await screen.findByText('Path updated')).toBeVisible()
  await waitFor(()=>expect(saved().journey?.next).toBe('intervals'))
  await click('Undo')
@@ -740,6 +748,7 @@ test('Stay on this returns to the parked board with zero teach calls',async()=>{
  await ask('I keep missing this')
  await waitFor(()=>expect(saved().parked).toHaveLength(1))
  expect(mainThread(saved()).current).toBe(1)
+ await openHistory()
  await click('Stay on this')
  await waitFor(()=>expect(saved().parked).toEqual([]))
  expect(mainThread(saved()).current).toBe(0)
@@ -795,6 +804,7 @@ test('a profile reply saves through the port; a rejected note shows no chip; a f
  await click('Stats')
  teach.mockResolvedValueOnce(JSON.stringify({text:'I will start with a worked example.',profile:{add:[{text:'Likes a worked example first',kind:'said'}]}}))
  await ask('Show me an example before I try')
+ await openHistory()
  expect(await screen.findByText('Saved to your profile')).toBeVisible()
  expect(saveProfile).toHaveBeenCalledOnce()
  expect(saveProfile.mock.calls[0]![0].notes.map(n=>n.text)).toEqual(['Likes a worked example first'])
@@ -819,6 +829,7 @@ test('a profile patch applies to the stored profile, keeping notes saved since t
  stored={version:1,notes:[{id:'elsewhere',text:'Prefers diagrams first',kind:'said',updated:1}]}
  teach.mockResolvedValueOnce(JSON.stringify({text:'Noted.',profile:{add:[{text:'Likes short sessions',kind:'said'}]}}))
  await ask('Short sessions please')
+ await openHistory()
  expect(await screen.findByText('Saved to your profile')).toBeVisible()
  expect(stored.notes.map(n=>n.text)).toEqual(['Prefers diagrams first','Likes short sessions'])
 })

@@ -1,8 +1,9 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
-import { addModule, createActivityModule, newSubject } from '../src/app'
-import { activity, subject, type StudioPort, type Subject } from '../src/contracts'
+import { describe, expect, it, test, vi } from 'vitest'
+import { addModule, createActivityModule, foldIntoBeat, newSubject } from '../src/app'
+import { activity, blankWork, subject, type Beat, type StudioPort, type Subject, type Work } from '../src/contracts'
+import { BeatView } from '../src/ui/BeatView'
 import { StudyRoom } from '../src/ui/StudyRoom'
 
 const diffEqBeat = activity.parse({
@@ -189,8 +190,9 @@ describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
     )
 
     // Stage 1: Formula anatomy term click & Pin to desk (zero LLM calls)
-    await user.click(screen.getByRole('button', { name: /c — Damping/i }))
-    expect(screen.getByText(/Opposes velocity/i)).toBeInTheDocument()
+    // The term in the equation itself explains what it is (no chip row).
+    await user.click(document.querySelector<HTMLElement>('.eq-math [data-part="0"]')!)
+    expect(document.querySelector('.eq-tip')?.textContent).toMatch(/Opposes velocity/i)
 
     const pinButtons = screen.getAllByRole('button', { name: /Pin to desk/i })
     await user.click(pinButtons[0]!)
@@ -260,18 +262,19 @@ describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
     expect(stage2Matches[1]!.help.hint).toBe(0)
     expect(stage2Matches[1]!.task).not.toBe(stage2Matches[0]!.task)
 
-    // Now test Point-to-Ask -> Sidecar Detour pull-in -> Done — back to work!
+    // Now test Point-to-Ask -> Sidecar Detour pull-in -> Done!
     const beatTile = screen.getByRole('article', { name: 'Damped Harmonic Oscillators' })
     const askBtns = within(beatTile).getAllByRole('button', { name: /Ask about/i })
     await user.click(askBtns[0]!)
-    const inlineAsk = screen.getByLabelText('Question for Damped Harmonic Oscillators')
+    const inlineAsk = screen.getByLabelText('Question about Damped Harmonic Oscillators')
+    expect(inlineAsk).toHaveValue('')
     await user.type(inlineAsk, 'Why do repeated roots need a t factor?')
-    await user.click(screen.getByRole('button', { name: 'Send module question' }))
+    await user.click(screen.getByRole('button', { name: 'Send question' }))
 
     expect(teach).toHaveBeenCalledTimes(1)
     const detourTile = await screen.findByRole('article', { name: 'Mini repeated root' })
     expect(within(detourTile).getByText(/From Stage 3/i)).toBeInTheDocument()
-    expect(within(detourTile).getByRole('button', { name: /Done — back to work/i })).toBeInTheDocument()
+    expect(within(detourTile).getByRole('button', { name: /^Done$/i })).toBeInTheDocument()
 
     // Interacting inside the detour must keep the saved Subject schema-valid (never corrupting entry.work)
     const detourInput = within(detourTile).getByLabelText(/Your reasoning/i)
@@ -280,7 +283,7 @@ describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
     expect(subject.safeParse(lastSaved).success).toBe(true)
 
     // Close the detour -> Beat stays intact with its completed state
-    await user.click(within(detourTile).getByRole('button', { name: /Done — back to work/i }))
+    await user.click(within(detourTile).getByRole('button', { name: /^Done$/i }))
     expect(screen.queryByRole('article', { name: 'Mini repeated root' })).not.toBeInTheDocument()
     expect(screen.getByRole('article', { name: 'Damped Harmonic Oscillators' })).toBeInTheDocument()
 
@@ -289,4 +292,193 @@ describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
     const nextBeatTile = await screen.findByRole('article', { name: 'Overdamped Oscillators' })
     expect(within(nextBeatTile).getByText(/Ready for the next step/i)).toBeInTheDocument()
   }, 15_000)
+})
+
+describe('Beat text', () => {
+  it('renders math in block titles, step tags and choices, and keeps a read-through stage marked after going back', async () => {
+    const tool = activity.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Separable IVPs',
+      archetype: 'intuition',
+      stages: [
+        {
+          id: 'worked',
+          label: 'Worked example',
+          blocks: [
+            {
+              kind: 'derivation',
+              id: 'd1',
+              title: 'Solve $\\frac{dy}{dt} = -3ty^2$',
+              lines: [{ expr: 'y^{-2}\\,dy = -3t\\,dt', rule: 'Apply $y(0) = \\frac{1}{2}$', why: 'Divide by $y^2$.' }],
+            },
+          ],
+        },
+        {
+          id: 'try',
+          label: 'Your turn',
+          blocks: [
+            {
+              kind: 'classify',
+              id: 'c1',
+              prompt: 'Which kind?',
+              categories: ['$y = 0$ equilibrium', 'Separable'],
+              items: [{ id: 'i1', text: "y' = ty", category: 'Separable', cue: 'It splits.' }],
+            },
+          ],
+        },
+      ],
+    })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    let work: Work = { ...blankWork, beat: { stage: 0 } }
+    const props = {
+      identity: 'b',
+      tool,
+      change: (next: Partial<Work>) => {
+        work = { ...work, ...next }
+      },
+      ask: () => {},
+      onPinReference: () => {},
+      onEvidence: () => {},
+      onEscalate: () => {},
+    }
+    const view = render(<BeatView {...props} work={work} />)
+    const title = screen.getByText((_, el) => el?.classList.contains('beat-block-tag') ?? false)
+    expect(title.querySelector('.formula')).not.toBeNull()
+    expect(title.textContent).not.toContain('$')
+    const rule = view.container.querySelector('.beat-rule-tag')!
+    expect(rule.querySelector('.formula')).not.toBeNull()
+    expect(rule.textContent).not.toContain('$')
+    const stage = (n: number) => view.container.querySelector(`.beat-rail-step[aria-label^="Stage ${n}:"]`)!
+
+    await userEvent.setup().click(stage(2))
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(stage(1).getAttribute('aria-label')).toBe('Stage 1: Worked example (completed)')
+    expect(view.container.querySelector('.beat-cat-chip .formula')).not.toBeNull()
+    await userEvent.setup().click(stage(1))
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(work.beat?.stage).toBe(0)
+    expect(stage(1).getAttribute('aria-label')).toBe('Stage 1: Worked example (completed)')
+  })
+})
+
+describe('Beat explanations', () => {
+  const renderBeat = (blocks: unknown[]) => {
+    const tool = activity.parse({ kind: 'beat', version: 1, title: 'Equilibria', archetype: 'intuition', stages: [{ id: 's1', label: 'Look', blocks }] })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    const work: Work = { ...blankWork, beat: { stage: 0 } }
+    return render(
+      <BeatView
+        identity="b"
+        tool={tool}
+        work={work}
+        change={() => {}}
+        ask={() => {}}
+        onPinReference={() => {}}
+        onEvidence={() => {}}
+        onEscalate={() => {}}
+      />,
+    )
+  }
+
+  test('a sheet folded into a Beat renders its Markdown and display math, not raw markup', () => {
+    const tool = foldIntoBeat(
+      activity.parse({ kind: 'beat', version: 1, title: 'T', archetype: 'intuition', stages: [{ id: 's1', label: 'Look', blocks: [{ kind: 'formula', id: 'f', latex: 'y' }] }] }) as Beat,
+      { reference: { title: 'Cheat sheet', sections: [{ heading: 'Rules', body: '**Separate** first.\n\n- one\n- two\n\n$$\\int y\\,dy$$' }] } },
+    ).tool
+    const view = render(
+      <BeatView identity="b" tool={tool} work={{ ...blankWork, beat: { stage: 1 } }} change={() => {}} ask={() => {}} onPinReference={() => {}} onEvidence={() => {}} onEscalate={() => {}} />,
+    )
+    const note = view.container.querySelector('.beat-visual.kind-note')!
+    expect(note.querySelector('strong')?.textContent).toBe('Separate')
+    expect(note.querySelectorAll('[role="listitem"]')).toHaveLength(2)
+    expect(note.querySelector('.formula')).not.toBeNull()
+    expect(note.textContent).not.toMatch(/\*\*|\$\$/)
+  })
+
+  test('each derivation line shows its reason without a click', () => {
+    const view = renderBeat([{ kind: 'derivation', id: 'd1', lines: [{ expr: 'dy/y = 2\\,dt', rule: 'Separate', why: 'Each side integrates on its own.' }] }])
+    expect(view.container.querySelector('.beat-deriv-why')?.textContent).toContain('Each side integrates on its own.')
+  })
+
+  test('a phase line draws its arrows and names each equilibrium from the equation', () => {
+    const view = renderBeat([{ kind: 'phase-line', id: 'pl1', equation: "y' = y(y-2)", f: 'y*(y-2)', points: [0, 2] }])
+    const items = [...view.container.querySelectorAll('.beat-phase li')].map((li) => li.getAttribute('data-kind'))
+    // Top of the line (largest y) first.
+    expect(items).toEqual(['up', 'unstable', 'down', 'stable', 'up'])
+    expect(view.container.querySelector('.beat-phase')?.textContent).toMatch(/unstable/)
+  })
+
+  test('a phase line that contradicts its equation is held back with a note, never drawn wrong', () => {
+    const view = renderBeat([{ kind: 'phase-line', id: 'pl1', equation: "y' = y(y-2)", f: 'y*(y-2)', points: [0, 1] }])
+    expect(view.container.querySelector('.beat-phase')).toBeNull()
+    expect(view.container.querySelector('.beat-phase-unavailable')).not.toBeNull()
+  })
+})
+
+describe('Guided explanation', () => {
+  test('unfolds one idea at a time, waits for a quick tap, and moves the slider and spotlight with it', async () => {
+    const tool = activity.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Doubling',
+      archetype: 'intuition',
+      control: { label: 'Time', min: 0, max: 4, start: 0, step: 1 },
+      stages: [
+        {
+          id: 's1',
+          label: 'Why it doubles',
+          blocks: [
+            {
+              kind: 'explain',
+              id: 'x1',
+              steps: [
+                { say: 'Each hour the population **doubles**, so growth feeds on itself.', at: 1 },
+                { say: 'Look at the curve at $t=3$.', at: 3, target: 2, ask: { prompt: 'How many at $t=3$?', choices: ['6', '8'], answer: '8', why: '$2^3 = 8$.' } },
+                { say: 'That is exponential growth.' },
+              ],
+            },
+            { kind: 'curve', label: 'Population', x: [0, 4], y: [0, 16], formula: [2, 'x', '^'] },
+          ],
+        },
+      ],
+    })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    let work: Work = { ...blankWork, beat: { stage: 0 } }
+    const props = {
+      identity: 'b',
+      tool,
+      change: (next: Partial<Work>) => {
+        work = { ...work, ...next }
+      },
+      ask: () => {},
+      onPinReference: () => {},
+      onEvidence: vi.fn(),
+      onEscalate: () => {},
+    }
+    const view = render(<BeatView {...props} work={work} />)
+    const user = userEvent.setup()
+    const steps = () => view.container.querySelectorAll('.beat-explain-steps li')
+    expect(steps()).toHaveLength(1)
+    expect(view.container.querySelector('.beat-explain-say strong')?.textContent).toBe('doubles')
+    expect(work.value).toBe(1)
+
+    await user.click(view.container.querySelector<HTMLElement>('.beat-explain-next')!)
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(steps()).toHaveLength(2)
+    expect(work.value).toBe(3)
+    // The curve the step talks about is spotlit.
+    expect(view.container.querySelectorAll('.beat-block')[1]!.classList.contains('teacher-point')).toBe(true)
+    // The next idea waits for an answer; a wrong tap shows why and still moves on, with no evidence.
+    expect(view.container.querySelector<HTMLButtonElement>('.beat-explain-next')!.disabled).toBe(true)
+    await user.click([...view.container.querySelectorAll<HTMLElement>('.beat-explain-choice')].find((b) => b.textContent === '6')!)
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(view.container.querySelector('.beat-explain-why')?.textContent).toContain('Not quite.')
+    expect(props.onEvidence).not.toHaveBeenCalled()
+    await user.click(view.container.querySelector<HTMLElement>('.beat-explain-next')!)
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(steps()).toHaveLength(3)
+    expect(view.container.querySelector('.beat-explain-done')).not.toBeNull()
+    expect(work.beat).toMatchObject({ explained: { '0:0': 2 }, taps: { '0:0:1': '6' } })
+  })
 })

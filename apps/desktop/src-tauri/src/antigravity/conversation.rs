@@ -59,6 +59,18 @@ impl Conversation {
         seconds: u64,
         on_phase: &mut dyn FnMut(&'static str),
     ) -> Result<String> {
+        self.turn_streaming(message, cancel, seconds, on_phase, &mut |_| ())
+    }
+
+    /// Like `turn`, also passing each piece of the reply text as it arrives.
+    pub fn turn_streaming(
+        &mut self,
+        message: Value,
+        cancel: &AtomicBool,
+        seconds: u64,
+        on_phase: &mut dyn FnMut(&'static str),
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<String> {
         if cancel.load(Ordering::SeqCst) || !self.idle() {
             return Err(FAILED);
         }
@@ -74,6 +86,7 @@ impl Conversation {
         });
         let mut bytes = Vec::new();
         let mut phases = Phases::new();
+        let mut first_text = false;
         while !cancel.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(seconds) {
             let line = match self.events.recv_timeout(Duration::from_millis(35)) {
                 Err(RecvTimeoutError::Timeout) => continue,
@@ -85,6 +98,13 @@ impl Conversation {
             }
             let event: Value = serde_json::from_slice(&line).map_err(|_| FAILED)?;
             bytes.extend_from_slice(&line);
+            timing(&event, start, &mut first_text);
+            let step = &event["step_update"];
+            if step["step_type"] == "agent_response" {
+                if let Some(delta) = step["text_delta"].as_str() {
+                    on_text(delta);
+                }
+            }
             if let Some(phase) = phases.next(&event) {
                 on_phase(phase.label());
             }
@@ -187,5 +207,25 @@ mod tests {
         assert_eq!(phases, ["Checking"; 3]);
         cancel.store(true, Ordering::SeqCst);
         assert!(cli.turn(json!(4), &cancel, 2, &mut |_| ()).is_err());
+    }
+}
+
+// Development builds log where a teacher turn's time goes: tool calls by name,
+// the first reply text and the end. Never paths, arguments or content.
+fn timing(event: &Value, start: Instant, first_text: &mut bool) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let ms = start.elapsed().as_millis();
+    let step = &event["step_update"];
+    if step["step_type"] == "tool" && step["state"] == "ACTIVE" {
+        if let Some(tool) = step["tool_name"].as_str().filter(|t| t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+            eprintln!("[teacher-timing] {ms} ms tool {tool}");
+        }
+    } else if step["step_type"] == "agent_response" && step["text_delta"].is_string() && !*first_text {
+        *first_text = true;
+        eprintln!("[teacher-timing] {ms} ms first reply text");
+    } else if event["event"] == "result" {
+        eprintln!("[teacher-timing] {ms} ms done");
     }
 }

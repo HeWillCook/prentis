@@ -13,17 +13,19 @@ import {
   describeModuleFocus,
   finishTurn,
   focusModule,
+  foldIntoBeat,
   holdBackSpoilers,
   lessonContext,
   localEntry,
   mainThread,
   minimizeModule,
   newSubject,
+  parseLesson,
   stepAt,
   updateModuleWork,
   type Clock,
 } from '../src/app'
-import { activity, blankWork, subject, type Share, type Subject } from '../src/contracts'
+import { activity, blankWork, moduleUpdate, subject, type Share, type Subject } from '../src/contracts'
 
 const twoStep = activity.parse({
   kind: 'steps',
@@ -225,11 +227,13 @@ test('a park asked from a tile with no step of its own still parks the board', (
   expect((out.data.evidence ?? []).map((e) => e.result)).toEqual(['parked'])
 })
 
-test('an anchor naming nothing on the module is stored without a target', () => {
+test('an anchor naming nothing on the module is stored in the module chat without a target', () => {
   const data = desk()
   const bad = applyWorkspaceTurn(data, reply('See here.', { anchor: { moduleId: 'ref-1', target: 'cutoff', mark: 2 } }), share(data), clock())
-  expect(mod(bad.data, 'ref-1').notes[0]).not.toHaveProperty('target')
-  expect(mod(bad.data, 'ref-1').notes[0]).not.toHaveProperty('mark')
+  expect(mod(bad.data, 'ref-1').notes).toHaveLength(0)
+  expect(mod(bad.data, 'ref-1').chat?.at(-1)?.text).toBe('See here.')
+  expect(bad.anchored?.target).toBeUndefined()
+  expect(bad.anchored?.mark).toBeUndefined()
   const good = applyWorkspaceTurn(data, reply('See here.', { anchor: { moduleId: 'ref-1', target: 's2' } }), share(data), clock())
   expect(mod(good.data, 'ref-1').notes[0]?.target).toBe('s2')
 })
@@ -319,4 +323,150 @@ test('checking an answer never swaps the activity, but a question asked in the t
   const asked = finishTurn(data, data, swap, share(data, { moduleId: 'steps-1' }, 'Show me a curve instead'), clock())
   const swapped = mod(asked.data, 'steps-1')
   expect(swapped.kind === 'activity' && swapped.tool).toEqual(plot)
+})
+
+// A synthetic Beat for the fold tests (no real course content).
+const beatOf = (stages: number, blocksPerStage = 1) =>
+  activity.parse({
+    kind: 'beat',
+    version: 1,
+    title: 'Rates that depend on the amount',
+    archetype: 'intuition',
+    stages: Array.from({ length: stages }, (_, i) => ({
+      id: 's' + (i + 1),
+      label: 'Stage ' + (i + 1),
+      blocks: Array.from({ length: blocksPerStage }, (_, j) => ({ kind: 'formula', id: `f${i}-${j}`, title: 'Form', latex: 'y = 2^t' })),
+    })),
+  })
+const why = {
+  title: 'Why we split the variables',
+  steps: [
+    { how: 'Move every $y$ to one side: $dy/y = 2\\,dt$.', why: 'Each side can then be integrated on its own.' },
+    { how: 'Integrate both sides.', why: 'Equal differentials have antiderivatives that differ by a constant.' },
+  ],
+}
+const openOnDesk = (d: Subject) => d.workspace!.modules.filter((m) => m.open && !m.minimized)
+
+test('a new Beat carries its own explanation: a walkthrough and a sheet sent with it become its stages, and nothing opens beside it', () => {
+  const data = desk()
+  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(2), walkthrough: why, reference: sheet }), share(data), clock())
+  expect(out.workspaceResult!.spawned).toHaveLength(1)
+  const tile = mod(out.data, out.workspaceResult!.spawned[0]!)
+  if (tile.kind !== 'activity' || tile.tool.kind !== 'beat') throw new Error('expected a Beat tile')
+  const stages = tile.tool.stages
+  expect(stages).toHaveLength(4)
+  expect(stages[0]!.label).toBe('Why we split the variables')
+  // The walkthrough becomes one guided explanation, each move with its reason.
+  const opening = stages[0]!.blocks[0]!
+  if (opening.kind !== 'explain') throw new Error('expected a guided explanation')
+  expect(opening.steps[0]!.say).toContain('Move every $y$ to one side')
+  expect(opening.steps[0]!.say).toContain('**Why:** Each side can then be integrated on its own.')
+  expect(stages.at(-1)!.label).toBe('Formulas')
+  expect(stages.at(-1)!.blocks.map((b) => (b.kind === 'note' ? b.text : ''))).toEqual(['Mean of D.', 'SD of D.'])
+  // The lesson's record holds the same Beat the learner sees, and no side card appeared.
+  const entry = mainThread(out.data).entries.at(-1)!
+  expect(entry.tool).toEqual(tile.tool)
+  expect(openOnDesk(out.data).filter((m) => m.kind === 'walkthrough' || m.id.startsWith('ref-') && m.id !== 'ref-1')).toEqual([])
+})
+
+test('a Beat with no room for another stage takes the walkthrough at the top of its first stage', () => {
+  const data = desk()
+  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(8), walkthrough: why }), share(data), clock())
+  expect(out.data.workspace!.modules.some((m) => m.kind === 'walkthrough')).toBe(false)
+  const tile = mod(out.data, out.workspaceResult!.spawned[0]!)
+  if (tile.kind !== 'activity' || tile.tool.kind !== 'beat') throw new Error('expected a Beat tile')
+  expect(tile.tool.stages).toHaveLength(8)
+  expect(tile.tool.stages[0]!.blocks.map((b) => b.kind)).toEqual(['explain', 'formula'])
+})
+
+test('a walkthrough that cannot fit waits in History, and the Beat says where it went', () => {
+  const data = desk()
+  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(8, 10), walkthrough: why }), share(data), clock())
+  const walk = out.data.workspace!.modules.find((m) => m.kind === 'walkthrough')!
+  expect(walk.open).toBe(false)
+  expect(out.workspaceResult!.spawned).toHaveLength(1)
+  const tile = mod(out.data, out.workspaceResult!.spawned[0]!)
+  expect(tile.open && !tile.minimized).toBe(true)
+  expect(tile.intro?.text).toContain('Why we split the variables')
+  expect(tile.intro?.text).toContain('History')
+})
+
+test('a walkthrough holding back an answer is never unfolded into the Beat', () => {
+  const data = desk()
+  const held = { ...why, steps: [{ ...why.steps[0]!, held: true as const }, why.steps[1]!] }
+  const out = applyWorkspaceTurn(data, reply('Start here.', { tool: beatOf(2), walkthrough: held }), share(data), clock())
+  // Straight to the workspace (no fold): it waits closed, still holding the step back.
+  const walk = out.data.workspace!.modules.find((m) => m.kind === 'walkthrough')!
+  expect(walk.open).toBe(false)
+  const beat = beatOf(2)
+  if (beat.kind !== 'beat') throw new Error('expected a beat')
+  expect(foldIntoBeat(beat, { walkthrough: held }).walkthrough).toBe(false)
+})
+
+test('a demonstration sent with a new Beat waits in History instead of opening beside it', () => {
+  const data = desk()
+  const demo = { version: 1, kind: 'demonstrate', label: 'Doubling', tool: twoStep }
+  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(2), explanation: demo }), share(data), clock())
+  expect(out.workspaceResult!.spawned).toHaveLength(1)
+  const side = out.data.workspace!.modules.find((m) => m.id.startsWith('demo-'))
+  expect(side?.open ?? false).toBe(false)
+})
+
+test('a walkthrough asked for in the middle of a Beat still opens beside it as help', () => {
+  const data = addModule(desk(), createActivityModule('beat-1', beatOf(2), 5, [], 'agent', 'sampling', 1, { role: 'primary' }))
+  const out = finishTurn(data, data, reply('Here is how.', { walkthrough: why }), share(data, { moduleId: 'beat-1' }), clock())
+  const walk = out.data.workspace!.modules.find((m) => m.kind === 'walkthrough')!
+  expect(walk.open && !walk.minimized).toBe(true)
+})
+
+test('a card that waits in History keeps the sharing condition of the library files it came from', () => {
+  const base = desk()
+  const landed = { ...localEntry(beatOf(5)), library: true, sourceIds: ['f1'] }
+  const data = changeMain(base, { entries: [...mainThread(base).entries, landed] })
+  const out = applyWorkspaceTurn(data, reply('Start here.', { tool: beatOf(5), walkthrough: why }), share(data), clock())
+  const walk = out.data.workspace!.modules.find((m) => m.kind === 'walkthrough')!
+  expect(walk).toMatchObject({ open: false, library: true, sourceIds: ['f1'] })
+  expect(out.spawned).toHaveLength(1)
+})
+
+test('an edit replaces just the named Beat block, clears only its progress, and Undo restores both', () => {
+  const beat = activity.parse({
+    kind: 'beat',
+    version: 1,
+    title: 'Growth',
+    archetype: 'intuition',
+    stages: [
+      { id: 'look', label: 'Look', blocks: [{ kind: 'formula', id: 'law', latex: 'y = 2^t' }, { kind: 'predict', id: 'guess', prompt: 'Bigger?', choices: ['Yes', 'No'], answer: 'Yes', why: 'Doubling.' }] },
+    ],
+  })
+  let data = addModule(desk(), createActivityModule('b1', beat, 5, [], 'agent', 'sampling', undefined, { role: 'primary' }))
+  data = updateModuleWork(data, 'b1', { ...blankWork, beat: { stage: 0, completed: { '0:0': 'clean', '0:1': 'clean' }, predictions: { '0:1': 'Yes' } } })
+  const edit = { moduleId: 'b1', blocks: [{ stage: 'look', block: 'law', with: { kind: 'formula', latex: 'y = 3^t' } }] }
+  const res = applyModuleUpdate(data, moduleUpdate.parse(edit))
+  expect(res.updated).toBe(true)
+  const tile = mod(res.data, 'b1')
+  if (tile.kind !== 'activity' || tile.tool.kind !== 'beat') throw new Error('expected a Beat')
+  expect(tile.tool.stages[0]!.blocks[0]).toMatchObject({ kind: 'formula', id: 'law', latex: 'y = 3^t' })
+  expect(tile.tool.stages[0]!.blocks[1]).toMatchObject({ id: 'guess' })
+  expect(tile.work.beat).toMatchObject({ completed: { '0:1': 'clean' }, predictions: { '0:1': 'Yes' } })
+  expect(tile.work.beat?.completed?.['0:0']).toBeUndefined()
+  const undone = mod(res.undo!(res.data), 'b1')
+  expect(undone.kind === 'activity' && undone.tool).toEqual(beat)
+  expect(undone.kind === 'activity' && undone.work.beat?.completed?.['0:0']).toBe('clean')
+})
+
+test('an edit naming a block that does not exist changes nothing', () => {
+  const data = addModule(desk(), createActivityModule('b1', beatOf(2), 5, [], 'agent', 'sampling', undefined, { role: 'primary' }))
+  const edit = moduleUpdate.parse({ moduleId: 'b1', blocks: [{ stage: 's1', block: 'nope', with: { kind: 'note', text: 'Hi' } }] })
+  expect(applyModuleUpdate(data, edit).updated).toBe(false)
+  // A 1-based position also names a block.
+  const byIndex = moduleUpdate.parse({ moduleId: 'b1', blocks: [{ stage: 's2', block: 1, with: { kind: 'note', text: 'Hi' } }] })
+  const out = applyModuleUpdate(data, byIndex)
+  const tile = mod(out.data, 'b1')
+  expect(tile.kind === 'activity' && tile.tool.kind === 'beat' && tile.tool.stages[1]!.blocks[0]).toMatchObject({ kind: 'note' })
+})
+
+test('a block edit in a reply survives the parser, and an answer check never applies one', () => {
+  const raw = JSON.stringify({ text: 'Changed.', updateModule: { moduleId: 'b1', blocks: [{ stage: 's1', block: 'f0-0', with: { kind: 'formula', latex: 'y=3^t' } }] } })
+  expect(parseLesson(raw, true).updateModule?.blocks?.[0]?.with).toMatchObject({ kind: 'formula', latex: 'y=3^t' })
 })

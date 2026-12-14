@@ -16,6 +16,7 @@ import {
   moduleAnchor,
   type TeacherReply,
   type Activity,
+  type BeatBlock,
   type Work,
 } from '../contracts'
 
@@ -355,7 +356,7 @@ function normalizeBeatBlock(
       ...(trimCap(b.explanation, 800) ? { explanation: trimCap(b.explanation, 800) } : {}),
     }
   }
-  if (b.kind === 'table' || b.kind === 'derivation') {
+  if (b.kind === 'table' || b.kind === 'derivation' || b.kind === 'phase-line' || b.kind === 'explain') {
     return { ...b, id: bid }
   }
   return raw
@@ -488,6 +489,15 @@ function normalizeModuleUpdate(raw: unknown) {
   return {
     ...u,
     ...(u.tool !== undefined ? { tool: normalizeTool(u.tool) } : {}),
+    ...(Array.isArray(u.blocks)
+      ? {
+          blocks: u.blocks.slice(0, 4).map((b) =>
+            b && typeof b === 'object' && !Array.isArray(b)
+              ? { ...(b as Record<string, unknown>), with: normalizeBeatBlock((b as Record<string, unknown>).with, new Set()) }
+              : b,
+          ),
+        }
+      : {}),
   }
 }
 
@@ -547,7 +557,10 @@ export function parseLesson(raw: string, reportInvalidTool = false): TeacherRepl
   return reply
 }
 
-export function shareFocus(tool: Activity | undefined, work: Work) {
+// Checks the agent layer cannot run itself (they need the local math engine); the app passes them in.
+export type FocusChecks = { phaseLineDrawn?: (block: Extract<BeatBlock, { kind: 'phase-line' }>) => boolean }
+
+export function shareFocus(tool: Activity | undefined, work: Work, checks: FocusChecks = {}) {
   if (!tool) return undefined
   const { kind, title } = tool
   if (kind === 'steps' || kind === 'cards') {
@@ -626,6 +639,30 @@ export function shareFocus(tool: Activity | undefined, work: Work) {
             lines: b.lines.slice(0, compact ? 4 : 8).map((l) => l.expr.slice(0, 120)),
           }
         }
+        if (b.kind === 'explain') {
+          // Only the step the learner is on: what they are reading now, not the whole script.
+          const at = Math.min(bw?.explained?.[key] ?? 0, b.steps.length - 1)
+          const step = b.steps[at]!
+          return {
+            kind: 'explain',
+            id: b.id,
+            title: b.title,
+            step: at + 1,
+            of: b.steps.length,
+            say: step.say.slice(0, compact ? 300 : 800),
+            ...(step.ask ? { ask: step.ask.prompt.slice(0, 200), tapped: bw?.taps?.[`${key}:${at}`] } : {}),
+          }
+        }
+        if (b.kind === 'phase-line') {
+          const drawn = checks.phaseLineDrawn?.(b)
+          return {
+            kind: 'phase-line',
+            id: b.id,
+            equation: b.equation.slice(0, 200),
+            points: b.points,
+            ...(drawn === false ? { notDrawn: 'Its points do not match f, so the learner sees no phase line. Redraw it.' } : {}),
+          }
+        }
         if (b.kind === 'classify') {
           return {
             kind: 'classify',
@@ -685,6 +722,7 @@ export function shareFocus(tool: Activity | undefined, work: Work) {
       stage: stageIdx + 1,
       totalStages: tool.stages.length,
       stageLabel: stage.label,
+      stageId: stage.id,
       ...(tool.control ? { control: tool.control, value: work.value ?? tool.control.start } : {}),
       blocks: summarizeBlocks(compact),
       ...(bw?.completed ? { beatProgress: bw.completed } : {}),
@@ -700,6 +738,7 @@ export function shareFocus(tool: Activity | undefined, work: Work) {
       stage: stageIdx + 1,
       totalStages: tool.stages.length,
       stageLabel: stage.label,
+      stageId: stage.id,
     }
   }
   if (kind === 'diagram') return { ...tool, selectedNode: work.node }

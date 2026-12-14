@@ -1,8 +1,11 @@
 import {
+  activity,
   blankWork,
   workMatchesTool,
   type Activity,
   type AnchorTarget,
+  type BeatBlock,
+  type BeatWork,
   type DocumentRef,
   type ModuleFrame,
   type ModuleIntro,
@@ -19,6 +22,7 @@ import {
   type WorkspaceModule,
 } from '../contracts'
 import { shareFocus } from '../agent'
+import { beatBlockKey, focusChecks } from './beat'
 import { activeExplanation, targets } from './explanation'
 
 const activeThread = (data: Subject) => data.threads.find((t) => t.id === data.active)!
@@ -31,23 +35,9 @@ function activeWalkthrough(thread: Subject['threads'][number]) {
   )
 }
 
-export type WindowSnapPreset =
-  | 'left'
-  | 'right'
-  | 'top'
-  | 'bottom'
-  | 'top-left'
-  | 'top-right'
-  | 'bottom-left'
-  | 'bottom-right'
-  | 'center'
-  | 'full'
-
 const MAX_MODULES = 80
 const MAX_NOTES = 16
 const MAX_FOCUS_BODY = 6000
-const MIN_FRAME_W = 0.22
-const MIN_FRAME_H = 0.2
 const PAD_X = 0.018
 const PAD_TOP = 0.02
 const PAD_BOTTOM = 0.105
@@ -55,48 +45,6 @@ const GAP_X = 0.018
 const GAP_Y = 0.022
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000
-
-export function clampFrame(frame: ModuleFrame): ModuleFrame {
-  const w = round4(Math.min(1 - PAD_X * 2, Math.max(MIN_FRAME_W, frame.w)))
-  const h = round4(Math.min(1 - PAD_TOP - 0.02, Math.max(MIN_FRAME_H, frame.h)))
-  const maxX = Math.max(PAD_X, 1 - PAD_X - w)
-  const maxY = Math.max(PAD_TOP, 1 - 0.02 - h)
-  const x = round4(Math.min(maxX, Math.max(PAD_X, frame.x)))
-  const y = round4(Math.min(maxY, Math.max(PAD_TOP, frame.y)))
-  return { x, y, w, h }
-}
-
-export function snapPresetFrame(preset: WindowSnapPreset): ModuleFrame {
-  const usableW = 1 - PAD_X * 2
-  const usableH = 1 - PAD_TOP - PAD_BOTTOM
-  const halfW = round4((usableW - GAP_X) / 2)
-  const halfH = round4((usableH - GAP_Y) / 2)
-  const rightX = round4(PAD_X + halfW + GAP_X)
-  const bottomY = round4(PAD_TOP + halfH + GAP_Y)
-  switch (preset) {
-    case 'left':
-      return { x: PAD_X, y: PAD_TOP, w: halfW, h: round4(usableH) }
-    case 'right':
-      return { x: rightX, y: PAD_TOP, w: halfW, h: round4(usableH) }
-    case 'top':
-      return { x: PAD_X, y: PAD_TOP, w: round4(usableW), h: halfH }
-    case 'bottom':
-      return { x: PAD_X, y: bottomY, w: round4(usableW), h: halfH }
-    case 'top-left':
-      return { x: PAD_X, y: PAD_TOP, w: halfW, h: halfH }
-    case 'top-right':
-      return { x: rightX, y: PAD_TOP, w: halfW, h: halfH }
-    case 'bottom-left':
-      return { x: PAD_X, y: bottomY, w: halfW, h: halfH }
-    case 'bottom-right':
-      return { x: rightX, y: bottomY, w: halfW, h: halfH }
-    case 'full':
-      return { x: PAD_X, y: PAD_TOP, w: round4(usableW), h: round4(usableH) }
-    case 'center':
-    default:
-      return { x: 0.19, y: 0.03, w: 0.62, h: 0.8 }
-  }
-}
 
 function isWideKind(mod: WorkspaceModule): boolean {
   if (mod.kind === 'document') return true
@@ -113,91 +61,54 @@ function isWideKind(mod: WorkspaceModule): boolean {
 }
 
 function isPrimaryBeat(mod: WorkspaceModule): boolean {
+  // A reopened saved copy is practice beside the lesson, never the lesson itself.
+  if (mod.savedId) return false
   return (
     mod.role === 'primary' ||
     (mod.kind === 'activity' && mod.tool.kind === 'beat' && mod.role !== 'detour' && mod.role !== 'saved-detour')
   )
 }
 
-function overlapArea(a: ModuleFrame, b: ModuleFrame): number {
-  const ox = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
-  const oy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
-  return ox * oy
+// At most this many cards stack beside the main card; older ones go to the Shelf.
+const MAX_SIDE_CARDS = 3
+
+const visibleOf = (modules: WorkspaceModule[]) => modules.filter((m) => m.open && !m.minimized)
+
+// The card that takes the left of the desk: the newest primary Beat, or with three or more cards
+// and no Beat, the one that has been on the desk longest. Two plain cards share the desk evenly.
+function mainCard(visible: WorkspaceModule[]): WorkspaceModule | undefined {
+  return [...visible].reverse().find(isPrimaryBeat) ?? (visible.length >= 3 ? visible[0] : undefined)
 }
 
-// Arrange all visible modules cleanly across the fixed viewport with zero overlap.
+// The desk lays itself out; learners never drag, resize or snap. A lone card sits in the centre.
+// Otherwise the main card takes about 60% on the left and the rest stack on the right in the
+// order they arrived. Only open, unminimized cards get a frame.
 export function autoFitFrames(modules: WorkspaceModule[]): WorkspaceModule[] {
-  const visible = modules.filter((m) => m.open && !m.minimized)
+  const visible = visibleOf(modules)
   const n = visible.length
   if (n === 0) return modules
 
   const usableW = 1 - PAD_X * 2
-  const usableH = 1 - PAD_TOP - PAD_BOTTOM
+  const usableH = round4(1 - PAD_TOP - PAD_BOTTOM)
   const frames = new Map<string, ModuleFrame>()
+  const main = mainCard(visible)
   if (n === 1) {
     const only = visible[0]!
-    frames.set(
-      only.id,
-      only.kind === 'activity' && only.tool.kind === 'beat'
-        ? { x: 0.12, y: 0.025, w: 0.76, h: 0.83 }
-        : isWideKind(only)
-          ? { x: 0.14, y: 0.025, w: 0.72, h: 0.82 }
-          : { x: 0.19, y: 0.03, w: 0.62, h: 0.8 },
-    )
-  } else if (n === 2) {
-    const primary = visible.find(isPrimaryBeat)
-    const other = primary ? visible.find((m) => m.id !== primary.id) : undefined
-    if (primary && other) {
-      // Primary Beat takes ~60% on the left; Sidecar Detour / Reference takes ~38% on the right.
-      const primaryW = round4((usableW - GAP_X) * 0.61)
-      const sideW = round4(usableW - GAP_X - primaryW)
-      frames.set(primary.id, { x: PAD_X, y: PAD_TOP, w: primaryW, h: round4(usableH) })
-      frames.set(other.id, { x: round4(PAD_X + primaryW + GAP_X), y: PAD_TOP, w: sideW, h: round4(usableH) })
-    } else {
-      frames.set(visible[0]!.id, snapPresetFrame('left'))
-      frames.set(visible[1]!.id, snapPresetFrame('right'))
-    }
-  } else if (n === 3) {
-    const primary = visible.find(isPrimaryBeat)
-    const others = primary ? visible.filter((m) => m.id !== primary.id) : undefined
-    if (primary && others && others.length === 2) {
-      const primaryW = round4((usableW - GAP_X) * 0.58)
-      const sideW = round4(usableW - GAP_X - primaryW)
-      const halfH = round4((usableH - GAP_Y) / 2)
-      const sideX = round4(PAD_X + primaryW + GAP_X)
-      frames.set(primary.id, { x: PAD_X, y: PAD_TOP, w: primaryW, h: round4(usableH) })
-      frames.set(others[0]!.id, { x: sideX, y: PAD_TOP, w: sideW, h: halfH })
-      frames.set(others[1]!.id, { x: sideX, y: round4(PAD_TOP + halfH + GAP_Y), w: sideW, h: halfH })
-    } else {
-      frames.set(visible[0]!.id, snapPresetFrame('left'))
-      frames.set(visible[1]!.id, snapPresetFrame('top-right'))
-      frames.set(visible[2]!.id, snapPresetFrame('bottom-right'))
-    }
-  } else if (n === 4) {
-    frames.set(visible[0]!.id, snapPresetFrame('top-left'))
-    frames.set(visible[1]!.id, snapPresetFrame('top-right'))
-    frames.set(visible[2]!.id, snapPresetFrame('bottom-left'))
-    frames.set(visible[3]!.id, snapPresetFrame('bottom-right'))
+    const w = only.kind === 'activity' && only.tool.kind === 'beat' ? 0.76 : isWideKind(only) ? 0.72 : 0.62
+    const h = only.kind === 'activity' && only.tool.kind === 'beat' ? 0.83 : isWideKind(only) ? 0.82 : 0.8
+    frames.set(only.id, { x: round4((1 - w) / 2), y: w === 0.62 ? 0.03 : 0.025, w, h })
+  } else if (!main) {
+    const halfW = round4((usableW - GAP_X) / 2)
+    frames.set(visible[0]!.id, { x: PAD_X, y: PAD_TOP, w: halfW, h: usableH })
+    frames.set(visible[1]!.id, { x: round4(PAD_X + halfW + GAP_X), y: PAD_TOP, w: halfW, h: usableH })
   } else {
-    const cols = Math.ceil(Math.sqrt(n))
-    const rows = Math.ceil(n / cols)
-    const usableW = 1 - PAD_X * 2
-    const usableH = 1 - PAD_TOP - PAD_BOTTOM
-    const cellW = round4((usableW - GAP_X * (cols - 1)) / cols)
-    const cellH = round4((usableH - GAP_Y * (rows - 1)) / rows)
-    visible.forEach((m, i) => {
-      const col = i % cols
-      const row = Math.floor(i / cols)
-      frames.set(
-        m.id,
-        clampFrame({
-          x: PAD_X + col * (cellW + GAP_X),
-          y: PAD_TOP + row * (cellH + GAP_Y),
-          w: cellW,
-          h: cellH,
-        }),
-      )
-    })
+    const sides = visible.filter((m) => m.id !== main.id)
+    const mainW = round4((usableW - GAP_X) * 0.61)
+    const sideW = round4(usableW - GAP_X - mainW)
+    const sideX = round4(PAD_X + mainW + GAP_X)
+    const sideH = round4((usableH - GAP_Y * (sides.length - 1)) / sides.length)
+    frames.set(main.id, { x: PAD_X, y: PAD_TOP, w: mainW, h: usableH })
+    sides.forEach((m, i) => frames.set(m.id, { x: sideX, y: round4(PAD_TOP + i * (sideH + GAP_Y)), w: sideW, h: sideH }))
   }
 
   return modules.map((m) => {
@@ -206,20 +117,43 @@ export function autoFitFrames(modules: WorkspaceModule[]): WorkspaceModule[] {
   })
 }
 
-function ensureFrames(modules: WorkspaceModule[]): WorkspaceModule[] {
-  const missing = modules.some((m) => m.open && !m.minimized && !m.frame)
-  if (!missing) return modules
-  return autoFitFrames(modules)
+// Keeps the side column readable: when a card arrives or comes back, the oldest other side card
+// closes into History (keeping its state). The card just asked for is never the one closed.
+function tuckOverflow(modules: WorkspaceModule[], keepId: string): WorkspaceModule[] {
+  const visible = visibleOf(modules)
+  const main = mainCard(visible)
+  const sides = visible.filter((m) => m.id !== main?.id)
+  const extra = sides.length - MAX_SIDE_CARDS
+  if (extra <= 0) return modules
+  const tuck = new Set(sides.filter((m) => m.id !== keepId).slice(0, extra).map((m) => m.id))
+  return modules.map((m) => {
+    if (!tuck.has(m.id)) return m
+    const { minimized: _min, ...rest } = m
+    return { ...rest, open: false }
+  })
 }
 
 export function legacyModuleId(entryIndex: number, suffix: 'tool' | 'help' | 'walk' | 'note' = 'tool') {
   return `legacy-${entryIndex}-${suffix}`
 }
 
+export function isVisualCompanion(tool: Activity): boolean {
+  return tool.kind === 'canvas' || tool.kind === 'plot' || tool.kind === 'ode' || tool.kind === 'diagram'
+}
+
+function initialCompanionWork(tool: Activity, wt: Walkthrough, seed?: Work): Work {
+  const base = seed && workMatchesTool(tool, seed) ? seed : blankWork
+  const step0 = wt.steps[0]
+  if (tool.kind === 'canvas' && step0?.at !== undefined && step0.at >= tool.control.min && step0.at <= tool.control.max) {
+    return { ...base, value: step0.at }
+  }
+  return base
+}
+
 // Lazily derive a tiled workspace from an existing subject that has no workspace yet.
 export function ensureWorkspace(data: Subject): Workspace {
   if (data.workspace) {
-    const modules = ensureFrames(data.workspace.modules)
+    const modules = autoFitFrames(data.workspace.modules)
     return modules === data.workspace.modules ? data.workspace : { ...data.workspace, modules }
   }
   const thread = activeThread(data)
@@ -228,7 +162,14 @@ export function ensureWorkspace(data: Subject): Workspace {
 
   // Include all historical tools/walkthroughs/insights as closed modules except the active desk items.
   thread.entries.forEach((entry, index) => {
-    if (entry.tool) {
+    const hasOpenWalk = !!entry.walkthrough && !entry.methodClosed
+    const demoTool =
+      entry.help?.action.kind === 'demonstrate' && isVisualCompanion(entry.help.action.tool)
+        ? entry.help.action.tool
+        : undefined
+    const pairedDemo = hasOpenWalk && !!demoTool
+    const pairedTool = hasOpenWalk && !pairedDemo && !!entry.tool && isVisualCompanion(entry.tool)
+    if (entry.tool && !pairedTool) {
       const open = index === thread.current
       const mod: WorkspaceModule = {
         id: legacyModuleId(index, 'tool'),
@@ -248,9 +189,22 @@ export function ensureWorkspace(data: Subject): Workspace {
       }
       modules.push(mod)
     }
-    if (entry.walkthrough && !entry.methodClosed) {
+    if (hasOpenWalk && entry.walkthrough) {
       const activeMethod = activeWalkthrough(thread)
-      const open = activeMethod === entry
+      const activeDemo = activeExplanation(thread)
+      const open = activeMethod === entry || (pairedDemo && activeDemo?.entry === entry) || (pairedTool && index === thread.current)
+      const companion = pairedDemo ? demoTool : pairedTool ? entry.tool : undefined
+      const part = entry.methodPart ?? 0
+      const companionWork = companion
+        ? (() => {
+            const base = workMatchesTool(companion, entry.work) ? entry.work : blankWork
+            const step = entry.walkthrough!.steps[Math.min(part, entry.walkthrough!.steps.length - 1)]
+            if (companion.kind === 'canvas' && step?.at !== undefined && step.at >= companion.control.min && step.at <= companion.control.max) {
+              return { ...base, value: step.at }
+            }
+            return base
+          })()
+        : undefined
       const mod: WorkspaceModule = {
         id: legacyModuleId(index, 'walk'),
         kind: 'walkthrough',
@@ -263,13 +217,14 @@ export function ensureWorkspace(data: Subject): Workspace {
         ...(entry.library ? { library: true } : {}),
         ...(entry.sourceIds ? { sourceIds: entry.sourceIds } : {}),
         walkthrough: entry.walkthrough,
-        part: entry.methodPart ?? 0,
+        part,
+        ...(companion ? { companion, companionWork } : {}),
         notes: [],
         entryIndex: index,
       }
       modules.push(mod)
     }
-    if (entry.help && entry.help.action.kind === 'demonstrate') {
+    if (entry.help && entry.help.action.kind === 'demonstrate' && !pairedDemo) {
       const current = activeExplanation(thread)
       const open = current?.entry === entry
       const mod: WorkspaceModule = {
@@ -310,7 +265,7 @@ export function ensureWorkspace(data: Subject): Workspace {
     }
   })
 
-  const bounded = ensureFrames(modules.slice(-MAX_MODULES))
+  const bounded = autoFitFrames(modules.slice(-MAX_MODULES))
   const focused = bounded.find((m) => m.open && !m.minimized)?.id
   return {
     modules: bounded,
@@ -322,7 +277,8 @@ export function ensureWorkspace(data: Subject): Workspace {
 export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspace): Subject {
   const current = ensureWorkspace(data)
   const next = update(current)
-  const modules = ensureFrames(next.modules)
+  // Every change re-lays out the desk, so closing or minimizing never leaves a gap.
+  const modules = autoFitFrames(next.modules)
   const focused =
     next.focused && modules.some((m) => m.id === next.focused && m.open && !m.minimized)
       ? next.focused
@@ -337,8 +293,8 @@ export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspac
   }
 }
 
-function hasLearnerState(m: WorkspaceModule) {
-  if (m.notes.length) return true
+export function hasLearnerState(m: WorkspaceModule) {
+  if (m.notes.length || m.chat?.length) return true
   if (m.kind === 'activity') return JSON.stringify(m.work) !== JSON.stringify(blankWork)
   return m.kind === 'walkthrough' && m.part > 0
 }
@@ -348,7 +304,7 @@ export function addModule(data: Subject, mod: WorkspaceModule): Subject {
     const existing = ws.modules.find((m) => m.id === mod.id)
     if (existing) {
       const updated = ws.modules.map((m) => (m.id === mod.id ? mod : m))
-      const modules = mod.open && !mod.minimized && !mod.frame ? autoFitFrames(updated) : updated
+      const modules = mod.open && !mod.minimized ? tuckOverflow(updated, mod.id) : updated
       return { ...ws, modules, focused: mod.open && !mod.minimized ? mod.id : ws.focused }
     }
     let modules = [...ws.modules]
@@ -364,7 +320,8 @@ export function addModule(data: Subject, mod: WorkspaceModule): Subject {
       if (priorPrimaryIds.size > 0) {
         modules = modules.map((m) => {
           if (priorPrimaryIds.has(m.id)) {
-            return { ...m, minimized: true }
+            const { minimized: _min, ...rest } = m
+            return { ...rest, open: false }
           }
           if (m.open && m.role === 'detour' && m.originModuleId && priorPrimaryIds.has(m.originModuleId)) {
             const { minimized: _min, ...rest } = m
@@ -386,10 +343,7 @@ export function addModule(data: Subject, mod: WorkspaceModule): Subject {
       if (dropIndex >= 0) modules = [...modules.slice(0, dropIndex), ...modules.slice(dropIndex + 1)]
       else modules = modules.slice(-MAX_MODULES)
     }
-    if (mod.open && !mod.minimized && !mod.frame) {
-      // Auto-fit all visible modules cleanly so new windows never pile on top of existing ones.
-      modules = autoFitFrames(modules)
-    }
+    if (mod.open && !mod.minimized) modules = tuckOverflow(modules, mod.id)
     return { ...ws, modules, focused: mod.open && !mod.minimized ? mod.id : ws.focused }
   })
 }
@@ -398,24 +352,14 @@ export function openModule(data: Subject, moduleId: string): Subject {
   return withWorkspace(data, (ws) => {
     const target = ws.modules.find((m) => m.id === moduleId)
     if (!target) return ws
-    const wasVisible = target.open && !target.minimized
-    const visibleOthers = ws.modules.filter((m) => m.open && !m.minimized && m.id !== moduleId)
-    const saved = target.frame
-    const savedOverlaps =
-      !!saved &&
-      visibleOthers.some((other) => {
-        const of = other.frame ?? snapPresetFrame('center')
-        return overlapArea(saved, of) > saved.w * saved.h * 0.18
-      })
-    let modules = ws.modules.map((m) => {
+    if (target.open && !target.minimized) return { ...ws, focused: moduleId }
+    // A card coming back returns to its place in the order, so the desk looks as it did.
+    const modules = ws.modules.map((m) => {
       if (m.id !== moduleId) return m
       const { minimized: _min, ...rest } = m
       return { ...rest, open: true }
     })
-    if (!wasVisible && (!saved || savedOverlaps)) {
-      modules = autoFitFrames(modules)
-    }
-    return { ...ws, modules, focused: moduleId }
+    return { ...ws, modules: tuckOverflow(modules, moduleId), focused: moduleId }
   })
 }
 
@@ -456,49 +400,20 @@ export function minimizeModule(data: Subject, moduleId: string): Subject {
   })
 }
 
-// Restores a minimized (or closed) module back onto the workspace at its saved frame.
+// Restores a minimized (or closed) module; the desk lays out again around it.
 export function restoreModule(data: Subject, moduleId: string): Subject {
   return openModule(data, moduleId)
-}
-
-export function moveResizeModule(data: Subject, moduleId: string, frame: ModuleFrame): Subject {
-  return withWorkspace(data, (ws) => {
-    if (!ws.modules.some((m) => m.id === moduleId)) return ws
-    const clamped = clampFrame(frame)
-    const modules = ws.modules.map((m) => (m.id === moduleId ? { ...m, frame: clamped } : m))
-    return { ...ws, modules, focused: moduleId }
-  })
-}
-
-export function snapModuleFrame(data: Subject, moduleId: string, preset: WindowSnapPreset): Subject {
-  return withWorkspace(data, (ws) => {
-    if (!ws.modules.some((m) => m.id === moduleId)) return ws
-    const frame = snapPresetFrame(preset)
-    const modules = ws.modules.map((m) => {
-      if (m.id !== moduleId) return m
-      const { minimized: _min, ...rest } = m
-      return { ...rest, open: true, frame }
-    })
-    return { ...ws, modules, focused: moduleId }
-  })
 }
 
 // Non-destructive: closes the module from the desk while keeping it in History/Notebook.
 export function closeModule(data: Subject, moduleId: string): Subject {
   return withWorkspace(data, (ws) => {
     const closing = ws.modules.find((m) => m.id === moduleId)
-    let modules = ws.modules.map((m) => {
+    const modules = ws.modules.map((m) => {
       if (m.id !== moduleId) return m
       const { minimized: _min, ...rest } = m
       return { ...rest, open: false }
     })
-    // When closing a temporary Sidecar Detour leaves a primary Beat behind, smoothly restore the centerpiece layout.
-    if (closing?.role === 'detour') {
-      const remaining = modules.filter((m) => m.open && !m.minimized)
-      if (remaining.some(isPrimaryBeat)) {
-        modules = autoFitFrames(modules)
-      }
-    }
     const nextFocus =
       closing?.role === 'detour' && closing.originModuleId && modules.some((m) => m.id === closing.originModuleId && m.open && !m.minimized)
         ? closing.originModuleId
@@ -536,9 +451,30 @@ export function updateModuleWork(data: Subject, moduleId: string, work: Work): S
 export function updateModulePart(data: Subject, moduleId: string, part: number): Subject {
   return withWorkspace(data, (ws) => ({
     ...ws,
+    modules: ws.modules.map((m) => {
+      if (m.id !== moduleId || m.kind !== 'walkthrough') return m
+      const nextPart = Math.max(0, Math.min(part, m.walkthrough.steps.length - 1))
+      const step = m.walkthrough.steps[nextPart]
+      let companionWork = m.companionWork
+      if (
+        m.companion?.kind === 'canvas' &&
+        step?.at !== undefined &&
+        step.at >= m.companion.control.min &&
+        step.at <= m.companion.control.max
+      ) {
+        companionWork = { ...(companionWork ?? blankWork), value: step.at }
+      }
+      return { ...m, part: nextPart, ...(companionWork ? { companionWork } : {}) }
+    }),
+  }))
+}
+
+export function updateModuleCompanionWork(data: Subject, moduleId: string, nextWork: Work): Subject {
+  return withWorkspace(data, (ws) => ({
+    ...ws,
     modules: ws.modules.map((m) =>
-      m.id === moduleId && m.kind === 'walkthrough'
-        ? { ...m, part: Math.max(0, Math.min(part, m.walkthrough.steps.length - 1)) }
+      m.id === moduleId && m.kind === 'walkthrough' && m.companion && workMatchesTool(m.companion, nextWork)
+        ? { ...m, companionWork: nextWork }
         : m,
     ),
   }))
@@ -599,6 +535,45 @@ export function revealModuleNoteSpoiler(data: Subject, moduleId: string, noteId:
   }))
 }
 
+/**
+ * Replace single blocks of a Beat in place. Every named stage and block must exist, or nothing
+ * changes. Keys are positional, so the learner's progress on a replaced block (and its
+ * milestones) is cleared and every other block keeps its own.
+ */
+function editBeatBlocks(
+  tool: Activity,
+  work: Work,
+  edits: NonNullable<ModuleUpdate['blocks']>,
+): { tool: Activity; work: Work } | undefined {
+  if (tool.kind !== 'beat') return undefined
+  let stages = tool.stages
+  const replaced: string[] = []
+  for (const e of edits) {
+    const s = stages.findIndex((st) => st.id === e.stage)
+    const stage = stages[s]
+    if (!stage) return undefined
+    const b = typeof e.block === 'number' ? e.block - 1 : stage.blocks.findIndex((bl) => 'id' in bl && bl.id === e.block)
+    const old = stage.blocks[b]
+    if (!old) return undefined
+    // The same kind of block keeps its id, so the teacher can keep naming it.
+    const keepId = old.kind === e.with.kind && 'id' in old && old.id && !('id' in e.with && e.with.id) ? { id: old.id } : {}
+    const block = { ...e.with, ...keepId } as BeatBlock
+    stages = stages.map((st, i) => (i === s ? { ...st, blocks: st.blocks.map((bl, j) => (j === b ? block : bl)) } : st))
+    replaced.push(beatBlockKey(s, b))
+  }
+  const parsed = activity.safeParse({ ...tool, stages })
+  if (!parsed.success) return undefined
+  const bw = work.beat
+  if (!bw) return { tool: parsed.data, work }
+  const clears = (k: string) => replaced.some((r) => k === r || k.startsWith(r + ':'))
+  const cleaned: Record<string, unknown> = { ...bw }
+  for (const [field, value] of Object.entries(bw)) {
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      cleaned[field] = Object.fromEntries(Object.entries(value).filter(([k]) => !clears(k)))
+  }
+  return { tool: parsed.data, work: { ...work, beat: cleaned as BeatWork } }
+}
+
 export function applyModuleUpdate(
   data: Subject,
   patch: ModuleUpdate,
@@ -632,6 +607,10 @@ export function applyModuleUpdate(
             ? clampWorkForTool(patch.tool, before.work)
             : blankWork
       next = { ...before, title: patch.title ?? patch.tool.title, tool: patch.tool, work }
+    } else if (patch.blocks) {
+      const edited = editBeatBlocks(before.tool, before.work, patch.blocks)
+      if (!edited) return { data, updated: false }
+      next = { ...before, title, tool: edited.tool, work: edited.work }
     } else if (title !== before.title) {
       next = { ...before, title }
     }
@@ -920,18 +899,31 @@ export function createWalkthroughModule(
   origin: 'local' | 'agent' | 'folder' = 'agent',
   topicId?: string,
   entryIndex?: number,
+  extra?: {
+    role?: 'primary' | 'detour' | 'saved-detour'
+    originModuleId?: string
+    originLabel?: string
+    companion?: Activity
+    companionWork?: Work
+  },
 ): WorkspaceModule {
+  const companion = extra?.companion
+  const companionWork = companion ? initialCompanionWork(companion, wt, extra?.companionWork) : undefined
   return {
     id,
     kind: 'walkthrough',
     open: true,
     title: wt.title,
+    ...(extra?.role ? { role: extra.role } : {}),
+    ...(extra?.originModuleId ? { originModuleId: extra.originModuleId } : {}),
+    ...(extra?.originLabel ? { originLabel: extra.originLabel } : {}),
     ...(topicId ? { topicId } : {}),
     createdAt: now,
     origin,
     refs,
     walkthrough: wt,
     part: 0,
+    ...(companion ? { companion, companionWork } : {}),
     notes: [],
     ...(entryIndex !== undefined ? { entryIndex } : {}),
   }
@@ -948,7 +940,11 @@ export function moduleTargets(mod: WorkspaceModule): AnchorTarget[] {
     return out
   }
   if (mod.kind === 'walkthrough') {
-    return mod.walkthrough.steps.map((_, i) => i + 1)
+    const stepTargets = mod.walkthrough.steps.map((_, i) => i + 1)
+    if (!mod.companion) return stepTargets
+    const seen = new Set<AnchorTarget>(stepTargets)
+    for (const t of targets({ tool: mod.companion, work: mod.companionWork ?? blankWork }).keys()) seen.add(t)
+    return [...seen]
   }
   return [mod.page]
 }
@@ -979,7 +975,7 @@ export function describeOpenModules(data: Subject) {
 
 export function describeModuleFocus(mod: WorkspaceModule, data: Subject): Record<string, unknown> {
   if (mod.kind === 'activity') {
-    const base = shareFocus(mod.tool, mod.work) ?? {}
+    const base = shareFocus(mod.tool, mod.work, focusChecks) ?? {}
     return {
       ...base,
       moduleId: mod.id,
@@ -1010,18 +1006,29 @@ export function describeModuleFocus(mod: WorkspaceModule, data: Subject): Record
   if (mod.kind === 'walkthrough') {
     const part = Math.min(mod.part, mod.walkthrough.steps.length - 1)
     const step = mod.walkthrough.steps[part]!
+    const companionFocus = mod.companion
+      ? shareFocus(mod.companion, mod.companionWork ?? blankWork, focusChecks)
+      : undefined
     return {
       moduleId: mod.id,
       moduleKind: 'walkthrough',
       view: 'walkthrough',
       part: part + 1,
-      walkthrough: {
-        title: mod.walkthrough.title,
-        part: part + 1,
-        total: mod.walkthrough.steps.length,
-        how: step.how,
-        why: step.why,
-      },
+      walkthrough: step.held
+        ? {
+            title: mod.walkthrough.title,
+            part: part + 1,
+            total: mod.walkthrough.steps.length,
+            held: true,
+          }
+        : {
+            title: mod.walkthrough.title,
+            part: part + 1,
+            total: mod.walkthrough.steps.length,
+            how: step.how,
+            why: step.why,
+          },
+      ...(companionFocus ? { companion: companionFocus } : {}),
       targets: moduleTargets(mod),
     }
   }

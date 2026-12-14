@@ -1,6 +1,10 @@
-import type { RefObject } from 'react'
+import { useId, useState, type RefObject } from 'react'
 import { ArrowUp, FileText, Settings2, Sparkles, Square } from 'lucide-react'
+import { matchCommands, parseSlash, searchQuick, type Command, type CommandId, type QuickItem } from '../app'
 import type { Reference } from '../contracts'
+import { MathText } from './MathText'
+
+type Suggestion = { key: string; command?: Command; item?: QuickItem; disabled?: string }
 
 type Props = {
   input: RefObject<HTMLTextAreaElement | null>
@@ -29,6 +33,36 @@ type Props = {
   openModel: () => void
   submit: (mode: 'send' | 'start' | 'steer') => void
   stop: () => void
+  // Slash commands and @mentions. Both are optional so other hosts of the dock keep working.
+  items?: QuickItem[]
+  runCommand?: (command: Command, arg: string) => void
+  unavailableCommand?: (id: CommandId) => string | undefined
+  // What the last local command did. Shown under the box, where it stays visible during a reply.
+  notice?: string
+}
+
+// Names for an @mention. Every typed word must appear in the name, and once the text after @
+// starts with a complete name and a space, the mention is done and Enter sends again.
+function mentionMatches(items: QuickItem[], query: string) {
+  const q = query.toLowerCase()
+  if (items.some((i) => q.startsWith(i.label.toLowerCase() + ' '))) return []
+  const words = q.trim().split(/\s+/).filter(Boolean)
+  return searchQuick(items, query)
+    .filter((i) => words.every((w) => i.label.toLowerCase().includes(w)))
+    .slice(0, 6)
+}
+
+// What a message that starts with / will do, said before Enter is pressed.
+function commandNote(draft: string, unavailable?: (id: CommandId) => string | undefined) {
+  const slash = parseSlash(draft)
+  if (slash.kind === 'escaped') return 'Sends a message that starts with “/”.'
+  if (slash.kind === 'unknown') return 'No command “/' + slash.name + '”. Start with // to send a slash.'
+  if (slash.kind !== 'command') return undefined
+  const blocked = unavailable?.(slash.command.id)
+  if (blocked) return blocked
+  if (slash.command.uses === 'teacher') return 'Enter asks your teacher: ' + slash.command.title + '.'
+  if (slash.command.uses === 'compose') return 'Enter starts a message: ' + slash.command.title + '.'
+  return 'Enter runs ' + slash.command.title.toLowerCase() + ' · nothing is sent to your teacher.'
 }
 
 export function ComposerDock({
@@ -58,9 +92,83 @@ export function ComposerDock({
   openModel,
   submit,
   stop,
+  items,
+  runCommand,
+  unavailableCommand,
+  notice,
 }: Props) {
+  const list = useId()
+  const [caret, setCaret] = useState(0)
+  const [active, setActive] = useState(0)
+  const [dismissed, dismiss] = useState('')
+  const before = draft.slice(0, caret)
+  const mention = items && /(?:^|\s)@([^@\n]{0,40})$/.exec(before)
+  const slashName = runCommand && /^\/([a-zA-Z]*)$/.exec(draft)?.[1]
+  const context = slashName !== undefined ? 'slash:' + draft : mention ? 'at:' + (caret - mention[1]!.length) : ''
+  const suggestions: Suggestion[] =
+    !context || context === dismissed || locked
+      ? []
+      : slashName !== undefined
+        ? matchCommands(slashName).map((c) => ({ key: c.id, command: c, disabled: unavailableCommand?.(c.id) }))
+        : mentionMatches(items!, mention![1]!).map((i) => ({ key: i.key, item: i }))
+  const current = Math.min(active, Math.max(0, suggestions.length - 1))
+  // A local command's result stays until the learner starts typing again.
+  const note = commandNote(draft, unavailableCommand) ?? (draft.trim() ? undefined : notice || undefined)
+  function place(value: string, at: number) {
+    compose(value)
+    requestAnimationFrame(() => {
+      input.current?.setSelectionRange(at, at)
+      setCaret(at)
+    })
+  }
+  function choose(s: Suggestion | undefined) {
+    if (!s || s.disabled) return
+    setActive(0)
+    if (s.command) {
+      if (s.command.arg) place('/' + s.command.slash + ' ', s.command.slash.length + 2)
+      else {
+        compose('')
+        runCommand?.(s.command, '')
+      }
+      return
+    }
+    const start = caret - mention![1]!.length - 1
+    const text = '@' + s.item!.label + ' '
+    place(draft.slice(0, start) + text + draft.slice(caret), start + text.length)
+  }
   return (
     <div className="study-compose">
+      {suggestions.length > 0 && (
+        <ul className="composer-suggest" role="listbox" id={list} aria-label={slashName !== undefined ? 'Commands' : 'Mention a file or saved item'}>
+          {suggestions.map((s, index) => (
+            <li
+              key={s.key}
+              id={list + '-' + index}
+              role="option"
+              aria-selected={index === current}
+              aria-disabled={s.disabled ? true : undefined}
+              className={index === current ? 'active' : undefined}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                choose(s)
+              }}
+            >
+              {s.command ? (
+                <>
+                  <span className="slash">/{s.command.slash}{s.command.arg ? ' ‹' + s.command.arg + '›' : ''}</span>
+                  <span>{s.command.title}</span>
+                  <small>{s.disabled ?? (s.command.uses === 'teacher' ? 'asks your teacher' : s.command.keys ?? 'local')}</small>
+                </>
+              ) : (
+                <>
+                  <MathText>{s.item!.label}</MathText>
+                  <small>{s.item!.detail}</small>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="question-form">
         {showBench && <Sparkles className="ask-star" aria-hidden="true" />}
         <textarea
@@ -85,8 +193,35 @@ export function ComposerDock({
                   : 'I’d like to learn…'
           }
           value={draft}
-          onChange={(e) => compose(e.target.value)}
+          role={suggestions.length ? 'combobox' : undefined}
+          aria-expanded={suggestions.length ? true : undefined}
+          aria-controls={suggestions.length ? list : undefined}
+          aria-activedescendant={suggestions.length ? list + '-' + current : undefined}
+          onChange={(e) => {
+            setCaret(e.target.selectionStart ?? e.target.value.length)
+            setActive(0)
+            compose(e.target.value)
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onKeyDown={(e) => {
+            if (suggestions.length && !e.nativeEvent.isComposing) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault()
+                setActive((current + (e.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length)
+                return
+              }
+              if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                e.preventDefault()
+                choose(suggestions[current])
+                return
+              }
+              if (e.key === 'Escape') {
+                // Closing the list never also interrupts a running reply.
+                e.preventDefault()
+                dismiss(context)
+                return
+              }
+            }
             if (
               e.key === 'Enter' &&
               !e.shiftKey &&
@@ -160,7 +295,12 @@ export function ComposerDock({
           )}
         </div>
       </div>
-      {sending && hasCurrentRequest && draft.trim() && (
+      {note && !suggestions.length && (
+        <small className="composer-command-note" role="status">
+          {note}
+        </small>
+      )}
+      {sending && hasCurrentRequest && draft.trim() && !note && (
         <small className="chat-scope">
           Steer stops this reply and adds your direction to the question.
         </small>

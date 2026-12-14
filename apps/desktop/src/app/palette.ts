@@ -1,0 +1,174 @@
+import type { Subject } from '../contracts'
+import { kindLabel, savedItems } from './saved'
+import { ensureWorkspace } from './workspace'
+
+// One list backs the ⌘K panel, the shortcut sheet and slash commands in the message box.
+// `uses` says what running it costs: `local` never contacts the teacher or records evidence,
+// `teacher` sends the same request as the matching button, and `compose` only edits the draft.
+export type CommandUse = 'local' | 'teacher' | 'compose'
+export type CommandId =
+  | 'open'
+  | 'commands'
+  | 'save'
+  | 'rename'
+  | 'notebook'
+  | 'close'
+  | 'back'
+  | 'next'
+  | 'similar'
+  | 'topic'
+export type Command = { id: CommandId; slash: string; title: string; keys?: string; uses: CommandUse; arg?: string }
+
+export const commands: readonly Command[] = [
+  { id: 'open', slash: 'open', title: 'Open a file or saved item', keys: '⌘O', uses: 'local', arg: 'name' },
+  { id: 'save', slash: 'save', title: 'Save the focused card', keys: '⌘S', uses: 'local', arg: 'name' },
+  { id: 'rename', slash: 'rename', title: 'Rename the focused saved card', uses: 'local', arg: 'new name' },
+  { id: 'notebook', slash: 'notebook', title: 'Open the Notebook', uses: 'local' },
+  { id: 'close', slash: 'close', title: 'Close the focused card', uses: 'local' },
+  { id: 'back', slash: 'back', title: 'Return to my work', uses: 'local' },
+  { id: 'next', slash: 'next', title: 'Next beat', uses: 'teacher' },
+  { id: 'similar', slash: 'similar', title: 'Practice another like this', uses: 'teacher' },
+  { id: 'topic', slash: 'topic', title: 'Change topic', uses: 'compose' },
+  { id: 'commands', slash: 'help', title: 'Show all commands and shortcuts', keys: '⌘K', uses: 'local' },
+]
+
+export type Slash =
+  | { kind: 'none' }
+  | { kind: 'escaped'; text: string }
+  | { kind: 'partial'; name: string }
+  | { kind: 'unknown'; name: string }
+  | { kind: 'command'; command: Command; arg: string }
+
+// A message that starts with / is a command and never goes to the teacher.
+// Start with // to send a message that begins with a slash.
+export function parseSlash(text: string): Slash {
+  if (!text.startsWith('/')) return { kind: 'none' }
+  if (text.startsWith('//')) return { kind: 'escaped', text: text.slice(1) }
+  const match = /^\/([a-zA-Z]*)(\s+([\s\S]*))?$/.exec(text)
+  if (!match) return { kind: 'unknown', name: text.slice(1).split(/\s/)[0]! }
+  const name = match[1]!.toLowerCase()
+  const command = commands.find((c) => c.slash === name)
+  if (match[2] === undefined) {
+    if (command) return { kind: 'command', command, arg: '' }
+    return commands.some((c) => c.slash.startsWith(name)) ? { kind: 'partial', name } : { kind: 'unknown', name }
+  }
+  return command ? { kind: 'command', command, arg: match[3]!.trim() } : { kind: 'unknown', name }
+}
+
+export function matchCommands(name: string) {
+  const q = name.toLowerCase()
+  return commands.filter((c) => c.slash.startsWith(q) || (q.length > 1 && c.title.toLowerCase().includes(q)))
+}
+
+export type QuickItem = {
+  key: string
+  kind: 'upload' | 'saved' | 'desk'
+  label: string
+  detail: string
+  sourceId?: string
+  savedId?: string
+  moduleId?: string
+}
+
+// What quick open can reach in the current subject: cards on the desk (including the tray),
+// saved items and uploads. Closed cards stay in History. Each thing appears once.
+export function quickItems(data: Subject): QuickItem[] {
+  const modules = data.workspace ? ensureWorkspace(data).modules : []
+  const topics = new Map((data.journey?.steps ?? []).map((s) => [s.id, s.topic] as const))
+  const savedFrom = new Set(savedItems(data).map((i) => i.from))
+  const desk: QuickItem[] = modules
+    .filter((m) => m.open && !m.minimized && m.kind !== 'document' && !m.savedId && !savedFrom.has(m.id))
+    .reverse()
+    .map((m) => ({ key: 'm:' + m.id, kind: 'desk', label: m.title, detail: kindLabel(m) + ' · On desk', moduleId: m.id }))
+  const saved: QuickItem[] = savedItems(data)
+    .slice()
+    .reverse()
+    .map((i) => {
+      // A saved card that is still on the desk (the original or a reopened copy) is focused, not copied again.
+      const copy = modules.find((m) => m.open && !m.minimized && (m.savedId === i.id || m.id === i.from))
+      const topic = i.topicId && topics.get(i.topicId)
+      const kind = kindLabel({ kind: i.kind, ...(i.kind === 'activity' ? { tool: i.tool } : {}) })
+      return {
+        key: 's:' + i.id,
+        kind: 'saved',
+        label: i.name,
+        detail: ['Saved ' + kind, topic, copy && 'On desk'].filter(Boolean).join(' · '),
+        savedId: i.id,
+        ...(copy ? { moduleId: copy.id } : {}),
+      }
+    })
+  const uploads: QuickItem[] = data.sources.map((s) => {
+    const card = modules.find((m) => m.kind === 'document' && m.sourceId === s.id && m.open && !m.minimized)
+    return {
+      key: 'u:' + s.id,
+      kind: 'upload',
+      label: s.name,
+      detail: ['Upload', card && (card.kind === 'document' ? 'page ' + card.page + ' · On desk' : 'On desk')]
+        .filter(Boolean)
+        .join(' · '),
+      sourceId: s.id,
+    }
+  })
+  return [...desk, ...saved, ...uploads]
+}
+
+function subsequence(word: string, text: string) {
+  let at = 0
+  for (const ch of word) {
+    at = text.indexOf(ch, at) + 1
+    if (!at) return false
+  }
+  return true
+}
+
+function score(item: QuickItem, words: string[], whole: string) {
+  const label = item.label.toLowerCase()
+  const starts = label.split(/[\s·_\-()]+/)
+  const detail = item.detail.toLowerCase()
+  let total = label.startsWith(whole) ? 5 : 0
+  for (const word of words) {
+    if (starts.some((s) => s.startsWith(word))) total += 3
+    else if (label.includes(word)) total += 2
+    else if (detail.includes(word)) total += 1
+    else if (word.length > 1 && subsequence(word, label)) total += 0.5
+    else return 0
+  }
+  return total
+}
+
+export function searchQuick(items: QuickItem[], query: string): QuickItem[] {
+  const whole = query.trim().toLowerCase()
+  if (!whole) return items
+  const words = whole.split(/\s+/)
+  return items
+    .map((item, index) => ({ item, index, s: score(item, words, whole) }))
+    .filter((r) => r.s > 0)
+    .sort((a, b) => b.s - a.s || a.index - b.index)
+    .map((r) => r.item)
+}
+
+// "midterm p.7", "midterm page 7" and "midterm :7" always name a page. A bare trailing number
+// ("midterm 42") is a page only when it is not part of a name that matches ("week 3").
+export function searchWithPage(items: QuickItem[], query: string): { results: QuickItem[]; page?: number } {
+  const explicit = /^(.*?)\s*(?:\bp\.?\s*|\bpage\s+|:)(\d{1,4})$/i.exec(query.trim())
+  if (explicit && explicit[1]!.trim()) {
+    const results = searchQuick(items, explicit[1]!)
+    return { results, page: Number(explicit[2]) }
+  }
+  const results = searchQuick(items, query)
+  const bare = /^(.*\S)\s+(\d{1,4})$/.exec(query.trim())
+  if (results.length || !bare) return { results }
+  const retry = searchQuick(items, bare[1]!)
+  return retry[0]?.kind === 'upload' ? { results: retry, page: Number(bare[2]) } : { results }
+}
+
+// An @mention is plain visible text. It counts only while "@Name" is still in the message,
+// so deleting the text removes the mention. At most three are honoured.
+export function findMentions(text: string, items: QuickItem[]): QuickItem[] {
+  return items
+    .map((item) => ({ item, at: text.indexOf('@' + item.label) }))
+    .filter((m) => m.at >= 0)
+    .sort((a, b) => a.at - b.at)
+    .slice(0, 3)
+    .map((m) => m.item)
+}

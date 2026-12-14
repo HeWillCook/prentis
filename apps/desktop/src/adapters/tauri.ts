@@ -137,6 +137,17 @@ export const studioPort: StudioPort = {
     progress.onmessage = (stage) => onStatus?.(stage)
     return track(invoke<string>('teach_lesson', { share, approved, progress }))
   },
+  previewChat: (share) => invoke<string>('preview_chat', { share }),
+  cancelChat: () => invoke<void>('cancel_chat'),
+  chat(share, approved, onText) {
+    const text = new Channel<string>()
+    let soFar = ''
+    text.onmessage = (delta) => {
+      soFar += delta
+      onText?.(soFar)
+    }
+    return invoke<string>('teach_chat', { share, approved, text })
+  },
   cancel() {
     const request = inFlight
     const cancelled = Promise.all([stopping, invoke<void>('cancel_lesson'), request?.catch(() => {})]).then(

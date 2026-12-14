@@ -19,10 +19,11 @@ type Props = {
   labels?: ReactNode
   note?: string
   controls?: ReactNode
+  hideRedraw?: boolean
 }
 
 // Only local components supply SVG. The host owns motion and never advances the activity.
-export function Illustration({ identity, label, viewBox, children, labels, note, controls }: Props) {
+export function Illustration({ identity, label, viewBox, children, labels, note, controls, hideRedraw }: Props) {
   const id = useId()
   const svg = useRef<SVGSVGElement>(null)
   const seen = useContext(Seen)
@@ -59,10 +60,12 @@ export function Illustration({ identity, label, viewBox, children, labels, note,
       </svg>
       {labels}
     </div>
-    <div className="drawing-controls" role="group" aria-label="Drawing controls">
-      {controls}
-      <button type="button" className="outline redraw" onClick={redraw}><RotateCcw />Redraw</button>
-    </div>
+    {(controls || !hideRedraw) && (
+      <div className="drawing-controls" role="group" aria-label="Drawing controls">
+        {controls}
+        {!hideRedraw && <button type="button" className="outline redraw" onClick={redraw}><RotateCcw />Redraw</button>}
+      </div>
+    )}
     {note && <aside className="figure-note">{note}</aside>}
   </div>
 }
