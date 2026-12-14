@@ -31,7 +31,7 @@ function room(data: Subject) {
     }),
     cancel: vi.fn(async () => {}),
   }
-  render(
+  const view = render(
     <StudyRoom
       port={port}
       saves={new Map()}
@@ -45,7 +45,7 @@ function room(data: Subject) {
       home={vi.fn()}
     />,
   )
-  return port
+  return { port, unmount: view.unmount }
 }
 
 const root = () => document.querySelector('main.study-room')!
@@ -80,24 +80,43 @@ test('every saved option names the attribute the room reads', () => {
   expect(root()).toHaveAttribute('data-clock', 'off')
 })
 
-test('line focus is styling only: no reading paragraph becomes a Tab stop', async () => {
-  room(withAccess({ lineFocus: true }))
-  await waitFor(() => {
-    expect(document.querySelectorAll('.study-log article p').length).toBeGreaterThan(0)
-  })
-  // The block's own buttons and inputs are the keyboard path. A paragraph is never one,
-  // so Tab cannot land in the middle of the teacher's explanation.
-  for (const paragraph of root().querySelectorAll<HTMLElement>('.study-log article p, .md-paragraph, .beat-block p')) {
+test('line focus is off by default: readable blocks stay out of the Tab order', () => {
+  room(newSubject('s1', 'Physics'))
+  expect(root()).not.toHaveAttribute('data-line-focus')
+  for (const paragraph of root().querySelectorAll<HTMLElement>('.study-log article p, .md-paragraph')) {
+    expect(paragraph).not.toHaveAttribute('data-reading-block')
     expect(paragraph).not.toHaveAttribute('tabindex')
   }
+})
+
+test('line focus puts readable blocks in the Tab order and highlights the focused block', async () => {
+  room(withAccess({ lineFocus: true }))
+  await waitFor(() => {
+    expect(document.querySelector('.study-log article p[data-reading-block]')).not.toBeNull()
+  })
+  const blocks = [
+    ...root().querySelectorAll<HTMLElement>('.study-log article p[data-reading-block], .md-paragraph[data-reading-block]'),
+  ]
+  expect(blocks.length).toBeGreaterThan(0)
+  // The block's own buttons and inputs remain keyboard paths; the reading block itself
+  // is one extra stop only while line focus is on.
+  for (const block of blocks) expect(block).toHaveAttribute('tabindex', '0')
+  const block = blocks[0]!
+  block.focus()
+  expect(block).toHaveAttribute('data-reading-current')
   expect(screen.getByLabelText('Ask the teacher')).not.toHaveAttribute('tabindex')
 })
 
-test('line focus off leaves paragraphs out of the tab order', () => {
+test('saved text size sets the document root factor that scales rem across the room', () => {
+  const { unmount } = room(withAccess({ textSize: 'larger' }))
+  expect(document.documentElement.style.getPropertyValue('--access-type')).toBe('1.16')
+  unmount()
+  expect(document.documentElement.style.getPropertyValue('--access-type')).toBe('')
+})
+
+test('standard text size leaves the document root at its default factor', () => {
   room(newSubject('s1', 'Physics'))
-  for (const paragraph of document.querySelectorAll<HTMLElement>('.study-log article p')) {
-    expect(paragraph).not.toHaveAttribute('tabindex')
-  }
+  expect(document.documentElement.style.getPropertyValue('--access-type')).toBe('')
 })
 
 test('reduced motion is a room-wide gate, not one card’s animation', () => {
@@ -108,7 +127,7 @@ test('reduced motion is a room-wide gate, not one card’s animation', () => {
   expect(root()).toHaveAttribute('data-motion', 'reduced')
 })
 
-test('the stylesheets carry the gates and the type factor, with no Tab stops', () => {
+test('the stylesheets carry the gates, root type factor and reading-focus rules', () => {
   // jsdom applies no CSS, so the honest guard is to read the rules as text: this proves the
   // rules exist and still name the room attributes, not how a browser paints them.
   // Not new URL('./x', import.meta.url): vitest rewrites that pair to the test server's URL.
@@ -120,23 +139,28 @@ test('the stylesheets carry the gates and the type factor, with no Tab stops', (
   expect(css).toMatch(/\.study-room\[data-motion='reduced'\] \*::after \{[\s\S]*?transition: none !important/)
   // Clock off hides every [data-time] hook, and the dot before a time lives inside the hook.
   expect(css).toMatch(/\.study-room\[data-clock='off'\] \[data-time\] \{\s*display: none !important/)
-  // Text size is one factor on the room root, and each room rule that names its own rem
-  // size multiplies it, so text with its own size still grows. Factor 1 is today's desk.
-  expect(css).toMatch(/\.study-room \{ --access-type: 1; \}/)
-  expect(css).toMatch(/\.study-room\[data-text-size='large'\] \{ --access-type: 1\.08; \}/)
-  expect(css).toMatch(/\.study-room\[data-text-size='larger'\] \{ --access-type: 1\.16; \}/)
-  expect(read('theme.css')).toMatch(/\.learner p \{[^}]*calc\(\.94rem \* var\(--access-type, 1\)\)/)
-  expect(read('theme.css')).toMatch(/select, textarea \{[^}]*calc\(\.92rem \* var\(--access-type, 1\)\)/)
-  expect(read('studio-drafting.css')).toMatch(/\.study-log article p \{[^}]*calc\(1\.04rem \* var\(--access-type, 1\)\)/)
-  // Every size the newly lazy cards name grows with the room, not only the ones inside a
-  // teacher paragraph. The slip ledger's heading follows the same factor.
-  for (const name of ['today.css', 'practice.css']) {
-    const sizes = [...read(name).matchAll(/font(?:-size)?:\s*([^;]+);/g)].map((match) => match[1]!)
-    expect(sizes.length).toBeGreaterThan(0)
-    for (const size of sizes) expect(size).toContain('var(--access-type, 1)')
+  // Text size is one factor on the document root. theme.css turns it into the root font
+  // size, so every rem-based surface in the room follows it without multiplying twice.
+  expect(read('theme.css')).toMatch(/:root \{[\s\S]*--access-type: 1;[\s\S]*font-size: calc\(15px \* var\(--access-type, 1\)\)/)
+  expect(css).not.toMatch(/calc\([^)]*rem\s*\*\s*var\(--access-type/)
+  for (const name of ['theme.css', 'studio-drafting.css', 'beat.css', 'today.css', 'practice.css', 'bank.css', 'module-chat.css']) {
+    expect(read(name)).not.toMatch(/calc\([^)]*rem\s*\*\s*var\(--access-type/)
   }
-  expect(read('course.css')).toMatch(/\.subject-overview \.overview-notes h2 \{[^}]*var\(--access-type, 1\)/)
-  // Line focus is done in CSS alone: no rule makes a paragraph a Tab stop.
+  // Key reading surfaces are rem-sized so the root factor reaches them: explanations,
+  // Beats, the bank, chat, the notebook and figure labels.
+  expect(read('studio-drafting.css')).toMatch(/\.study-log article p \{[^}]*font-size: 1\.04rem/)
+  expect(read('beat.css')).toMatch(/\.beat-explain-say \{ font-size: 1rem;/)
+  expect(read('bank.css')).toMatch(/\.bank-fact \{ font-size: \.95rem;/)
+  expect(read('module-chat.css')).toMatch(/\.module-chat-text \{[^}]*font-size: \.95rem;/)
+  expect(read('whiteboard.css')).toMatch(/\.reference h4\{font:600 1\.24rem/)
+  expect(read('studio.css')).toMatch(/\.math-graph text \{[^}]*font-size:\.8rem;/)
+  expect(read('studio-drafting.css')).toMatch(/\.math-graph text \{ font: \.87rem var\(--mono\)/)
+  // Stats SVG labels are CSS pixels, so they keep the factor directly.
+  expect(read('stats.css')).toMatch(/\.stats-sheet svg text \{[\s\S]*?font-size: calc\(11px \* var\(--access-type, 1\)\)/)
+  // Line focus is drawn from the reading-focus hook's data attributes and the line band.
+  expect(css).toMatch(/\.study-room\[data-line-focus='on'\] \[data-reading-block\] \{[\s\S]*?opacity: 0\.45/)
+  expect(css).toMatch(/\.reading-line-band \{[\s\S]*?pointer-events: none/)
+  expect(css).toMatch(/\.reading-line-band \{[\s\S]*?transition: none !important/)
   expect(css).not.toMatch(/tabindex/i)
 })
 
@@ -166,19 +190,21 @@ test('clock off is a room gate and every estimate carries the shared data-time h
 
 test('saving accessibility changes this room and one Undo restores the absent choice', async () => {
   const user = userEvent.setup()
-  const port = room(newSubject('s1', 'Physics'))
+  const { port } = room(newSubject('s1', 'Physics'))
   await user.keyboard('{Meta>},{/Meta}')
   const dialog = await screen.findByRole('dialog', { name: 'Subject settings' })
   await user.click(within(dialog).getByRole('radio', { name: 'Larger' }))
   await user.click(within(dialog).getByRole('button', { name: 'Save accessibility' }))
   await waitFor(() => expect(port.save).toHaveBeenLastCalledWith(expect.objectContaining({ access: { textSize: 'larger' } }), expect.any(Number)))
   expect(root()).toHaveAttribute('data-text-size', 'larger')
+  expect(document.documentElement.style.getPropertyValue('--access-type')).toBe('1.16')
   expect(within(dialog).getByRole('status')).toHaveTextContent('Accessibility saved. Undo is in History.')
   await user.click(within(dialog).getByRole('button', { name: 'Done' }))
   expect(screen.getByText('Accessibility changed')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Undo' }))
   await waitFor(() => expect(port.save).toHaveBeenLastCalledWith(expect.objectContaining({ access: undefined }), expect.any(Number)))
   expect(root()).not.toHaveAttribute('data-text-size')
+  expect(document.documentElement.style.getPropertyValue('--access-type')).toBe('')
   expect(port.preview).not.toHaveBeenCalled()
   expect(port.teach).not.toHaveBeenCalled()
 })

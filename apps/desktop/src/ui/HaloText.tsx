@@ -35,6 +35,10 @@ export function HaloText({
   // The readable fill is a custom property + class rule, never an inline `fill`, so
   // `.snapshot .math-graph text { fill: var(--ink) }` can still force ink in snapshots.
   const fillVar = { '--halo-fill': fill, stroke: 'none' } as CSSProperties
+  // SVG presentation-attribute sizes are CSS pixels and would ignore the app's root text
+  // size, so numeric figure labels follow the same --access-type factor as the rest.
+  const sizeStyle: CSSProperties | undefined =
+    typeof fontSize === 'number' ? { fontSize: `calc(${fontSize}px * var(--access-type, 1))` } : undefined
   return (
     <>
       <text
@@ -51,7 +55,7 @@ export function HaloText({
         strokeWidth={haloWidth}
         strokeLinejoin="round"
         strokeLinecap="round"
-        style={{ fill: 'none', stroke: halo, pointerEvents: 'none', userSelect: 'none' }}
+        style={{ fill: 'none', stroke: halo, pointerEvents: 'none', userSelect: 'none', ...sizeStyle }}
       >
         {children}
       </text>
@@ -65,7 +69,7 @@ export function HaloText({
         fontWeight={fontWeight}
         fill={fill}
         stroke="none"
-        style={fillVar}
+        style={{ ...fillVar, ...sizeStyle }}
       >
         {children}
       </text>

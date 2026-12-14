@@ -113,7 +113,8 @@ export function AccessSettings({
           <span>Line focus</span>
         </label>
         <small className="access-hint">
-          Dims the other lines while you read. The block under your pointer or keyboard focus comes forward.
+          Dims the other lines while you read. The line under your pointer or the focused block comes forward; Tab moves
+          between readable blocks and ↑/↓ moves line by line.
         </small>
       </fieldset>
       <Choice

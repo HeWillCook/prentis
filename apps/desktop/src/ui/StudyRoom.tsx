@@ -110,6 +110,7 @@ import {
   setPacks,
   setAccess,
   accessData,
+  accessTypeScale,
   type Access,
   updateContract,
   confirmBankEntry,
@@ -169,6 +170,7 @@ import { ExplanationView, anotherWay } from './Explanation'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { useSubject } from './useSubject'
+import { useReadingFocus } from './useReadingFocus'
 
 type Props = {
   port: StudioPort
@@ -276,6 +278,18 @@ export function StudyRoom({
   home,
 }: Props) {
   const { data, edit, flush, status, saveError, journal, addFiles, organize } = useSubject(initial, port, saves)
+  const roomRoot = useRef<HTMLElement>(null)
+  const typeScale = accessTypeScale(data.access)
+  // Text size is one factor on the document root, so every rem-sized surface follows it.
+  useEffect(() => {
+    const root = document.documentElement
+    if (typeScale === 1) root.style.removeProperty('--access-type')
+    else root.style.setProperty('--access-type', String(typeScale))
+    return () => {
+      root.style.removeProperty('--access-type')
+    }
+  }, [typeScale])
+  useReadingFocus(roomRoot, data.access?.lineFocus === true)
   // Dev-only review harness: loaded lazily so production never carries its code or content.
   const [visualCheckModule, setVisualCheckModule] = useState<typeof import('./VisualCheck')>()
   useEffect(() => {
@@ -2271,7 +2285,7 @@ export function StudyRoom({
                 </div>
   )
   const room = (
-    <main className="study-room" data-folder={folderColor(data.id)} {...accessData(data.access)}>
+    <main ref={roomRoot} className="study-room" data-folder={folderColor(data.id)} {...accessData(data.access)}>
       <div className="study-top">
         <button
           className="subjects-back"
