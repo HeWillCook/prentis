@@ -34,6 +34,8 @@ function actions(entries: BankEntry[], over: Partial<BankActions> = {}): BankAct
     confirm: vi.fn(() => undefined),
     edit: vi.fn(() => undefined),
     remove: vi.fn(() => undefined),
+    drill: vi.fn(),
+    finishDrill: vi.fn(),
     ...over,
   }
 }

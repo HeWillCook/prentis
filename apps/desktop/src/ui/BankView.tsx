@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Pencil, Search, Trash2 } from 'lucide-react'
-import type { BankEntry, BankKind, BankSymbol } from '../contracts'
-import { searchBank, verificationWarnings, type BankEdit } from '../app'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Pencil, Play, Search, Trash2 } from 'lucide-react'
+import type { BankEntry, BankKind, BankSymbol, DrillOutcome } from '../contracts'
+import { drillableEntries, searchBank, verificationWarnings, type BankEdit } from '../app'
 import { MathText } from './MathText'
 import { SourceChip } from './SourceChip'
 import './bank.css'
+
+// The drill is a focus view of its own: it loads only when the learner asks for it, so the
+// Bank's list stays the page they opened.
+const BankDrill = lazy(() => import('./BankDrill').then((module) => ({ default: module.BankDrill })))
 
 // What the Bank needs from the room. Every change runs through `app/bank.ts` in the room,
 // which keeps the History chip, the Undo and the announcement. An action returns the
@@ -18,6 +22,10 @@ export type BankActions = {
   confirm(entryId: string): string | undefined
   edit(entryId: string, patch: BankEdit): string | undefined
   remove(entryId: string): string | undefined
+  // A drill writes only the last-drill hint on an entry: it is not evidence and never
+  // moves a level. The room announces one chip when the session ends.
+  drill(entryId: string, outcome: DrillOutcome): void
+  finishDrill(count: number): void
 }
 
 const groups: readonly { kind: BankKind; label: string; one: string }[] = [
@@ -125,12 +133,24 @@ function unchanged(entry: BankEntry, edit: Edit): boolean {
   )
 }
 
-export function BankView({ entries, moduleExists, uploadExists, openUpload, openModule, confirm, edit, remove }: BankActions) {
+export function BankView({
+  entries,
+  moduleExists,
+  uploadExists,
+  openUpload,
+  openModule,
+  confirm,
+  edit,
+  remove,
+  drill,
+  finishDrill,
+}: BankActions) {
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('')
   const [unverifiedOnly, setUnverifiedOnly] = useState(false)
   const [form, setForm] = useState<{ id: string; draft: Draft }>()
   const [notice, setNotice] = useState<{ id: string; message: string }>()
+  const [drilling, setDrilling] = useState(false)
   const searchBox = useRef<HTMLInputElement>(null)
   const headings = useRef(new Map<string, HTMLHeadingElement>())
   const order = useRef<string[]>([])
@@ -198,6 +218,16 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
     setForm(undefined)
     focusAfter(entryId)
   }
+  const drillable = drillableEntries(entries).length
+  if (drilling) {
+    return (
+      <section className="bank" aria-label="Bank">
+        <Suspense fallback={<p role="status">Loading the drill…</p>}>
+          <BankDrill entries={entries} record={drill} finish={finishDrill} close={() => setDrilling(false)} />
+        </Suspense>
+      </section>
+    )
+  }
   return (
     <section className="bank" aria-label="Bank">
       {!!waiting && (
@@ -249,6 +279,9 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
         </select>
         <button aria-pressed={unverifiedOnly} onClick={() => setUnverifiedOnly(!unverifiedOnly)}>
           Not yet confirmed
+        </button>
+        <button className="outline bank-drill-open" disabled={!drillable} onClick={() => setDrilling(true)}>
+          <Play /> Drill {drillable}
         </button>
       </div>
       {total > shown.length && (

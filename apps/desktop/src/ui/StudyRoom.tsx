@@ -99,6 +99,8 @@ import {
   confirmBankEntry,
   editBankEntry,
   removeBankEntry,
+  recordDrillOutcome,
+  drilledChange,
   type BankResult,
   addBankEntry,
   findBankDuplicate,
@@ -454,6 +456,21 @@ export function StudyRoom({
     confirm: (id) => saveBank(confirmBankEntry(journal.data, id, localClock())),
     edit: (id, patch) => saveBank(editBankEntry(journal.data, id, patch, localClock())),
     remove: (id) => saveBank(removeBankEntry(journal.data, id)),
+    // A drill writes a last-drill hint per entry but leaves one chip for the session and
+    // no Undo: it is a memory aid, not a saved change the learner can take back.
+    drill: (id, outcome) => {
+      const result = recordDrillOutcome(journal.data, id, outcome, localClock())
+      if (result.data !== journal.data) edit(result.data)
+    },
+    finishDrill: (count) => {
+      if (!count) return
+      const item = { label: drilledChange(count).label }
+      setChips((prev) => ({
+        entry: thread.current,
+        items: [...(prev?.entry === thread.current ? prev.items : []), item],
+      }))
+      sayChanges([item])
+    },
   }
   const active = activeExplanation(thread)
   const method=currentMethod(thread)

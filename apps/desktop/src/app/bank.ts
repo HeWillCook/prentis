@@ -1,4 +1,4 @@
-import type { BankEntry, BankKind, BankSource, BankSymbol, PackId, Subject } from '../contracts'
+import type { BankEntry, BankKind, BankSource, BankSymbol, DrillOutcome, PackId, Subject } from '../contracts'
 import { bankEntry as bankEntrySchema } from '../contracts'
 import { maxMathInput, parseMath } from '../teaching-tools'
 import type { BankRefusal, SavedChange } from './change'
@@ -553,4 +553,28 @@ export function removeBankEntry(data: Subject, entryId: string): BankResult {
       ...undoRemove(removed, index),
     },
   }
+}
+
+// A drill is a memory aid, not evidence: this records only the outcome and when, so the
+// next drill can put the misses first. The entry's fact, status and updatedAt stay put.
+export function recordDrillOutcome(
+  data: Subject,
+  entryId: string,
+  outcome: DrillOutcome,
+  clock: Clock,
+): BankResult {
+  const bank = data.bank ?? []
+  const current = bank.find((entry) => entry.id === entryId)
+  if (!current) return { data, reason: 'That entry is no longer in the bank.' }
+  const parsed = bankEntrySchema.safeParse({ ...current, drill: { at: clock.now, outcome } })
+  if (!parsed.success) return { data, reason: 'That entry is no longer in the bank.' }
+  return {
+    data: { ...data, bank: bank.map((entry) => (entry.id === entryId ? parsed.data : entry)) },
+    saved: drilledChange(1),
+  }
+}
+
+// The one History chip a drill leaves, with no Undo: a drill only orders the next one.
+export function drilledChange(count: number): SavedChange {
+  return { kind: 'drill', label: count === 1 ? 'Drilled 1 entry' : `Drilled ${count} entries` }
 }

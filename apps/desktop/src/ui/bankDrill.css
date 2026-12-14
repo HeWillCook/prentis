@@ -1,0 +1,35 @@
+/* The recall drill: one kept fact at a time, checked locally, with the fact revealed after. */
+.bank-drill { display: flex; flex-direction: column; gap: 14px; max-width: 68ch; }
+.bank-drill-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 16px;
+  padding-bottom: 9px; border-bottom: 1px solid var(--line);
+}
+.bank-drill-head h2 { font-size: 1.02rem; font-weight: 620; }
+.bank-drill-progress { margin: 2px 0 0; font-size: .84rem; color: var(--muted); }
+.bank-drill-head button { min-height: 36px; }
+.bank-drill-item { display: flex; flex-direction: column; gap: 10px; }
+.bank-drill-item h3 { font-size: 1.14rem; font-weight: 600; overflow-wrap: anywhere; }
+.bank-drill-ask { margin: 0; font-size: .9rem; color: var(--muted); }
+.bank-drill-item > input,
+.bank-drill-item .math-entry textarea {
+  font-size: 1rem; min-height: 44px; padding: 9px 11px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--surface); color: var(--ink);
+}
+.bank-drill-item > input:focus-visible,
+.bank-drill-item .math-entry textarea:focus-visible { border-color: var(--accent); outline: none; }
+.bank-drill-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bank-drill-actions button { min-height: 38px; padding-inline: 14px; }
+.bank-drill-result { display: flex; flex-direction: column; gap: 9px; }
+.bank-drill-result > p[role=status] { margin: 0; font-size: .95rem; font-weight: 580; }
+.bank-drill-fact {
+  padding: 11px 13px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: color-mix(in srgb, var(--canvas) 94%, var(--nav)); overflow-wrap: anywhere;
+}
+.bank-drill-summary {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 12px;
+  padding: 8px 0;
+}
+.bank-drill-summary p { margin: 0; font-size: 1rem; }
+.bank-drill-summary button { min-height: 38px; padding-inline: 16px; }
+.bank-tools > button.bank-drill-open { display: inline-flex; align-items: center; gap: 6px; }
+.bank-tools > button.bank-drill-open svg { width: 14px; height: 14px; }
