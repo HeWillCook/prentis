@@ -1,5 +1,5 @@
 import type { BankEntry } from '../contracts'
-import { MathText } from './MathText'
+import { MarkdownText, MathText } from './MathText'
 
 type Props = {
   // The live entry, or the snapshot the answer kept once that entry left the bank.
@@ -22,9 +22,7 @@ export function BankAnswer({ entry, stale, disabled, askTeacher, counted }: Prop
         <MathText>{entry.title}</MathText>
       </h3>
       {stale && <small className="bank-answer-stale">(no longer in your bank)</small>}
-      <p className="bank-answer-body">
-        <MathText>{entry.body}</MathText>
-      </p>
+      <MarkdownText className="bank-answer-body">{entry.body}</MarkdownText>
       {!!entry.symbols?.length && (
         <dl className="bank-answer-symbols">
           {entry.symbols.map((symbol, index) => (

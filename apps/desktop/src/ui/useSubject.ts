@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DiskFile, StudioPort, Subject, FilingPlan } from '../contracts'
 
-import { registerFiles } from '../app'
+import { migrateBankModules, registerFiles } from '../app'
 
 export function useSubject(
   initial: { data: Subject; revision: number },
   port: StudioPort,
   saves: Map<string, () => Promise<number | null>>,
 ) {
-  const [data, render] = useState(initial.data)
+  const [boot] = useState(() => migrateBankModules(initial.data))
+  const [data, render] = useState(boot)
   const [status, setStatus] = useState('Saved locally')
   const [saveError, setSaveError] = useState('')
   const state = useRef({
     revision: initial.revision,
-    data: initial.data,
+    data: boot,
     saved: initial.data,
     writing: undefined as Promise<void> | undefined,
     timer: 0,
@@ -92,6 +93,12 @@ export function useSubject(
   }
   useEffect(() => {
     saves.set(initial.data.id, flush)
+    // A folded legacy bank migration is written back on the next autosave tick, so it
+    // runs once and the next open finds the already-migrated desk.
+    if (boot !== initial.data) {
+      window.clearTimeout(journal.timer)
+      journal.timer = window.setTimeout(flush, 0)
+    }
     return () => {
       saves.delete(initial.data.id)
       window.clearTimeout(journal.timer)

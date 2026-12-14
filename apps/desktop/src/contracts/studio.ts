@@ -420,7 +420,13 @@ export const workspaceModule = z.discriminatedUnion('kind', [
       companionWork: work.optional(),
     })
     .refine((m) => !m.companion || !m.companionWork || workMatchesTool(m.companion, m.companionWork)),
-  z.strictObject({ ...moduleBase, kind: z.literal('reference'), sections: z.array(referenceSection).min(1).max(24) }),
+  z.strictObject({
+    ...moduleBase,
+    kind: z.literal('reference'),
+    sections: z.array(referenceSection).min(1).max(24),
+    // The one desk module that lists the subject's bank entries. Absent on ordinary sheets.
+    bankModule: z.literal(true).optional(),
+  }),
   z.strictObject({
     ...moduleBase,
     kind: z.literal('document'),
@@ -460,6 +466,9 @@ export const workspace = z
     layout: z.unknown().optional(),
     focused: id.optional(),
     status: z.string().max(1000).optional(),
+    // Set once the one-time legacy pin-card migration has run, so it never re-evaluates
+    // and tucks a card a learner added later. Absent on older or fresh subjects.
+    bankFold: z.literal(1).optional(),
   })
   .refine((w) => new Set(w.modules.map((m) => m.id)).size === w.modules.length)
 export type Workspace = z.infer<typeof workspace>

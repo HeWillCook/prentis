@@ -198,26 +198,75 @@ test('a title dedupes on the same word-collapsing key search uses', () => {
 test('a card block matches an entry by its body, whatever delimiters or spacing it carries', () => {
   const stored = entry({ id: 'e1', title: 'Earlier wording', body: 'a  =  b + c' })
   expect(
-    findBankDuplicate([stored], { title: 'Another name', body: '$$a = b + c$$', titleAuthored: true }),
+    findBankDuplicate([stored], { title: 'Another name', body: '$$a = b + c$$', titleAuthored: true, kind: 'formula' }),
   ).toBe(stored)
   // The operator is part of the fact, so a different one is a different entry.
   expect(
-    findBankDuplicate([stored], { title: 'Another name', body: '$$a = b - c$$', titleAuthored: true }),
+    findBankDuplicate([stored], { title: 'Another name', body: '$$a = b - c$$', titleAuthored: true, kind: 'formula' }),
   ).toBeUndefined()
+})
+
+test('a bare formula meets a captioned entry whichever direction it arrives', () => {
+  const captionedBody = '$$a = b + c$$\n\nA caption.\n\n- **$b$ (b)**: a part line.'
+  const captioned = entry({ id: 'cap', title: 'Captioned', body: captionedBody })
+  const bare = entry({ id: 'bare', title: 'Bare', body: '$$a = b + c$$' })
+  // Existing captioned entry, incoming bare formula block.
+  expect(
+    findBankDuplicate([captioned], {
+      title: 'Incoming',
+      body: '$$a = b + c$$',
+      baseBody: '$$a = b + c$$',
+      titleAuthored: false,
+      kind: 'formula',
+    }),
+  ).toBe(captioned)
+  // Existing bare entry, incoming captioned formula block.
+  expect(
+    findBankDuplicate([bare], {
+      title: 'Incoming',
+      body: captionedBody,
+      baseBody: '$$a = b + c$$',
+      titleAuthored: false,
+      kind: 'formula',
+    }),
+  ).toBe(bare)
+})
+
+test('a teacher proposal dedupes a captioned formula against a bare one either way', () => {
+  const captionedBody = '$$MSE = SSE / (n - p)$$\n\nMean squared error.\n\n- **$n - p$ (degrees)**: residual degrees of freedom.'
+  const captioned = entry({ id: 'cap', title: 'Mean squared error', body: captionedBody })
+  const bare = entry({ id: 'bare', title: 'Mean squared error', body: '$$MSE = SSE / (n - p)$$' })
+  const words = { kind: 'formula' as const, title: 'MSE formula', source: { kind: 'teacher' as const, label: 'Lecture' }, by: 'teacher' as const }
+
+  const fromBare = proposeBankEntries(
+    withBank([captioned]),
+    [{ ...words, body: '$$MSE = SSE / (n - p)$$' }],
+    at(),
+  )
+  expect(fromBare.added).toBe(0)
+  expect(fromBare.duplicates).toBe(1)
+
+  const fromCaptioned = proposeBankEntries(
+    withBank([bare]),
+    [{ ...words, body: captionedBody }],
+    at(),
+  )
+  expect(fromCaptioned.added).toBe(0)
+  expect(fromCaptioned.duplicates).toBe(1)
 })
 
 test('a default title never makes two blocks the same entry', () => {
   const stored = entry({ id: 'e1', title: 'Oscillator · Formula', body: 'a = b + c' })
   expect(
-    findBankDuplicate([stored], { title: 'Oscillator · Formula', body: 'a = b - c', titleAuthored: false }),
+    findBankDuplicate([stored], { title: 'Oscillator · Formula', body: 'a = b - c', titleAuthored: false, kind: 'formula' }),
   ).toBeUndefined()
 })
 
 test('an authored title meets the same name spelled with spaces', () => {
   const stored = entry({ id: 'e1', title: 'MSE', body: 'y = 1' })
-  expect(findBankDuplicate([stored], { title: 'M S E', body: 'z = 2', titleAuthored: true })).toBe(stored)
+  expect(findBankDuplicate([stored], { title: 'M S E', body: 'z = 2', titleAuthored: true, kind: 'formula' })).toBe(stored)
   // An unwritten title is not a name, so it does not match either.
-  expect(findBankDuplicate([stored], { title: 'M S E', body: 'z = 2', titleAuthored: false })).toBeUndefined()
+  expect(findBankDuplicate([stored], { title: 'M S E', body: 'z = 2', titleAuthored: false, kind: 'formula' })).toBeUndefined()
 })
 
 test('a candidate the schema refuses is skipped, not stored', () => {
@@ -451,6 +500,42 @@ test('search can be narrowed to unverified entries and keeps stored order for an
   expect(searchBank(shelf, 'nothing matches this')).toEqual([])
 })
 
+test('search indexes the full body, not only its opening', () => {
+  const filler = 'ordinary notes that fill the opening of this entry. '.repeat(12)
+  const deep = entry({
+    id: 'deep',
+    title: 'Confidence interval',
+    body: filler + 'deepneedle appears only near the very end.',
+    status: 'confirmed',
+  })
+  const titleHit = entry({
+    id: 'title',
+    title: 'deepneedle reference',
+    body: 'A short body about something else.',
+    status: 'confirmed',
+  })
+  expect(searchBank([deep], 'deepneedle').map((hit) => hit.id)).toEqual(['deep'])
+  expect(searchBank([deep, titleHit], 'deepneedle').map((hit) => hit.id)).toEqual(['title', 'deep'])
+})
+
+test('search tolerates accents and LaTeX accents like \\bar{x} and x̄', () => {
+  const bar = entry({
+    id: 'bar',
+    title: 'Sample mean',
+    body: '$\\bar{x} = \\frac{1}{n}\\sum x_i$',
+    status: 'confirmed',
+  })
+  const combining = entry({
+    id: 'combining',
+    title: 'Estimate',
+    body: 'The estimate x̄ is close to μ.',
+    status: 'confirmed',
+  })
+  expect(searchBank([bar], 'x̄').map((hit) => hit.id)).toEqual(['bar'])
+  expect(searchBank([combining], '\\bar x').map((hit) => hit.id)).toEqual(['combining'])
+  expect(searchBank([bar], 'SAMPLE').map((hit) => hit.id)).toEqual(['bar'])
+})
+
 test('search finds the learner’s note about a mistake, below a formula match', () => {
   const bodyHit = entry({ id: 'body', title: 'Slope', body: 'the gradient of a line', status: 'confirmed' })
   const mistakeHit = entry({
@@ -506,6 +591,14 @@ test('a formula, constant or LaTeX equation that parses does not warn', () => {
   expect(
     bankEntryWarnings(entry({ kind: 'definition', body: 'The mean squared error averages squared residuals.' })),
   ).toEqual([])
+})
+
+test('a captioned formula with part lines still parses the formula itself without warning', () => {
+  const captioned = entry({
+    kind: 'formula',
+    body: '$$MSE = SSE / (n - p)$$\n\nMean squared error.\n\n- **$n - p$ (degrees of freedom)**: the denominator.',
+  })
+  expect(bankEntryWarnings(captioned)).toEqual([])
 })
 
 test('an equation with an empty side warns', () => {

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BookOpen, X } from 'lucide-react'
 import type { BankEntry } from '../contracts'
-import { MathText } from './MathText'
+import { MarkdownText, MathText } from './MathText'
 import './bank-lookup.css'
 
 /**
@@ -73,9 +73,7 @@ export function BankLookup({
           : "Already checked: this lookup doesn't count."}
       </small>
       <div className="bank-lookup-scroll">
-        <div className="bank-lookup-body">
-          <MathText>{entry.body}</MathText>
-        </div>
+        <MarkdownText className="bank-lookup-body">{entry.body}</MarkdownText>
         {!!entry.symbols?.length && (
           <dl className="bank-lookup-symbols">
             {entry.symbols.map((symbol) => (

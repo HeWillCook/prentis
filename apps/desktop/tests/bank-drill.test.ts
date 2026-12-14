@@ -82,6 +82,17 @@ test('a symbol whose meaning contains the fact is not shown in the prompt', () =
   expect(drillPrompt(fact)!.symbols).toEqual([{ symbol: 'n', meaning: 'sample size' }])
 })
 
+test('a captioned formula hides a gloss that restates it and still shows the other glosses', () => {
+  const fact = entry({
+    body: '$$MSE = SSE / (n - p)$$\n\nMean squared error.\n\n- **$n - p$ (degrees of freedom)**: the denominator.',
+    symbols: [
+      { symbol: 'n - p', meaning: 'residual degrees of freedom' },
+      { symbol: 'SSE', meaning: 'the sum of squares in MSE = SSE / (n - p)' },
+    ],
+  })
+  expect(drillPrompt(fact)!.symbols).toEqual([{ symbol: 'n - p', meaning: 'residual degrees of freedom' }])
+})
+
 test('a table is not drilled, because reading rows back is not recall', () => {
   expect(drillPrompt(entry({ kind: 'table', title: 't-table', body: '| df | t |' }))).toBeUndefined()
 })
@@ -102,6 +113,16 @@ test('e^x and exp(x) are the same formula, as far as the engine reads them', () 
 
 test('a formula recalled as just its right-hand side still matches the stored equation', () => {
   expect(check(entry(), 'SSE / (n - p)')).toBe('correct')
+})
+
+test('a captioned formula with part lines is checked by its formula alone', () => {
+  const fact = entry({
+    body: '$$MSE = SSE / (n - p)$$\n\nMean squared error.\n\n- **$n - p$ (degrees of freedom)**: the denominator.',
+  })
+  expect(check(fact, 'MSE = SSE / (n - p)')).toBe('correct')
+  expect(note(fact, 'MSE = SSE / (n - p)')).toBeUndefined()
+  expect(check(fact, 'SSE / (n - p)')).toBe('correct')
+  expect(check(fact, 'MSE = SSE / (n - p) + 1')).toBe('wrong')
 })
 
 // "4" is not "x^2 = 4": the equation is the kept fact, and an answer that drops its left
@@ -207,6 +228,11 @@ test('a number times a power of ten is read whole on both sides', () => {
 test('a constant stored as an expression still checks numerically', () => {
   const quarter = entry({ kind: 'constant', title: 'sin(pi/4)', body: '\\frac{\\pi}{4}' })
   expect(check(quarter, '0.7854')).toBe('correct')
+})
+
+test('a captioned constant is checked by its value portion', () => {
+  const g = entry({ kind: 'constant', title: 'g', body: '$$g = 9.8$$\n\nStandard gravity.' })
+  expect(check(g, '9.8')).toBe('correct')
 })
 
 test('a constant written from constants and a power of ten checks as one value', () => {
@@ -379,4 +405,19 @@ test('drilling a just-added entry does not stop Undo from removing it', () => {
   const drilled = recordDrillOutcome(added.data, 'made-up', 'correct', clock(2_000))
   expect(added.saved?.refusal?.(drilled.data)).toBeUndefined()
   expect(added.saved!.undo!(drilled.data).bank ?? []).toEqual([])
+})
+
+test('a definition keeps a gloss that only shares its first line, because its whole body is the fact', () => {
+  const power = entry({
+    kind: 'definition',
+    title: 'Power',
+    body: 'Power\n\nThe probability of rejecting the null when it is false.',
+    symbols: [{ symbol: '1 - β', meaning: 'Power of the test' }],
+  })
+  expect(drillPrompt(power)!.symbols).toEqual([{ symbol: '1 - β', meaning: 'Power of the test' }])
+})
+
+test('a formula body with two display blocks is checked whole, not by its first equation', () => {
+  const system = entry({ title: 'System', body: '$$x + y = 1$$\n\n$$x - y = 3$$' })
+  expect(check(system, 'x + y = 1')).not.toBe('correct')
 })

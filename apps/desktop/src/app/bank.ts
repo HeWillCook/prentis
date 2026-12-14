@@ -3,6 +3,7 @@ import { bankEntry as bankEntrySchema, maxDrillStep } from '../contracts'
 import { maxMathInput, parseMath } from '../teaching-tools'
 import type { BankRefusal, SavedChange } from './change'
 import type { Clock } from './memory'
+import { ensureBankModule } from './workspace'
 
 // The bank's own cap, separate from the 150 saved items (ADR 12, conflict 6).
 export const maxBankEntries = 2000
@@ -20,6 +21,8 @@ export type BankCandidate = {
   source: BankSource
   by: 'teacher' | 'learner'
   pack?: PackId
+  // Add to bank pins the entry at the top of the one Bank module.
+  pinned?: boolean
 }
 
 export type BankProposal = {
@@ -84,7 +87,11 @@ export const greek: Record<string, string> = {
 export function normalize(text: string): string {
   return text
     .normalize('NFKC')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    // LaTeX accents name the same symbol as the combining accent: \bar{x}, \bar x → x.
+    .replace(/\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/gi, '$1')
     .replace(/[α-ω]/g, (letter) => ` ${greek[letter] ?? letter} `)
     .replace(/\\[a-zA-Z]+/g, (command) => ` ${command.slice(1)} `)
     .replace(/[_^{}$\\|~]/g, ' ')
@@ -109,7 +116,7 @@ function titleKey(text: string): string {
 // `a = b + c` are different formulas. Other punctuation goes, so "MSE  =  SSE / (n − p)"
 // still meets "MSE = SSE / (n - p)". Math delimiters (`$$…$$`, `$…$`) are punctuation here,
 // which is what lets a card block meet the bare formula a teacher or the learner stored.
-function bodyKey(text: string): string {
+export function bankBodyKey(text: string): string {
   return text
     .normalize('NFKC')
     .toLowerCase()
@@ -123,18 +130,51 @@ function bodyKey(text: string): string {
     .trim()
 }
 
+const bodyKey = bankBodyKey
+
+// A formula entry may keep the caption and symbol notes Add to bank stores after its formula:
+// one leading $$…$$ block followed by prose. Only that shape is narrowed to its formula. A body
+// with a second display block, or with no leading display block, is read whole, so two
+// systems that share a first equation stay two facts.
+export function formulaText(body: string): string {
+  const trimmed = body.trim()
+  if (!trimmed) return ''
+  const display = /^\$\$([\s\S]*?)\$\$/.exec(trimmed)
+  if (!display || trimmed.slice(display[0].length).includes('$$')) return trimmed
+  return display[1]!.trim()
+}
+
+// Canonical keys for dedupe: the whole body, plus a formula's own portion on its own. Both
+// sides compare the same set, so a bare formula meets a captioned entry either way round.
+export function bankBodyKeys(body: string, kind: BankKind): string[] {
+  const keys = new Set<string>()
+  const whole = bodyKey(body)
+  if (whole) keys.add(whole)
+  if (kind === 'formula') {
+    const formula = bodyKey(formulaText(body))
+    if (formula) keys.add(formula)
+  }
+  return [...keys]
+}
+
 // Is this card block already kept? The body is the fact, so it decides on its own, with
 // operators kept, ignored delimiters and spacing. A title only names a fact when it was
 // authored: the default "<tool> · Formula" is shared by every untitled block, so comparing
 // it would merge formulas that have nothing to do with each other.
 export function findBankDuplicate(
   entries: BankEntry[],
-  fields: { title: string; body: string; titleAuthored: boolean },
+  fields: { title: string; body: string; titleAuthored: boolean; baseBody?: string; kind: BankKind },
 ): BankEntry | undefined {
-  const body = bodyKey(fields.body)
+  // Add to bank stores a formula's caption and part lines in its body. The bare formula
+  // still names the same fact, so an older entry kept as just the LaTeX meets it, and a
+  // new bare card meets an older captioned entry too.
+  const kind = fields.kind
+  const bodies = new Set(
+    [fields.body, fields.baseBody].flatMap((body) => (body ? bankBodyKeys(body, kind) : [])),
+  )
   const title = fields.titleAuthored && fields.title.trim() ? titleKey(fields.title) : ''
   return entries.find((entry) => {
-    if (body && bodyKey(entry.body) === body) return true
+    if (bodies.size && bankBodyKeys(entry.body, entry.kind).some((key) => bodies.has(key))) return true
     return !!title && titleKey(entry.title) === title
   })
 }
@@ -159,34 +199,49 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return keys.every((key) => Object.prototype.hasOwnProperty.call(right, key) && deepEqual(left[key], right[key]))
 }
 
-// Only the opening of a body is indexed. Searching is about finding the idea, and
-// indexing every character of 2,000 long bodies made each reload pay for text nobody
-// read. Title, symbols and context stay whole because they are short.
-const searchBodyLimit = 400
-
-// The body is the one field a reload feels: 2,000 bodies at up to 2,200 characters each.
-// It keeps only the collapsed text, so a match costs one pass and no word array; `matches`
-// already searches the collapsed form for words of three or more letters.
-function bodyField(text: string): Field {
-  return { words: [], flat: text.slice(0, searchBodyLimit).toLowerCase().replace(/[^a-z0-9]/g, '') }
-}
-
-// Entry objects are replaced, never mutated, so caching by identity is safe and keeps
-// a 2,000-entry search well inside its budget after the first pass.
-type Index = { title: Field; body: Field; symbols: Field; context: Field; mistake: Field }
+// The whole body is indexed, not only its opening: a fact often names the idea in its title
+// and explains it deep in a long table or note. Each field is built the first time a query
+// actually needs it and cached by entry identity, so a cold search pays only for the fields
+// its matches reach (a symbol or title hit never parses every long body).
+// Entry objects are replaced, never mutated, so caching by identity is safe.
+type FieldName = 'title' | 'body' | 'symbols' | 'context' | 'mistake' | 'source'
+type Index = Partial<Record<FieldName, Field>>
 const indexes = new WeakMap<BankEntry, Index>()
 
 function indexOf(entry: BankEntry): Index {
-  const cached = indexes.get(entry)
-  if (cached) return cached
-  const built: Index = {
-    title: field(entry.title),
-    body: bodyField(entry.body),
-    symbols: field((entry.symbols ?? []).map((symbol) => `${symbol.symbol} ${symbol.meaning}`).join(' ')),
-    context: field([entry.appliesWhen, entry.topic].filter(Boolean).join(' ')),
-    mistake: field(entry.mistake ?? ''),
+  let cached = indexes.get(entry)
+  if (!cached) {
+    cached = {}
+    indexes.set(entry, cached)
   }
-  indexes.set(entry, built)
+  return cached
+}
+
+function fieldOf(entry: BankEntry, index: Index, name: FieldName): Field {
+  const cached = index[name]
+  if (cached) return cached
+  let built: Field
+  switch (name) {
+    case 'title':
+      built = field(entry.title)
+      break
+    case 'body':
+      built = field(entry.body)
+      break
+    case 'symbols':
+      built = field((entry.symbols ?? []).map((symbol) => `${symbol.symbol} ${symbol.meaning}`).join(' '))
+      break
+    case 'context':
+      built = field([entry.appliesWhen, entry.topic].filter(Boolean).join(' '))
+      break
+    case 'source':
+      built = field(entry.source.label)
+      break
+    case 'mistake':
+      built = field(entry.mistake ?? '')
+      break
+  }
+  index[name] = built
   return built
 }
 
@@ -197,7 +252,11 @@ function matches(target: Field, word: string): boolean {
 }
 
 function queryWords(query: string): string[] {
-  const parts = query
+  const accentless = query.replace(
+    /\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/gi,
+    '$1',
+  )
+  const parts = accentless
     .trim()
     .split(/\s+/)
     .map((part) => normalize(part).replace(/ /g, ''))
@@ -230,13 +289,14 @@ export function searchBank(
     let score = 0
     let inTitle = false
     for (const word of words) {
-      if (matches(index.title, word)) {
+      if (matches(fieldOf(entry, index, 'title'), word)) {
         score += 8
         inTitle = true
-      } else if (matches(index.symbols, word)) score += 5
-      else if (matches(index.context, word)) score += 3
-      else if (matches(index.body, word)) score += 2
-      else if (matches(index.mistake, word)) score += 1
+      } else if (matches(fieldOf(entry, index, 'symbols'), word)) score += 5
+      else if (matches(fieldOf(entry, index, 'context'), word)) score += 3
+      else if (matches(fieldOf(entry, index, 'body'), word)) score += 2
+      else if (matches(fieldOf(entry, index, 'source'), word)) score += 2
+      else if (matches(fieldOf(entry, index, 'mistake'), word)) score += 1
       else return
     }
     ranked.push({ order, match: { id: entry.id, entry, score, inTitle } })
@@ -274,7 +334,7 @@ export function verificationWarnings(entry: BankEntry): BankWarning[] {
 // warning yet. When a dimension engine lands it appends `kind: 'dimension'` here.
 export function bankEntryWarnings(entry: BankEntry): BankWarning[] {
   if (entry.kind !== 'formula' && entry.kind !== 'constant') return []
-  const body = entry.body.trim()
+  const body = formulaText(entry.body)
   if (!body) return []
   const syntax: BankWarning = {
     kind: 'syntax',
@@ -314,6 +374,7 @@ function candidateEntry(candidate: BankCandidate, clock: Clock, status: BankEntr
     createdAt: clock.now,
     updatedAt: clock.now,
     ...(candidate.pack ? { pack: candidate.pack } : {}),
+    ...(candidate.pinned ? { pinned: true } : {}),
   }
 }
 
@@ -394,7 +455,7 @@ function undoRemove(removed: BankEntry, index: number): Undo {
 export function proposeBankEntries(data: Subject, candidates: BankCandidate[], clock: Clock): BankProposal {
   const bank = data.bank ?? []
   const titles = new Set(bank.map((entry) => titleKey(entry.title)))
-  const bodies = new Set(bank.map((entry) => bodyKey(entry.body)))
+  const bodies = new Set(bank.flatMap((entry) => bankBodyKeys(entry.body, entry.kind)))
   // What this turn already proposed, kept apart from the bank's own keys: a repeat is
   // "already there", never "already in your bank".
   const repeatedTitles = new Set<string>()
@@ -411,12 +472,12 @@ export function proposeBankEntries(data: Subject, candidates: BankCandidate[], c
       continue
     }
     const title = titleKey(parsed.data.title)
-    const body = bodyKey(parsed.data.body)
-    if (repeatedTitles.has(title) || repeatedBodies.has(body)) {
+    const bodyKeys = bankBodyKeys(parsed.data.body, parsed.data.kind)
+    if (repeatedTitles.has(title) || bodyKeys.some((key) => repeatedBodies.has(key))) {
       repeats++
       continue
     }
-    if (titles.has(title) || bodies.has(body)) {
+    if (titles.has(title) || bodyKeys.some((key) => bodies.has(key))) {
       duplicates++
       continue
     }
@@ -425,9 +486,11 @@ export function proposeBankEntries(data: Subject, candidates: BankCandidate[], c
       continue
     }
     titles.add(title)
-    bodies.add(body)
+    for (const key of bodyKeys) {
+      bodies.add(key)
+      repeatedBodies.add(key)
+    }
     repeatedTitles.add(title)
-    repeatedBodies.add(body)
     added.push(parsed.data)
   }
   const reason = [
@@ -473,12 +536,33 @@ export function addBankEntry(
   }
   const parsed = bankEntrySchema.safeParse(candidateEntry(candidate, clock, confirm ? 'confirmed' : 'unverified'))
   if (!parsed.success) return { data, reason: 'That entry is missing something a bank entry needs.' }
+  // Add to bank shows the entry inside the subject's one Bank module, opening or restoring
+  // it. Undo takes back the bank entry; the (now possibly empty) Bank module stays on the desk.
+  const added: Subject = { ...data, bank: [...bank, parsed.data] }
+  const shown = ensureBankModule(added, clock.now)
   return {
-    data: { ...data, bank: [...bank, parsed.data] },
+    data: shown.data,
     saved: {
       kind: 'bank',
       label: 'Bank entry added',
       ...undoAdd([parsed.data], data.bank === undefined),
+    },
+  }
+}
+
+// Pinning is a desk convenience, not a change to the fact: status and updatedAt stay put.
+export function pinBankEntry(data: Subject, entryId: string): BankResult {
+  const bank = data.bank ?? []
+  const current = bank.find((entry) => entry.id === entryId)
+  if (!current) return { data, reason: 'That entry is no longer in the bank.' }
+  if (current.pinned) return { data }
+  const next: BankEntry = { ...current, pinned: true }
+  return {
+    data: { ...data, bank: bank.map((entry) => (entry.id === entryId ? next : entry)) },
+    saved: {
+      kind: 'bank',
+      label: 'Pinned in your bank',
+      ...undoChange(entryId, next, current),
     },
   }
 }

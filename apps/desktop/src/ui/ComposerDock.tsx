@@ -14,7 +14,15 @@ import type { BankEntry, Reference } from '../contracts'
 import { MathText } from './MathText'
 import './composer.css'
 
-type Suggestion = { key: string; command?: Command; item?: QuickItem; entry?: BankEntry; disabled?: string }
+type Suggestion = {
+  key: string
+  command?: Command
+  item?: QuickItem
+  entry?: BankEntry
+  // The last row under /f: opens the Bank module itself, searching, entries to confirm included.
+  search?: { command: Command; query: string }
+  disabled?: string
+}
 
 type Props = {
   input: RefObject<HTMLTextAreaElement | null>
@@ -129,10 +137,24 @@ export function ComposerDock({
   const mention = items && /(?:^|\s)@([^@\n]{0,40})$/.exec(before)
   const slash = runCommand ? parseSlash(draft) : undefined
   const slashName = runCommand && /^\/([a-zA-Z-]*)$/.exec(draft)?.[1]?.toLowerCase()
-  const findQuery =
-    slash?.kind === 'command' && slash.command.id === 'find' && slash.arg ? slash.arg : undefined
+  // Once "/f " is typed the bar shows what is in the bank, before a single letter of the query:
+  // the newest confirmed entries, then matches as the query grows, and always a way into the
+  // whole Bank, so nobody has to remember what they saved.
+  const findCommand =
+    slash?.kind === 'command' && slash.command.id === 'find' && /^\/[a-zA-Z-]+\s/.test(draft)
+      ? slash.command
+      : undefined
+  const findQuery = findCommand && slash?.kind === 'command' ? slash.arg : undefined
   const bankMatches = useMemo(
-    () => (findQuery && bank ? bankLookupItems(bank, findQuery).slice(0, 5) : []),
+    () =>
+      findQuery === undefined || !bank
+        ? []
+        : findQuery
+          ? bankLookupItems(bank, findQuery).slice(0, 5)
+          : bank
+              .filter((entry) => entry.status === 'confirmed')
+              .sort((a, b) => b.updatedAt - a.updatedAt)
+              .slice(0, 5),
     [bank, findQuery],
   )
   const context =
@@ -147,7 +169,10 @@ export function ComposerDock({
     !focused || !context || context === dismissed || locked || /[\r\n]/.test(draft)
       ? []
       : findQuery !== undefined
-        ? bankMatches.map((entry) => ({ key: 'b:' + entry.id, entry, disabled: bankUnavailable }))
+        ? [
+            ...bankMatches.map((entry) => ({ key: 'b:' + entry.id, entry, disabled: bankUnavailable })),
+            { key: 'bank-search', search: { command: findCommand!, query: findQuery } },
+          ]
         : slashName !== undefined
           ? matchCommands(slashName, commands).map((c) => ({
               key: c.id,
@@ -160,7 +185,7 @@ export function ComposerDock({
   const listLabel = bankList ? 'Bank matches' : slashName !== undefined ? 'Commands' : 'Mention a file or saved item'
   const announcement = suggestions.length
     ? bankList
-      ? `${suggestions.length} bank ${suggestions.length === 1 ? 'match' : 'matches'} shown.`
+      ? `${bankMatches.length} bank ${bankMatches.length === 1 ? 'match' : 'matches'} shown.`
       : slashName !== undefined
         ? `${suggestions.length} ${suggestions.length === 1 ? 'command' : 'commands'} shown.`
         : `${suggestions.length} ${suggestions.length === 1 ? 'suggestion' : 'suggestions'} shown.`
@@ -197,7 +222,13 @@ export function ComposerDock({
     if (s.entry) {
       // Tab only moves through the bar; opening a bank entry is Enter or click.
       if (key === 'tab') return
-      if (findQuery) openBankEntry?.(s.entry, findQuery)
+      openBankEntry?.(s.entry, findQuery ?? '')
+      return
+    }
+    if (s.search) {
+      if (key === 'tab') return
+      compose('')
+      runCommand?.(s.search.command, s.search.query)
       return
     }
     const start = caret - mention![1]!.length - 1
@@ -237,6 +268,13 @@ export function ComposerDock({
                   ) : (
                     <small>{s.command.uses === 'teacher' ? 'asks your teacher' : 'local'}</small>
                   )}
+                </>
+              ) : s.search ? (
+                <>
+                  <span className="suggest-title">
+                    {s.search.query ? `Search the Bank for “${s.search.query}”` : 'Open the Bank'}
+                  </span>
+                  <small>{bankMatches.length ? 'everything, including entries to confirm' : bank?.length ? 'no confirmed match · see everything' : 'your bank is empty'}</small>
                 </>
               ) : s.entry ? (
                 <>

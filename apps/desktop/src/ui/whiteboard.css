@@ -107,6 +107,23 @@
 .md-table [role=columnheader]{font-weight:650}
 .md-table [role=columnheader],.md-table [role=cell]{display:table-cell;padding:5px 10px;border:1px solid var(--line)}
 .math-copy code{white-space:pre-wrap;overflow-wrap:anywhere;letter-spacing:0;font-family:var(--mono)}
+.markdown-body{display:block;white-space:normal;overflow-wrap:anywhere}
+.markdown-body>:first-child{margin-top:0}
+.markdown-body>:last-child{margin-bottom:0}
+.markdown-body .md-paragraph{margin:0 0 .55em}
+.markdown-body .md-heading{font-weight:650;font-size:1.05em;margin:.75em 0 .35em}
+.markdown-body .md-list{margin:.25em 0 .55em;padding-left:1.3em;display:block}
+.markdown-body ol.md-list{list-style:decimal}
+.markdown-body ul.md-list{list-style:disc}
+.markdown-body li{margin:.15em 0}
+.markdown-body li>p{margin:0 0 .3em}
+.markdown-body .md-blockquote{margin:.4em 0;padding:.1em 0 .1em 12px;border-left:3px solid var(--line)}
+.markdown-body .md-code{margin:.4em 0;padding:8px 10px;border-radius:6px;background:var(--nav);overflow:auto}
+.markdown-body .md-table-scroll{overflow-x:auto;margin:.45em 0}
+.markdown-body table{border-collapse:collapse;width:100%;font-size:.94em}
+.markdown-body th,.markdown-body td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+.markdown-body th{font-weight:650;background:color-mix(in srgb,var(--nav) 55%,transparent)}
+.markdown-body mark{background:color-mix(in srgb,var(--ochre) 32%,transparent);color:inherit;border-radius:2px;padding:0 1px}
 .math-preview{padding:10px;color:var(--mint);font-size:1.12rem;overflow:auto;background:var(--nav)}
 .math-keys,.parts,.cue-list{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-block:8px}
 .math-keys button,.symbol-list button,.parts button,.cue-list button{min-width:36px;padding:6px 10px;border:1px solid var(--line);background:var(--key-face);border-radius:6px;color:var(--accent);font-size:.92rem}
@@ -915,7 +932,9 @@
 .reference-section-body table{width:100%;border-collapse:collapse;margin:6px 0}
 .reference-section-body th,.reference-section-body td{
   padding:6px 8px;border-bottom:1px solid color-mix(in srgb,var(--mint) 22%,var(--line));text-align:left;
+  border-left:0;border-right:0;border-top:0;
 }
+.reference-section-body th{background:transparent}
 .subtle-ask{width:24px;height:24px;padding:0;opacity:.65}
 .subtle-ask:hover{opacity:1;color:var(--mint)}
 

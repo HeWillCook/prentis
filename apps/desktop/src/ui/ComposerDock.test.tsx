@@ -190,7 +190,9 @@ test('bank matches stop at five and hover or click selects a row', async () => {
   const box = screen.getByLabelText('Ask the teacher')
   await user.type(box, '/f variance')
   const options = screen.getAllByRole('option')
-  expect(options).toHaveLength(5)
+  // Five entries, then the row that opens the whole Bank.
+  expect(options).toHaveLength(6)
+  expect(options[5]).toHaveTextContent('Search the Bank for “variance”')
   fireEvent.mouseMove(options[2]!)
   expect(options[2]).toHaveAttribute('aria-selected', 'true')
   await user.click(options[2]!)

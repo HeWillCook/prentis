@@ -100,15 +100,16 @@ test('filtering to /note and pressing Enter runs the slash command from the sugg
   expect(teach).not.toHaveBeenCalled()
 })
 
-test('/f variance with no bank matches falls back to the bank palette with the query', async () => {
+test('/f variance with no bank matches offers only the Bank row, and Enter opens the Bank searching', async () => {
   const user = userEvent.setup()
   const { teach, preview } = room({ ...newSubject('stats', 'Statistics'), bank: [] })
   const box = screen.getByLabelText('Ask the teacher')
   await user.type(box, '/f variance')
-  expect(screen.queryByRole('listbox', { name: 'Bank matches' })).toBeNull()
+  const list = screen.getByRole('listbox', { name: 'Bank matches' })
+  expect(within(list).getAllByRole('option')).toHaveLength(1)
+  expect(within(list).getByText('your bank is empty')).toBeVisible()
   await user.keyboard('{Enter}')
-  const dialog = await screen.findByRole('dialog', { name: 'Look up in your bank' })
-  expect(within(dialog).getByRole('combobox')).toHaveValue('variance')
+  expect(await screen.findByRole('searchbox', { name: 'Search the bank' })).toHaveValue('variance')
   expect(teach).not.toHaveBeenCalled()
   expect(preview).not.toHaveBeenCalled()
 })

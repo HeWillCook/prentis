@@ -199,7 +199,7 @@ describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
 
     const addButtons = screen.getAllByRole('button', { name: /Add to bank/i })
     await user.click(addButtons[0]!)
-    expect(screen.getByRole('article', { name: 'Spring-mass equation' })).toBeInTheDocument()
+    expect(await screen.findByRole('article', { name: 'Spring-mass equation' })).toBeInTheDocument()
 
     // Navigate to Stage 2 via Beat Rail (0ms)
     const beatRail = screen.getByRole('navigation', { name: 'Beat stages' })
@@ -913,11 +913,13 @@ describe('Add to bank from a formula or table block', () => {
 
   function drawRoom(data: Subject) {
     let lastSaved: Subject | undefined
+    let saveCount = 0
     const teach = vi.fn(async () => {
       throw new Error('The teacher must not be contacted.')
     })
     const port = makePort(teach, (s) => {
       lastSaved = s
+      saveCount++
     })
     render(
       <StudyRoom
@@ -933,13 +935,22 @@ describe('Add to bank from a formula or table block', () => {
         home={() => {}}
       />,
     )
-    return { teach, port, saved: () => lastSaved }
+    return { teach, port, saved: () => lastSaved, saveCount: () => saveCount }
   }
 
+  // Add to bank pins the entry in the subject's one Bank module rather than a card per block.
+  // A test asking whether a block was pinned must name the entry and see its pinned flag,
+  // not merely find that some Bank module exists.
+  const bankModule = (data: Subject | undefined) =>
+    (data?.workspace?.modules ?? []).find((m) => m.kind === 'reference' && m.bankModule)
   const pinnedReference = (data: Subject | undefined, title: string) =>
-    (data?.workspace?.modules ?? []).some((m) => m.kind === 'reference' && m.title === title)
-  const pinnedReferences = (data: Subject | undefined, title: string) =>
-    (data?.workspace?.modules ?? []).filter((m) => m.kind === 'reference' && m.title === title)
+    !!bankModule(data) &&
+    (data?.bank ?? []).some((entry) => entry.title === title && entry.pinned === true)
+  const pinnedReferences = (data: Subject | undefined, title: string) => {
+    const mod = bankModule(data)
+    const entries = (data?.bank ?? []).filter((entry) => entry.title === title && entry.pinned === true)
+    return mod && entries.length ? entries : []
+  }
 
   function benchSubject(tool: Beat, bank?: Subject['bank']): Subject {
     const data = addModule(
@@ -1012,12 +1023,15 @@ describe('Add to bank from a formula or table block', () => {
     expect(entry).toMatchObject({
       kind: 'formula',
       title: 'Spring-mass equation',
-      body: "$$m y'' + c y' + k y = 0$$",
+      body:
+        "$$m y'' + c y' + k y = 0$$\n\n" +
+        '- **$c$ (Damping)**: Opposes velocity — Controls decay vs oscillation.',
       symbols: [{ symbol: 'c', meaning: 'Damping' }],
       topic: 'Damped oscillations',
       source: { kind: 'beat', label: 'Damped Harmonic Oscillators', moduleId: 'beat-1' },
       status: 'unverified',
       by: 'learner',
+      pinned: true,
     })
     expect(pinnedReference(saved(), 'Spring-mass equation')).toBe(true)
     // The card is kept either way; nothing here is evidence or progress.
@@ -1062,11 +1076,12 @@ describe('Add to bank from a formula or table block', () => {
     await user.click(screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' }))
     expect(await screen.findByText('Already in your bank.')).toBeInTheDocument()
     await waitFor(() => expect(saved()).toBeDefined())
-    expect(saved()!.bank).toEqual([existing])
-    expect(pinnedReference(saved(), 'Spring-mass equation')).toBe(true)
+    expect(saved()!.bank).toHaveLength(1)
+    expect(saved()!.bank![0]).toMatchObject({ ...existing, pinned: true })
+    expect(pinnedReference(saved(), 'Earlier wording')).toBe(true)
   })
 
-  it('Undo in History removes the entry and leaves the pinned card', async () => {
+  it('Undo in History removes the entry and leaves the Bank module on the desk', async () => {
     const user = userEvent.setup()
     const { saved } = drawRoom(bankSubject())
     await user.click(screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' }))
@@ -1075,7 +1090,8 @@ describe('Add to bank from a formula or table block', () => {
     const chip = screen.getByText('Added to bank: Spring-mass equation').closest('.saved-chip') as HTMLElement
     await user.click(within(chip).getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(saved()?.bank).toBeUndefined())
-    expect(pinnedReference(saved(), 'Spring-mass equation')).toBe(true)
+    expect(saved()?.bank?.some((entry) => entry.pinned)).toBeFalsy()
+    expect(bankModule(saved())).toBeTruthy()
   })
 
   it('keeps two untitled blocks as two entries when their formulas differ', async () => {
@@ -1140,18 +1156,68 @@ describe('Add to bank from a formula or table block', () => {
     expect(saved()?.bank ?? [existing]).toEqual([existing])
   })
 
-  it('pins one card when a full bank is retried', async () => {
+  it('keeps one Bank module when a full bank is retried', async () => {
     const user = userEvent.setup()
     const full = Array.from({ length: 2000 }, (_, i) =>
       storedEntry({ id: 'b' + i, kind: 'rule', title: 'Rule ' + (i + 1), body: 'Body ' + (i + 1) }),
     )
-    const { saved } = drawRoom({ ...bankSubject(), bank: full })
+    const { saved, saveCount } = drawRoom({ ...bankSubject(), bank: full })
     const button = screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' })
     await user.click(button)
-    await waitFor(() => expect(saved()).toBeDefined())
-    expect(pinnedReferences(saved(), 'Spring-mass equation')).toHaveLength(1)
+    await waitFor(() => expect(saveCount()).toBeGreaterThan(0))
+    expect(saved()).toBeDefined()
+    expect(bankModule(saved())).toBeTruthy()
+    expect((saved()?.workspace?.modules ?? []).filter((m) => m.kind === 'reference' && m.bankModule)).toHaveLength(1)
+    const beforeRetry = saveCount()
     await user.click(button)
-    await waitFor(() => expect(pinnedReferences(saved(), 'Spring-mass equation')).toHaveLength(1))
+    await waitFor(() => expect(saveCount()).toBeGreaterThan(beforeRetry))
+    expect((saved()?.workspace?.modules ?? []).filter((m) => m.kind === 'reference' && m.bankModule)).toHaveLength(1)
+    expect(saved()!.bank).toHaveLength(2000)
+    expect(saved()!.bank!.some((entry) => entry.title === 'Spring-mass equation')).toBe(false)
+  })
+
+  it('says In your bank for a bare block matching an existing captioned entry', () => {
+    const tool = formulaBench('a = b + c', 'Operator bench')
+    const existing = storedEntry({
+      title: 'Operator bench',
+      body: '$$a = b + c$$\n\nA caption.\n\n- **$b$ (b)**: a part line.',
+    })
+    drawRoom(benchSubject(tool, [existing]))
+    expect(screen.getByRole('button', { name: 'In your bank: Operator bench' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+  })
+
+  it('says In your bank for a captioned block matching an existing bare entry', () => {
+    const tool = activity.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Operator bench',
+      archetype: 'intuition',
+      stages: [
+        {
+          id: 's1',
+          label: 'One formula',
+          blocks: [
+            {
+              kind: 'formula',
+              id: 'f1',
+              title: 'Operator bench',
+              latex: 'a = b + c',
+              caption: 'A caption.',
+            },
+          ],
+        },
+      ],
+    })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    const existing = storedEntry({ title: 'Operator bench', body: 'a = b + c' })
+    drawRoom(benchSubject(tool, [existing]))
+    expect(screen.getByRole('button', { name: 'In your bank: Operator bench' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
   })
 
   it('keeps the block in the tab order when the teacher points at it', () => {
@@ -1233,7 +1299,7 @@ describe('Add to bank from a formula or table block', () => {
     expect(meaning).not.toContain('Opposes velocity')
   })
 
-  it('announces a full bank verbatim and still pins the card', async () => {
+  it('announces a full bank verbatim and still opens the Bank module', async () => {
     const user = userEvent.setup()
     const full = Array.from({ length: 2000 }, (_, i) =>
       bankEntry.parse({
@@ -1255,7 +1321,8 @@ describe('Add to bank from a formula or table block', () => {
     ).toBeInTheDocument()
     await waitFor(() => expect(saved()).toBeDefined())
     expect(saved()!.bank).toHaveLength(2000)
-    expect(pinnedReference(saved(), 'Spring-mass equation')).toBe(true)
+    expect(bankModule(saved())).toBeTruthy()
+    expect(saved()!.bank!.some((entry) => entry.title === 'Spring-mass equation')).toBe(false)
     expect(screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' })).toBeEnabled()
   })
 
@@ -1299,6 +1366,103 @@ describe('Add to bank from a formula or table block', () => {
     expect(saved()!.evidence).toEqual(data.evidence)
     expect(saved()!.journey?.next).toBe('t1')
     expect(pinnedReference(saved(), 'Spring-mass equation')).toBe(true)
+  })
+
+  it('keeps the caption and part lines in a formula bank entry body', async () => {
+    const user = userEvent.setup()
+    const tool = activity.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Operator bench',
+      archetype: 'intuition',
+      stages: [
+        {
+          id: 's1',
+          label: 'One formula',
+          blocks: [
+            {
+              kind: 'formula',
+              id: 'f1',
+              title: 'Damped spring',
+              latex: "m y'' + c y' + k y = 0",
+              caption: 'Mass, damping and stiffness set the decay.',
+              parts: [
+                {
+                  symbol: 'c',
+                  label: 'Damping',
+                  role: 'Opposes velocity',
+                  note: 'Controls decay vs oscillation.',
+                  color: 'gold',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    const { saved } = drawRoom(benchSubject(tool))
+    await user.click(bankButton('Add to bank: Damped spring')!)
+    await waitFor(() => expect(saved()?.bank).toHaveLength(1))
+    const entry = saved()!.bank![0]!
+    expect(entry.title).toBe('Damped spring')
+    expect(entry.pinned).toBe(true)
+    expect(entry.body).toContain("$$m y'' + c y' + k y = 0$$")
+    expect(entry.body).toContain('Mass, damping and stiffness set the decay.')
+    expect(entry.body).toContain('- **$c$ (Damping)**: Opposes velocity — Controls decay vs oscillation.')
+    expect(entry.body.split('\n\n')).toHaveLength(3)
+  })
+
+  it('Add to bank merges the source module refs, library, sourceIds and topicId into a new Bank module', async () => {
+    const user = userEvent.setup()
+    const ref = { id: 'src-1', page: 0, label: 'Ch 1' }
+    const base = bankSubject()
+    const data: Subject = {
+      ...base,
+      workspace: {
+        ...base.workspace!,
+        modules: base.workspace!.modules.map((m) =>
+          m.id === 'beat-1' ? { ...m, refs: [ref], library: true, sourceIds: ['src-1'] } : m,
+        ),
+      },
+    }
+    const { saved } = drawRoom(data)
+    await user.click(screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' }))
+    await waitFor(() => expect(saved()?.bank).toHaveLength(1))
+    const bank = bankModule(saved())!
+    expect(bank).toMatchObject({ refs: [ref], library: true, sourceIds: ['src-1'], topicId: 't1' })
+  })
+
+  it('Add to bank merges source metadata into an existing Bank module', async () => {
+    const user = userEvent.setup()
+    const ref = { id: 'src-1', page: 0, label: 'Ch 1' }
+    const base = bankSubject()
+    let data: Subject = {
+      ...base,
+      workspace: {
+        ...base.workspace!,
+        modules: base.workspace!.modules.map((m) =>
+          m.id === 'beat-1' ? { ...m, refs: [ref], library: true, sourceIds: ['src-1'] } : m,
+        ),
+      },
+    }
+    data = addModule(data, {
+      id: 'bank',
+      kind: 'reference',
+      open: false,
+      title: 'Bank',
+      createdAt: 1,
+      origin: 'local',
+      refs: [],
+      sections: [{ id: 's1', body: 'Formulas, tables, definitions and rules you keep with Add to bank.' }],
+      notes: [],
+      bankModule: true,
+    })
+    const { saved } = drawRoom(data)
+    await user.click(screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' }))
+    await waitFor(() => expect(saved()?.bank).toHaveLength(1))
+    const bank = bankModule(saved())!
+    expect(bank).toMatchObject({ refs: [ref], library: true, sourceIds: ['src-1'], topicId: 't1' })
   })
 })
 

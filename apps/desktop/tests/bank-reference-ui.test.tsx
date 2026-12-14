@@ -10,6 +10,7 @@ import {
   evidenceTaskId,
   focusModule,
   newSubject,
+  withWorkspace,
 } from '../src/app'
 import {
   activity,
@@ -345,30 +346,25 @@ test('a local answer in a practice copy records nothing and the card does not cl
   expect(data?.evidence).toBeUndefined()
 })
 
-test('/f mse lists confirmed bank matches and Enter answers with the highlighted entry in the thread', async () => {
+test('/f mse, then Search the Bank, opens the Bank module already searching, without contacting the teacher', async () => {
   const user = userEvent.setup()
   const { flush, teach, preview } = room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
   // Let the lazy Today card take its opening focus before the learner starts typing.
   await screen.findByRole('region', { name: 'Today' })
-  const box = screen.getByLabelText('Ask the teacher')
-  await user.type(box, '/f mse')
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
 
-  const matches = await screen.findByRole('listbox', { name: 'Bank matches' })
-  expect(within(matches).getByRole('option', { name: /^MSE/ })).toBeVisible()
-  expect(within(matches).queryByText('MSE rule of thumb')).not.toBeInTheDocument()
-
-  await user.keyboard('{Enter}')
-  const card = await screen.findByRole('region', { name: 'From your bank' })
-  expect(within(card).getByText('MSE = SSE / (n - p)')).toBeVisible()
-  expect(box).toHaveValue('')
-  // No Beat was open, so the answer is a card, not a reference on an attempt.
-  expect(within(card).queryByText(countedLine)).toBeNull()
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveValue('mse')
+  expect(search).toHaveFocus()
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  expect(within(module).getByRole('article', { name: 'MSE' })).toBeVisible()
   expect(teach).not.toHaveBeenCalled()
   expect(preview).not.toHaveBeenCalled()
 
   const data = await flush()
   expect(data?.pendingHelp).toBeUndefined()
   expect(data?.evidence).toBeUndefined()
+  expect(data?.workspace?.modules.some((m) => m.kind === 'reference' && m.bankModule)).toBe(true)
 })
 
 test('opening /f from ⌘K keeps the answer field', async () => {
@@ -395,6 +391,341 @@ test('opening /f from ⌘K keeps the answer field', async () => {
   expect(screen.getByText('With reference')).toBeInTheDocument()
   const data = await flush()
   expect(data?.evidence?.at(-1)?.help.reference).toBe(true)
+})
+
+function expandEntry(module: HTMLElement, name: string) {
+  const article = within(module).getByRole('article', { name })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(toggle).toBeTruthy()
+  return toggle
+}
+
+test('/f with no read records nothing even while a checkpoint is open', async () => {
+  const user = userEvent.setup()
+  const { flush, teach, preview } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveValue('mse')
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = within(module).getByRole('article', { name: 'MSE' })
+  expect(article).toBeVisible()
+  expect(article.querySelector('button.bank-module-toggle')!).toHaveAttribute('aria-expanded', 'false')
+  expect(teach).not.toHaveBeenCalled()
+  expect(preview).not.toHaveBeenCalled()
+
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+  expect(data?.evidence).toBeUndefined()
+})
+
+test('/f then expanding a confirmed entry records reference help once for that block', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const toggle = expandEntry(module, 'MSE')
+  await user.click(toggle)
+  expect(within(module).getByText('MSE = SSE / (n - p)')).toBeVisible()
+
+  let data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+  expect(data?.pendingHelp?.thread).toBe(data?.active)
+  expect(data?.pendingHelp?.board).toBe(0)
+  expect(data?.evidence).toBeUndefined()
+
+  // Reading it again in the same block is still that one reference, never a second kind of help.
+  await user.click(toggle)
+  await user.click(toggle)
+  data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+})
+
+test('a second lookup in the same Beat is still recorded after the Bank module took focus', async () => {
+  if (twoChecks.kind !== 'beat') throw new Error('This fixture must be a Beat.')
+  const user = userEvent.setup()
+  const second: BankEntry = bankEntry.parse({
+    ...confirmed,
+    id: 'b-residual',
+    title: 'Residual',
+    body: 'residual = observed - fitted',
+  })
+  const { flush } = room(subjectWithBeat(twoChecks, [confirmed, second]))
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveFocus()
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  // Bank module now has focus, not the Beat; expanding a confirmed entry still belongs
+  // to the Beat's open checkpoint.
+  await user.click(expandEntry(module, 'MSE'))
+  let data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+
+  // Settle the first checkpoint to spend that reference, then read again on the next one.
+  const [first] = screen.getAllByLabelText(/^Final answer · /)
+  await user.type(first!, '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  data = await flush()
+  expect(data?.pendingHelp?.reference ?? false).toBe(false)
+
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f residual{ArrowUp}{Enter}')
+  const residualSearch = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const residualModule = residualSearch.closest('[data-tile-id]') as HTMLElement
+  await user.click(expandEntry(residualModule, 'Residual'))
+  data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 1))
+})
+
+test('searching without expanding records nothing', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f *{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  await user.type(search, 'mse')
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  await waitFor(() => expect(within(module).getByRole('article', { name: 'MSE' })).toBeVisible())
+  expect(within(module).getByRole('article', { name: 'MSE' }).querySelector('button.bank-module-toggle')!).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+})
+
+test('expanding an unconfirmed entry records nothing', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f *{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  await waitFor(() => expect(within(module).getByRole('article', { name: 'MSE rule of thumb' })).toBeVisible())
+  await user.click(expandEntry(module, 'MSE rule of thumb'))
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+  expect(data?.evidence).toBeUndefined()
+})
+
+test('an unconfirmed entry is not presented as a lookup answer during an attempt', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f rule{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  expect(within(module).queryByRole('article', { name: 'MSE rule of thumb' })).not.toBeInTheDocument()
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+})
+
+test('an entry on the exam parity sheet does not record reference help when expanded', async () => {
+  const user = userEvent.setup()
+  const base = subjectWithBeat()
+  const { flush } = room({ ...base, sheet: { entryIds: ['b-mse'], updatedAt: 1 } })
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  await user.click(expandEntry(module, 'MSE'))
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+})
+
+test('an exam parity sheet entry answered locally does not record reference help', async () => {
+  const user = userEvent.setup()
+  const base = subjectWithBeat()
+  const { flush } = room({ ...base, sheet: { entryIds: ['b-mse'], updatedAt: 1 } })
+  await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
+  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  const card = await screen.findByRole('region', { name: 'From your bank' })
+  expect(within(card).queryByText(countedLine)).toBeNull()
+  const held = await flush()
+  expect(held?.pendingHelp).toBeUndefined()
+})
+
+test('a reference read again on a fresh variant counts for the fresh submission', async () => {
+  const user = userEvent.setup()
+  const freshBeat = activity.parse({
+    kind: 'beat',
+    version: 1,
+    title: 'Mean squared error fresh try',
+    archetype: 'fluency',
+    stages: [
+      {
+        id: 'solve',
+        label: 'Solve on paper',
+        blocks: [
+          {
+            kind: 'checkpoint',
+            id: 'cp1',
+            prompt: firstPrompt,
+            answerExpr: '42',
+            why: 'MSE = SSE / (n - p) = 84 / 2.',
+            variants: [
+              {
+                prompt: 'Compute the MSE for SSE = 84 and n - p = 4.',
+                answerExpr: '21',
+                why: 'MSE = SSE / (n - p) = 84 / 4 = 21.',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+  const { flush } = room(subjectWithBeat(freshBeat))
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  let search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  let module = search.closest('[data-tile-id]') as HTMLElement
+  await user.click(expandEntry(module, 'MSE'))
+  let data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+
+  const answer = await screen.findByLabelText('Final answer')
+  await user.type(answer, '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+
+  await user.click(screen.getAllByRole('button', { name: /Try a fresh one unaided/i })[0]!)
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  module = search.closest('[data-tile-id]') as HTMLElement
+  const toggle = expandEntry(module, 'MSE')
+  await user.click(toggle)
+  await user.click(toggle)
+  data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+
+  const freshAnswer = await screen.findByLabelText('Final answer')
+  await user.type(freshAnswer, '21{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  data = await flush()
+  const record = data?.evidence?.at(-1)
+  expect(record?.result).toBe('match')
+  expect(record?.help.reference).toBe(true)
+})
+
+test('with two open Beats a Bank read lands only on the Beat the Bank was opened from', async () => {
+  const user = userEvent.setup()
+  const otherBeat = activity.parse({
+    ...mseBeat,
+    title: 'Residuals by hand',
+    stages: [
+      {
+        id: 'solve',
+        label: 'Solve on paper',
+        blocks: [
+          {
+            kind: 'checkpoint',
+            id: 'cp1',
+            prompt: secondPrompt,
+            answerExpr: '0.6',
+            why: 'Residual = observed − fitted = 10 − 9.4.',
+          },
+        ],
+      },
+    ],
+  })
+  let data = newSubject('stats-1', 'Statistics')
+  data = addModule(data, createActivityModule('beat-a', mseBeat, 10, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = withWorkspace(data, (ws) => ({
+    ...ws,
+    modules: [
+      ...ws.modules,
+      createActivityModule('beat-b', otherBeat, 11, [], 'agent', undefined, 1, { role: 'primary' }),
+    ],
+    focused: 'beat-a',
+  }))
+  const intro = data.threads[0]!.entries[0]!
+  data = {
+    ...data,
+    bank: [confirmed, unconfirmed],
+    threads: data.threads.map((thread) =>
+      thread.id === data.active
+        ? {
+            ...thread,
+            entries: [
+              { ...intro, tool: mseBeat, work: { ...blankWork, beat: { stage: 0 } } },
+              { ...intro, tool: otherBeat, work: { ...blankWork, beat: { stage: 0 } } },
+            ],
+          }
+        : thread,
+    ),
+  }
+  const { flush } = room(data)
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  await user.click(expandEntry(module, 'MSE'))
+  const saved = await flush()
+  expect(saved?.pendingHelp?.reference).toBe(true)
+  expect(saved?.pendingHelp?.board).toBe(0)
+})
+
+test('/f clears on Escape and closes on the next, and a later ⌘K opens with an empty box', async () => {
+  const user = userEvent.setup()
+  room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveValue('mse')
+
+  await user.keyboard('{Escape}')
+  expect(search).toHaveValue('')
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('searchbox', { name: 'Search the bank' })).toBeNull())
+  await user.keyboard('{Meta>}k{/Meta}')
+  const all = await screen.findByRole('dialog', { name: 'Commands' })
+  expect(within(all).getByRole('combobox')).toHaveValue('')
+})
+
+test('/f while a reply is pending: an entry waits, but the Bank row still opens the Bank locally', async () => {
+  const user = userEvent.setup()
+  room(subjectWithBeat(), { pendingTeacher: true })
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Explain why the residual is small here.{Enter}')
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/f mse')
+  const matches = screen.getByRole('listbox', { name: 'Bank matches' })
+  const option = within(matches).getByRole('option', { name: /^MSE/ })
+  expect(option).toHaveAttribute('aria-disabled', 'true')
+  expect(within(option).getByText('Wait for the current reply to finish.')).toBeVisible()
+  await user.keyboard('{Enter}')
+  expect(screen.queryByRole('region', { name: 'From your bank' })).toBeNull()
+  expect(box).toHaveValue('/f mse')
+
+  await user.keyboard('{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveValue('mse')
+  expect(screen.queryByRole('region', { name: 'From your bank' })).toBeNull()
+})
+
+test('/f mse lists confirmed bank matches and Enter answers with the highlighted entry in the thread', async () => {
+  const user = userEvent.setup()
+  const { flush, teach, preview } = room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
+  // Let the lazy Today card take its opening focus before the learner starts typing.
+  await screen.findByRole('region', { name: 'Today' })
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/f mse')
+
+  const matches = await screen.findByRole('listbox', { name: 'Bank matches' })
+  expect(within(matches).getByRole('option', { name: /^MSE/ })).toBeVisible()
+  expect(within(matches).queryByText('MSE rule of thumb')).not.toBeInTheDocument()
+
+  await user.keyboard('{Enter}')
+  const card = await screen.findByRole('region', { name: 'From your bank' })
+  expect(within(card).getByText('MSE = SSE / (n - p)')).toBeVisible()
+  expect(box).toHaveValue('')
+  // No Beat was open, so the answer is a card, not a reference on an attempt.
+  expect(within(card).queryByText(countedLine)).toBeNull()
+  expect(teach).not.toHaveBeenCalled()
+  expect(preview).not.toHaveBeenCalled()
+
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+  expect(data?.evidence).toBeUndefined()
 })
 
 test('/f from the message box answers with a card that counts while a checkpoint is open', async () => {
@@ -429,36 +760,28 @@ test('/f suggestions close on Escape and a later ⌘K opens with an empty box', 
   expect(within(all).getByRole('combobox')).toHaveValue('')
 })
 
-test('/f with no match opens the bank palette searching, Escape closes it, and a later ⌘K starts empty', async () => {
+test('/f with no confirmed match opens the Bank module searching, entries to confirm included', async () => {
   const user = userEvent.setup()
-  room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
+  const { teach } = room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
   await screen.findByRole('region', { name: 'Today' })
   const box = screen.getByLabelText('Ask the teacher')
   await user.type(box, '/f no-such-entry')
-  expect(screen.queryByRole('listbox', { name: 'Bank matches' })).toBeNull()
+  const list = screen.getByRole('listbox', { name: 'Bank matches' })
+  expect(within(list).getAllByRole('option')).toHaveLength(1)
+  expect(within(list).getByRole('option', { name: /Search the Bank for “no-such-entry”/ })).toBeVisible()
   await user.keyboard('{Enter}')
-  const bank = await screen.findByRole('dialog', { name: 'Look up in your bank' })
-  expect(within(bank).getByRole('combobox')).toHaveValue('no-such-entry')
-
-  await user.keyboard('{Escape}')
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Look up in your bank' })).toBeNull())
-  await user.keyboard('{Meta>}k{/Meta}')
-  const all = await screen.findByRole('dialog', { name: 'Commands' })
-  expect(within(all).getByRole('combobox')).toHaveValue('')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveValue('no-such-entry')
+  expect(teach).not.toHaveBeenCalled()
 })
 
-test('choosing a /f entry while a reply is pending leaves no card, keeps the draft and shows the reason', async () => {
+test('typing /f and a space lists the newest confirmed entries before any query', async () => {
   const user = userEvent.setup()
-  room(subjectWithBeat(), { pendingTeacher: true })
-  await user.type(screen.getByLabelText('Ask the teacher'), 'Explain why the residual is small here.{Enter}')
-  const box = screen.getByLabelText('Ask the teacher')
-  await user.type(box, '/f mse')
-  const matches = screen.getByRole('listbox', { name: 'Bank matches' })
-  const option = within(matches).getByRole('option', { name: /^MSE/ })
-  expect(option).toHaveAttribute('aria-disabled', 'true')
-  expect(within(option).getByText('Wait for the current reply to finish.')).toBeVisible()
-  await user.keyboard('{Enter}')
-
-  expect(screen.queryByRole('region', { name: 'From your bank' })).toBeNull()
-  expect(box).toHaveValue('/f mse')
+  room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
+  await screen.findByRole('region', { name: 'Today' })
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f ')
+  const list = screen.getByRole('listbox', { name: 'Bank matches' })
+  expect(within(list).getByRole('option', { name: /^MSE/ })).toBeVisible()
+  expect(within(list).queryByText('MSE rule of thumb')).toBeNull()
+  expect(within(list).getByRole('option', { name: /Open the Bank/ })).toBeVisible()
 })

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'rea
 import { Pencil, Play, Search, Trash2 } from 'lucide-react'
 import type { BankEntry, BankKind, BankSymbol, DrillOutcome } from '../contracts'
 import { drillableEntries, searchBank, verificationWarnings, type BankEdit } from '../app'
-import { MathText } from './MathText'
+import { MarkdownText, MathText } from './MathText'
 import { SourceChip } from './SourceChip'
 import { SurfaceBoundary } from './SurfaceBoundary'
 import './bank.css'
@@ -170,10 +170,9 @@ export function BankView({
     .sort((a, b) => b.entry.createdAt - a.entry.createdAt || b.at - a.at)
     .map(({ entry }) => entry)
   const scoped = kind ? newestFirst.filter((entry) => entry.kind === kind) : newestFirst
-  const matches = searchBank(scoped, query, { unverifiedOnly, limit: bankPageSize })
-  // Only a full page needs the whole match list to count what it is holding back.
-  const total = matches.length < bankPageSize ? matches.length : searchBank(scoped, query, { unverifiedOnly }).length
-  const shown = matches.map((match) => match.entry)
+  const matches = searchBank(scoped, query, { unverifiedOnly })
+  const total = matches.length
+  const shown = matches.slice(0, bankPageSize).map((match) => match.entry)
   const editing = form && entries.some((entry) => entry.id === form.id) ? form : undefined
   useEffect(() => {
     order.current = shown.map((entry) => entry.id)
@@ -447,7 +446,7 @@ export function BankView({
                               {entry.status === 'confirmed' ? 'Confirmed' : 'Not yet confirmed'}
                             </span>
                           </header>
-                          <p className="bank-fact"><MathText>{entry.body}</MathText></p>
+                          <MarkdownText className="bank-fact">{entry.body}</MarkdownText>
                           {!!entry.symbols?.length && (
                             <ul className="bank-symbols">
                               {entry.symbols.map((symbol, index) => (

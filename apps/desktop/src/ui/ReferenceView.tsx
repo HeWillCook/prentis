@@ -1,6 +1,6 @@
 import { MessageSquare, Sparkles, X } from 'lucide-react'
 import type { ModuleNote, ReferenceSection } from '../contracts'
-import { MathText } from './MathText'
+import { MarkdownText, MathText } from './MathText'
 
 export function ReferenceView({
   sections,
@@ -59,7 +59,7 @@ export function ReferenceView({
               </div>
             )}
             <div className="reference-section-body">
-              <MathText>{section.body}</MathText>
+              <MarkdownText>{section.body}</MarkdownText>
             </div>
             {sectionNotes.map((note) => (
               <aside key={note.id} className="module-note anchored-inline" role="note" data-note-id={note.id}>

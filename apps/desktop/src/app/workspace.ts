@@ -289,6 +289,7 @@ export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspac
       modules,
       ...(focused ? { focused } : {}),
       ...(next.status ? { status: next.status.slice(0, 1000) } : {}),
+      ...(next.bankFold ? { bankFold: next.bankFold } : {}),
     },
   }
 }
@@ -841,46 +842,112 @@ export function createActivityModule(
   }
 }
 
+export const BANK_MODULE_TITLE = 'Bank'
+export const BANK_MODULE_ID = 'bank'
+
+export function isBankModule(mod: WorkspaceModule): mod is Extract<WorkspaceModule, { kind: 'reference' }> & { bankModule: true } {
+  return mod.kind === 'reference' && mod.bankModule === true
+}
+
+function bankModuleId(modules: WorkspaceModule[]): string {
+  const used = new Set(modules.map((m) => m.id))
+  if (!used.has(BANK_MODULE_ID)) return BANK_MODULE_ID
+  let n = 1
+  while (used.has(`${BANK_MODULE_ID}-${n}`)) n++
+  return `${BANK_MODULE_ID}-${n}`
+}
+
+// Add to bank shows its entry in the subject's one Bank module. Existing modules open,
+// restore from the shelf and come to the front; otherwise one is created.
+// Carries a source module's provenance onto the one Bank module, whether that module is
+// being created or was already on the desk. Identity is preserved when nothing changes.
+function sourceMetadata(source: WorkspaceModule | undefined) {
+  if (!source) return undefined
+  const refs = [...new Map(source.refs.map((r) => [JSON.stringify(r), r])).values()].slice(0, 8)
+  const sourceIds = source.sourceIds?.slice(0, 2000)
+  if (!refs.length && !source.library && !sourceIds?.length && !source.topicId) return undefined
+  return {
+    refs,
+    ...(source.library ? { library: true } : {}),
+    ...(sourceIds?.length ? { sourceIds } : {}),
+    ...(source.topicId ? { topicId: source.topicId } : {}),
+  }
+}
+
+export function ensureBankModule(
+  data: Subject,
+  now: number,
+  source?: WorkspaceModule,
+  open = true,
+): { data: Subject; moduleId: string } {
+  const ws = ensureWorkspace(data)
+  const existing = ws.modules.find(isBankModule)
+  const meta = sourceMetadata(source)
+  if (existing) {
+    let next = data
+    if (open && (!existing.open || existing.minimized)) next = openModule(next, existing.id)
+    else if (open && ensureWorkspace(next).focused !== existing.id) next = focusModule(next, existing.id)
+    if (meta) {
+      const live = ensureWorkspace(next).modules.find((m) => m.id === existing.id && m.kind === 'reference')
+      if (live && live.kind === 'reference') {
+        const uniqueRefs = [...new Map([...live.refs, ...meta.refs].map((r) => [JSON.stringify(r), r])).values()].slice(0, 8)
+        const uniqueSources = [...new Set([...(live.sourceIds ?? []), ...(meta.sourceIds ?? [])])].slice(0, 2000)
+        const refsChanged = JSON.stringify(uniqueRefs) !== JSON.stringify(live.refs)
+        const sourcesChanged = JSON.stringify(uniqueSources) !== JSON.stringify(live.sourceIds ?? [])
+        const addsLibrary = !!meta.library && !live.library
+        const addsTopic = !!meta.topicId && !live.topicId
+        if (refsChanged || sourcesChanged || addsLibrary || addsTopic) {
+          next = withWorkspace(next, (w) => ({
+            ...w,
+            modules: w.modules.map((m) => {
+              if (m.id !== existing.id || m.kind !== 'reference') return m
+              return {
+                ...m,
+                ...(meta.library ? { library: true } : {}),
+                ...(uniqueSources.length ? { sourceIds: uniqueSources } : {}),
+                ...(uniqueRefs.length ? { refs: uniqueRefs } : {}),
+                ...(!m.topicId && meta.topicId ? { topicId: meta.topicId } : {}),
+              }
+            }),
+          }))
+        }
+      }
+    }
+    return { data: next, moduleId: existing.id }
+  }
+  const id = bankModuleId(ws.modules)
+  const base: WorkspaceModule = {
+    id,
+    kind: 'reference',
+    open,
+    title: BANK_MODULE_TITLE,
+    ...(meta?.topicId ? { topicId: meta.topicId } : {}),
+    createdAt: now,
+    origin: 'local',
+    refs: meta?.refs ?? [],
+    sections: [{ id: 's1', body: 'Formulas, tables, definitions and rules you keep with Add to bank.' }],
+    notes: [],
+    bankModule: true,
+    ...(meta?.library ? { library: true } : {}),
+    ...(meta?.sourceIds?.length ? { sourceIds: meta.sourceIds } : {}),
+  }
+  return { data: addModule(data, base), moduleId: id }
+}
+
+// Compatibility shim for the Add to bank call sites that used to stack a new reference card
+// per block. `pinBlockAsReference` no longer creates a pin-* reference card; it only ensures
+// and opens the subject's one Bank module (carrying the source module's provenance) and
+// ignores the old title/sections arguments. New code should call ensureBankModule directly.
 export function pinBlockAsReference(
   data: Subject,
   sourceModuleId: string,
-  title: string,
-  sections: ReferenceSection[],
+  _title: string,
+  _sections: ReferenceSection[],
   now: number,
-  topicId?: string,
+  _topicId?: string,
 ): { data: Subject; moduleId: string } {
-  const id = `pin-${now}`
-  const safeTitle = title.trim().slice(0, 280) || 'Pinned reference'
-  const safeSections: ReferenceSection[] = []
-  let budget = 15000
-  for (let i = 0; i < Math.min(sections.length, 24); i++) {
-    const s = sections[i]!
-    const body = s.body.trim().slice(0, Math.min(3900, Math.max(1, budget)))
-    if (!body) continue
-    const sec: ReferenceSection = {
-      id: s.id ?? `s${i + 1}`,
-      ...(s.heading?.trim() ? { heading: s.heading.trim().slice(0, 280) } : {}),
-      body,
-    }
-    const cost = JSON.stringify(sec).length
-    if (cost > budget && safeSections.length > 0) break
-    safeSections.push(sec)
-    budget -= cost
-    if (budget <= 100) break
-  }
   const sourceMod = ensureWorkspace(data).modules.find((m) => m.id === sourceModuleId)
-  const baseMod = createReferenceModule(
-    id,
-    { title: safeTitle, sections: safeSections.length ? safeSections : [{ id: 's1', body: safeTitle }] },
-    now,
-    sourceMod?.refs ?? [],
-    'local',
-    topicId,
-  )
-  const mod: WorkspaceModule = sourceMod?.library
-    ? { ...baseMod, library: true, ...(sourceMod.sourceIds?.length ? { sourceIds: sourceMod.sourceIds } : {}) }
-    : baseMod
-  return { data: addModule(data, mod), moduleId: id }
+  return ensureBankModule(data, now, sourceMod)
 }
 
 export function keepDetourOnDesk(data: Subject, moduleId: string): Subject {
