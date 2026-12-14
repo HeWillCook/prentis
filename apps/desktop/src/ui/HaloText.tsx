@@ -13,6 +13,8 @@ type Props = {
   fontWeight?: number
   /** Extra attributes for the readable top text only (for tests and data hooks). */
   extra?: Record<string, string | number | boolean | undefined>
+  /** Decorative SVG geometry drawn beside each layer (e.g. an explicit overline). */
+  decorations?: (layer: 'halo' | 'text') => ReactNode
 }
 
 // Never rely on paint-order: WKWebView paints a thick SVG stroke over glyph interiors.
@@ -29,6 +31,7 @@ export function HaloText({
   fontSize,
   fontWeight,
   extra,
+  decorations,
 }: Props) {
   const layers = ['halo-layer', className].filter(Boolean).join(' ')
   const top = ['halo-text', className].filter(Boolean).join(' ')
@@ -55,6 +58,7 @@ export function HaloText({
       >
         {children}
       </text>
+      {decorations?.('halo')}
       <text
         {...extra}
         x={x}
@@ -69,6 +73,7 @@ export function HaloText({
       >
         {children}
       </text>
+      {decorations?.('text')}
     </>
   )
 }

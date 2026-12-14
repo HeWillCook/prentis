@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
+import { figurePalettes, resolveShadePigments, type FigurePigment, type FigureTheme } from '../src/ui/figureColors'
 
 const here = new URL(import.meta.url)
 const read = (file: string) => readFileSync(new URL('../src/ui/' + file, here), 'utf8')
@@ -70,20 +71,67 @@ function deltaE(a: string, b: string) {
   return Math.hypot(l1! - l2!, a1! - a2!, b1! - b2!)
 }
 
-test('Type II region colours are distinct from each other and the canvas in both themes, including colour-vision spacing', () => {
+test('Type II region colours are distinct from each other and the canvas in both themes', () => {
   for (const [theme, vars] of Object.entries(themes)) {
     expect(vars.canvas, theme).toBeTruthy()
     expect(vars.clay, theme).toBeTruthy()
     expect(vars.sky, theme).toBeTruthy()
     expect(contrast(vars.clay!, vars.canvas!), theme).toBeGreaterThanOrEqual(4.5)
     expect(contrast(vars.sky!, vars.canvas!), theme).toBeGreaterThanOrEqual(4.5)
-    // CIE76 ΔE > 40 keeps the two regions apart even when hue is compressed by colour-vision deficiency.
+    // CIE76 ΔE > 40 keeps the two token values far apart in perceptual colour space.
     expect(deltaE(vars.clay!, vars.sky!), theme).toBeGreaterThan(40)
   }
   // Region fills also carry different patterns, direct labels and patterned legend keys.
-  expect(stats).toContain('.stats-key.is-shade[data-pattern=hatch] i')
-  expect(stats).toContain('.stats-key.is-shade[data-pattern=dots] i')
-  expect(stats).toContain('.stats-sheet svg .stats-shade-label')
+  for (const pattern of ['hatch', 'dots', 'cross']) {
+    expect(stats).toMatch(new RegExp(`\\.stats-key\\.is-shade\\[data-pattern=${pattern}\\]\\s+i`))
+  }
+  expect(stats).toMatch(/\.stats-sheet\s+svg\s+\.stats-shade-label/)
+})
+
+test('the renderer palettes mirror the resolved theme tokens', () => {
+  for (const [themeName, key] of [['Blueprint', 'blueprint'], ['Paper', 'paper']] as const) {
+    const vars = themes[themeName]!
+    const palette = figurePalettes[key as FigureTheme]
+    for (const [pigment, cssVar] of [
+      ['mint', 'mint'],
+      ['gold', 'ochre'],
+      ['clay', 'clay'],
+      ['violet', 'violet'],
+      ['ink', 'ink'],
+      ['sky', 'sky'],
+    ] as const) {
+      expect(palette[pigment as FigurePigment].toLowerCase(), `${themeName} ${pigment}`).toBe(vars[cssVar]!.toLowerCase())
+    }
+  }
+})
+
+test('teacher-path pigment pairs resolve to distinct fills and preserve an explicit sky', () => {
+  const cases: { requested?: (FigurePigment | undefined)[]; fallbacks?: FigurePigment[] }[] = [
+    { requested: ['clay', 'gold'] },
+    { requested: ['gold', 'clay'] },
+    { requested: ['clay', 'clay'] },
+    { requested: ['clay', 'clay', 'gold'] },
+    { requested: ['clay', 'clay', 'sky'] },
+    { requested: [undefined, undefined], fallbacks: ['violet', 'violet'] },
+  ]
+  for (const theme of ['blueprint', 'paper'] as const) {
+    for (const testCase of cases) {
+      const resolved = resolveShadePigments(
+        testCase.requested ?? testCase.fallbacks!.map(() => undefined),
+        testCase.fallbacks ?? [],
+        theme,
+      )
+      expect(new Set(resolved).size, `${theme} ${JSON.stringify(testCase)}`).toBe(resolved.length)
+      for (let i = 0; i < resolved.length; i++) {
+        for (let j = i + 1; j < resolved.length; j++) {
+          const pair = `${theme} ${resolved[i]} vs ${resolved[j]}`
+          expect(deltaE(figurePalettes[theme][resolved[i]!], figurePalettes[theme][resolved[j]!]), pair).toBeGreaterThanOrEqual(40)
+        }
+      }
+    }
+    expect(resolveShadePigments(['sky'], [], theme)).toEqual(['sky'])
+    expect(resolveShadePigments(['clay', 'clay', 'sky'], [], theme)[2]).toBe('sky')
+  }
 })
 
 test('every formula term colour has an equally strong underline token in both themes and an obvious hover state', () => {
@@ -91,22 +139,40 @@ test('every formula term colour has an equally strong underline token in both th
     for (const bg of ['canvas', 'nav']) {
       expect(vars[bg], `${theme} ${bg}`).toBeTruthy()
     }
-    for (const name of ['mint', 'gold', 'clay', 'violet', 'ink']) {
+    for (const name of ['mint', 'gold', 'clay', 'violet', 'ink', 'sky']) {
       const token = vars[`underline-${name}`]
       expect(token, `${theme} ${name}`).toBeTruthy()
       expect(contrast(token!, vars.canvas!), `${theme} ${name} on canvas`).toBeGreaterThanOrEqual(6)
       expect(contrast(token!, vars.nav!), `${theme} ${name} on nav`).toBeGreaterThanOrEqual(6)
     }
   }
-  const term = /\.eq-math \.eq-term\s*\{([^}]*)\}/.exec(beat)?.[1] ?? ''
-  expect(term).toContain('cursor: pointer')
-  expect(term).toContain('background-image: linear-gradient(var(--term-line, var(--term)), var(--term-line, var(--term)))')
-  expect(term).toContain('background-size: 100% 2.5px')
-  expect(term).toContain('background-position: 0 calc(100% - 0.1em)')
-  const active = /\.eq-math \.eq-term\.active,\s*\.eq-math \.eq-term:hover\s*\{([^}]*)\}/.exec(beat)?.[1] ?? ''
-  expect(active).toContain('background-size: 100% 3.5px')
-  expect(active).toContain('background-color')
-  for (const name of ['mint', 'gold', 'clay', 'violet', 'ink']) {
-    expect(beat).toContain(`.eq-term.pigment-${name} { --term-line: var(--underline-${name}); }`)
+  const term = cssBody(beat, /\.eq-math \.eq-term\s*\{([^}]*)\}/)
+  expect(decl(term, 'cursor')).toBe('pointer')
+  expect(decl(term, 'background-image')).toContain('linear-gradient(var(--term-line, var(--term)), var(--term-line, var(--term)))')
+  expect(decl(term, 'background-size')).toBe('100% 2.5px')
+  const position = decl(term, 'background-position')
+  expect(position).toMatch(/^0 calc\(100% - ([\d.]+)em\)$/)
+  const bottomOffsetEm = Number(/calc\(100% - ([\d.]+)em\)/.exec(position)?.[1] ?? NaN)
+  const padding = decl(term, 'padding').split(/\s+/)
+  const bottomPaddingEm = Number((padding[2] ?? '0').replace('em', ''))
+  // The 2.5px band (and the 3.5px active band) must sit fully inside the bottom padding even
+  // at a conservative 14px term font size.
+  expect(bottomPaddingEm * 14).toBeGreaterThanOrEqual(bottomOffsetEm * 14 + 3.5)
+  const active = cssBody(beat, /\.eq-math \.eq-term\.active,\s*\.eq-math \.eq-term:hover\s*\{([^}]*)\}/)
+  expect(decl(active, 'background-size')).toBe('100% 3.5px')
+  expect(decl(active, 'background-color')).toBeTruthy()
+  for (const name of ['mint', 'gold', 'clay', 'violet', 'ink', 'sky']) {
+    expect(beat).toMatch(new RegExp(`\\.eq-term\\.pigment-${name}\\s*\\{\\s*--term-line:\\s*var\\(--underline-${name}\\)\\s*;?\\s*\\}`))
   }
 })
+
+function cssBody(css: string, selector: RegExp): Record<string, string> {
+  const body = (selector.exec(css)?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '')
+  const props: Record<string, string> = {}
+  for (const match of body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)) props[match[1]!] = match[2]!.trim()
+  return props
+}
+
+function decl(props: Record<string, string>, name: string): string {
+  return props[name] ?? ''
+}

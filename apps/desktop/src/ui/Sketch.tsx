@@ -1,11 +1,11 @@
 import { useId, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Canvas, Formula } from '../contracts'
 import { calculate } from '../teaching-tools'
-import { HaloText } from './HaloText'
+import { FigureLabel } from './FigureLabel'
+import { fitSketchLabelRuns } from './sketchLabel'
 import { Illustration } from './Illustration'
 import { MathText } from './MathText'
 import { placeSketchLabels, type LabelRequest, type SketchBox } from './sketchLayout'
-import { sketchLabelRuns } from './sketchLabel'
 
 type SketchBlock = Extract<Canvas['blocks'][number], { kind: 'sketch' }>
 type Handle = { value: number; x: number; y: number }
@@ -19,41 +19,6 @@ type Props = {
   change?: (value: number) => void
 }
 
-function SketchLabelText({ text, fill }: { text: string; fill: string }) {
-  const runs = sketchLabelRuns(text)
-  let baseline = 0
-  return (
-    <>
-      {runs.map((run, i) => {
-        const shift = run.script === 'sub' ? 3 : run.script === 'sup' ? -4 : 0
-        const dy = shift - baseline
-        baseline = shift
-        const style = run.overline
-          ? {
-              color: fill,
-              textDecoration: 'overline',
-              textDecorationColor: fill,
-              textDecorationThickness: '0.09em',
-              textUnderlineOffset: '0.12em',
-            }
-          : undefined
-        return (
-          <tspan
-            key={i}
-            dy={dy || undefined}
-            fontSize={run.script ? '0.72em' : undefined}
-            data-script={run.script}
-            data-overline={run.overline ? 'true' : undefined}
-            style={style}
-          >
-            {run.text}
-          </tspan>
-        )
-      })}
-    </>
-  )
-}
-
 type PreparedMark = {
   index: number
   mark: SketchBlock['marks'][number]
@@ -65,6 +30,7 @@ type PreparedMark = {
   cx: number
   cy: number
   handle: boolean
+  motion: 'fixed' | 'horizontal' | 'vertical' | 'free'
   labelIdx?: number
 }
 
@@ -155,6 +121,9 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
     const handle =
       mark.kind !== 'text' && !!change && count <= 256 && [mark.x, mark.y].some((v) => Array.isArray(v) && v.includes('t'))
     if (handle) movable = true
+    const movesX = Array.isArray(mark.x) && mark.x.includes('t')
+    const movesY = Array.isArray(mark.y) && mark.y.includes('t')
+    const motion = movesX && movesY ? ('free' as const) : movesX ? ('horizontal' as const) : movesY ? ('vertical' as const) : ('fixed' as const)
 
     let labelIdx: number | undefined
     if (mark.label) {
@@ -206,7 +175,7 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
       labelIdx = labelRequests.length
       labelRequests.push({ ax, ay, pad, text: mark.label, isText: mark.kind === 'text' })
     }
-    return { index: i, mark, color, x, y, a, b, cx, cy, handle, labelIdx }
+    return { index: i, mark, color, x, y, a, b, cx, cy, handle, motion, labelIdx }
   })
 
   if (prepared.some((m) => m === null)) return <p role="status">The drawing is undefined here. Try another setting.</p>
@@ -217,7 +186,7 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
 
   return (
     <div className="drawing-sheet sketch">
-      <Illustration identity={identity} label={ariaLabel} viewBox="-8 -8 496 276" hideRedraw>
+      <Illustration identity={identity} label={ariaLabel} viewBox="-8 -8 496 276" hideRedraw interactive={movable}>
         <defs>
           {block.marks.map(
             (m, i) =>
@@ -229,28 +198,8 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
           )}
         </defs>
         <g data-wash="">
-          {valid.map(({ index: i, mark, color, x, y, a, b, cx, cy, handle }) => (
-            <g
-              key={i}
-              className={handle ? 'move-mark' : undefined}
-              tabIndex={handle ? 0 : undefined}
-              role={handle ? 'slider' : undefined}
-              aria-label={handle ? (mark.label ?? 'Draggable part') + ' — drag, arrow keys, or use the slider' : undefined}
-              aria-valuemin={handle ? control.min : undefined}
-              aria-valuemax={handle ? control.max : undefined}
-              aria-valuenow={handle ? value : undefined}
-              aria-valuetext={handle ? (mark.label ?? 'Draggable part') + ' at ' + String(+value.toPrecision(4)) : undefined}
-              onPointerDown={handle ? (e) => begin(e, mark, x, y) : undefined}
-              onPointerMove={handle ? move : undefined}
-              onKeyDown={handle ? nudge : undefined}
-              onLostPointerCapture={() => {
-                drag.current = undefined
-              }}
-              stroke={color}
-              fill={color}
-              strokeWidth="2.2"
-              strokeLinejoin="round"
-            >
+          {valid.map(({ index: i, mark, color, x, y, a, b, cx, cy }) => (
+            <g key={i} stroke={color} fill={color} strokeWidth="2.2" strokeLinejoin="round">
               {highlighted === i + 1 && (
                 <circle
                   data-pointed=""
@@ -262,33 +211,6 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                   fill="none"
                 />
               )}
-              {handle && (
-                <>
-                  <circle className="move-hit" cx={x} cy={y} r="21" fill="transparent" stroke="none" pointerEvents="all" />
-                  <circle
-                    className="move-ring"
-                    cx={x}
-                    cy={y}
-                    r="13"
-                    fill="none"
-                    stroke={color}
-                    strokeWidth="1.8"
-                    strokeDasharray="3 3"
-                    pointerEvents="none"
-                  />
-                  <g className="move-grip" aria-hidden="true" pointerEvents="none">
-                    <circle cx={x} cy={y} r="9" fill="var(--canvas)" stroke={color} strokeWidth="1.6" />
-                    <path
-                      d={`M${x - 4.2} ${y}h8.4M${x - 4.2} ${y}l2.1-2.1M${x - 4.2} ${y}l2.1 2.1M${x + 4.2} ${y}l-2.1-2.1M${x + 4.2} ${y}l-2.1 2.1`}
-                      fill="none"
-                      stroke={color}
-                      strokeWidth="1.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </g>
-                </>
-              )}
               {mark.kind === 'dot' ? (
                 <circle cx={x} cy={y} r={a} fillOpacity=".75" />
               ) : mark.kind === 'ring' ? (
@@ -296,25 +218,74 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
               ) : mark.kind === 'box' ? (
                 <rect x={x} y={y} width={a} height={b} rx={4} fillOpacity=".2" />
               ) : mark.kind === 'quad' ? (
-                <>
-                  {handle && <path d={`M${x} ${y}Q${cx} ${cy} ${a} ${b}`} fill="none" strokeWidth="20" strokeOpacity="0" />}
-                  <path d={`M${x} ${y}Q${cx} ${cy} ${a} ${b}`} fill="none" />
-                </>
+                <path d={`M${x} ${y}Q${cx} ${cy} ${a} ${b}`} fill="none" />
               ) : mark.kind === 'text' ? null : (
-                <>
-                  {handle && <line x1={x} y1={y} x2={a} y2={b} strokeWidth="20" strokeOpacity="0" />}
-                  <line x1={x} y1={y} x2={a} y2={b} markerEnd={mark.kind === 'arrow' ? 'url(#' + arrow + i + ')' : undefined} />
-                </>
+                <line x1={x} y1={y} x2={a} y2={b} markerEnd={mark.kind === 'arrow' ? 'url(#' + arrow + i + ')' : undefined} />
               )}
             </g>
           ))}
+        </g>
+        <g className="sketch-handles">
+          {valid.map(({ index: i, mark, color, x, y, a, b, cx, cy, handle, motion }) =>
+            handle ? (
+              <g
+                key={i}
+                className="move-mark"
+                data-motion={motion}
+                tabIndex={0}
+                role="slider"
+                aria-label={(mark.label ?? 'Draggable part') + ' — drag, arrow keys, or use the slider'}
+                aria-valuemin={control.min}
+                aria-valuemax={control.max}
+                aria-valuenow={value}
+                aria-valuetext={(mark.label ?? 'Draggable part') + ' at ' + String(+value.toPrecision(4))}
+                onPointerDown={(e) => begin(e, mark, x, y)}
+                onPointerMove={move}
+                onKeyDown={nudge}
+                onLostPointerCapture={() => {
+                  drag.current = undefined
+                }}
+              >
+                <circle className="move-hit" cx={x} cy={y} r="21" fill="transparent" stroke="none" pointerEvents="all" />
+                <circle
+                  className="move-ring"
+                  cx={x}
+                  cy={y}
+                  r="13"
+                  fill="none"
+                  stroke={color}
+                  strokeWidth="1.8"
+                  strokeDasharray="3 3"
+                  pointerEvents="none"
+                />
+                <g className="move-grip" aria-hidden="true" pointerEvents="none">
+                  <circle cx={x} cy={y} r="9" fill="var(--canvas)" stroke={color} strokeWidth="1.6" />
+                  <path
+                    d={`M${x - 3} ${y}h0.01M${x + 3} ${y}h0.01M${x} ${y - 3}h0.01M${x} ${y + 3}h0.01`}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                </g>
+                {mark.kind === 'quad' && (
+                  <path d={`M${x} ${y}Q${cx} ${cy} ${a} ${b}`} fill="none" stroke="transparent" strokeWidth="20" />
+                )}
+                {mark.kind !== 'dot' && mark.kind !== 'ring' && mark.kind !== 'box' && mark.kind !== 'quad' && mark.kind !== 'text' && (
+                  <line x1={x} y1={y} x2={a} y2={b} stroke="transparent" strokeWidth="20" />
+                )}
+              </g>
+            ) : null,
+          )}
         </g>
         <g className="sketch-labels">
           {valid.map(({ index: i, mark, color, labelIdx }) => {
             if (!mark.label || labelIdx === undefined) return null
             const pos = placedLabels[labelIdx]!
+            const truncated = fitSketchLabelRuns(mark.label).truncated
             return (
               <g key={i}>
+                {truncated && <title>{mark.label}</title>}
                 {pos.leader && (
                   <line
                     x1={pos.leader.x1}
@@ -327,7 +298,8 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                     strokeDasharray="3 2"
                   />
                 )}
-                <HaloText
+                <FigureLabel
+                  text={mark.label}
                   x={pos.x}
                   y={pos.y}
                   fill={color}
@@ -335,9 +307,7 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                   textAnchor={pos.anchor}
                   fontSize={12}
                   fontWeight={550}
-                >
-                  <SketchLabelText text={mark.label} fill={color} />
-                </HaloText>
+                />
               </g>
             )
           })}

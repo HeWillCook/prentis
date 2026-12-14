@@ -17,7 +17,7 @@
 .illustration .plate { max-width: 640px; color: var(--accent); }
 .plate > svg { display: block; width: 100%; height: auto; stroke-width: 1; }
 /* Draggable sketch marks: a visible grip at rest, a faint ring on hover/focus, keyboard focus. */
-.move-mark { cursor: ew-resize; touch-action: none; outline: none; }
+.move-mark { cursor: grab; touch-action: none; outline: none; }
 .move-mark:active { cursor: grabbing; }
 .move-mark .move-ring { opacity: 0; transition: opacity 0.15s ease; }
 .move-mark:hover .move-ring, .move-mark:focus-visible .move-ring { opacity: 0.95; }
@@ -28,6 +28,10 @@
   stroke-width: 2;
 }
 .move-mark:focus-visible .move-grip circle { stroke: var(--focus, var(--accent)); }
+@media (forced-colors: active) {
+  .move-mark:focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; }
+  .move-mark:focus-visible .move-grip circle { stroke: CanvasText; }
+}
 @media (prefers-reduced-motion: reduce) {
   .move-mark .move-ring, .move-mark .move-grip, .move-mark .move-grip circle { transition: none; }
 }

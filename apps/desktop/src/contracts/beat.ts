@@ -7,7 +7,7 @@ const shortLabel = z.string().trim().min(1).max(160)
 const title = z.string().trim().min(1).max(300)
 const prose = z.string().trim().min(1).max(2000)
 const mathExpr = z.string().trim().min(1).max(400)
-const pigment = z.enum(['mint', 'gold', 'clay', 'violet', 'ink'])
+const pigment = z.enum(['mint', 'gold', 'clay', 'violet', 'ink', 'sky'])
 
 export const beatArchetype = z.enum(['intuition', 'fluency', 'diagnosis', 'repair', 'synthesis'])
 export type BeatArchetype = z.infer<typeof beatArchetype>
