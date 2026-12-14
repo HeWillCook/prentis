@@ -345,28 +345,24 @@ test('a local answer in a practice copy records nothing and the card does not cl
   expect(data?.evidence).toBeUndefined()
 })
 
-test('/f mse opens the bank scope already searching, and choosing an entry answers in the thread', async () => {
+test('/f mse opens the Bank module already searching, without contacting the teacher', async () => {
   const user = userEvent.setup()
   const { flush, teach, preview } = room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
   await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
 
-  const dialog = await screen.findByRole('dialog', { name: 'Look up in your bank' })
-  const box = within(dialog).getByRole('combobox')
-  expect(box).toHaveValue('mse')
-  expect(within(dialog).getByText('MSE')).toBeInTheDocument()
-  expect(within(dialog).queryByText('MSE rule of thumb')).not.toBeInTheDocument()
-
-  await user.click(within(dialog).getByRole('option', { name: /^MSE/ }))
-  const card = await screen.findByRole('region', { name: 'From your bank' })
-  expect(within(card).getByText('MSE = SSE / (n - p)')).toBeVisible()
-  // No Beat was open, so the answer is a card, not a reference on an attempt.
-  expect(within(card).queryByText(countedLine)).toBeNull()
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveValue('mse')
+  expect(search).toHaveFocus()
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  expect(within(module).getByRole('article', { name: 'MSE' })).toBeVisible()
+  expect(within(module).getByText('MSE = SSE / (n - p)')).toBeVisible()
   expect(teach).not.toHaveBeenCalled()
   expect(preview).not.toHaveBeenCalled()
 
   const data = await flush()
   expect(data?.pendingHelp).toBeUndefined()
   expect(data?.evidence).toBeUndefined()
+  expect(data?.workspace?.modules.some((m) => m.kind === 'reference' && m.bankModule)).toBe(true)
 })
 
 test('opening /f from ⌘K keeps the answer field', async () => {
@@ -395,51 +391,46 @@ test('opening /f from ⌘K keeps the answer field', async () => {
   expect(data?.evidence?.at(-1)?.help.reference).toBe(true)
 })
 
-test('/f from the message box answers with a card that counts while a checkpoint is open', async () => {
+test('/f opens the Bank module while a checkpoint is open and records the reference for that block', async () => {
   const user = userEvent.setup()
-  const { flush, teach } = room(subjectWithBeat())
+  const { flush, teach, preview } = room(subjectWithBeat())
   await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
-  const dialog = await screen.findByRole('dialog', { name: 'Look up in your bank' })
-  const box = within(dialog).getByRole('combobox')
-  expect(box).toHaveValue('mse')
-
-  // The card's question is what the palette is searching for now, not the prefill it opened with.
-  await user.clear(box)
-  await user.type(box, 'MSE SSE')
-  await user.click(within(dialog).getByRole('option', { name: /^MSE/ }))
-
-  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
-  const card = await screen.findByRole('region', { name: 'From your bank' })
-  expect(within(card).getByText(countedLine)).toBeVisible()
-  expect(screen.getAllByText('MSE SSE')[0]).toBeVisible()
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveValue('mse')
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  expect(within(module).getByRole('article', { name: 'MSE' })).toBeVisible()
   expect(teach).not.toHaveBeenCalled()
+  expect(preview).not.toHaveBeenCalled()
 
   const data = await flush()
   expect(data?.pendingHelp?.reference).toBe(true)
   expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+  expect(data?.evidence).toBeUndefined()
 })
 
-test('/f closes on Escape and a later ⌘K opens with an empty box', async () => {
+test('/f clears on Escape and closes on the next, and a later ⌘K opens with an empty box', async () => {
   const user = userEvent.setup()
   room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
   await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
-  const bank = await screen.findByRole('dialog', { name: 'Look up in your bank' })
-  expect(within(bank).getByRole('combobox')).toHaveValue('mse')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveValue('mse')
 
   await user.keyboard('{Escape}')
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Look up in your bank' })).toBeNull())
+  expect(search).toHaveValue('')
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('searchbox', { name: 'Search the bank' })).toBeNull())
   await user.keyboard('{Meta>}k{/Meta}')
   const all = await screen.findByRole('dialog', { name: 'Commands' })
   expect(within(all).getByRole('combobox')).toHaveValue('')
 })
 
-test('choosing a /f entry while a reply is pending leaves no card', async () => {
+test('/f while a reply is pending opens the Bank module locally and leaves no answer card', async () => {
   const user = userEvent.setup()
   room(subjectWithBeat(), { pendingTeacher: true })
   await user.type(screen.getByLabelText('Ask the teacher'), 'Explain why the residual is small here.{Enter}')
   await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
 
-  const dialog = await screen.findByRole('dialog', { name: 'Look up in your bank' })
-  await user.click(within(dialog).getByRole('option', { name: /^MSE/ }))
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveValue('mse')
   expect(screen.queryByRole('region', { name: 'From your bank' })).toBeNull()
 })

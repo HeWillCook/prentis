@@ -36,7 +36,8 @@ import {
   evidenceTaskId,
   clearBoardPendingHelp,
   recordStep,
-  pinBlockAsReference,
+  openBankModule,
+  pinBankEntry,
   keepDetourOnDesk,
   stepAt,
   noteHelp,
@@ -104,6 +105,7 @@ import {
   commandsFor,
   quickItems,
   searchWithPage,
+  searchBank,
   findMentions,
   lookupCountsAsHelp,
   setPacks,
@@ -168,6 +170,7 @@ import { ExplanationView, anotherWay } from './Explanation'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { useSubject } from './useSubject'
+import type { BankModuleHighlight, BankModuleRequest } from './BankModule'
 
 type Props = {
   port: StudioPort
@@ -213,6 +216,7 @@ const TodayCard = lazy(() => import('./TodayCard').then((module) => ({ default: 
 // subject settings, and SaveDialog shares the palette's chunk.
 const SubjectSettings = lazy(() => import('./SubjectSettings').then((module) => ({ default: module.SubjectSettings })))
 const BankLookup = lazy(() => import('./BankLookup').then((module) => ({ default: module.BankLookup })))
+const DeskBankModule = lazy(() => import('./BankModule').then((module) => ({ default: module.BankModule })))
 const Sources = lazy(() => import('./Sources').then((module) => ({ default: module.Sources })))
 const Notebook = lazy(() => import('./Notebook').then((module) => ({ default: module.Notebook })))
 const CommandPalette = lazy(() => import('./CommandPalette').then((module) => ({ default: module.CommandPalette })))
@@ -354,6 +358,10 @@ export function StudyRoom({
   const showTiles = (ids: (string | undefined)[]) =>
     setMaximizedId((current) => (current && ids.some((id) => id && id !== current) ? undefined : current))
   const [tileArrivals, setTileArrivals] = useState<string[]>([])
+  // The one Bank module's search request and the entry Add to bank just showed.
+  const [bankRequest, setBankRequest] = useState<BankModuleRequest>()
+  const [bankHighlight, setBankHighlight] = useState<BankModuleHighlight>()
+  const bankNonce = useRef(0)
   const [replyLanded, setReplyLanded] = useState(false)
   const [pulse, setPulse] = useState<PulseTarget>()
   const [askOpenId, setAskOpenId] = useState<string | null>(null)
@@ -480,12 +488,24 @@ export function StudyRoom({
     // the same fact, and Add to bank says so rather than claiming this card is kept.
     return bank.some((entry) => entry.title === title && entry.body === body)
   }
-  function addBlockToBank(block: BeatBankBlock, mod: WorkspaceModule): { data: Subject; outcome: BeatBankOutcome } {
+  function addBlockToBank(
+    block: BeatBankBlock,
+    mod: WorkspaceModule,
+  ): { data: Subject; outcome: BeatBankOutcome; entryId?: string } {
     const live = journal.data
     const { title, body, titleAuthored } = bankBlockFields(block)
-    if (findBankDuplicate(live.bank ?? [], { title, body, titleAuthored })) {
+    const duplicate = findBankDuplicate(live.bank ?? [], { title, body, titleAuthored })
+    if (duplicate) {
       say('Already in your bank.')
-      return { data: live, outcome: 'already' }
+      const pinned = pinBankEntry(live, duplicate.id)
+      if (pinned.data !== live && pinned.saved?.undo) {
+        recordSaved(thread.current, pinned.data, {
+          label: pinned.saved.label,
+          undo: pinned.saved.undo,
+          refusal: pinned.saved.refusal,
+        })
+      }
+      return { data: pinned.data, outcome: 'already', entryId: duplicate.id }
     }
     const step = mod.topicId ? live.journey?.steps.find((s) => s.id === mod.topicId) : undefined
     const result = addBankEntry(
@@ -498,6 +518,7 @@ export function StudyRoom({
         ...(step?.topic ? { topic: step.topic } : {}),
         source: { kind: 'beat', label: mod.title.trim().slice(0, 200), moduleId: mod.id },
         by: 'learner',
+        pinned: true,
       },
       localClock(),
     )
@@ -510,6 +531,7 @@ export function StudyRoom({
       say('That entry could not be added to your bank.')
       return { data: live, outcome: 'refused' }
     }
+    const entryId = result.data.bank?.at(-1)?.id
     const undo = change.undo
     const entry = mod.entryIndex ?? thread.current
     const item = {
@@ -524,7 +546,7 @@ export function StudyRoom({
       },
     }
     pushChip(item, entry)
-    return { data: result.data, outcome: 'added' }
+    return { data: result.data, outcome: 'added', ...(entryId ? { entryId } : {}) }
   }
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   // One saved change in the room: apply it, keep an Undo in History, and announce it once.
@@ -1158,16 +1180,44 @@ export function StudyRoom({
         return
       }
       case 'find': {
-        // In an answer field this is ⌘K's gesture: the entry is read beside the field and counts
-        // for that checkpoint. Chosen from the palette, it keeps the field the palette opened on.
+        // From ⌘K opened inside an answer field, keep the beside-the-answer lookup so reading
+        // stays attached to that checkpoint. Everywhere else, /f opens the desk's Bank module
+        // already searching and focuses its search field.
         const field =
           document.activeElement instanceof HTMLElement
             ? document.activeElement.closest<HTMLElement>('[data-answer-field]')
             : null
+        if (fromPalette && answerTarget.current?.isConnected && answerTarget.current.closest('[data-answer-field]')) {
+          setPaletteQuery(arg)
+          showPalette('bank')
+          return
+        }
         if (field) answerTarget.current = field
-        else if (!fromPalette) answerTarget.current = null
-        setPaletteQuery(arg)
-        showPalette('bank')
+        else answerTarget.current = null
+        // Searching the bank during an open checkpoint is bank lookup help for that block,
+        // exactly as choosing an entry from the old lookup was.
+        let live = journal.data
+        const attempt = openBeatAttempt(live)
+        if (attempt && !attempt.practice) {
+          const confirmed = (live.bank ?? []).filter((entry) => entry.status === 'confirmed')
+          const found = arg.trim() ? searchBank(confirmed, arg).length > 0 : confirmed.length > 0
+          if (found) {
+            const block = nextCheckpointBlock(attempt.tool, attempt.work.beat, { practice: false })
+            if (block) live = noteHelp(live, attempt.at, 'reference', { block })
+          }
+        }
+        if (arg.trim()) say('Searching your bank · nothing was sent.')
+        const opened = openBankModule(live, Date.now())
+        edit(opened.data)
+        showTiles([opened.moduleId])
+        setTileArrivals((prev) => [...prev, opened.moduleId])
+        setBankHighlight(undefined)
+        setBankRequest({ query: arg, nonce: ++bankNonce.current, focus: true })
+        go('Learn')
+        reveal()
+        showHistory(false)
+        showBook(false)
+        showPractice(false)
         return
       }
       case 'commands':
@@ -2507,7 +2557,28 @@ export function StudyRoom({
 
                 let body: React.ReactNode = null
                 if (mod.kind === 'reference') {
-                  body = (
+                  body = mod.bankModule ? (
+                    <SurfaceBoundary
+                      close={() => {
+                        setBankRequest(undefined)
+                        if (maximizedId === mod.id) setMaximizedId(undefined)
+                        edit(closeModule(journal.data, mod.id))
+                      }}
+                    >
+                      <Suspense fallback={<p className="viewer-loading" role="status">Opening your bank…</p>}>
+                        <DeskBankModule
+                          entries={data.bank ?? []}
+                          request={bankRequest}
+                          highlight={bankHighlight}
+                          onClose={() => {
+                            setBankRequest(undefined)
+                            if (maximizedId === mod.id) setMaximizedId(undefined)
+                            edit(closeModule(journal.data, mod.id))
+                          }}
+                        />
+                      </Suspense>
+                    </SurfaceBoundary>
+                  ) : (
                     <ReferenceView
                       sections={mod.sections}
                       notes={mod.notes}
@@ -2746,29 +2817,17 @@ export function StudyRoom({
                           bankHas={blockIsBanked}
                           onAddToBank={(block) => {
                             const result = addBlockToBank(block, mod)
-                            // Add to bank also pins, even when the entry was already there or
-                            // the bank refused it: the learner still keeps the card. A card
-                            // already on the desk is not stacked again on a retry.
-                            const pinTitle = block.pin.title.trim().slice(0, 280) || 'Pinned reference'
-                            const onDesk = ensureWorkspace(journal.data).modules.some(
-                              (m) => m.kind === 'reference' && m.title === pinTitle,
-                            )
-                            if (onDesk) {
-                              // The bank change still commits; only the second card is skipped.
-                              if (result.data !== journal.data) edit(result.data)
-                              return result.outcome
+                            // Add to bank shows the entry inside the one Bank module, opening
+                            // or restoring it if needed. Even a refused or duplicate add opens
+                            // the bank so the learner sees what is kept there.
+                            const opened = openBankModule(result.data, Date.now())
+                            edit(opened.data)
+                            setTileArrivals((prev) => [...prev, opened.moduleId])
+                            showTiles([opened.moduleId])
+                            setBankRequest(undefined)
+                            if (result.entryId) {
+                              setBankHighlight({ entryId: result.entryId, nonce: ++bankNonce.current })
                             }
-                            const pinned = pinBlockAsReference(
-                              result.data,
-                              mod.id,
-                              block.pin.title,
-                              block.pin.sections,
-                              Date.now(),
-                              mod.topicId,
-                            )
-                            edit(pinned.data)
-                            setTileArrivals((prev) => [...prev, pinned.moduleId])
-                            showTiles([pinned.moduleId])
                             return result.outcome
                           }}
                           onEvidence={(ev) => {
@@ -3112,6 +3171,7 @@ export function StudyRoom({
                       if (ws.focused !== mod.id) edit(focusModule(journal.data, mod.id))
                     }}
                     onClose={() => {
+                      if (mod.kind === 'reference' && mod.bankModule) setBankRequest(undefined)
                       if (maximizedId === mod.id) setMaximizedId(undefined)
                       edit(closeModule(journal.data, mod.id))
                     }}

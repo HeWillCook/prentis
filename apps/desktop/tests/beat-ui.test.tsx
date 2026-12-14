@@ -198,7 +198,7 @@ describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
 
     const addButtons = screen.getAllByRole('button', { name: /Add to bank/i })
     await user.click(addButtons[0]!)
-    expect(screen.getByRole('article', { name: 'Spring-mass equation' })).toBeInTheDocument()
+    expect(await screen.findByRole('article', { name: 'Spring-mass equation' })).toBeInTheDocument()
 
     // Navigate to Stage 2 via Beat Rail (0ms)
     const beatRail = screen.getByRole('navigation', { name: 'Beat stages' })
@@ -528,10 +528,14 @@ describe('Add to bank from a formula or table block', () => {
     return { teach, port, saved: () => lastSaved }
   }
 
-  const pinnedReference = (data: Subject | undefined, title: string) =>
-    (data?.workspace?.modules ?? []).some((m) => m.kind === 'reference' && m.title === title)
-  const pinnedReferences = (data: Subject | undefined, title: string) =>
-    (data?.workspace?.modules ?? []).filter((m) => m.kind === 'reference' && m.title === title)
+  // Add to bank now pins in the subject's one Bank module rather than one card per block.
+  const bankModule = (data: Subject | undefined) =>
+    (data?.workspace?.modules ?? []).find((m) => m.kind === 'reference' && m.bankModule)
+  const pinnedReference = (data: Subject | undefined, _title?: string) => !!bankModule(data)
+  const pinnedReferences = (data: Subject | undefined, _title?: string) => {
+    const mod = bankModule(data)
+    return mod ? [mod] : []
+  }
 
   function benchSubject(tool: Beat, bank?: Subject['bank']): Subject {
     const data = addModule(
@@ -654,7 +658,8 @@ describe('Add to bank from a formula or table block', () => {
     await user.click(screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' }))
     expect(await screen.findByText('Already in your bank.')).toBeInTheDocument()
     await waitFor(() => expect(saved()).toBeDefined())
-    expect(saved()!.bank).toEqual([existing])
+    expect(saved()!.bank).toHaveLength(1)
+    expect(saved()!.bank![0]).toMatchObject({ ...existing, pinned: true })
     expect(pinnedReference(saved(), 'Spring-mass equation')).toBe(true)
   })
 

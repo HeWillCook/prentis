@@ -7,7 +7,7 @@
 > **Working assumptions, accepted as decisions on 2026-12-13.** The six questions in [Decisions taken](#decisions-taken) were answered as below. Change any of them and the sections they touch change with it.
 >
 > 1. Opening a bank entry during an attempt counts as help, shown as "with reference". Entries on the exam's parity sheet are exempt.
-> 2. On a formula or table block, ⌘S and the block's button both mean **Add to bank**, which also pins the entry to the desk.
+> 2. On a formula or table block, ⌘S and the block's button both mean **Add to bank**, which pins the entry in the one Bank module.
 > 3. The retention label is **Independent again after 7 days**.
 > 4. A Sitting is the only state that locks the desk.
 > 5. The teacher proposes a subject's packs and the learner confirms them.
@@ -56,7 +56,7 @@ The budget is a promise about what the learner sees. Every phase is checked agai
 | Sprite | **Unchanged.** It rests during a Sitting |
 | Shelf | **Unchanged** |
 | Card header | **Unchanged** on every card kind: icon, title, chat, save, maximize, close |
-| Formula and table blocks | **Pin to desk** becomes **Add to bank**. It still pins, so the visible result is the same |
+| Formula and table blocks | **Pin to desk** becomes **Add to bank**. It pins the entry in the one Bank module |
 | Text selection | **New, appears only on selection:** one popover with four actions, *Highlight · Add to bank · Card · Ask*, plus a "More" overflow for pack actions |
 | Primary cards | **Five new kinds**, all the same frame as a Beat (see below) |
 | Settings | **New, one card**, opened with ⌘, or from ⌘K |
@@ -168,7 +168,7 @@ PRODUCT's [Evidence on Hand](../../../PRODUCT.md#evidence-on-hand) says to expan
 2. **Practice card.** Seven items, each with fresh numbers. On item 2 (compute F₀ from an SS table) the learner can't recall the MSE denominator, presses ⌘K inside the answer field, types "mse", and the bank entry appears beside the field with its source ("Lecture 9 p.4"). The result is recorded *with reference*.
 3. On item 5, a slope confidence interval, the learner uses `n−1` degrees of freedom. The checker names the slip: "df: simple regression uses n−2". It's the third time, so Progress gains a watch-for draft with the three attempts linked. Nothing pops up.
 4. Done: "7 done · 1 with reference · next due Thu".
-5. **Learn something new.** The learner taps "two-way ANOVA interaction" and the teacher builds a Beat (one turn, ~40 s). It includes an interaction plot block, a "read the output" drill on a two-way table (SO23) and two checkpoints. The formula block's **Add to bank** puts the interaction F into the verify queue and pins it.
+5. **Learn something new.** The learner taps "two-way ANOVA interaction" and the teacher builds a Beat (one turn, ~40 s). It includes an interaction plot block, a "read the output" drill on a two-way table (SO23) and two checkpoints. The formula block's **Add to bank** puts the interaction F into the verify queue and pins it in the one Bank module.
 6. In the card chat: "what does a p of 0.03 here actually mean?" The fast lane answers in two sentences, pointing at the output block.
 7. ⌘K `/calc F 2 24 3.9` gives the p-value with a one-line plain meaning (MA7). No teacher turn.
 8. The Beat ends: "1 formula to confirm · 3 items added to review". Confirming takes one press in the bank's verify queue.
@@ -504,7 +504,7 @@ AGENTS.md asks for conflicts to be raised before building. None is resolved here
 | # | Accepted decision | What the survey wants | Proposed reconciliation |
 | --- | --- | --- | --- |
 | 1 | **ADR 8:** once an answer is seen, a later match isn't independent | Review that extends intervals only on Independent | Serve review **with fresh variants**; add a *retention* evidence kind. Items with no generator are recall prompts and are labelled so |
-| 2 | **ADR 12:** saving is the one explicit keeping act; **PRODUCT:** formula and table blocks can be pinned to the desk | Review items, bank entries | Review items are scheduled attempts on fresh variants, not saved-item copies. The bank is a **second keeping act**: on a formula or table block, ⌘S and the block button mean "Add to bank", which also pins (assumption 2) |
+| 2 | **ADR 12:** saving is the one explicit keeping act; **PRODUCT:** formula and table blocks can be pinned to the desk | Review items, bank entries | Review items are scheduled attempts on fresh variants, not saved-item copies. The bank is a **second keeping act**: on a formula or table block, ⌘S and the block button mean "Add to bank", which pins the entry in the one Bank module (assumption 2) |
 | 3 | **ADR 12:** `/hint` and `/fresh` deferred until a shared function exists in `app/beat.ts` | `/variant`, `/imperial`, fresh review variants, mixed sets | That refactor becomes **phase 0**, a prerequisite |
 | 4 | **ADR 12:** quick open covers the current subject only | Cross-subject search (CO2) | Opt-in per subject, and the palette says which subjects are included |
 | 5 | **ADR 8:** 4,000 evidence records; 4,000-byte brief | Review, sittings and slips add records; the contract adds context | Recomputable rollups; brief carries counts, not lists; the contract travels as its own bounded field |
@@ -570,7 +570,7 @@ These were not kept, and this draft no longer relies on them:
 These six were open in the draft. All were decided on 2026-12-13, with the answer in brackets.
 
 1. Does opening a bank entry during an attempt count as help ("with reference")? [Yes, except for entries on the exam's parity sheet.]
-2. Should ⌘S on a formula or table default to "Add to bank" (one gesture per kind) or stay "Save card"? [Add to bank, which also pins.]
+2. Should ⌘S on a formula or table default to "Add to bank" (one gesture per kind) or stay "Save card"? [Add to bank, which pins the entry in the one Bank module.]
 3. Is "Independent again after N days" the right retention label, and what is N? [Yes, 7 days.]
 4. Is the Sitting the only mode allowed to lock the desk? [Yes.]
 5. Should packs be chosen by the learner, or proposed by the teacher and confirmed? [Proposed and confirmed.]

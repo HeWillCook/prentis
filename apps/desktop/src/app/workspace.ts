@@ -841,46 +841,85 @@ export function createActivityModule(
   }
 }
 
+export const BANK_MODULE_TITLE = 'Bank'
+export const BANK_MODULE_ID = 'bank'
+
+export function isBankModule(mod: WorkspaceModule): mod is Extract<WorkspaceModule, { kind: 'reference' }> & { bankModule: true } {
+  return mod.kind === 'reference' && mod.bankModule === true
+}
+
+function bankModuleId(modules: WorkspaceModule[]): string {
+  const used = new Set(modules.map((m) => m.id))
+  if (!used.has(BANK_MODULE_ID)) return BANK_MODULE_ID
+  let n = 1
+  while (used.has(`${BANK_MODULE_ID}-${n}`)) n++
+  return `${BANK_MODULE_ID}-${n}`
+}
+
+// Add to bank shows its entry in the subject's one Bank module. Existing modules open,
+// restore from the shelf and come to the front; otherwise one is created.
+export function ensureBankModule(
+  data: Subject,
+  now: number,
+  source?: WorkspaceModule,
+  open = true,
+): { data: Subject; moduleId: string } {
+  const ws = ensureWorkspace(data)
+  const existing = ws.modules.find(isBankModule)
+  if (existing) {
+    let next = data
+    if (open && (!existing.open || existing.minimized)) next = openModule(next, existing.id)
+    else if (open) next = focusModule(next, existing.id)
+    else return { data, moduleId: existing.id }
+    if (source?.library || source?.sourceIds?.length) {
+      next = withWorkspace(next, (w) => ({
+        ...w,
+        modules: w.modules.map((m) =>
+          m.id === existing.id
+            ? {
+                ...m,
+                ...(source.library ? { library: true } : {}),
+                ...(source.sourceIds?.length
+                  ? { sourceIds: [...new Set([...(m.sourceIds ?? []), ...source.sourceIds])].slice(0, 2000) }
+                  : {}),
+              }
+            : m,
+        ),
+      }))
+    }
+    return { data: next, moduleId: existing.id }
+  }
+  const id = bankModuleId(ws.modules)
+  const base: WorkspaceModule = {
+    id,
+    kind: 'reference',
+    open,
+    title: BANK_MODULE_TITLE,
+    ...(source?.topicId ? { topicId: source.topicId } : {}),
+    createdAt: now,
+    origin: 'local',
+    refs: source?.refs ?? [],
+    sections: [{ id: 's1', body: 'Formulas, tables, definitions and rules you keep with Add to bank.' }],
+    notes: [],
+    bankModule: true,
+    ...(source?.library ? { library: true } : {}),
+    ...(source?.sourceIds?.length ? { sourceIds: source.sourceIds } : {}),
+  }
+  return { data: addModule(data, base), moduleId: id }
+}
+
+// Kept as the app-level name earlier Add to bank callers used. Pinning now means opening
+// the one Bank module rather than stacking another reference card on the desk.
 export function pinBlockAsReference(
   data: Subject,
   sourceModuleId: string,
-  title: string,
-  sections: ReferenceSection[],
+  _title: string,
+  _sections: ReferenceSection[],
   now: number,
-  topicId?: string,
+  _topicId?: string,
 ): { data: Subject; moduleId: string } {
-  const id = `pin-${now}`
-  const safeTitle = title.trim().slice(0, 280) || 'Pinned reference'
-  const safeSections: ReferenceSection[] = []
-  let budget = 15000
-  for (let i = 0; i < Math.min(sections.length, 24); i++) {
-    const s = sections[i]!
-    const body = s.body.trim().slice(0, Math.min(3900, Math.max(1, budget)))
-    if (!body) continue
-    const sec: ReferenceSection = {
-      id: s.id ?? `s${i + 1}`,
-      ...(s.heading?.trim() ? { heading: s.heading.trim().slice(0, 280) } : {}),
-      body,
-    }
-    const cost = JSON.stringify(sec).length
-    if (cost > budget && safeSections.length > 0) break
-    safeSections.push(sec)
-    budget -= cost
-    if (budget <= 100) break
-  }
   const sourceMod = ensureWorkspace(data).modules.find((m) => m.id === sourceModuleId)
-  const baseMod = createReferenceModule(
-    id,
-    { title: safeTitle, sections: safeSections.length ? safeSections : [{ id: 's1', body: safeTitle }] },
-    now,
-    sourceMod?.refs ?? [],
-    'local',
-    topicId,
-  )
-  const mod: WorkspaceModule = sourceMod?.library
-    ? { ...baseMod, library: true, ...(sourceMod.sourceIds?.length ? { sourceIds: sourceMod.sourceIds } : {}) }
-    : baseMod
-  return { data: addModule(data, mod), moduleId: id }
+  return ensureBankModule(data, now, sourceMod)
 }
 
 export function keepDetourOnDesk(data: Subject, moduleId: string): Subject {

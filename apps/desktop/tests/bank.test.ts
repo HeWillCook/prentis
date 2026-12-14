@@ -451,6 +451,42 @@ test('search can be narrowed to unverified entries and keeps stored order for an
   expect(searchBank(shelf, 'nothing matches this')).toEqual([])
 })
 
+test('search indexes the full body, not only its opening', () => {
+  const filler = 'ordinary notes that fill the opening of this entry. '.repeat(12)
+  const deep = entry({
+    id: 'deep',
+    title: 'Confidence interval',
+    body: filler + 'deepneedle appears only near the very end.',
+    status: 'confirmed',
+  })
+  const titleHit = entry({
+    id: 'title',
+    title: 'deepneedle reference',
+    body: 'A short body about something else.',
+    status: 'confirmed',
+  })
+  expect(searchBank([deep], 'deepneedle').map((hit) => hit.id)).toEqual(['deep'])
+  expect(searchBank([deep, titleHit], 'deepneedle').map((hit) => hit.id)).toEqual(['title', 'deep'])
+})
+
+test('search tolerates accents and LaTeX accents like \\bar{x} and x̄', () => {
+  const bar = entry({
+    id: 'bar',
+    title: 'Sample mean',
+    body: '$\\bar{x} = \\frac{1}{n}\\sum x_i$',
+    status: 'confirmed',
+  })
+  const combining = entry({
+    id: 'combining',
+    title: 'Estimate',
+    body: 'The estimate x̄ is close to μ.',
+    status: 'confirmed',
+  })
+  expect(searchBank([bar], 'x̄').map((hit) => hit.id)).toEqual(['bar'])
+  expect(searchBank([combining], '\\bar x').map((hit) => hit.id)).toEqual(['combining'])
+  expect(searchBank([bar], 'SAMPLE').map((hit) => hit.id)).toEqual(['bar'])
+})
+
 test('search finds the learner’s note about a mistake, below a formula match', () => {
   const bodyHit = entry({ id: 'body', title: 'Slope', body: 'the gradient of a line', status: 'confirmed' })
   const mistakeHit = entry({

@@ -87,6 +87,8 @@ export const bankEntry = z.strictObject({
   updatedAt: z.int().nonnegative(),
   // Absent until the entry is first drilled, so old subjects parse unchanged.
   drill: bankDrill.optional(),
+  // Add to bank pins the entry at the top of the one Bank module. Absent on older entries.
+  pinned: z.boolean().optional(),
   // A pack-typed entry later; absent means the core types above.
   pack: packId.optional(),
 })

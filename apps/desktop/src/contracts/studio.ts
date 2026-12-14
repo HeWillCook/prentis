@@ -420,7 +420,13 @@ export const workspaceModule = z.discriminatedUnion('kind', [
       companionWork: work.optional(),
     })
     .refine((m) => !m.companion || !m.companionWork || workMatchesTool(m.companion, m.companionWork)),
-  z.strictObject({ ...moduleBase, kind: z.literal('reference'), sections: z.array(referenceSection).min(1).max(24) }),
+  z.strictObject({
+    ...moduleBase,
+    kind: z.literal('reference'),
+    sections: z.array(referenceSection).min(1).max(24),
+    // The one desk module that lists the subject's bank entries. Absent on ordinary sheets.
+    bankModule: z.literal(true).optional(),
+  }),
   z.strictObject({
     ...moduleBase,
     kind: z.literal('document'),

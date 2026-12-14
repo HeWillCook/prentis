@@ -1,0 +1,58 @@
+.bank-module { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.bank-module-tools { display: flex; align-items: center; gap: 8px; }
+.bank-module-tools label {
+  display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0;
+  padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+}
+.bank-module-tools label:focus-within { border-color: var(--accent); }
+.bank-module-tools label > svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.bank-module-tools input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 8px 0; min-height: 38px; }
+.bank-module-tools > button { min-height: 36px; padding-inline: 12px; }
+.bank-module-status { margin: 0; font-size: .82rem; color: var(--muted); }
+.bank-module-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; padding-right: 2px; }
+.bank-module-entry {
+  border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px;
+  background: color-mix(in srgb, var(--canvas) 94%, var(--nav));
+  display: flex; flex-direction: column; gap: 6px;
+  transition: border-color .16s ease, background .16s ease, box-shadow .16s ease;
+}
+.bank-module-entry.is-active { border-color: var(--accent-line); }
+.bank-module-entry.is-flash {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--canvas));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  animation: bank-entry-flash 1.1s ease-out 1;
+}
+@keyframes bank-entry-flash {
+  0% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 32%, transparent); }
+  100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bank-module-entry { transition: none; }
+  .bank-module-entry.is-flash { animation: none; }
+}
+.bank-module-entry header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.bank-module-entry h3 { margin: 0; font-size: 1rem; font-weight: 600; min-width: 0; }
+.bank-module-toggle {
+  border: 0; background: transparent; padding: 0; text-align: left; font: inherit; color: var(--ink);
+  cursor: pointer; min-height: 32px; display: inline-flex; align-items: center; gap: 4px;
+  border-radius: 4px;
+}
+.bank-module-toggle:hover { color: var(--accent); }
+.bank-module-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bank-module-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bank-module-pinned {
+  font-size: .72rem; font-weight: 650; letter-spacing: .02em; padding: 1px 8px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.bank-module-snippet { margin: 0; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+.bank-module-body { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 7px; }
+.bank-module-source { font-size: .76rem; color: var(--muted); }
+.bank-module-empty {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  padding: 22px 16px; border: 1px dashed var(--line); border-radius: 9px; color: var(--muted);
+}
+.bank-module-empty h2 { font-size: .98rem; color: var(--ink); margin: 0; }
+.bank-module-empty p { font-size: .88rem; max-width: 52ch; margin: 0; }
+.bank-module code, .bank-module pre { max-width: 100%; }

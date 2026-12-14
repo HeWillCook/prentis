@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'rea
 import { Pencil, Play, Search, Trash2 } from 'lucide-react'
 import type { BankEntry, BankKind, BankSymbol, DrillOutcome } from '../contracts'
 import { drillableEntries, searchBank, verificationWarnings, type BankEdit } from '../app'
-import { MathText } from './MathText'
+import { MarkdownText, MathText } from './MathText'
 import { SourceChip } from './SourceChip'
 import { SurfaceBoundary } from './SurfaceBoundary'
 import './bank.css'
@@ -447,7 +447,7 @@ export function BankView({
                               {entry.status === 'confirmed' ? 'Confirmed' : 'Not yet confirmed'}
                             </span>
                           </header>
-                          <p className="bank-fact"><MathText>{entry.body}</MathText></p>
+                          <MarkdownText className="bank-fact">{entry.body}</MarkdownText>
                           {!!entry.symbols?.length && (
                             <ul className="bank-symbols">
                               {entry.symbols.map((symbol, index) => (
