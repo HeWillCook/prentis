@@ -1,4 +1,5 @@
-import { dayNumber } from './review'
+import type { PathLevel } from './progress'
+import { dayNumber, parkReturned } from './review'
 import type { WatchForDraft } from './slips'
 
 // Today: the one recommended next step, why now, and about how long. This is the ranking
@@ -29,24 +30,15 @@ export type TodayDue = {
   dueToday: number
   backlog: number
   estimateMinutes: number
-  ceiling: number
 }
 
 // The soonest date on the subject's overview (from the class contract's exam dates when the
 // teacher has filled them in) and the label the learner gave it.
 export type TodayExam = { day: string; label: string }
 
-export type TodayLevel =
-  | 'not checked'
-  | 'with help'
-  | 'reviewed'
-  | 'independent'
-  | 'parked'
-  | 'retained'
-
 // Exactly one lead. A missing `minutes` is honest: the estimate is omitted rather than made up.
 export type TodayAction =
-  | { kind: 'reviews'; reason: string; minutes?: number }
+  | { kind: 'reviews'; reason: string }
   | {
       kind: 'step'
       stepId: string
@@ -54,8 +46,6 @@ export type TodayAction =
       task: string
       reason: string
       minutes?: number
-      /** The lead exists because an exam is close, not only because it is next. */
-      exam?: boolean
     }
   | {
       kind: 'resume'
@@ -96,7 +86,7 @@ export type TodayInput = {
   steps: readonly TodayStep[]
   /** The step the path is on, so a later unchecked one never jumps the queue. */
   next?: string
-  levels: ReadonlyMap<string, TodayLevel>
+  levels: ReadonlyMap<string, PathLevel>
   parked: readonly TodayPark[]
   due: TodayDue
   exam?: TodayExam
@@ -107,19 +97,23 @@ export type TodayInput = {
 export const examLeadDays = 3
 // Today never lists more than three returns: one action, one count, not a second backlog.
 export const todayReturnLimit = 3
+// Only an assessment promotes a step over due reviews. A reading week or a homework deadline
+// still explains a step's why-now, but the queue keeps the lead: it is the thing that decays.
+const examLike = /\b(exam|midterm|final|quiz|test)s?\b/i
 
-function lowerFirst(text: string) {
-  return text.charAt(0).toLowerCase() + text.slice(1)
+function isExamLike(label: string) {
+  return examLike.test(label)
 }
 
+// The label is the learner's own words, so it is quoted as written: "MSE midterm" is a name,
+// not a sentence to fold into lower case.
 function examReason(exam: TodayExam, days: number) {
-  const label = lowerFirst(exam.label)
-  return days === 0 ? `${label} is today` : `${label} in ${days} ${days === 1 ? 'day' : 'days'}`
+  return days === 0 ? `${exam.label} is today` : `${exam.label} in ${days} ${days === 1 ? 'day' : 'days'}`
 }
 
 // The step's reason is the same sentence the path uses: what the evidence says about it, and
-// — only when there is one — why the exam makes it urgent now.
-function stepReason(level: TodayLevel, exam?: { text: string }) {
+// — only when there is one — why the date makes it urgent now.
+function stepReason(level: PathLevel, exam?: { text: string }) {
   const checked = level === 'not checked' ? 'Not checked' : 'Next on your path'
   return exam ? `${checked} · ${exam.text}` : checked
 }
@@ -132,11 +126,12 @@ function topicTitle(steps: readonly TodayStep[], topicId: string | undefined, fa
 export function rankToday(input: TodayInput, today: string): TodayPlan {
   const todayNumber = dayNumber(today)
   const daysToExam = input.exam ? dayNumber(input.exam.day) - todayNumber : NaN
-  // Any upcoming date still explains a step's why-now; only the next three days change what
-  // leads. An exam already past says nothing.
+  // Any upcoming date still explains a step's why-now; only an assessment in the next three
+  // days changes what leads. An exam already past says nothing.
   const examDays =
     input.exam && Number.isFinite(daysToExam) && daysToExam >= 0 ? daysToExam : undefined
-  const examSoon = !!input.exam && examDays !== undefined && examDays <= examLeadDays
+  const examSoon =
+    !!input.exam && examDays !== undefined && examDays <= examLeadDays && isExamLike(input.exam.label)
   const exam = input.exam && examDays !== undefined ? { text: examReason(input.exam, examDays) } : undefined
 
   // The next step the evidence has not checked. The path's own next step wins when it is
@@ -148,7 +143,7 @@ export function rankToday(input: TodayInput, today: string): TodayPlan {
     input.steps.find((step) => (input.levels.get(step.id) ?? 'not checked') === 'not checked')
 
   const returns: TodayReturn[] = input.parked
-    .filter((park) => dayNumber(park.returnBy) < todayNumber)
+    .filter((park) => parkReturned(park.returnBy, today))
     .sort((left, right) => dayNumber(left.returnBy) - dayNumber(right.returnBy) || left.id.localeCompare(right.id))
     .slice(0, todayReturnLimit)
     .map((park) => {
@@ -175,13 +170,11 @@ export function rankToday(input: TodayInput, today: string): TodayPlan {
       task: unchecked.task,
       reason: stepReason(input.levels.get(unchecked.id) ?? 'not checked', exam),
       minutes: unchecked.minutes,
-      exam: true,
     }
   } else if (due) {
     lead = {
       kind: 'reviews',
       reason: 'Due today.',
-      minutes: due.estimateMinutes > 0 ? due.estimateMinutes : undefined,
     }
   } else if (firstReturn) {
     lead = {

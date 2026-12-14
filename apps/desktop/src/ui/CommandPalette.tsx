@@ -5,6 +5,7 @@ import {
   bankLookupItems,
   commands,
   commandsFor,
+  matchCommands,
   quickItems,
   searchWithPage,
   usableBankEntries,
@@ -75,9 +76,11 @@ export function CommandPalette({
   )
   const q = query.trim().toLowerCase().replace(/^\//, '')
   const rows: Row[] = [
+    // The same order the composer's slash list uses: a slash prefix first, then a word from
+    // a title, so typing "today" reaches /today rather than "Start today's review".
     ...(scope === 'all'
-      ? available
-          .filter((c) => c.id !== 'commands' && (!q || c.slash.startsWith(q) || c.title.toLowerCase().includes(q)))
+      ? matchCommands(q, available)
+          .filter((c) => c.id !== 'commands')
           .map((c) => ({ key: 'c:' + c.id, command: c, disabled: unavailable(c.id) }))
       : []),
     ...(scope === 'bank' ? bank.slice(0, 40).map((entry) => ({ key: 'b:' + entry.id, entry })) : []),

@@ -1,4 +1,4 @@
-import { effectiveEvidence, helpKinds, isStuck, stepProgress, taskHash } from '../learning'
+import { effectiveEvidence, helpKinds, isStuck, stepProgress, taskHash, type PathLevel } from '../learning'
 import type {
   Beat,
   BeatBlock,
@@ -581,7 +581,8 @@ export function settleCorrectedKeys(
   }
 }
 
-export type PathLevel = 'not checked' | 'with help' | 'reviewed' | 'independent' | 'parked' | 'retained'
+// Today and the path view share one vocabulary for what the evidence says about a step.
+export type { PathLevel } from '../learning'
 
 // What the evidence says about each path step, for the learner's own view. A step whose
 // latest clean success was a retention one keeps its independence and takes the retention

@@ -7,7 +7,7 @@ import { TodayCard } from './TodayCard'
 // The Today card as a learner meets it: one lead with focus, one due line, the returns, at
 // most one offer, and Ask. Every value is invented.
 
-const due = { dueToday: 7, backlog: 7, estimateMinutes: 5, ceiling: 12 }
+const due = { dueToday: 7, backlog: 7, estimateMinutes: 5 }
 
 function plan(over: Partial<TodayPlan> = {}): TodayPlan {
   return {
@@ -29,6 +29,7 @@ function plan(over: Partial<TodayPlan> = {}): TodayPlan {
 }
 
 const actions = () => ({
+  focusLead: true,
   onLead: vi.fn(),
   onReviews: vi.fn(),
   onResume: vi.fn(),
@@ -51,6 +52,11 @@ test('the lead holds focus, so Enter starts it', async () => {
   expect(act.onReviews).not.toHaveBeenCalled()
 })
 
+test('a saved draft keeps the composer: the lead does not take focus on open', () => {
+  render(<TodayCard plan={plan()} {...actions()} focusLead={false} />)
+  expect(screen.getByRole('button', { name: /First-order linear/ })).not.toHaveFocus()
+})
+
 test('one due line, a rough estimate in the shared time hook, and Start reviews below the lead', async () => {
   const user = userEvent.setup()
   const act = actions()
@@ -67,7 +73,7 @@ test('when reviews lead, the count and estimate live on the button and no second
   const { container } = render(
     <TodayCard
       plan={plan({
-        lead: { kind: 'reviews', reason: 'Due today.', minutes: 5 },
+        lead: { kind: 'reviews', reason: 'Due today.' },
         returns: [],
       })}
       {...actions()}

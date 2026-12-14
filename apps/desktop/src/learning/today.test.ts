@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { rankToday, todayReturnLimit, type TodayInput, type TodayLevel, type TodayStep } from './today'
+import type { PathLevel } from './progress'
+import { rankToday, todayReturnLimit, type TodayInput, type TodayStep } from './today'
 
 // The ranking reads one learner's own day. Every fixture here is invented.
 
@@ -9,11 +10,11 @@ const steps: TodayStep[] = [
   { id: 'repeated', topic: 'Repeated roots', task: 'Solve a repeated-root equation', minutes: 12 },
 ]
 
-const noDue = { dueToday: 0, backlog: 0, estimateMinutes: 0, ceiling: 12 }
-const sevenDue = { dueToday: 7, backlog: 7, estimateMinutes: 5, ceiling: 12 }
-const heldBack = { dueToday: 12, backlog: 30, estimateMinutes: 8, ceiling: 12 }
+const noDue = { dueToday: 0, backlog: 0, estimateMinutes: 0 }
+const sevenDue = { dueToday: 7, backlog: 7, estimateMinutes: 5 }
+const heldBack = { dueToday: 12, backlog: 30, estimateMinutes: 8 }
 
-function levels(over: Record<string, TodayLevel> = {}): Map<string, TodayLevel> {
+function levels(over: Record<string, PathLevel> = {}): Map<string, PathLevel> {
   return new Map(steps.map((step) => [step.id, over[step.id] ?? 'not checked']))
 }
 
@@ -33,7 +34,7 @@ const today = '2026-12-14'
 describe('the Today ranking', () => {
   it('leads with due reviews when something is due', () => {
     const plan = rankToday(input({ due: sevenDue, levels: levels({ 'first-order': 'independent' }) }), today)
-    expect(plan.lead).toMatchObject({ kind: 'reviews', minutes: 5 })
+    expect(plan.lead).toMatchObject({ kind: 'reviews' })
     expect(plan.lead.kind === 'reviews' && plan.lead.reason).toMatch(/due today/i)
     expect(plan.due).toEqual(sevenDue)
     expect(plan.returns).toEqual([])
@@ -49,8 +50,7 @@ describe('the Today ranking', () => {
       stepId: 'first-order',
       title: 'First-order linear',
       minutes: 12,
-      exam: true,
-      reason: 'Not checked · midterm in 3 days',
+      reason: 'Not checked · Midterm in 3 days',
     })
     // Reviews are still counted, so the card can offer Start reviews beneath the lead.
     expect(plan.due).toEqual(sevenDue)
@@ -58,12 +58,42 @@ describe('the Today ranking', () => {
 
   it('names an exam that is today without inventing a day count', () => {
     const plan = rankToday(input({ exam: { day: today, label: 'Midterm' } }), today)
-    expect(plan.lead.kind === 'step' && plan.lead.reason).toBe('Not checked · midterm is today')
+    expect(plan.lead.kind === 'step' && plan.lead.reason).toBe('Not checked · Midterm is today')
   })
 
   it('leaves the queue leading when the exam is four days away', () => {
     const plan = rankToday(input({ due: sevenDue, exam: { day: '2026-12-18', label: 'Midterm' } }), today)
     expect(plan.lead.kind).toBe('reviews')
+  })
+
+  it('quotes the learner’s own label instead of folding it into lower case', () => {
+    const mse = rankToday(input({ exam: { day: '2026-12-17', label: 'MSE midterm' } }), today)
+    expect(mse.lead.kind === 'step' && mse.lead.reason).toBe('Not checked · MSE midterm in 3 days')
+    const ap = rankToday(input({ exam: { day: today, label: 'AP exam' } }), today)
+    expect(ap.lead.kind).toBe('step')
+    expect(ap.lead.kind === 'step' && ap.lead.reason).toBe('Not checked · AP exam is today')
+  })
+
+  it('keeps due reviews leading when the near date is a deadline, not an exam', () => {
+    for (const label of ['Reading week', 'HW 3 due']) {
+      const plan = rankToday(input({ due: sevenDue, exam: { day: '2026-12-15', label } }), today)
+      expect(plan.lead.kind).toBe('reviews')
+      expect(plan.due).toEqual(sevenDue)
+    }
+  })
+
+  it('still says why now from a deadline that is not an exam', () => {
+    for (const label of ['Reading week', 'HW 3 due']) {
+      const plan = rankToday(input({ exam: { day: '2026-12-19', label } }), today)
+      expect(plan.lead).toMatchObject({ kind: 'step', reason: `Not checked · ${label} in 5 days` })
+    }
+  })
+
+  it('promotes a step for any assessment label, whatever its other words', () => {
+    for (const label of ['Quiz 2', 'Test 1', 'Final exam', 'Chem final']) {
+      const plan = rankToday(input({ due: sevenDue, exam: { day: '2026-12-16', label } }), today)
+      expect(plan.lead).toMatchObject({ kind: 'step', reason: `Not checked · ${label} in 2 days` })
+    }
   })
 
   it('keeps the exam reason on the next unchecked step when nothing is due', () => {
@@ -72,9 +102,8 @@ describe('the Today ranking', () => {
       kind: 'step',
       stepId: 'first-order',
       minutes: 12,
-      reason: 'Not checked · midterm in 5 days',
+      reason: 'Not checked · Midterm in 5 days',
     })
-    expect(plan.lead.kind === 'step' && plan.lead.exam).toBeUndefined()
     expect(plan.due).toBeUndefined()
   })
 
@@ -106,7 +135,7 @@ describe('the Today ranking', () => {
     expect(plan.returns.map((item) => item.id)).toEqual(['p1'])
   })
 
-  it('does not resume a park whose return day is today or later', () => {
+  it('resumes a park on the day it names, and waits for one that returns later', () => {
     const plan = rankToday(
       input({
         parked: [
@@ -116,8 +145,9 @@ describe('the Today ranking', () => {
       }),
       today,
     )
-    expect(plan.lead).toMatchObject({ kind: 'step', stepId: 'first-order' })
-    expect(plan.returns).toEqual([])
+    // The return day is the day the step comes back: the review queue reads the same boundary.
+    expect(plan.lead).toMatchObject({ kind: 'resume', parkId: 'today', returnBy: today })
+    expect(plan.returns.map((item) => item.id)).toEqual(['today'])
   })
 
   it('lists at most three returns, soonest first, and never a future one', () => {

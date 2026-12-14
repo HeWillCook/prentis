@@ -53,6 +53,8 @@ import {
   notNowSlipDraft,
   neverSuggestSlip,
   today,
+  sameTodayInputs,
+  type TodayPlan,
   type TodayReturn,
   type SavedItem,
   type WatchForDraft,
@@ -294,7 +296,7 @@ export function StudyRoom({
   const thread = mainThread(data)
   const { next, pending } = guidance(data)
   const [page, visit] = useState<Page>(next && !data.journey ? 'Progress' : 'Learn')
-  const [progressFocus, setProgressFocus] = useState<{ kind: 'ledger' | 'watch'; nonce: number }>()
+  const [progressFocus, setProgressFocus] = useState<{ kind: 'ledger' | 'watch' | 'today'; nonce: number }>()
   // One offer per session, across Today and Progress: the first watch-for draft shown is the
   // session's offer, and a later class waits for the next session. Session-only: a reload
   // offers the next class again.
@@ -656,27 +658,43 @@ export function StudyRoom({
   const hasBoard = hasDesk || (pending < 0 && (!!entry.tool || !!note || standaloneWalkthrough))
   const showBench = hasBoard && !history
   const showChat=!narrow||!showBench
-  // Today's plan, derived from the subject each time it changes: the ranking is local, small
-  // and never stored. Progress names its lead in one line; the card is a lazy chunk.
+  // Today's plan, ranked from the subject in memory and never stored. The ranking reads the
+  // path, the evidence, the parked steps, the queue, the overview and the bank; it never
+  // reads the composer's draft, which every keystroke writes into the same journal. So rank
+  // again only when one of those reads has changed, rather than on every letter typed.
   const clockDay = localDay()
-  const plan = useMemo(
-    () => today(journal.data, localClock().now, clockDay, (at) => localDay(new Date(at))),
-    [journal.data, clockDay],
-  )
+  const ranked = useRef<{ data: Subject; day: string; plan: TodayPlan } | undefined>(undefined)
+  if (
+    !ranked.current ||
+    ranked.current.day !== clockDay ||
+    !sameTodayInputs(ranked.current.data, journal.data)
+  ) {
+    ranked.current = {
+      data: journal.data,
+      day: clockDay,
+      plan: today(journal.data, localClock().now, clockDay, (at) => localDay(new Date(at))),
+    }
+  }
+  const plan = ranked.current.plan
   // The one offer this session may show: a draft already shown (or answered) waits its turn.
   const shownOffer =
     plan.offer && (!sessionOffer || sessionOffer === plan.offer.draft.slip) ? plan.offer : undefined
-  // An empty desk: nothing open, no note or walkthrough in view, no proposal waiting, nothing
-  // being read from Notebook. Today appears there; work on the desk always wins.
-  const openTiles = ws.modules.filter((m) => m.open && !m.minimized)
+  // A message being typed or restored, or an answer typed on the board, is work in progress:
+  // the desk is not empty even while no card is open.
+  const pendingDraft = !!thread.draft.trim() || !!thread.nextDraft?.trim() || !!entry.work.input.trim()
+  // An empty desk: nothing on it, no note or walkthrough in view, no proposal waiting,
+  // nothing being read from Notebook and nothing typed. Today appears there; work always wins.
+  const deskEmpty = pending < 0 && !hasBoard && !history && !pendingDraft
   // A subject still being calibrated keeps its own choice: the learner asked to plan, so
   // Today only takes the desk when it actually has something to recommend.
   const firstLesson =
     !!data.calibrating || (!next && pending < 0 && !data.journey && plan.lead.kind === 'ask')
-  const deskEmpty = pending < 0 && !note && !standaloneWalkthrough && !history && openTiles.length === 0
   // Esc or starting an action closes the card for this visit; /today reopens it on purpose.
   const [todayClosed, closeToday] = useState(false)
   const [todayPinned, pinToday] = useState(false)
+  // Today opens on an empty desk and stays while the learner types in the composer: a
+  // half-written message is not work on the desk, and the card must not vanish mid-sentence.
+  const [todayShown, showToday] = useState(false)
   const restoring=useRef<number|undefined>(undefined)
   function changePane(open:boolean){
     showHistory(!open)
@@ -1224,10 +1242,17 @@ export function StudyRoom({
       draft.includes('My response was “' + entry.work.input + '”'))
   const full = thread.entries.length >= (busy ? 499 : 500)
   const locked = busy && !sending && !checking
-  // Today stays out of the way of a running turn, and never takes over a desk with work on
-  // it unless the learner asked for /today. A brand-new subject keeps its calibration choice.
+  // Today opens on an empty desk, or when the learner asked for it. It stays open while they
+  // type in the composer, and closes when work arrives on the desk. A running turn, the
+  // Practice card's own slot and a brand-new subject's calibration each keep it away.
+  useEffect(() => {
+    if (todayClosed) return
+    if (hasBoard || pending >= 0) {
+      if (todayShown) showToday(false)
+    } else if (deskEmpty && !firstLesson && !locked) showToday(true)
+  })
   const todayOpen =
-    !locked && (todayPinned || (deskEmpty && !todayClosed && !firstLesson))
+    !locked && !practiceOpen && !hasBoard && !todayClosed && (todayPinned || todayShown)
   // Opening the card with the pending draft is this session's one offer; Progress then waits
   // for another class (or the next session), so Today and Progress never stack two.
   useEffect(() => {
@@ -1240,10 +1265,17 @@ export function StudyRoom({
     closeToday(true)
     pinToday(false)
   }
-  // /today (or the Progress line) opens the card on purpose, even over work on the desk.
+  // /today names today's lead. On an empty desk it opens the card; over work on the desk it
+  // never takes the desk over — Progress names the same lead in one line, focused so Enter
+  // starts it. A draft is not work, so the card may still open over an unsent message.
   function openToday() {
     showPractice(false)
     setPracticeLookup(undefined)
+    if (hasBoard || pending >= 0) {
+      go('Progress')
+      setProgressFocus({ kind: 'today', nonce: Date.now() })
+      return
+    }
     closeToday(false)
     pinToday(true)
     go('Learn')
@@ -1301,6 +1333,7 @@ export function StudyRoom({
         <TodayCard
           plan={plan}
           offer={shownOffer ? { text: shownOffer.draft.text, count: shownOffer.draft.count } : undefined}
+          focusLead={!thread.draft.trim() && !thread.nextDraft?.trim()}
           onLead={startTodayLead}
           onReviews={startTodayReviews}
           onResume={resumeToday}
@@ -2277,7 +2310,7 @@ export function StudyRoom({
             draftOffer={draftOffer}
             openReview={openPractice}
             today={plan}
-            openToday={openToday}
+            startToday={startTodayLead}
             onOpenDocument={(file) => {
               const opened = openDocumentSource(journal.data, file, 1, Date.now())
               edit(opened.data)
@@ -2336,10 +2369,9 @@ export function StudyRoom({
                 </button>
               </div>
             )}
-            {todayOpen ? (
-              <div className="desk-empty-wrap">{todayView}</div>
-            ) : (
-              (() => {
+            {/* The desk branch only renders with work on the desk, and Today never takes a
+                desk with work on it: its card has nowhere to stand here. */}
+            {(() => {
               const lastEntry = thread.entries.at(-1)
               // Desks saved before replies stopped setting status may still hold a module's message there
               // (status is stored cut to 1000 characters).
@@ -3091,8 +3123,7 @@ export function StudyRoom({
               }}
             />
               )
-            })()
-            )}
+            })()}
             <div className="study-chat">
               <ComposerDock
                 input={input}

@@ -26,6 +26,11 @@ export type TodayActions = {
   /** Focuses the composer; it never sends anything. */
   onAsk: () => void
   onDismiss: () => void
+  /**
+   * Whether the lead may take focus when the card opens: true for an empty composer, so
+   * Enter starts the lead. A saved draft keeps the composer, where Enter sends it instead.
+   */
+  focusLead: boolean
 }
 
 // One line of the reward: the suggested watch-for note, with the three answers the slips
@@ -41,6 +46,7 @@ export function TodayCard({
   onNever,
   onAsk,
   onDismiss,
+  focusLead,
 }: TodayActions) {
   const lead = useRef<HTMLButtonElement>(null)
   const heading = useId()
@@ -50,13 +56,11 @@ export function TodayCard({
   dismiss.current = onDismiss
   // The lead action holds focus, so Enter starts it and Tab reaches everything else in the
   // order the layout shows: Start reviews, the returns, the offer, then Ask. It never steals
-  // focus from a field the learner is already typing in, such as the composer.
+  // focus from a composer that already holds a saved draft, where Enter sends the message.
+  // Read once, on open: emptying the composer later must not pull focus out of it.
+  const focusOnOpen = useRef(focusLead)
   useEffect(() => {
-    const active = document.activeElement
-    const typing =
-      active instanceof HTMLElement &&
-      !!active.closest('input, textarea, select, [contenteditable="true"]')
-    if (!typing) lead.current?.focus()
+    if (focusOnOpen.current) lead.current?.focus()
   }, [])
   // Escape dismisses the card from anywhere, including while the composer holds focus after
   // /today. A dialog, the palette or a card's own chat keeps its Escape for itself, and a

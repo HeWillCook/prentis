@@ -1,4 +1,4 @@
-import type { Overview, Subject } from '../contracts'
+import type { Overview, StudyThread, Subject } from '../contracts'
 import { rankToday, type TodayExam, type TodayPlan } from '../learning'
 import { guidance } from './guidance'
 import { overviewOf, pathLevels } from './memory'
@@ -15,7 +15,6 @@ export type {
   TodayAction,
   TodayDue,
   TodayExam,
-  TodayLevel,
   TodayOffer,
   TodayPark,
   TodayPlan,
@@ -24,8 +23,9 @@ export type {
 } from '../learning'
 
 // The soonest date the subject is working toward, labelled the way the learner wrote it.
-// Every overview date counts, because a quiz, a midterm and a deadline all change what is
-// worth doing today; the label says which one it is. An exam already past goes quiet.
+// Every overview date counts, because a quiz, a midterm and a deadline all explain what is
+// worth doing today; only the ranking decides which of them may outrank the queue. An exam
+// already past goes quiet.
 function nextExam(overview: Overview | undefined, day: string): TodayExam | undefined {
   const soonest = (overview?.dates ?? [])
     .filter((date) => date.date >= day)
@@ -55,7 +55,6 @@ export function today(
         dueToday: due.dueToday,
         backlog: due.backlog,
         estimateMinutes: due.estimateMinutes,
-        ceiling: due.ceiling,
       },
       ...(exam ? { exam } : {}),
     },
@@ -65,6 +64,51 @@ export function today(
   // lead is something else; the card shows it under its one lead action.
   const draft = slipDraftFor(data)
   return draft ? { ...plan, offer: { kind: 'watch-for', draft } } : plan
+}
+
+// Whether two readings of the same subject would rank the same day. Today reads the path,
+// the evidence, the parked steps, the queue, the overview, the bank and the boards; it never
+// reads the composer's draft, which every keystroke writes into the same journal. The room
+// checks this before ranking again, so typing a message cannot re-rank the whole day.
+export function sameTodayInputs(left: Subject, right: Subject): boolean {
+  return (
+    left === right ||
+    (left.evidence === right.evidence &&
+      left.keyDisputes === right.keyDisputes &&
+      left.journey === right.journey &&
+      left.topics === right.topics &&
+      left.calibrating === right.calibrating &&
+      left.parked === right.parked &&
+      left.review === right.review &&
+      left.overview === right.overview &&
+      left.bank === right.bank &&
+      left.workspace === right.workspace &&
+      left.struggles === right.struggles &&
+      left.slipDismissals === right.slipDismissals &&
+      left.active === right.active &&
+      sameThreads(left.threads, right.threads))
+  )
+}
+
+// A thread's identity as the ranking sees it: everything but the two fields the composer
+// writes — `draft` and `nextDraft`. Everything else is compared by reference, so an edit
+// elsewhere in the journal (a saved change, a new card) still counts as a change.
+function sameThreads(left: readonly StudyThread[], right: readonly StudyThread[]): boolean {
+  if (left === right) return true
+  if (left.length !== right.length) return false
+  return left.every((thread, index) => {
+    const other = right[index]
+    return (
+      !!other &&
+      thread.id === other.id &&
+      thread.name === other.name &&
+      thread.entries === other.entries &&
+      thread.approach === other.approach &&
+      thread.returnTo === other.returnTo &&
+      thread.activeHelp === other.activeHelp &&
+      thread.current === other.current
+    )
+  })
 }
 
 // The one-line name of the lead, shared by the card's primary button and Progress's
