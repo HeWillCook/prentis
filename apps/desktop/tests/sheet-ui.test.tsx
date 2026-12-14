@@ -1,0 +1,321 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { newSubject, addModule, createReferenceModule, saveSheet } from '../src/app'
+import { teacherModels, type BankEntry, type StudioPort, type Subject } from '../src/contracts'
+import { SheetPanel } from '../src/ui/SheetPanel'
+import { StudyRoom } from '../src/ui/StudyRoom'
+
+function entry(over: Partial<BankEntry> = {}): BankEntry {
+  return {
+    id: 'a',
+    kind: 'formula',
+    title: 'Integrating factor',
+    body: '\\mu(x) = e^{\\int P(x)\\,dx}',
+    topic: 'First-order ODEs',
+    source: { kind: 'learner', label: 'Typed it in' },
+    status: 'confirmed',
+    by: 'learner',
+    createdAt: 1,
+    updatedAt: 1,
+    ...over,
+  }
+}
+
+function data(over: Partial<Subject> = {}): Subject {
+  return {
+    ...newSubject('s1', 'Differential equations'),
+    packs: ['math-stats'],
+    bank: [
+      entry(),
+      entry({ id: 'b', kind: 'rule', title: 'Always state the interval', body: 'Give an interval of validity.' }),
+      entry({ id: 'c', title: 'Maybe this', body: 'x = 1', status: 'unverified' }),
+    ],
+    ...over,
+  }
+}
+
+// A desk card puts the room in a sending state, where a typed slash command runs.
+function withDesk(subjectData: Subject): Subject {
+  return addModule(subjectData, createReferenceModule('r1', { title: 'Notes', sections: [{ body: 'x' }] }, 1))
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('the exam sheet panel', () => {
+  test('shows the class rule, lists only confirmed entries and saves the picked order', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn(() => undefined)
+    const subjectData: Subject = {
+      ...data(),
+      contract: { exam: { sheet: 'One side, handwritten' } },
+    }
+    render(<SheetPanel data={subjectData} close={vi.fn()} save={save} />)
+    expect(screen.getByText(/Your class allows:/)).toHaveTextContent('One side, handwritten')
+    expect(screen.getByText('Your class wants it handwritten. Print this as a guide and copy it out.')).toBeVisible()
+
+    const check = screen.getByRole('region', { name: 'Confirmed bank entries' })
+    expect(within(check).getByText('Integrating factor')).toBeVisible()
+    expect(within(check).queryByText('Maybe this')).not.toBeInTheDocument()
+    // Nothing is on the sheet until the learner ticks it.
+    expect(screen.getByText('Tick an entry on the left to start the sheet.')).toBeVisible()
+
+    await user.click(within(check).getByRole('checkbox', { name: 'Integrating factor' }))
+    await user.click(within(check).getByRole('checkbox', { name: 'Always state the interval' }))
+    expect(screen.getByText(/Roughly a quarter of one side\./)).toBeVisible()
+
+    const preview = screen.getByRole('region', { name: 'Sheet preview' })
+    expect(within(preview).getByText('Integrating factor')).toBeVisible()
+
+    // Order is the learner's: move the rule above the formula.
+    await user.click(screen.getByRole('button', { name: 'Move Always state the interval up' }))
+    await user.click(screen.getByRole('button', { name: 'Save sheet' }))
+    expect(save).toHaveBeenCalledWith(['b', 'a'])
+    expect(screen.getByText('Sheet saved.')).toBeVisible()
+  })
+
+  test('a save that changes nothing says so instead of claiming a save', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn(() => 'Nothing changed.')
+    const saved = saveSheet(data(), ['a'], { now: 10, day: '2026-12-14', id: () => 'sheet-1' }).data
+    render(<SheetPanel data={saved} close={vi.fn()} save={save} />)
+    await user.click(screen.getByRole('button', { name: 'Save sheet' }))
+    expect(save).toHaveBeenCalledWith(['a'])
+    expect(screen.getByText('Nothing changed.')).toBeVisible()
+    expect(screen.queryByText('Sheet saved.')).not.toBeInTheDocument()
+  })
+
+  test('says when a picked entry has dropped off, and does not save it again', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn(() => undefined)
+    const saved = saveSheet(data(), ['gone', 'a'], { now: 10, day: '2026-12-14', id: () => 'sheet-1' }).data
+    render(<SheetPanel data={saved} close={vi.fn()} save={save} />)
+    expect(
+      screen.getByText('1 picked entry is no longer confirmed or in your bank, so it is not on the sheet.'),
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Save sheet' }))
+    expect(save).toHaveBeenCalledWith(['a'])
+  })
+
+  test('prints the sheet through the platform, and lifts the print class on afterprint', async () => {
+    const user = userEvent.setup()
+    const print = vi.fn()
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      // The page carries its print-only style until the system print finishes.
+      expect(document.body.classList.contains('sheet-printing')).toBe(true)
+      expect(document.body.classList.contains('sheet-checklist')).toBe(false)
+      print()
+    })
+    render(<SheetPanel data={data()} close={vi.fn()} save={vi.fn(() => undefined)} />)
+    await user.click(screen.getByRole('button', { name: 'Print the sheet' }))
+    expect(print).toHaveBeenCalledTimes(1)
+    expect(document.body.classList.contains('sheet-printing')).toBe(true)
+    window.dispatchEvent(new Event('afterprint'))
+    expect(document.body.classList.contains('sheet-printing')).toBe(false)
+  })
+
+  test('a handwritten rule offers a titles-only checklist print beside the sheet', async () => {
+    const user = userEvent.setup()
+    const print = vi.fn()
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      // The checklist class is what hides the bodies when the page prints.
+      expect(document.body.classList.contains('sheet-checklist')).toBe(true)
+      print()
+    })
+    render(
+      <SheetPanel
+        data={{ ...data(), contract: { exam: { sheet: 'One side, handwritten' } } }}
+        close={vi.fn()}
+        save={vi.fn(() => undefined)}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: 'Print a checklist' }))
+    expect(print).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('afterprint'))
+    expect(document.body.classList.contains('sheet-checklist')).toBe(false)
+  })
+
+  test('a topic filters the checklist and preview, and saving keeps the rest of the sheet', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn(() => undefined)
+    const subjectData: Subject = {
+      ...data(),
+      bank: [
+        entry({ id: 'a', topic: 'Phase portraits' }),
+        entry({ id: 'b', title: 'Lots of roots', topic: 'Repeated roots' }),
+      ],
+      sheet: { entryIds: ['b'], updatedAt: 1 },
+    }
+    render(<SheetPanel data={subjectData} topic="phase" close={vi.fn()} save={save} />)
+    const check = screen.getByRole('region', { name: 'Confirmed bank entries' })
+    // The topic narrows both views, but the saved pick outside it is still the learner's.
+    expect(within(check).queryByText('Lots of roots')).not.toBeInTheDocument()
+    expect(within(check).getByText('Integrating factor')).toBeVisible()
+    expect(screen.getByText('Nothing under “phase” is on the sheet yet.')).toBeVisible()
+
+    await user.click(within(check).getByRole('checkbox', { name: 'Integrating factor' }))
+    await user.click(screen.getByRole('button', { name: 'Save sheet' }))
+    expect(save).toHaveBeenCalledWith(['b', 'a'])
+  })
+
+  test('a topic opens empty when there is no saved sheet', () => {
+    const subjectData: Subject = {
+      ...data(),
+      bank: [entry({ id: 'p1', title: 'Saddle', topic: 'Phase portraits' }), entry({ id: 'p2', title: 'Lots of roots', topic: 'Repeated roots' })],
+    }
+    render(<SheetPanel data={subjectData} topic="phase" close={vi.fn()} save={vi.fn(() => undefined)} />)
+    const check = screen.getByRole('region', { name: 'Confirmed bank entries' })
+    expect(within(check).getByRole('checkbox', { name: 'Saddle' })).not.toBeChecked()
+    expect(within(check).queryByText('Lots of roots')).not.toBeInTheDocument()
+    expect(screen.getByText('Nothing under “phase” is on the sheet yet.')).toBeVisible()
+  })
+
+  test('a class that bans sheets shows the rule and offers nothing to build', () => {
+    render(
+      <SheetPanel
+        data={{ ...data(), contract: { exam: { sheet: 'No sheet allowed.' } } }}
+        close={vi.fn()}
+        save={vi.fn(() => undefined)}
+      />,
+    )
+    expect(screen.getByText('No sheet allowed.')).toBeVisible()
+    expect(screen.getByText('Your class doesn’t allow a sheet.')).toBeVisible()
+    expect(screen.queryByRole('meter')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Confirmed bank entries' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save sheet' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Print the sheet' })).not.toBeInTheDocument()
+  })
+
+  test('an unreadable rule is metered as one side, and the panel labels the assumption', () => {
+    render(
+      <SheetPanel
+        data={{ ...data(), contract: { exam: { sheet: 'A4 paper, no calculator' } } }}
+        close={vi.fn()}
+        save={vi.fn(() => undefined)}
+      />,
+    )
+    expect(screen.getByText('I couldn’t tell how much room your class allows. Check the rule.')).toBeVisible()
+    expect(screen.getByRole('meter', { name: 'Sheet fill, assuming one side' })).toBeVisible()
+    expect(screen.getByText(/Assuming one side\./)).toBeVisible()
+  })
+
+  test('an over sheet says how far over it is, and the meter shows it', async () => {
+    const user = userEvent.setup()
+    const big = entry({ id: 'big', title: 'One long fact', body: 'x'.repeat(4000) })
+    render(<SheetPanel data={{ ...data(), bank: [big] }} close={vi.fn()} save={vi.fn(() => undefined)} />)
+    await user.click(screen.getByRole('checkbox', { name: 'One long fact' }))
+    expect(screen.getByText(/^Over by roughly \d+ lines\. A rough guide: paper and handwriting vary\.$/)).toBeVisible()
+    expect(screen.getByRole('meter', { name: 'Sheet fill' })).toHaveAttribute('aria-valuenow')
+  })
+
+  test('the 120 cap blocks a tick and says so; moving an entry clears the note', async () => {
+    const user = userEvent.setup()
+    const bank = Array.from({ length: 121 }, (_, index) => entry({ id: 'e' + index, title: 'Fact ' + index, body: 'x' }))
+    const full: Subject = {
+      ...data(),
+      bank,
+      sheet: { entryIds: bank.slice(0, 120).map((item) => item.id), updatedAt: 1 },
+    }
+    render(<SheetPanel data={full} close={vi.fn()} save={vi.fn(() => undefined)} />)
+    await user.click(screen.getByRole('checkbox', { name: 'Fact 120' }))
+    expect(screen.getByText('A sheet holds up to 120 entries.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Move Fact 1 down' }))
+    expect(screen.queryByText('A sheet holds up to 120 entries.')).not.toBeInTheDocument()
+  })
+
+  test('move and checkbox names are readable text, not raw LaTeX', () => {
+    const latex = entry({ id: 'l', title: '\\mu(x)', body: 'y' })
+    render(<SheetPanel data={{ ...data(), bank: [latex] }} close={vi.fn()} save={vi.fn(() => undefined)} />)
+    expect(screen.getByRole('checkbox', { name: 'mu (x)' })).toBeVisible()
+  })
+
+  test('a rule or definition prints its “applies when” under it', async () => {
+    const user = userEvent.setup()
+    const rule = entry({
+      id: 'r',
+      kind: 'rule',
+      title: 'Check continuity',
+      body: 'P and Q are continuous.',
+      appliesWhen: 'Before dividing by y.',
+    })
+    render(<SheetPanel data={{ ...data(), bank: [rule] }} close={vi.fn()} save={vi.fn(() => undefined)} />)
+    await user.click(screen.getByRole('checkbox', { name: 'Check continuity' }))
+    const preview = screen.getByRole('region', { name: 'Sheet preview' })
+    expect(within(preview).getByText('Before dividing by y.')).toBeVisible()
+  })
+})
+
+// The room owns the sheet: /sheet opens it, saving applies the pick, announces it and
+// keeps an Undo in History. Building a sheet is local, so the teacher is never contacted.
+function room(subjectData: Subject) {
+  let saved = subjectData
+  const save = vi.fn(async (next: Subject, revision: number) => {
+    saved = next
+    return revision + 1
+  })
+  const teacher = vi.fn(async () => {
+    throw Error('The teacher must not be contacted.')
+  })
+  const port: StudioPort = {
+    list: vi.fn(async () => []),
+    load: vi.fn(async () => ({ data: subjectData, revision: 0 })),
+    save,
+    findMaterials: vi.fn(async () => []),
+    readMaterial: vi.fn(async () => []),
+    setup: vi.fn(async () => 'ready' as const),
+    preview: teacher,
+    teach: teacher,
+    cancel: vi.fn(async () => {}),
+  }
+  render(
+    <StudyRoom
+      port={port}
+      saves={new Map()}
+      working={vi.fn()}
+      visible
+      notify={vi.fn()}
+      initial={{ data: subjectData, revision: 0 }}
+      model={teacherModels[0]}
+      install="local"
+      setup={vi.fn()}
+      home={vi.fn()}
+    />,
+  )
+  return { save, teacher, saved: () => saved }
+}
+
+test('/sheet opens the sheet, saves locally with Undo in History, and never asks the teacher', async () => {
+  const user = userEvent.setup()
+  const { teacher, saved } = room(withDesk(data()))
+  const box = await screen.findByLabelText('Ask the teacher')
+  await user.type(box, '/sheet {Enter}')
+  const dialog = await screen.findByRole('dialog', { name: 'Exam sheet' })
+  const check = within(dialog).getByRole('region', { name: 'Confirmed bank entries' })
+  await user.click(within(check).getByRole('checkbox', { name: /Always state the interval/ }))
+  await user.click(within(dialog).getByRole('button', { name: 'Save sheet' }))
+  await waitFor(() => expect(saved().sheet?.entryIds).toEqual(['b']))
+  expect(await screen.findByText('Sheet saved. Undo is in History.')).toBeVisible()
+  // Saving the same picks again is a no-op, and the panel says so rather than "Sheet saved."
+  await user.click(within(dialog).getByRole('button', { name: 'Save sheet' }))
+  expect(await within(dialog).findByText('Nothing changed.')).toBeVisible()
+  expect(teacher).not.toHaveBeenCalled()
+})
+
+test('/sheet on a writing-only subject stays out of the palette and is refused if typed', async () => {
+  const user = userEvent.setup()
+  const writing: Subject = withDesk({ ...newSubject('w1', 'Essay'), packs: ['writing'] })
+  const { teacher } = room(writing)
+  await user.keyboard('{Meta>}k{/Meta}')
+  const palette = await screen.findByRole('dialog', { name: 'Commands' })
+  expect(within(palette).queryByRole('option', { name: /Build the exam sheet/ })).not.toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  const box = await screen.findByLabelText('Ask the teacher')
+  await user.type(box, '/sheet')
+  // The composer never suggests a command whose pack is off, and says why before Enter.
+  expect(screen.queryByRole('listbox', { name: 'Commands' })).not.toBeInTheDocument()
+  await user.type(box, '{Enter}')
+  expect(
+    await screen.findByText('That command belongs to a pack that is off for this subject. Turn it on in Settings (⌘,).'),
+  ).toBeVisible()
+  expect(teacher).not.toHaveBeenCalled()
+})

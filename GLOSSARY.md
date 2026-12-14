@@ -48,6 +48,10 @@ _Avoid_: Bookmark, favorite, curated
 A typed fact a subject keeps — a formula, constant, table, definition or rule — with its source, symbols, when it applies and the learner's own note on the mistake they made with it. A teacher or an import may propose one, but it stays unverified until the learner confirms it, and only a confirmed entry may be read by a checker, hint or answer key. The bank records what the learner keeps; it never records evidence or moves the learning path.
 _Avoid_: Flashcard, note, bookmark
 
+**Sheet**:
+The exam reference the learner builds from confirmed bank entries under the class's rule, such as one side and handwritten. The learner picks and orders its entries; saving keeps those picks, not new facts, and never records evidence. An entry removed or returned to unconfirmed drops off with a note.
+_Avoid_: Cheat sheet, crib sheet
+
 **Attempt**:
 One try at a task, including the learner's work and any help received. Resuming a draft continues the same attempt. Trying again starts a new attempt, but does not undo having seen the solution.
 

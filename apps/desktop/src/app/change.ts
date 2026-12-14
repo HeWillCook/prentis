@@ -4,7 +4,7 @@ import type { Subject } from '../contracts'
 // only what that one change made, and says why Undo refuses when the record moved on.
 // It lives here rather than in memory so modules that memory imports can name it too.
 export type SavedChange = {
-  kind: 'overview' | 'struggle' | 'park' | 'path' | 'profile' | 'module' | 'dispute' | 'packs' | 'contract' | 'bank' | 'drill'
+  kind: 'overview' | 'struggle' | 'park' | 'path' | 'profile' | 'module' | 'dispute' | 'packs' | 'contract' | 'bank' | 'drill' | 'sheet'
   label: string
   undo?: (data: Subject) => Subject
   // Undo does nothing when the record has moved on since. This says why, in the same words a
@@ -25,4 +25,6 @@ export type BankRefusal =
   | 'That bank entry changed since, so this can no longer be undone.'
   | 'That bank entry is no longer in the bank, so this cannot be undone.'
   | 'The bank is full, so that entry cannot be put back.'
-export type Refusal = KeyDisputeRefusal | ContractRefusal | BankRefusal
+export type SheetRefusal =
+  | 'Your sheet changed since, so this can no longer be undone.'
+export type Refusal = KeyDisputeRefusal | ContractRefusal | BankRefusal | SheetRefusal

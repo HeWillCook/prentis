@@ -603,6 +603,13 @@ export const subject = z
     saved: z.array(savedArtifact).max(savedLimit).optional(),
     // The bank has its own cap, separate from saved items (ADR 12, conflict 6).
     bank: z.array(bankEntry).max(2000).optional(),
+    // The learner's picked exam sheet, in their order. Absent until they save one.
+    sheet: z
+      .strictObject({
+        entryIds: z.array(id).max(120),
+        updatedAt: z.int().nonnegative(),
+      })
+      .optional(),
     // Turning packs on narrows the teacher's prompt vocabulary to what the subject needs.
     packs: z.array(packId).max(12).optional(),
     // The class's own conventions. Absent on subjects saved before there was a contract.
@@ -613,6 +620,7 @@ export const subject = z
       s.threads.some((t) => t.id === s.active) &&
       new Set((s.saved ?? []).map((i) => i.id)).size === (s.saved ?? []).length &&
       new Set((s.bank ?? []).map((e) => e.id)).size === (s.bank ?? []).length &&
+      new Set(s.sheet?.entryIds ?? []).size === (s.sheet?.entryIds ?? []).length &&
       new Set((s.packs ?? [])).size === (s.packs ?? []).length &&
       new Set((s.keyDisputes ?? []).map((d) => d.id)).size === (s.keyDisputes ?? []).length &&
       new Set(s.threads.map((t) => t.id)).size === s.threads.length &&

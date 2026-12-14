@@ -1,4 +1,4 @@
-import type { BankEntry, Subject } from '../contracts'
+import type { BankEntry, PackId, Subject } from '../contracts'
 import { searchBank, usableBankEntries } from './bank'
 import { kindLabel, savedItems } from './saved'
 import { ensureWorkspace } from './workspace'
@@ -15,12 +15,23 @@ export type CommandId =
   | 'rename'
   | 'notebook'
   | 'settings'
+  | 'sheet'
   | 'close'
   | 'back'
   | 'next'
   | 'similar'
   | 'topic'
-export type Command = { id: CommandId; slash: string; title: string; keys?: string; uses: CommandUse; arg?: string }
+export type Command = {
+  id: CommandId
+  slash: string
+  title: string
+  keys?: string
+  uses: CommandUse
+  arg?: string
+  // A pack command disappears from a subject whose packs exclude it. An absent pack
+  // list is the legacy subject, which keeps every tool.
+  pack?: PackId
+}
 
 export const commands: readonly Command[] = [
   { id: 'open', slash: 'open', title: 'Open a file or saved item', keys: '⌘O', uses: 'local', arg: 'name' },
@@ -29,6 +40,7 @@ export const commands: readonly Command[] = [
   { id: 'rename', slash: 'rename', title: 'Rename the focused saved card', uses: 'local', arg: 'new name' },
   { id: 'notebook', slash: 'notebook', title: 'Open the Notebook', uses: 'local' },
   { id: 'settings', slash: 'settings', title: 'Subject settings and packs', keys: '⌘,', uses: 'local' },
+  { id: 'sheet', slash: 'sheet', title: 'Build the exam sheet', uses: 'local', arg: 'topic', pack: 'math-stats' },
   { id: 'close', slash: 'close', title: 'Close the focused card', uses: 'local' },
   { id: 'back', slash: 'back', title: 'Return to my work', uses: 'local' },
   { id: 'next', slash: 'next', title: 'Next beat', uses: 'teacher' },
@@ -36,6 +48,18 @@ export const commands: readonly Command[] = [
   { id: 'topic', slash: 'topic', title: 'Change topic', uses: 'compose' },
   { id: 'commands', slash: 'help', title: 'Show all commands and shortcuts', keys: '⌘K', uses: 'local' },
 ]
+
+// The commands a list lets a subject see: core always, a pack's only when that pack is on.
+// One gate serves the palette, the composer and the room's refusal, so a command can never
+// be listed in one place and refused in another.
+export function availableCommands(list: readonly Command[], data: Subject): Command[] {
+  const packs = data.packs
+  return packs === undefined ? [...list] : list.filter((command) => !command.pack || packs.includes(command.pack))
+}
+
+export function commandsFor(data: Subject): Command[] {
+  return availableCommands(commands, data)
+}
 
 export type Slash =
   | { kind: 'none' }
@@ -60,9 +84,9 @@ export function parseSlash(text: string): Slash {
   return command ? { kind: 'command', command, arg: match[3]!.trim() } : { kind: 'unknown', name }
 }
 
-export function matchCommands(name: string) {
+export function matchCommands(name: string, available: readonly Command[] = commands) {
   const q = name.toLowerCase()
-  return commands.filter((c) => c.slash.startsWith(q) || (q.length > 1 && c.title.toLowerCase().includes(q)))
+  return available.filter((c) => c.slash.startsWith(q) || (q.length > 1 && c.title.toLowerCase().includes(q)))
 }
 
 // The three shapes of the ⌘K panel: every command, quick open, and the bank lookup

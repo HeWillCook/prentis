@@ -35,6 +35,9 @@ type Props = {
   stop: () => void
   // Slash commands and @mentions. Both are optional so other hosts of the dock keep working.
   items?: QuickItem[]
+  // The commands this subject can see, so a pack that is off is never suggested. Absent
+  // keeps the whole list, which is what a host outside a subject wants.
+  commands?: readonly Command[]
   runCommand?: (command: Command, arg: string) => void
   unavailableCommand?: (id: CommandId) => string | undefined
   // What the last local command did. Shown under the box, where it stays visible during a reply.
@@ -93,6 +96,7 @@ export function ComposerDock({
   submit,
   stop,
   items,
+  commands,
   runCommand,
   unavailableCommand,
   notice,
@@ -109,7 +113,7 @@ export function ComposerDock({
     !context || context === dismissed || locked
       ? []
       : slashName !== undefined
-        ? matchCommands(slashName).map((c) => ({ key: c.id, command: c, disabled: unavailableCommand?.(c.id) }))
+        ? matchCommands(slashName, commands).map((c) => ({ key: c.id, command: c, disabled: unavailableCommand?.(c.id) }))
         : mentionMatches(items!, mention![1]!).map((i) => ({ key: i.key, item: i }))
   const current = Math.min(active, Math.max(0, suggestions.length - 1))
   // A local command's result stays until the learner starts typing again.

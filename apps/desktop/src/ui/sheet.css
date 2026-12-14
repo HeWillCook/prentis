@@ -1,0 +1,184 @@
+/* The exam sheet: a checklist beside a live one-page preview, and a print that carries
+   only the page. It stays in the classroom's paper idiom rather than becoming a dashboard. */
+.study-modal.sheet-panel {
+  width: min(1120px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  margin-top: 4vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sheet-panel .sheet-rule,
+.sheet-panel .sheet-handwritten,
+.sheet-panel .sheet-dropped {
+  margin: 0;
+}
+.sheet-panel .sheet-handwritten { color: var(--muted); }
+.sheet-panel .sheet-dropped {
+  padding: 8px 12px;
+  border-left: 3px solid var(--ochre);
+  background: var(--nav);
+}
+.sheet-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 18px;
+  min-height: 0;
+}
+.sheet-check {
+  min-height: 0;
+  max-height: min(58vh, 640px);
+  overflow: auto;
+  padding-right: 4px;
+}
+.sheet-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--canvas);
+}
+.sheet-search svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.sheet-search input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 1rem; outline: none; }
+.sheet-search:focus-within { outline: 2px solid var(--mint); outline-offset: 1px; }
+.sheet-topic h3 { margin: 12px 0 4px; font-size: 0.95rem; color: var(--muted); }
+.sheet-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 5px 4px;
+  border-radius: 4px;
+}
+.sheet-pick:hover { background: var(--nav); }
+.sheet-pick input { width: 16px; height: 16px; margin-top: 3px; flex: none; }
+.sheet-pick span { display: flex; flex-direction: column; min-width: 0; }
+.sheet-pick small { color: var(--muted); overflow-wrap: anywhere; }
+.sheet-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.sheet-fill {
+  margin: 0;
+  font-weight: 600;
+}
+.sheet-fill.over { color: var(--ochre); }
+.sheet-assumption,
+.sheet-banned { margin: 0; }
+.sheet-banned { font-weight: 600; color: var(--clay); }
+.sheet-meter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--nav);
+  overflow: hidden;
+}
+.sheet-meter span {
+  display: block;
+  height: 100%;
+  background: var(--mint);
+}
+.sheet-meter.over span { background: var(--ochre); }
+.sheet-page {
+  flex: 1;
+  min-height: 320px;
+  max-height: min(58vh, 640px);
+  overflow: auto;
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--canvas);
+  color: var(--ink);
+}
+.sheet-page-topic h3 { margin: 0 0 6px; font-size: 1rem; }
+.sheet-page-kind { margin-bottom: 8px; }
+.sheet-page-kind h4 {
+  margin: 0 0 2px;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sheet-entry { margin: 0 0 6px; }
+.sheet-entry-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sheet-entry p { margin: 0 0 2px; }
+.sheet-entry .sheet-applies { font-size: 0.9em; color: var(--muted); }
+.sheet-order { display: inline-flex; gap: 2px; }
+.sheet-order .icon { width: 26px; height: 26px; }
+.sheet-order .icon svg { width: 14px; height: 14px; }
+.sheet-panel .sheet-empty { color: var(--muted); }
+.sheet-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sheet-actions .sheet-note {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+}
+.sheet-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.sheet-actions button svg { width: 16px; height: 16px; }
+
+@media (max-width: 860px) {
+  .study-modal.sheet-panel { width: calc(100vw - 16px); margin-top: 2vh; }
+  .sheet-layout { grid-template-columns: 1fr; }
+  .sheet-check { max-height: 34vh; }
+  .sheet-page { max-height: 40vh; }
+}
+
+/* Print only the sheet page: the checklist, controls and rule lines stay on screen. The
+   page is always black on white, whatever theme the room is in, because paper is paper. */
+@media print {
+  @page { margin: 14mm; }
+  body.sheet-printing #root > * { visibility: hidden; }
+  body.sheet-printing .study-modal.sheet-panel,
+  body.sheet-printing .study-modal.sheet-panel * { visibility: visible; }
+  body.sheet-printing .study-modal.sheet-panel {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  body.sheet-printing .sheet-panel .study-line,
+  body.sheet-printing .sheet-check,
+  body.sheet-printing .sheet-meter,
+  body.sheet-printing .sheet-fill,
+  body.sheet-printing .sheet-actions,
+  body.sheet-printing .sheet-rule,
+  body.sheet-printing .sheet-assumption,
+  body.sheet-printing .sheet-banned,
+  body.sheet-printing .sheet-handwritten,
+  body.sheet-printing .sheet-dropped { display: none; }
+  body.sheet-printing .sheet-layout { display: block; }
+  body.sheet-printing .sheet-page {
+    max-height: none;
+    min-height: 0;
+    overflow: visible;
+    padding: 0;
+    border: 0;
+    background: #fff;
+    color: #000;
+  }
+  body.sheet-printing .sheet-page-kind h4 { color: #444; }
+  body.sheet-printing .sheet-order { display: none; }
+  /* A handwritten rule asks for titles only, so the learner copies the facts from memory. */
+  body.sheet-printing.sheet-checklist .sheet-entry p { display: none; }
+  body.sheet-printing.sheet-checklist .sheet-entry { margin-bottom: 2px; }
+}
