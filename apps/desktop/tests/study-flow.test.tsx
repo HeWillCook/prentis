@@ -1441,7 +1441,10 @@ test('overview shows the exam date and days left from a deadline-only subject', 
     const { click } = enter(data)
     await click('Stats')
     await click('Progress')
-    expect(await screen.findByText(/Deadline 2026-12-18 · 6 days left/)).toBeVisible()
+    const head = await screen.findByText(/Deadline 2026-12-18/)
+    expect(head).toHaveTextContent('Deadline 2026-12-18 · 6 days left')
+    // The countdown is a time estimate, so the clock-off choice hides it and its dot.
+    expect(screen.getByText(/6 days left/)).toHaveAttribute('data-time')
     expect(screen.getByLabelText('Deadline')).toHaveValue('2026-12-18')
   } finally {
     vi.useRealTimers()
@@ -1464,9 +1467,8 @@ test('path keys show With help and Independent from evidence', async () => {
   const { click } = enter(data)
   await click('Stats')
   await click('Progress')
-  expect(
-    await screen.findByText((_, element) => element?.className === 'topic-status' && element.textContent === 'Up next · Independent · 20 min'),
-  ).toBeVisible()
+  const status = await screen.findByText('Up next · Independent')
+  expect(status).toHaveTextContent('Up next · Independent · 20 min')
   expect(screen.getByText('With help')).toBeVisible()
 })
 

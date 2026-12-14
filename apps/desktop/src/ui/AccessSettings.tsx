@@ -1,15 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { accessChoice, accessData, accessDefaults, type Access } from '../app'
+import { accessChoice, accessData, accessDefaults, sameChoice, type Access } from '../app'
 import './access.css'
 
 type Draft = Required<Access>
 
 function draftOf(access: Access | undefined): Draft {
   return { ...accessDefaults, ...accessChoice(access) }
-}
-
-function sameChoice(a: Access | undefined, b: Access | undefined) {
-  return JSON.stringify(accessChoice(a) ?? {}) === JSON.stringify(accessChoice(b) ?? {})
 }
 
 function Choice<T extends string>({
@@ -62,10 +58,6 @@ export function AccessSettings({
   const dirty = !sameChoice(draft, access)
   const change = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }))
   function submit() {
-    if (!dirty) {
-      announce('Nothing changed.')
-      return
-    }
     const changed = save(accessChoice(draft))
     if (!changed) {
       announce('Nothing changed.')
@@ -121,7 +113,7 @@ export function AccessSettings({
           <span>Line focus</span>
         </label>
         <small className="access-hint">
-          Dims the other lines while you read. Tab into a paragraph to bring it forward.
+          Dims the other lines while you read. The block under your pointer or keyboard focus comes forward.
         </small>
       </fieldset>
       <Choice

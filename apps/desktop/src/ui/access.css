@@ -1,14 +1,15 @@
 /* This subject's accessibility choices, read from the study room root. An absent attribute
    leaves the room exactly as it was, so every rule here is opt-in. */
 
-/* Text size raises the room's base text, never the app chrome around it. Reading blocks
-   that set their own rem size are scaled with it. */
+/* Text size raises the room's base text, never the app chrome around it. The factor is
+   multiplied into each size the room names in rem (theme.css, studio-drafting.css, beat.css),
+   so text that sets its own size grows with the rest and the default stays exactly 1. */
+.study-room { --access-type: 1; }
 .study-room[data-text-size='large'] { --access-type: 1.08; }
 .study-room[data-text-size='larger'] { --access-type: 1.16; }
 .study-room[data-text-size] { font-size: calc(1rem * var(--access-type)); }
-.study-room[data-text-size] :is(.study-log, .beat-explain-say, .beat-block) {
-  font-size: calc(1rem * var(--access-type));
-}
+/* A dialog opened from the room keeps its own type, so the settings list never jumps. */
+.study-room .study-modal { --access-type: 1; font-size: 1rem; }
 
 /* Roomy spacing changes the rhythm of prose, not its typeface. */
 .study-room[data-spacing='roomy']
@@ -26,24 +27,28 @@
   max-width: 60ch;
 }
 
-/* Line focus dims every reading paragraph except the one under the pointer or keyboard
-   focus. Answer fields and card controls are never part of this; paragraphs in the
-   reading blocks become keyboard stops only while this is on. */
+/* Line focus dims the reading paragraphs and brings a whole block forward when the pointer
+   or the keyboard is inside it. It is styling only: paragraphs stay out of the tab order, so
+   the room's buttons and inputs remain the keyboard path and no line is a second Tab stop. */
 .study-room[data-line-focus='on']
-  :is(.study-log article, .beat-explain-say, .beat-block)
-  :is(p, .md-paragraph:not(p *)) {
+  :where(.study-log article, .beat-explain-say, .beat-block)
+  :where(p, .md-paragraph:not(p *)) {
   opacity: 0.45;
   transition: opacity 0.15s ease;
-  border-radius: 3px;
 }
 .study-room[data-line-focus='on']
-  :is(.study-log article, .beat-explain-say, .beat-block)
-  :is(p, .md-paragraph:not(p *)):is(:hover, :focus, :focus-visible) {
+  :is(.study-log article, .beat-explain-say, .beat-block):is(:hover, :focus-within)
+  :where(p, .md-paragraph) {
   opacity: 1;
 }
-.study-room[data-line-focus='on'] :is(p, .md-paragraph):is(:focus, :focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 3px;
+/* The question being answered and its feedback are read while working, so they keep full
+   opacity whatever else has the pointer or the focus. */
+.study-room[data-line-focus='on']
+  :is([role='status'], [aria-live], label, .beat-prompt, .beat-explain-ask, [data-answer-block])
+  :where(p, .md-paragraph),
+.study-room[data-line-focus='on']
+  :where(p, .md-paragraph):is([role='status'], [aria-live]) {
+  opacity: 1;
 }
 
 /* Reduced motion stills the room. It follows the learner's explicit choice, or the Mac
@@ -68,7 +73,8 @@
 }
 
 /* Clock off hides every time estimate and timer that carries the shared hook, in this
-   room now and in future cards (Today, Practice) that use it. */
+   room now and in future cards (Today, Practice) that use it. The separator before a time
+   sits inside the hook, so hiding it never leaves a dangling dot. */
 .study-room[data-clock='off'] [data-time] {
   display: none !important;
 }

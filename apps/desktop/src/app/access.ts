@@ -1,10 +1,10 @@
-import type { Subject } from '../contracts'
-import type { Clock, SavedChange } from './memory'
+import type { Access, Subject } from '../contracts'
+import type { SavedChange } from './memory'
 
-// The six choices this subject can make. Absent fields mean the room as it was before
-// accessibility existed: standard size, spacing and measure, no line focus, the system's
-// motion preference, and clocks on.
-export type Access = NonNullable<Subject['access']>
+// The six choices this subject can make live in the contract. Absent fields mean the room as
+// it was before accessibility existed: standard size, spacing and measure, no line focus, the
+// system's motion preference, and clocks on.
+export type { Access }
 
 export const accessDefaults: Required<Access> = {
   textSize: 'standard',
@@ -42,13 +42,15 @@ export function accessData(access: Access | undefined): Record<string, string> {
   return data
 }
 
-function sameChoice(a: Access | undefined, b: Access | undefined) {
+// Two choices are the same when both keep the same differences from today's desk. The panel
+// and the saved change share this, so an unsaved tick is compared exactly as a save is.
+export function sameChoice(a: Access | undefined, b: Access | undefined) {
   return JSON.stringify(accessChoice(a) ?? {}) === JSON.stringify(accessChoice(b) ?? {})
 }
 
 // Changing accessibility is a learner act like choosing packs: one saved change with Undo
 // in History. It never touches the teacher payload and never records evidence.
-export function setAccess(data: Subject, access: Access | undefined, _clock: Clock): { data: Subject; saved?: SavedChange } {
+export function setAccess(data: Subject, access: Access | undefined): { data: Subject; saved?: SavedChange } {
   const next = accessChoice(access)
   if (sameChoice(next, data.access)) return { data }
   return {

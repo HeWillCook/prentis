@@ -3,8 +3,6 @@ import { newSubject } from '../app'
 import { accessChoice, accessData, setAccess, type Access } from '../app/access'
 import { subject, type Subject } from '../contracts'
 
-const clock = { now: 1_000, day: '2026-12-14', id: () => 'c1' }
-
 function withAccess(access: Access): Subject {
   return { ...newSubject('s1', 'Physics'), access }
 }
@@ -36,7 +34,7 @@ test('each option names the attribute the room reads', () => {
 test('saving access is one change whose Undo restores an absent choice', () => {
   const before = newSubject('s1', 'Physics')
   const access: Access = { textSize: 'large', lineFocus: true, clock: false }
-  const result = setAccess(before, access, clock)
+  const result = setAccess(before, access)
   expect(result.data.access).toEqual(access)
   expect(result.saved?.label).toBe('Accessibility changed')
   expect(result.saved?.undo).toBeTypeOf('function')
@@ -45,15 +43,15 @@ test('saving access is one change whose Undo restores an absent choice', () => {
 })
 
 test('clearing every option is saved as absent, not an empty object', () => {
-  const result = setAccess(withAccess({ textSize: 'large' }), { textSize: 'standard' }, clock)
+  const result = setAccess(withAccess({ textSize: 'large' }), { textSize: 'standard' })
   expect(result.data.access).toBeUndefined()
   expect(result.saved?.undo?.(result.data).access).toEqual({ textSize: 'large' })
 })
 
 test('an unchanged choice is not a saved change, and clearing restores absence', () => {
   const data = withAccess({ measure: 'narrow' })
-  expect(setAccess(data, { measure: 'narrow' }, clock).saved).toBeUndefined()
-  const cleared = setAccess(data, undefined, clock)
+  expect(setAccess(data, { measure: 'narrow' }).saved).toBeUndefined()
+  const cleared = setAccess(data, undefined)
   expect(cleared.data.access).toBeUndefined()
   expect(cleared.saved?.undo?.(cleared.data).access).toEqual({ measure: 'narrow' })
 })

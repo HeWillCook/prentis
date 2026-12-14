@@ -52,7 +52,7 @@
 .study-log button[aria-pressed=true] { background:var(--tint); color:var(--accent); }
 .study-log h1 { font-size:1.35rem; letter-spacing:-.04em; margin-bottom:24px; }
 .planning .study-log h1 { font-size:clamp(1.55rem,3vw,2rem); margin-top:4vh; }
-.planning .study-log article:only-of-type { font-size:1.12rem; }
+.planning .study-log article:only-of-type { font-size:calc(1.12rem * var(--access-type, 1)); }
 .study-compose .study-line { justify-content:flex-start; }
 .study-compose .study-line > .primary, .study-compose .study-line > .outline { margin-left:auto; }
 .study-files { padding-inline:4px; }

@@ -521,7 +521,8 @@ export function SubjectViews({
                           <span className="topic-status">
                             {current ? (
                               <>
-                                Up next · {levelNames[level]} · <span data-time>{s.minutes} min</span>
+                                Up next · {levelNames[level]}
+                                <span data-time> · {s.minutes} min</span>
                               </>
                             ) : (
                               levelNames[level]

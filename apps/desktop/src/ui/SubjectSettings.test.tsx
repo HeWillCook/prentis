@@ -184,7 +184,8 @@ test('Escape closes without asking when the contract has no unsaved changes', as
   expect(close).toHaveBeenCalled()
 })
 
-test('Escape closes the panel and returns focus to where the learner was', async () => {  const user = userEvent.setup()
+test('Escape closes the panel and returns focus to where the learner was', async () => {
+  const user = userEvent.setup()
   function Harness() {
     const [open, setOpen] = useState(false)
     return (

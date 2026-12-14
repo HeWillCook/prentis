@@ -353,7 +353,7 @@ export function StudyRoom({
   // Accessibility belongs to this subject like packs: one saved change, Undo in History,
   // and it never reaches the teacher payload. `false` tells the panel nothing changed.
   function saveAccess(access: Access | undefined): boolean {
-    const result = setAccess(journal.data, access, localClock())
+    const result = setAccess(journal.data, access)
     const change = result.saved
     if (!change) return false
     const undo = change.undo
@@ -646,36 +646,6 @@ export function StudyRoom({
   })
   const log = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const roomRoot = useRef<HTMLElement>(null)
-  // Line focus is a reading aid, not decoration: with it on, each reading paragraph is a
-  // keyboard stop, so Tab moves the highlight the pointer can make. Never an answer field.
-  const lineFocus = data.access?.lineFocus === true
-  useEffect(() => {
-    const room = roomRoot.current
-    if (!room || !lineFocus) return
-    const selector = [
-      '.study-log article p',
-      '.study-log article .md-paragraph',
-      '.beat-explain-say p',
-      '.beat-explain-say .md-paragraph',
-      '.beat-block p',
-      '.beat-block .md-paragraph',
-    ].join(', ')
-    const mark = () => {
-      for (const node of room.querySelectorAll<HTMLElement>(selector)) {
-        // A markdown paragraph inside a real <p> is the same reading line, not a second stop.
-        if (node.matches('.md-paragraph') && node.closest('p')) continue
-        node.tabIndex = 0
-      }
-    }
-    mark()
-    const observer = new MutationObserver(mark)
-    observer.observe(room, { childList: true, subtree: true })
-    return () => {
-      observer.disconnect()
-      for (const node of room.querySelectorAll<HTMLElement>(selector)) node.removeAttribute('tabindex')
-    }
-  }, [lineFocus])
 
   const [diagramVisit, revisitDiagram] = useState(0)
   const focusHelp = useRef(false)
@@ -1928,7 +1898,7 @@ export function StudyRoom({
                 </div>
   )
   const room = (
-    <main className="study-room" data-folder={folderColor(data.id)} {...accessData(data.access)} ref={roomRoot}>
+    <main className="study-room" data-folder={folderColor(data.id)} {...accessData(data.access)}>
       <div className="study-top">
         <button
           className="subjects-back"

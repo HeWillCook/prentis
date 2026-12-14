@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, expect, test, vi } from 'vitest'
@@ -25,11 +26,11 @@ function room(data: Subject) {
     preview: vi.fn(async () => {
       throw Error('The teacher must not be contacted.')
     }),
-      teach: vi.fn(async () => {
-        throw Error('The teacher must not be contacted.')
-      }),
-      cancel: vi.fn(async () => {}),
-    }
+    teach: vi.fn(async () => {
+      throw Error('The teacher must not be contacted.')
+    }),
+    cancel: vi.fn(async () => {}),
+  }
   render(
     <StudyRoom
       port={port}
@@ -79,13 +80,16 @@ test('every saved option names the attribute the room reads', () => {
   expect(root()).toHaveAttribute('data-clock', 'off')
 })
 
-test('line focus gives reading paragraphs a keyboard stop, never the answer field', async () => {
+test('line focus is styling only: no reading paragraph becomes a Tab stop', async () => {
   room(withAccess({ lineFocus: true }))
   await waitFor(() => {
-    const paragraphs = document.querySelectorAll<HTMLElement>('.study-log article p')
-    expect(paragraphs.length).toBeGreaterThan(0)
-    for (const paragraph of paragraphs) expect(paragraph.tabIndex).toBe(0)
+    expect(document.querySelectorAll('.study-log article p').length).toBeGreaterThan(0)
   })
+  // The block's own buttons and inputs are the keyboard path. A paragraph is never one,
+  // so Tab cannot land in the middle of the teacher's explanation.
+  for (const paragraph of root().querySelectorAll<HTMLElement>('.study-log article p, .md-paragraph, .beat-block p')) {
+    expect(paragraph).not.toHaveAttribute('tabindex')
+  }
   expect(screen.getByLabelText('Ask the teacher')).not.toHaveAttribute('tabindex')
 })
 
@@ -102,6 +106,30 @@ test('reduced motion is a room-wide gate, not one card’s animation', () => {
   // access.css turns off animation and transition on the root and every descendant,
   // including beat.css's current explain step and studio.css's thinking sprite.
   expect(root()).toHaveAttribute('data-motion', 'reduced')
+})
+
+test('the stylesheets carry the gates and the type factor, with no Tab stops', () => {
+  // jsdom applies no CSS, so the honest guard is to read the rules as text: this proves the
+  // rules exist and still name the room attributes, not how a browser paints them.
+  // Not new URL('./x', import.meta.url): vitest rewrites that pair to the test server's URL.
+  const here = new URL(import.meta.url)
+  const read = (name: string) => readFileSync(new URL(name, here), 'utf8')
+  const css = read('access.css')
+  // Reduced motion stills the root and every descendant.
+  expect(css).toMatch(/\.study-room\[data-motion='reduced'\][\s\S]*?animation: none !important/)
+  expect(css).toMatch(/\.study-room\[data-motion='reduced'\] \*::after \{[\s\S]*?transition: none !important/)
+  // Clock off hides every [data-time] hook, and the dot before a time lives inside the hook.
+  expect(css).toMatch(/\.study-room\[data-clock='off'\] \[data-time\] \{\s*display: none !important/)
+  // Text size is one factor on the room root, and each room rule that names its own rem
+  // size multiplies it, so text with its own size still grows. Factor 1 is today's desk.
+  expect(css).toMatch(/\.study-room \{ --access-type: 1; \}/)
+  expect(css).toMatch(/\.study-room\[data-text-size='large'\] \{ --access-type: 1\.08; \}/)
+  expect(css).toMatch(/\.study-room\[data-text-size='larger'\] \{ --access-type: 1\.16; \}/)
+  expect(read('theme.css')).toMatch(/\.learner p \{[^}]*calc\(\.94rem \* var\(--access-type, 1\)\)/)
+  expect(read('theme.css')).toMatch(/select, textarea \{[^}]*calc\(\.92rem \* var\(--access-type, 1\)\)/)
+  expect(read('studio-drafting.css')).toMatch(/\.study-log article p \{[^}]*calc\(1\.04rem \* var\(--access-type, 1\)\)/)
+  // Line focus is done in CSS alone: no rule makes a paragraph a Tab stop.
+  expect(css).not.toMatch(/tabindex/i)
 })
 
 test('clock off is a room gate and every estimate carries the shared data-time hook', () => {
