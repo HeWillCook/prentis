@@ -592,12 +592,14 @@ export function recordDrillOutcome(
   }
 }
 
-// A clean right climbs a rung, a miss returns to the first, and a self-marked answer holds:
-// the learner's own mark is not the local checker's clean right. Old drills read as rung 0.
+// A clean right climbs a rung, and a miss of any kind returns to the first: the checker's
+// wrong, the learner's own "I didn't", and showing the answer all say the same thing. A
+// self-marked right holds, because the learner's own mark is not the local checker's clean
+// right. Old drills read as rung 0.
 function nextDrillStep(drill: BankEntry['drill'] | undefined, outcome: DrillOutcome) {
   const step = drill?.step ?? 0
   if (outcome === 'correct') return Math.min(maxDrillStep, step + 1)
-  if (outcome === 'wrong') return 0
+  if (outcome === 'wrong' || outcome === 'self-wrong') return 0
   return step
 }
 

@@ -163,7 +163,8 @@ test('/review opens the card on today’s items, and ⌘K in the answer field re
   expect(preview).not.toHaveBeenCalled()
 
   await user.keyboard('{Enter}')
-  expect(await screen.findByText(/1 done · 1 right · 1 with reference/)).toBeVisible()
+  // A right that read the bank counts under "with reference", never as right.
+  expect(await screen.findByText(/1 done · 0 right · 1 with reference/)).toBeVisible()
   const card = screen.getByRole('region', { name: 'Review' })
   // One landmark: the shell is a slot, not a second labelled region around the card.
   expect(screen.queryByRole('region', { name: 'Practice' })).not.toBeInTheDocument()

@@ -151,8 +151,9 @@ function scheduleFrom(records: readonly EvidenceRecord[], today: string): Review
 }
 
 // A bank entry's rung, from the step its last drill reached. A clean right climbs a rung,
-// a miss resets it, and a self-marked answer holds it: the learner's own mark is not a
-// clean right, so it cannot climb. Old drills have no step and read as rung 0.
+// any miss (the checker's, the learner's own, or a shown answer) resets it, and a self-marked
+// right holds it: the learner's own mark is not a clean right, so it cannot climb. Old
+// drills have no step and read as rung 0.
 function drillStep(drill: BankDrill | undefined) {
   if (!drill || drill.step === undefined) return 0
   return Math.min(reviewLadder.length - 1, Math.max(0, drill.step))
@@ -176,7 +177,11 @@ function drillSchedule(
   }
 }
 
-// The last success on one item, across all of its variants, before `at`.
+// The last keyed success on one item, across all of its variants, before `at`. It is the
+// anchor the week is measured from, so an unkeyed `continue` never starts that clock: a
+// reviewed answer is not a local check the learner passed. Help is allowed on the anchor,
+// because the ladder already holds a helped success at its rung; the attempt being written
+// is the one that must be clean.
 function lastSuccessOn(
   candidate: Pick<ReviewCandidate, 'tasks'>,
   evidence: readonly EvidenceRecord[],
@@ -185,10 +190,27 @@ function lastSuccessOn(
   const tasks = new Set(candidate.tasks)
   let last: EvidenceRecord | undefined
   for (const record of evidence) {
-    if (record.at > at || !tasks.has(record.task) || !solved(record)) continue
+    if (record.at > at || !tasks.has(record.task)) continue
+    if (record.result !== 'match' || !record.keyed) continue
     if (!last || record.at >= last.at) last = record
   }
   return last
+}
+
+// A week is only a week if nothing happened on the item in between. A miss on another
+// variant, or an attempt where the answer was seen, means the success is not what is being
+// shown again. A park is a pause rather than an attempt, so it does not break the week.
+function attemptedSince(
+  candidate: Pick<ReviewCandidate, 'tasks'>,
+  evidence: readonly EvidenceRecord[],
+  anchor: EvidenceRecord,
+  at: number,
+) {
+  const tasks = new Set(candidate.tasks)
+  return evidence.some(
+    (record) =>
+      record.at > anchor.at && record.at <= at && tasks.has(record.task) && record.result !== 'parked',
+  )
 }
 
 // Has this prompt already been tried? Any attempt counts, even one where the answer was
@@ -207,10 +229,10 @@ function nextVariant(candidate: ReviewCandidate, docs: Map<string, EvidenceRecor
   return undefined
 }
 
-// Retention is earned, not assumed: the item must be served on a fresh variant, and its last
-// success must be at least a week old. The attempt's own cleanliness is the caller's check,
-// because only the record being written knows what help it had (including pending help the
-// evidence path merges in).
+// Retention is earned, not assumed: the item must be served on a fresh variant, its last
+// keyed success must be at least a week old, and nothing may have been attempted on the item
+// since. The attempt's own cleanliness is the caller's check, because only the record being
+// written knows what help it had (including pending help the evidence path merges in).
 export function earnsRetention(
   candidate: Pick<ReviewCandidate, 'tasks' | 'variants'>,
   evidence: readonly EvidenceRecord[],
@@ -219,7 +241,8 @@ export function earnsRetention(
 ): boolean {
   if (!variant || variant < 1 || variant > candidate.variants) return false
   const last = lastSuccessOn(candidate, evidence, at)
-  return !!last && at - last.at >= retentionDays * dayMs
+  if (!last || at - last.at < retentionDays * dayMs) return false
+  return !attemptedSince(candidate, evidence, last, at)
 }
 
 export type ReviewPlan = {

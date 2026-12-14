@@ -112,23 +112,27 @@ function slippedAgain(attempts: readonly SlipAttempt[], last: NonNullable<SlipDi
 }
 
 // Three effective slips of one class propose a watch-for draft with the attempts linked.
-// A disputed task's records never count, and a dismissal hides the draft until the class
-// recurs (or for good). Drafts themselves are always derived from evidence.
+// Repeated presses on one unchanged answer are one task seen with that slip, not three, so
+// the threshold and the draft's count are distinct tasks; the linked attempt for a task is
+// its latest. A disputed task's records never count, and a dismissal hides the draft until
+// the class recurs (or for good). Drafts themselves are always derived from evidence.
 export function slipDrafts(
   records: readonly EvidenceRecord[],
   disputes?: readonly KeyDispute[],
   dismissals: readonly SlipDismissal[] = [],
 ): WatchForDraft[] {
-  const bySlip = new Map<SlipClass, SlipAttempt[]>()
+  const bySlip = new Map<SlipClass, Map<string, SlipAttempt>>()
   for (const record of slipping(records, disputes)) {
     const slip = record.slip!
-    const items = bySlip.get(slip)
-    if (items) items.push(attempt(record))
-    else bySlip.set(slip, [attempt(record)])
+    const tasks = bySlip.get(slip) ?? new Map<string, SlipAttempt>()
+    // The evidence is in time order, so the later record for a task replaces the earlier one.
+    tasks.set(record.task, attempt(record))
+    bySlip.set(slip, tasks)
   }
   const hidden = new Map(dismissals.map((dismissal) => [dismissal.slip, dismissal]))
   const drafts: WatchForDraft[] = []
-  for (const [slip, attempts] of bySlip) {
+  for (const [slip, tasks] of bySlip) {
+    const attempts = [...tasks.values()].sort((left, right) => left.at - right.at)
     if (attempts.length < slipDraftThreshold) continue
     const dismissal = hidden.get(slip)
     if (dismissal?.until === 'never') continue

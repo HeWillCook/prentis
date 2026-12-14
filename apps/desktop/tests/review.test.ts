@@ -5,6 +5,7 @@ import {
   deferReview,
   dueReview,
   evidenceTaskId,
+  holdReview,
   learnerBrief,
   localEntry,
   newSubject,
@@ -69,6 +70,37 @@ const baseTask = evidenceTaskId(beatTaskKey(tool, 0, 1, 'Find the residual for x
 const firstVariantTask = evidenceTaskId(beatTaskKey(tool, 0, 1, 'Find the residual for x = 3.'))
 const secondVariantTask = evidenceTaskId(beatTaskKey(tool, 0, 1, 'Find the residual for x = 4.'))
 
+// The same Beat with one more explain block ahead of its checkpoint. Inserting a block
+// shifts every later block's position, which must not shift the item's own identity.
+const inserted: Beat = beat.parse({
+  kind: 'beat',
+  version: 1,
+  title: 'Linear models',
+  archetype: 'synthesis',
+  stages: [
+    {
+      id: 'solve',
+      label: 'Solve on paper',
+      blocks: [
+        { kind: 'explain', steps: [{ say: 'One more idea before the question.' }] },
+        { kind: 'explain', steps: [{ say: 'A residual is the observed value minus the fitted one.' }] },
+        {
+          kind: 'checkpoint',
+          id: 'cp1',
+          prompt: 'Find the residual for x = 2.',
+          answerExpr: '1',
+          why: 'The line gives 3, so 4 - 3 = 1.',
+          variants: [
+            { prompt: 'Find the residual for x = 3.', answerExpr: '2', why: 'The line gives 4, so 6 - 4 = 2.' },
+            { prompt: 'Find the residual for x = 4.', answerExpr: '3', why: 'The line gives 5, so 8 - 5 = 3.' },
+          ],
+        },
+      ],
+    },
+  ],
+})
+const insertedTask = evidenceTaskId(beatTaskKey(inserted, 0, 2, 'Find the residual for x = 2.'))
+
 let count = 0
 function record(patch: Partial<EvidenceRecord> = {}): EvidenceRecord {
   return {
@@ -87,9 +119,13 @@ function record(patch: Partial<EvidenceRecord> = {}): EvidenceRecord {
   }
 }
 
-function withBeat(beatWork: BeatWork = { stage: 0 }, records: EvidenceRecord[] = [record()]): Subject {
+function withBeat(
+  beatWork: BeatWork = { stage: 0 },
+  records: EvidenceRecord[] = [record()],
+  boardTool: Beat = tool,
+): Subject {
   const data = changeMain({ ...newSubject('a', 'Stats'), topics: ['Linear models'] }, {
-    entries: [localEntry(), { ...localEntry(tool), topicId: 'original-0', work: { ...blankWork, beat: beatWork } }],
+    entries: [localEntry(), { ...localEntry(boardTool), topicId: 'original-0', work: { ...blankWork, beat: beatWork } }],
     current: 1,
   })
   return { ...data, evidence: records }
@@ -416,6 +452,37 @@ test('candidates name where each item lives, without touching the app layer', ()
   ])
   expect(candidates[0]?.variants).toBe(2)
   expect(candidates[0]?.stage).toBe(0)
+})
+
+test('the learner’s own "I had it" holds the item for its rung and writes nothing', () => {
+  const data = withBeat()
+  const item = dueReview(data, now, today, dayOf).items[0]!
+  const held = holdReview(data, item, clock())
+  expect(held.reason).toBeUndefined()
+  // Nothing is recorded: not the level, not the ladder, not the brief.
+  expect(held.data.evidence).toBe(data.evidence)
+  // On the first rung the hold is one day, said as a hold rather than a set-aside.
+  expect(held.saved).toMatchObject({ kind: 'review', label: 'Review held until 2026-12-21' })
+  expect(held.saved?.undo).toBeUndefined()
+  expect(dueReview(held.data, now, today, dayOf).items).toEqual([])
+  expect(dueReview(held.data, now + dayMs, dayAt(-1), dayOf).items).toHaveLength(1)
+})
+
+test('an item keeps its id when a block is inserted before it', () => {
+  const before = withBeat()
+  const edited = withBeat({ stage: 0 }, [record({ task: insertedTask })], inserted)
+  // The served prompt and the ref's position moved, but the item is the same item.
+  const old = dueReview(before, now, today, dayOf).items[0]!
+  const current = dueReview(edited, now, today, dayOf).items[0]!
+  expect(current.ref).toMatchObject({ kind: 'checkpoint', block: '0:2' })
+  expect(old.ref).toMatchObject({ kind: 'checkpoint', block: '0:1' })
+  expect(current.id).toBe(old.id)
+  expect(reviewCandidates(edited).map((candidate) => candidate.id)).toEqual(
+    reviewCandidates(before).map((candidate) => candidate.id),
+  )
+  // A deferral written before the edit still names this question afterwards.
+  const deferred = deferReview(before, old.id, '2026-12-22', clock())
+  expect(dueReview({ ...edited, review: deferred.data.review }, now, today, dayOf).items).toEqual([])
 })
 
 test('old subjects parse unchanged and the new field is bounded', () => {

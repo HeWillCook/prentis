@@ -278,19 +278,21 @@ test('recording an outcome keeps the last drill on the entry and changes nothing
   expect(result.saved?.undo).toBeUndefined()
 })
 
-test('a clean drill climbs the bank ladder, a miss resets it, and self-marking holds it', () => {
+test('a clean drill climbs the bank ladder, a self-marked right holds, and a miss resets it', () => {
   let data = withBank([entry()])
   data = recordDrillOutcome(data, 'e1', 'correct', clock(1_000)).data
   expect(data.bank?.[0]?.drill).toEqual({ at: 1_000, outcome: 'correct', step: 1 })
   data = recordDrillOutcome(data, 'e1', 'correct', clock(2_000)).data
   expect(data.bank?.[0]?.drill).toMatchObject({ outcome: 'correct', step: 2 })
-  // The learner's own mark is not a clean right, so it neither climbs nor resets.
-  data = recordDrillOutcome(data, 'e1', 'self-wrong', clock(3_000)).data
-  expect(data.bank?.[0]?.drill).toMatchObject({ outcome: 'self-wrong', step: 2 })
-  data = recordDrillOutcome(data, 'e1', 'self-correct', clock(4_000)).data
+  // The learner's own right is not a clean right, so it holds the rung it already reached.
+  data = recordDrillOutcome(data, 'e1', 'self-correct', clock(3_000)).data
   expect(data.bank?.[0]?.drill).toMatchObject({ outcome: 'self-correct', step: 2 })
-  // A miss returns to the first rung.
-  data = recordDrillOutcome(data, 'e1', 'wrong', clock(5_000)).data
+  // "I didn't" and "Show it" are both self-marked misses, so they return to the first rung
+  // exactly as a checked miss does.
+  data = recordDrillOutcome(data, 'e1', 'self-wrong', clock(4_000)).data
+  expect(data.bank?.[0]?.drill).toMatchObject({ outcome: 'self-wrong', step: 0 })
+  data = recordDrillOutcome(data, 'e1', 'correct', clock(5_000)).data
+  data = recordDrillOutcome(data, 'e1', 'wrong', clock(6_000)).data
   expect(data.bank?.[0]?.drill).toMatchObject({ outcome: 'wrong', step: 0 })
   // The top rung holds rather than growing past the ladder.
   const top = withBank([entry({ drill: { at: 1, outcome: 'correct', step: 4 } })])

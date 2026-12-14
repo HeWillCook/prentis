@@ -77,6 +77,22 @@ function tool(...prompts: string[]): Beat {
   })
 }
 
+// The same Beat with one more explain block at the start: the checkpoint keeps its place in
+// the room and its block id, but its position inside the stage shifts.
+function insertExplain(work: Beat): Beat {
+  const [stage, ...stages] = work.stages
+  return beat.parse({
+    ...work,
+    stages: [
+      {
+        ...stage!,
+        blocks: [{ kind: 'explain', steps: [{ say: 'One more idea before the question.' }] }, ...stage!.blocks],
+      },
+      ...stages,
+    ],
+  })
+}
+
 // A subject whose second entry is a Beat board, so its checkpoints are review candidates.
 function board(work: Beat, records: EvidenceRecord[] = []): Subject {
   const data = changeMain(newSubject('s1', 'Statistics'), {
@@ -128,6 +144,13 @@ test('the four facts read in order and leave out every zero', () => {
   }
   const summary = sessionSummary(opened, changed, now, dayOf)
   expect(summary?.parts).toEqual(['1 entry confirmed', '1 item added to review', 'Sign flipped seen 2×'])
+})
+
+test('a block inserted before a checkpoint is not an item added to review', () => {
+  const opened = board(tool('Find the residual for x = 2.'))
+  const moved = board(insertExplain(tool('Find the residual for x = 2.')))
+  // Same checkpoint, new position inside its stage: the visit added nothing.
+  expect(sessionSummary(opened, moved, now, dayOf)).toBeUndefined()
 })
 
 test('one entry added and confirmed in the same visit counts as confirmed, not twice', () => {

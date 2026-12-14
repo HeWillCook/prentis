@@ -462,13 +462,15 @@ test('check mode includes only stuck and profile', () => {
   expect(brief).toEqual({ stuck: false, profile: [] })
 })
 
-test('the brief carries slip counts, never the attempts behind them', () => {
+test('the brief counts slips per task, never per record, and never the attempts behind them', () => {
   const data: Subject = {
     ...withMemory(),
     evidence: [
       { ...evidence, id: 'e1', slip: 'sign' },
+      // The same task checked again is the same task seen with that slip, not a second one.
       { ...evidence, id: 'e2', at: 2, slip: 'sign' },
-      { ...evidence, id: 'e3', at: 3, slip: 'unit' },
+      { ...evidence, id: 'e3', at: 3, task: 'fedcba9876543210', slip: 'sign' },
+      { ...evidence, id: 'e4', at: 4, task: 'fedcba9876543211', slip: 'unit' },
     ],
   }
   const brief = JSON.parse(learnerBrief(data, undefined, 10, '2026-12-12', 'lesson'))

@@ -29,6 +29,8 @@ export type PracticeActions = {
   record: (item: ReviewItem, attempt: ReviewAttempt) => { reason?: string; retention?: boolean }
   /** Puts one item off until tomorrow. No evidence, no rung, no judgment. */
   defer: (item: ReviewItem) => { reason?: string }
+  /** The learner's own "I had it": no evidence. Holds the item for its own rung's interval. */
+  hold: (item: ReviewItem) => { reason?: string }
   close: () => void
   /** A bank entry read beside this card's answer field, exactly as a Beat reads one. */
   lookup?: { entry: BankEntry; countsAsHelp: boolean; at?: { top: number; left: number } }
@@ -71,6 +73,7 @@ export function PracticeCard({
   dayOf,
   record,
   defer,
+  hold,
   close,
   lookup,
   closeLookup,
@@ -86,7 +89,7 @@ export function PracticeCard({
   const [reply, setReply] = useState<Reply>()
   const [fact, setFact] = useState<string>()
   const [retained, setRetained] = useState(false)
-  const [counts, setCounts] = useState({ done: 0, right: 0, reference: 0 })
+  const [counts, setCounts] = useState({ done: 0, right: 0, reference: 0, selfMarked: 0 })
   // The checker abstained on this item: the message stays in the asking phase and the
   // learner marks the answer themselves.
   const [abstained, setAbstained] = useState(false)
@@ -144,9 +147,16 @@ export function PracticeCard({
   function counted(right: boolean, helped: boolean) {
     setCounts((current) => ({
       done: current.done + 1,
-      right: current.right + (right ? 1 : 0),
+      // A right that read the bank is reference-assisted: it is counted there, never here.
+      right: current.right + (right && !helped ? 1 : 0),
       reference: current.reference + (helped ? 1 : 0),
+      selfMarked: current.selfMarked,
     }))
+  }
+
+  // The learner's own "I had it": held, not recorded, so the Done line says so plainly.
+  function selfMarked() {
+    setCounts((current) => ({ ...current, done: current.done + 1, selfMarked: current.selfMarked + 1 }))
   }
 
   // The second click of a double-click lands on whatever button replaced the first one:
@@ -201,13 +211,27 @@ export function PracticeCard({
   }
 
   // An answer the local checker cannot judge is the learner's own call, as it is in a drill
-  // and on the Beat. It is never a clean match, so it can never climb a rung or certify.
+  // and on the Beat. "I had it" writes nothing — a self-mark is not teacher review and not a
+  // local check — so the item is held for its own rung rather than read as a `continue`.
+  // "I didn't" is a learner-reported miss: an unkeyed mismatch that resets the ladder.
   function selfMarkCheckpoint(had: boolean) {
     if (!item || item.ref.kind !== 'checkpoint' || settled.current) return
-    const helped = readReference.current
+    if (had) {
+      const written = hold(item)
+      if (written.reason) {
+        settledReply({}, { tone: 'wrong', text: written.reason })
+        return
+      }
+      settledReply(written, {
+        tone: 'right',
+        text: 'Marked as yours. It comes back on its own day; your mark never certifies it.',
+      })
+      selfMarked()
+      return
+    }
     const written = record(item, {
       kind: 'checkpoint',
-      result: had ? 'continue' : 'mismatch',
+      result: 'mismatch',
       keyed: false,
       help: help(),
     })
@@ -215,13 +239,8 @@ export function PracticeCard({
       settledReply({}, { tone: 'wrong', text: written.reason })
       return
     }
-    settledReply(
-      written,
-      had
-        ? { tone: 'right', text: 'Marked as yours. Your own mark never certifies it as independent.' }
-        : { tone: 'wrong', text: 'Marked as not this time.' },
-    )
-    counted(false, helped)
+    settledReply(written, { tone: 'wrong', text: 'Marked as not this time.' })
+    counted(false, readReference.current)
   }
 
   function finishBank(outcome: DrillOutcome, line: Reply, note?: string, helped = false) {
@@ -307,7 +326,8 @@ export function PracticeCard({
     )
   }
 
-  // Showing the answer is the learner marking themselves: they did not recall it.
+  // Showing the answer is the learner marking themselves: they did not recall it, so the
+  // drill records the same miss the desk's "Show it" does and returns the entry to rung 0.
   function reveal() {
     finishBank('self-wrong', { tone: 'wrong', text: 'Shown, so it counts as a miss.' }, undefined, readReference.current)
   }
@@ -344,6 +364,7 @@ export function PracticeCard({
     `${counts.done} done`,
     `${counts.right} right`,
     ...(counts.reference > 0 ? [`${counts.reference} with reference`] : []),
+    ...(counts.selfMarked > 0 ? [`${counts.selfMarked} self-marked`] : []),
     ...(!waiting && after?.next ? [`next review ${weekday(after.next)}`] : []),
   ].join(' · ')
 

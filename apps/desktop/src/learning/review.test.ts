@@ -156,6 +156,43 @@ describe('retention', () => {
     expect(earnsRetention(candidate({ variants: 0 }), [success], nowAt('2026-12-08'), 1)).toBe(false)
     expect(earnsRetention(candidate(), [success], nowAt('2026-12-08'), 3)).toBe(false)
   })
+
+  it('needs a quiet week: an attempt on any variant since breaks it', () => {
+    const cleanOne = record({ at: nowAt('2026-12-01'), day: '2026-12-01', task: 'task-0' })
+    // Clean variant 1 on day 1, a learner-reported miss on variant 2 on day 9, clean
+    // variant 3 on day 10: the success is nine days old, but the week was not quiet.
+    const missTwo = record({
+      at: nowAt('2026-12-09'),
+      day: '2026-12-09',
+      task: 'task-1',
+      result: 'mismatch',
+      keyed: false,
+    })
+    expect(earnsRetention(candidate({ variants: 3 }), [cleanOne, missTwo], nowAt('2026-12-10'), 3)).toBe(false)
+    // A fresh variant a week after the last success, with nothing in between, is retention.
+    expect(earnsRetention(candidate(), [cleanOne], nowAt('2026-12-08'), 2)).toBe(true)
+    // A park is a pause, not an attempt, so it does not break the quiet week.
+    const parked = record({ at: nowAt('2026-12-05'), day: '2026-12-05', task: 'task-1', result: 'parked' })
+    expect(earnsRetention(candidate(), [cleanOne, parked], nowAt('2026-12-08'), 2)).toBe(true)
+  })
+
+  it('starts the clock only from a keyed success, though help is allowed there', () => {
+    // An unkeyed continue is a reviewed answer, not a local check the learner passed.
+    const reviewed = record({
+      at: nowAt('2026-12-01'),
+      day: '2026-12-01',
+      task: 'task-0',
+      result: 'continue',
+      keyed: false,
+    })
+    expect(earnsRetention(candidate(), [reviewed], nowAt('2026-12-09'), 2)).toBe(false)
+    // An unkeyed match is not a keyed one either.
+    expect(earnsRetention(candidate(), [{ ...reviewed, result: 'match' }], nowAt('2026-12-09'), 2)).toBe(false)
+    // A keyed success with a hint anchors the week: the ladder already held that helped
+    // success, and the attempt being written is the one that has to be clean.
+    const hinted = record({ at: nowAt('2026-12-01'), day: '2026-12-01', help: { ...none, hint: 2 } })
+    expect(earnsRetention(candidate(), [hinted], nowAt('2026-12-08'), 2)).toBe(true)
+  })
 })
 
 describe('the day’s queue', () => {

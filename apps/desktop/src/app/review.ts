@@ -8,6 +8,7 @@ import type {
   WorkspaceModule,
 } from '../contracts'
 import {
+  addDays,
   earnsRetention,
   effectiveEvidence,
   helpKinds,
@@ -16,6 +17,8 @@ import {
   planReview,
   reviewCeiling,
   reviewItemSeconds,
+  reviewLadder,
+  taskHash,
   type ReviewCandidate,
   type ReviewItem,
 } from '../learning'
@@ -48,7 +51,7 @@ export type DueReview = {
 
 // Day arithmetic is the learner's own calendar day, the same portable ladder the queue uses.
 // The Practice card names tomorrow with it instead of a clock.
-export { addDays } from '../learning'
+export { addDays }
 
 export const maxDeferrals = 200
 
@@ -104,7 +107,7 @@ function checkpointCandidate(
   const key = beatBlockKey(stage, blockIdx)
   const prompts = promptsOf(block)
   return {
-    id: `checkpoint:${thread}:${board}:${key}`,
+    id: `checkpoint:${thread}:${board}:${checkpointIdentity(tool, stage, blockIdx, block)}`,
     ref: { kind: 'checkpoint', thread, board, block: key, ...(module ? { module } : {}) },
     title: block.prompt,
     ...(entry.topicId ? { topic: entry.topicId } : {}),
@@ -113,6 +116,17 @@ function checkpointCandidate(
     variants: block.variants?.length ?? 0,
     stage,
   }
+}
+
+// An item's own identity, which must not move when the board is edited: inserting a block
+// shifts every later block's position, so a position key would hand a deferral, or the
+// session's "items added to review" count, to a different question. The block's own id,
+// scoped to its stage's id, is what the teacher keeps across an edit; it is hashed so the
+// id stays inside the deferral's length bound. A board without block ids keeps the position.
+function checkpointIdentity(tool: Beat, stage: number, blockIdx: number, block: CheckpointBlock) {
+  if (!block.id) return beatBlockKey(stage, blockIdx)
+  const stageId = tool.stages[stage]?.id ?? String(stage)
+  return taskHash(stageId + '\n' + block.id)
 }
 
 // The block's own prompt first, then each fresh variant in order: exactly the prompts the
@@ -237,6 +251,22 @@ export function deferReview(
     // No Undo: putting an item off is the whole change, and its History chip records it.
     saved: { kind: 'review', label: 'Review set aside until ' + untilDay },
   }
+}
+
+// The learner's own "I had it" in the Practice card. A self-mark is not a local check, so it
+// writes no evidence: holding the item for the rung's own interval keeps its ladder and its
+// level exactly where they were, instead of writing a `continue` that reads as teacher review.
+export function holdReview(
+  data: Subject,
+  item: ReviewItem,
+  clock: Clock,
+): { data: Subject; saved?: SavedChange; reason?: string } {
+  const step = Math.min(reviewLadder.length - 1, Math.max(0, item.step))
+  const until = addDays(clock.day, reviewLadder[step]!)
+  const result = deferReview(data, item.id, until, clock)
+  if (!result.saved) return result
+  // The same stored deferral as Later, said for what the learner actually did.
+  return { ...result, saved: { ...result.saved, label: 'Review held until ' + until } }
 }
 
 export type ReviewAttempt =
