@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
@@ -53,7 +53,7 @@ import { CanvasBlockView } from './CanvasView'
 import { MathEntry, formatMath } from './MathEntry'
 import { MathText } from './MathText'
 import { AnnotatedEquation } from './AnnotatedEquation'
-import { ExplainBlock } from './ExplainBlock'
+import { ExplainBlock, scrollPageToTop } from './ExplainBlock'
 import { seededShuffle } from './shuffle'
 import { isMac } from './platform'
 import './beat.css'
@@ -265,6 +265,18 @@ export function BeatView({
   const stageIdx = Math.min(bw.stage, tool.stages.length - 1)
   const stage = tool.stages[stageIdx]!
   const sliderValue = tool.control ? (work.value ?? tool.control.start) : 0
+  const stageBody = useRef<HTMLDivElement>(null)
+  const prevStage = useRef(stageIdx)
+  // A stage change is a new page: land at its top under the module header, not where the last
+  // page was left scrolled. Re-renders within a stage never move the view.
+  useEffect(() => {
+    if (prevStage.current === stageIdx) return
+    prevStage.current = stageIdx
+    const body = stageBody.current
+    if (!body) return
+    scrollPageToTop(body)
+    body.focus({ preventScroll: true })
+  }, [stageIdx])
 
   const mac = isMac()
   // ⌘S and ⌘⇧A belong to the formula or table block that has focus. Anywhere else ⌘S
@@ -1691,7 +1703,14 @@ export function BeatView({
         </div>
       )}
 
-      <div className="beat-stage-body">{readingOrder(stage.blocks).map((idx) => renderBlock(stage.blocks[idx]!, idx))}</div>
+      <div
+        className="beat-stage-body"
+        ref={stageBody}
+        tabIndex={-1}
+        aria-label={`Stage ${stageIdx + 1}: ${stage.label}`}
+      >
+        {readingOrder(stage.blocks).map((idx) => renderBlock(stage.blocks[idx]!, idx))}
+      </div>
 
       {tool.stages.length > 1 && (
         <div className="beat-stage-nav">

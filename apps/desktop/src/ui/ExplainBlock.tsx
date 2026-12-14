@@ -6,6 +6,73 @@ import { seededShuffle } from './shuffle'
 
 type Explain = Extract<BeatBlock, { kind: 'explain' }>
 
+function prefersReducedMotion(target: HTMLElement): boolean {
+  if (target.closest('[data-motion="reduced"]')) return true
+  return !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+}
+
+function findScrollContainer(target: HTMLElement): HTMLElement | null {
+  const tileBody = target.closest<HTMLElement>('.tile-body')
+  if (tileBody) return tileBody
+  for (let node = target.parentElement; node; node = node.parentElement) {
+    if (node === document.body || node === document.documentElement) break
+    if (node.classList.contains('study-board') || node.classList.contains('bench')) return node
+    const overflow = window.getComputedStyle?.(node).overflowY
+    if (overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay') return node
+    if (Object.prototype.hasOwnProperty.call(node, 'scrollTo')) return node
+  }
+  return null
+}
+
+// A sticky header overlays the top of the scroll area, so the page top must clear its height.
+function stickyHeaderHeight(container: HTMLElement, box: DOMRect, target: HTMLElement): number {
+  let offset = 0
+  const module = container.closest<HTMLElement>('.module-tile') ?? container.parentElement
+  const moduleHeader = module?.querySelector<HTMLElement>(':scope > .tile-header, :scope > header')
+  if (moduleHeader && !container.contains(moduleHeader)) {
+    const rect = moduleHeader.getBoundingClientRect()
+    if (rect.height > 0 && rect.bottom > box.top) offset = Math.max(offset, rect.bottom - box.top)
+  }
+  for (const header of container.querySelectorAll<HTMLElement>('header, .tile-header, .pane-head, [data-sticky]')) {
+    if (header === target || header.contains(target)) continue
+    const inline = header.style?.position
+    const position = inline === 'sticky' || inline === 'fixed' ? inline : window.getComputedStyle?.(header).position
+    if (!header.classList.contains('tile-header') && position !== 'sticky' && position !== 'fixed') continue
+    const rect = header.getBoundingClientRect()
+    if (rect.height <= 0) continue
+    if (rect.bottom > box.top && rect.top <= box.top + 2) offset = Math.max(offset, rect.bottom - box.top)
+  }
+  return offset
+}
+
+/**
+ * Put the top of a newly shown explanation step or Beat stage just under the module header.
+ * The step is placed by scrolling its module container, not the window, so the rest of the desk
+ * stays still. Reduced motion (system or the room's setting) scrolls instantly.
+ */
+export function scrollPageToTop(target: HTMLElement | null): void {
+  if (!target) return
+  const behavior: ScrollBehavior = prefersReducedMotion(target) ? 'auto' : 'smooth'
+  const container = findScrollContainer(target)
+  if (!container) {
+    target.scrollIntoView?.({ block: 'start', behavior })
+    return
+  }
+  const box = container.getBoundingClientRect()
+  const at = target.getBoundingClientRect()
+  const sticky = stickyHeaderHeight(container, box, target)
+  const top = Math.max(0, at.top - box.top + container.scrollTop - sticky)
+  if (typeof container.scrollTo === 'function') {
+    try {
+      container.scrollTo({ top, behavior })
+    } catch {
+      container.scrollTop = top
+    }
+  } else {
+    container.scrollTop = top
+  }
+}
+
 /**
  * A guided explanation that unfolds one idea at a time. Earlier ideas stay in view above, so it
  * reads as one continuous explanation. A step may pose a quick tap question; any answer moves
@@ -46,7 +113,7 @@ export function ExplainBlock({
       firstRender.current = false
       return
     }
-    newest.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+    scrollPageToTop(newest.current)
     newest.current?.focus({ preventScroll: true })
     // Only a newly revealed step moves the view; re-renders keep the learner's place.
   }, [last])
@@ -110,17 +177,13 @@ export function ExplainBlock({
           )
         })}
       </ol>
-      <div className="beat-explain-actions">
-        {!done ? (
+      {!done && (
+        <div className="beat-explain-actions">
           <button type="button" className="beat-explain-next" disabled={waiting} onClick={() => onReach(last + 1)}>
             <ArrowDown aria-hidden="true" /> {waiting ? 'Answer to continue' : 'Continue'}
           </button>
-        ) : (
-          <span className="beat-explain-done">
-            <Check aria-hidden="true" /> That’s the idea
-          </span>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }

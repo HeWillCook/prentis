@@ -43,9 +43,19 @@ export function AnnotatedEquation({
     } catch {
       el.textContent = latex
     }
+    const tabbed = new Set<number>()
     for (const node of el.querySelectorAll<HTMLElement>('[data-part]')) {
-      const p = parts[Number(node.dataset.part)]
+      const index = Number(node.dataset.part)
+      const p = parts[index]
       node.classList.add('eq-term', 'pigment-' + (p?.color ?? 'mint'))
+      if (p && !tabbed.has(index)) {
+        tabbed.add(index)
+        node.tabIndex = 0
+        node.setAttribute('role', 'button')
+        node.setAttribute('aria-label', `${p.label}: ${p.role}`)
+      } else {
+        node.tabIndex = -1
+      }
     }
   }, [marked.latex, latex, parts])
 
@@ -82,6 +92,18 @@ export function AnnotatedEquation({
   const onLeave = () => {
     if (!shown?.pinned) setShown(undefined)
   }
+  const onFocus = (e: React.FocusEvent) => {
+    const term = termAt(e.target)
+    if (!term) return
+    const part = Number(term.dataset.part)
+    if (shown?.pinned && shown.part === part) return
+    place(part, false, term)
+  }
+  const onBlur = (e: React.FocusEvent) => {
+    if (shown?.pinned) return
+    const next = e.relatedTarget as Node | null
+    if (!next || !host.current?.contains(next)) setShown(undefined)
+  }
   const onClick = (e: React.MouseEvent) => {
     const term = termAt(e.target)
     if (!term) return
@@ -100,6 +122,13 @@ export function AnnotatedEquation({
       e.preventDefault()
       e.stopPropagation()
       setShown(undefined)
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      const term = termAt(e.target)
+      if (!term) return
+      e.preventDefault()
+      const part = Number(term.dataset.part)
+      if (shown?.pinned && shown.part === part) setShown(undefined)
+      else place(part, true, term)
     }
   }
 
@@ -114,6 +143,8 @@ export function AnnotatedEquation({
         aria-label={parts.length ? `${label}. Use the arrow keys to hear what each term means.` : label}
         onPointerOver={onOver}
         onPointerLeave={onLeave}
+        onFocus={onFocus}
+        onBlur={onBlur}
         onClick={onClick}
         onKeyDown={onKey}
       >
@@ -147,13 +178,23 @@ export function AnnotatedEquation({
         {part ? `${part.label}: ${part.role}` : ''}
       </p>
       {missing.length > 0 && (
-        <p className="eq-also">
+        <div className="eq-also eq-legend" role="group" aria-label="Other terms in this formula">
           {missing.map(({ p, i }) => (
-            <button key={i} type="button" className="eq-also-term" onClick={() => place(i, true)}>
-              <MathText>{`$${p.symbol}$`}</MathText> <MathText>{p.label}</MathText>
+            <button
+              key={i}
+              type="button"
+              className={'eq-also-term eq-legend-chip pigment-' + (p.color ?? 'mint')}
+              onClick={() => place(i, true)}
+            >
+              <span className="eq-legend-glyph">
+                <MathText>{`$${p.symbol}$`}</MathText>
+              </span>
+              <span className="eq-legend-label">
+                <MathText>{p.label}</MathText>
+              </span>
             </button>
           ))}
-        </p>
+        </div>
       )}
     </div>
   )

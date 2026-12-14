@@ -480,8 +480,215 @@ describe('Guided explanation', () => {
     await user.click(view.container.querySelector<HTMLElement>('.beat-explain-next')!)
     view.rerender(<BeatView {...props} work={work} />)
     expect(steps()).toHaveLength(3)
-    expect(view.container.querySelector('.beat-explain-done')).not.toBeNull()
+    expect(view.container.textContent).not.toContain('That’s the idea')
+    expect(view.container.querySelector('.beat-explain-done')).toBeNull()
+    // Only the closing label is gone: reaching the last idea is still remembered in the Beat work.
     expect(work.beat).toMatchObject({ explained: { '0:0': 2 }, taps: { '0:0:1': '6' } })
+  })
+})
+
+describe('Page navigation scrolling in a Beat', () => {
+  const rect = (top: number, bottom: number) =>
+    ({ top, bottom, left: 0, right: 200, width: 200, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+
+  function explainBeat() {
+    const tool = activity.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Pages',
+      archetype: 'intuition',
+      stages: [
+        {
+          id: 's1',
+          label: 'Explain',
+          blocks: [
+            {
+              kind: 'explain',
+              id: 'x1',
+              steps: [
+                { say: 'First idea.' },
+                { say: 'Second idea.' },
+                { say: 'Third idea.' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 's2',
+          label: 'Second stage',
+          blocks: [{ kind: 'note', text: 'Second stage content.' }],
+        },
+      ],
+    })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    return tool
+  }
+
+  function renderBeat(tool: Beat, roomMotion?: 'reduced') {
+    let work: Work = { ...blankWork, beat: { stage: 0 } }
+    const props = {
+      identity: 'pages',
+      tool,
+      change: (next: Partial<Work>) => {
+        work = { ...work, ...next }
+      },
+      ask: () => {},
+      onEvidence: vi.fn(),
+      onEscalate: () => {},
+    }
+    const view = render(
+      <div className="study-room" {...(roomMotion ? { 'data-motion': roomMotion } : {})}>
+        <div className="tile-body" data-testid="scroller">
+          <BeatView {...props} work={work} />
+        </div>
+      </div>,
+    )
+    const rerender = () =>
+      view.rerender(
+        <div className="study-room" {...(roomMotion ? { 'data-motion': roomMotion } : {})}>
+          <div className="tile-body" data-testid="scroller">
+            <BeatView {...props} work={work} />
+          </div>
+        </div>,
+      )
+    return { view, rerender, getWork: () => work }
+  }
+
+  test('advancing an explanation scrolls to the top of the new step and focuses it with preventScroll', async () => {
+    const user = userEvent.setup()
+    const tool = explainBeat()
+    const { view, rerender } = renderBeat(tool)
+    const scroller = view.getByTestId('scroller')
+    scroller.scrollTop = 40
+    const scrollTo = vi.fn()
+    Object.defineProperty(scroller, 'scrollTo', { value: scrollTo, configurable: true })
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    const boxes = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === scroller) return rect(100, 500)
+      if (this.classList.contains('beat-explain-say')) return rect(420, 560)
+      return rect(0, 0)
+    })
+    try {
+      await user.click(view.container.querySelector<HTMLElement>('.beat-explain-next')!)
+      rerender()
+      // The new step (top 420) sits at the top of the module scroll area (top 100), keeping its scroll offset.
+      expect(scrollTo).toHaveBeenCalledWith({ top: 360, behavior: 'smooth' })
+      const steps = view.container.querySelectorAll<HTMLElement>('.beat-explain-say')
+      expect(steps).toHaveLength(2)
+      expect(steps[1]).toHaveFocus()
+      expect(focus.mock.calls).toContainEqual([{ preventScroll: true }])
+
+      // Re-rendering without advancing (e.g. content above grows) must not jump the scroll again.
+      scrollTo.mockClear()
+      rerender()
+      expect(scrollTo).not.toHaveBeenCalled()
+    } finally {
+      focus.mockRestore()
+      boxes.mockRestore()
+    }
+  })
+
+  test('reduced motion from either the system or the study room scrolls instantly', async () => {
+    const user = userEvent.setup()
+    for (const setting of ['system', 'room'] as const) {
+      const tool = explainBeat()
+      const { view, rerender } = renderBeat(tool, setting === 'room' ? 'reduced' : undefined)
+      const scroller = view.getByTestId('scroller')
+      scroller.scrollTop = 0
+      const scrollTo = vi.fn()
+      Object.defineProperty(scroller, 'scrollTo', { value: scrollTo, configurable: true })
+      const boxes = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this === scroller) return rect(100, 500)
+        if (this.classList.contains('beat-explain-say')) return rect(420, 560)
+        return rect(0, 0)
+      })
+      const media = vi.fn(() => ({ matches: setting === 'system', addEventListener() {}, removeEventListener() {} }))
+      const previous = window.matchMedia
+      window.matchMedia = media as unknown as typeof window.matchMedia
+      try {
+        await user.click(view.container.querySelector<HTMLElement>('.beat-explain-next')!)
+        rerender()
+        expect(scrollTo).toHaveBeenCalledWith({ top: 320, behavior: 'auto' })
+      } finally {
+        window.matchMedia = previous
+        boxes.mockRestore()
+        view.unmount()
+      }
+    }
+  })
+
+  test('a sticky module header is cleared when placing the new page top', async () => {
+    const user = userEvent.setup()
+    const tool = explainBeat()
+    let work: Work = { ...blankWork, beat: { stage: 0 } }
+    const props = {
+      identity: 'pages',
+      tool,
+      change: (next: Partial<Work>) => {
+        work = { ...work, ...next }
+      },
+      ask: () => {},
+      onEvidence: vi.fn(),
+      onEscalate: () => {},
+    }
+    const show = () => (
+      <div className="tile-body" data-testid="scroller">
+        <header className="tile-header" style={{ position: 'sticky', top: 0 }}>
+          Header
+        </header>
+        <BeatView {...props} work={work} />
+      </div>
+    )
+    const view = render(show())
+    const scroller = view.getByTestId('scroller')
+    const scrollTo = vi.fn()
+    Object.defineProperty(scroller, 'scrollTo', { value: scrollTo, configurable: true })
+    const boxes = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === scroller) return rect(100, 500)
+      if (this.classList.contains('tile-header')) return rect(100, 136)
+      if (this.classList.contains('beat-explain-say')) return rect(420, 560)
+      return rect(0, 0)
+    })
+    try {
+      await user.click(view.container.querySelector<HTMLElement>('.beat-explain-next')!)
+      view.rerender(show())
+      expect(scrollTo).toHaveBeenCalledWith({ top: 284, behavior: 'smooth' })
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  test('Beat stage navigation scrolls to the top of the new stage forward and back, and focuses it', async () => {
+    const user = userEvent.setup()
+    const tool = explainBeat()
+    const { view, rerender } = renderBeat(tool)
+    const scroller = view.getByTestId('scroller')
+    scroller.scrollTop = 100
+    const scrollTo = vi.fn()
+    Object.defineProperty(scroller, 'scrollTo', { value: scrollTo, configurable: true })
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    const boxes = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === scroller) return rect(80, 480)
+      if (this.classList.contains('beat-stage-body')) return rect(360, 620)
+      return rect(0, 0)
+    })
+    try {
+      await user.click(screen.getByRole('button', { name: 'Second stage' }))
+      rerender()
+      expect(scrollTo).toHaveBeenCalledWith({ top: 380, behavior: 'smooth' })
+      const body = view.container.querySelector<HTMLElement>('.beat-stage-body')!
+      expect(body).toHaveFocus()
+      expect(focus.mock.calls).toContainEqual([{ preventScroll: true }])
+
+      scrollTo.mockClear()
+      await user.click(screen.getByRole('button', { name: /^Back · Explain$/ }))
+      rerender()
+      expect(scrollTo).toHaveBeenCalledWith({ top: 380, behavior: 'smooth' })
+      expect(view.container.querySelector<HTMLElement>('.beat-stage-body')).toHaveFocus()
+    } finally {
+      focus.mockRestore()
+      boxes.mockRestore()
+    }
   })
 })
 
