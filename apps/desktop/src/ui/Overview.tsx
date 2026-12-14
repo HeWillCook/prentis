@@ -21,6 +21,7 @@ import {
 } from '../app'
 import type { Overview as OverviewData, SlipClass, Subject } from '../contracts'
 import { MathText } from './MathText'
+import { SurfaceBoundary } from './SurfaceBoundary'
 import { localClock, localDay, weekday } from './clock'
 
 // /errors opens the ledger on purpose; its rows and attempts arrive in their own chunk.
@@ -313,9 +314,11 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
         </section>
       )}
       {ledger && (
-        <Suspense fallback={null}>
-          <MistakeLedger ledger={ledger} steps={steps} hide={() => setLedgerOpen(false)} ref={bringLedgerIntoView} />
-        </Suspense>
+        <SurfaceBoundary close={() => setLedgerOpen(false)}>
+          <Suspense fallback={null}>
+            <MistakeLedger ledger={ledger} steps={steps} hide={() => setLedgerOpen(false)} ref={bringLedgerIntoView} />
+          </Suspense>
+        </SurfaceBoundary>
       )}
       {(!!parked.length || !!disputes.length) && (
         <section className="overview-notes">

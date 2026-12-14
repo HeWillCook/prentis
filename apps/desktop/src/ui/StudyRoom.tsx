@@ -16,6 +16,7 @@ import { ChatBubble, ModuleChat } from './ModuleChat'
 import { ReferenceView } from './ReferenceView'
 import { TeacherStatus } from './TeacherStatus'
 import { TiledWorkspace, type PulseTarget } from './TiledWorkspace'
+import { SurfaceBoundary } from './SurfaceBoundary'
 import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
@@ -1334,21 +1335,23 @@ export function StudyRoom({
   // pane on a subject whose desk has never had a card. The chunk lands on the first visit.
   const todayView = (
     <div className="today-shell">
-      <Suspense fallback={<p className="practice-loading" role="status">Opening Today…</p>}>
-        <TodayCard
-          plan={plan}
-          offer={shownOffer ? { text: shownOffer.draft.text, count: shownOffer.draft.count } : undefined}
-          focusLead={!thread.draft.trim() && !thread.nextDraft?.trim()}
-          onLead={startTodayLead}
-          onReviews={startTodayReviews}
-          onResume={resumeToday}
-          onKeepOffer={keepTodayOffer}
-          onNotNow={notNowTodayOffer}
-          onNever={neverTodayOffer}
-          onAsk={askFromToday}
-          onDismiss={dismissToday}
-        />
-      </Suspense>
+      <SurfaceBoundary close={dismissToday}>
+        <Suspense fallback={<p className="practice-loading" role="status">Opening Today…</p>}>
+          <TodayCard
+            plan={plan}
+            offer={shownOffer ? { text: shownOffer.draft.text, count: shownOffer.draft.count } : undefined}
+            focusLead={!thread.draft.trim() && !thread.nextDraft?.trim()}
+            onLead={startTodayLead}
+            onReviews={startTodayReviews}
+            onResume={resumeToday}
+            onKeepOffer={keepTodayOffer}
+            onNotNow={notNowTodayOffer}
+            onNever={neverTodayOffer}
+            onAsk={askFromToday}
+            onDismiss={dismissToday}
+          />
+        </Suspense>
+      </SurfaceBoundary>
     </div>
   )
   const canStart = library && !next && pending < 0 && !hasBoard && !draft.trim() && !thread.draft
@@ -2336,22 +2339,29 @@ export function StudyRoom({
           // to done, not a card the learner keeps and arranges. The card itself is the one
           // labelled Review landmark; the shell is only its slot.
           <div className="practice-shell">
-            <Suspense fallback={<p className="practice-loading" role="status">Opening review…</p>}>
-              <PracticeCard
-                data={data}
-                now={localClock().now}
-                day={localDay()}
-                dayOf={(at) => localDay(new Date(at))}
-                record={recordPractice}
-                defer={deferPractice}
-                close={() => {
-                  showPractice(false)
-                  setPracticeLookup(undefined)
-                }}
-                lookup={practiceLookup}
-                closeLookup={closePracticeLookup}
-              />
-            </Suspense>
+            <SurfaceBoundary
+              close={() => {
+                showPractice(false)
+                setPracticeLookup(undefined)
+              }}
+            >
+              <Suspense fallback={<p className="practice-loading" role="status">Opening review…</p>}>
+                <PracticeCard
+                  data={data}
+                  now={localClock().now}
+                  day={localDay()}
+                  dayOf={(at) => localDay(new Date(at))}
+                  record={recordPractice}
+                  defer={deferPractice}
+                  close={() => {
+                    showPractice(false)
+                    setPracticeLookup(undefined)
+                  }}
+                  lookup={practiceLookup}
+                  closeLookup={closePracticeLookup}
+                />
+              </Suspense>
+            </SurfaceBoundary>
           </div>
         ) : showDesk ? (
           <section ref={view.panes} className="guide-panes panes whiteboard desk-shell">
@@ -2499,17 +2509,24 @@ export function StudyRoom({
                 } else if (mod.kind === 'document') {
                   const source = data.sources.find((s) => s.id === mod.sourceId)
                   body = source ? (
-                    <Suspense fallback={<p className="viewer-loading" role="status">Opening file…</p>}>
-                      <FileViewer
-                        embedded
-                        subjectId={data.id}
-                        port={port}
-                        file={source}
-                        controlledPage={mod.page}
-                        controlledZoom={mod.zoom}
-                        onViewChange={(patch) => edit(updateModuleDocument(journal.data, mod.id, patch))}
-                      />
-                    </Suspense>
+                    <SurfaceBoundary
+                      close={() => {
+                        if (maximizedId === mod.id) setMaximizedId(undefined)
+                        edit(closeModule(journal.data, mod.id))
+                      }}
+                    >
+                      <Suspense fallback={<p className="viewer-loading" role="status">Opening file…</p>}>
+                        <FileViewer
+                          embedded
+                          subjectId={data.id}
+                          port={port}
+                          file={source}
+                          controlledPage={mod.page}
+                          controlledZoom={mod.zoom}
+                          onViewChange={(patch) => edit(updateModuleDocument(journal.data, mod.id, patch))}
+                        />
+                      </Suspense>
+                    </SurfaceBoundary>
                   ) : (
                     <p role="alert">This file is no longer registered in Subject folder.</p>
                   )
@@ -3224,16 +3241,18 @@ export function StudyRoom({
                     <h1><MathText>{note.title}</MathText></h1>
                     {focusIndex!==thread.current&&<MathText>{note.body}</MathText>}
                     {lessonLog}
-                    {method?.walkthrough&&<Suspense fallback={null}><MethodGuide method={method} retry={false} busy={busy||!!otherTeacher||full}
+                    {method?.walkthrough&&<SurfaceBoundary close={()=>showMethod(method.methodPart??0,true)}><Suspense fallback={null}><MethodGuide method={method} retry={false} busy={busy||!!otherTeacher||full}
                       shareable={canShareEntry(data,entry,refs)} provider={provider} hasExercise={false} ask={ask}
-                      request={requestWalkthrough} update={showMethod} held={heldPart} showHeld={showHeldPart}/></Suspense>}
+                      request={requestWalkthrough} update={showMethod} held={heldPart} showHeld={showHeldPart}/></Suspense></SurfaceBoundary>}
                   </>:<>
                     {lessonLog}
-                    <Suspense fallback={null}>
-                      <MethodGuide method={method} retry={false} busy={busy||!!otherTeacher||full}
-                        shareable={canShareEntry(data,entry,refs)} provider={provider} hasExercise={false} ask={ask}
-                        request={requestWalkthrough} update={showMethod} held={heldPart} showHeld={showHeldPart}/>
-                    </Suspense>
+                    <SurfaceBoundary close={()=>showMethod(method?.methodPart??0,true)}>
+                      <Suspense fallback={null}>
+                        <MethodGuide method={method} retry={false} busy={busy||!!otherTeacher||full}
+                          shareable={canShareEntry(data,entry,refs)} provider={provider} hasExercise={false} ask={ask}
+                          request={requestWalkthrough} update={showMethod} held={heldPart} showHeld={showHeldPart}/>
+                      </Suspense>
+                    </SurfaceBoundary>
                   </>}
                 </section>
               </div>}
@@ -3243,66 +3262,83 @@ export function StudyRoom({
       {/* A modal's fallback stays empty: the click that opened it already holds the layout,
           so a status line would flash and shift the page instead of simply arriving next frame. */}
       {profileView && (
-        <Suspense fallback={null}>
-          <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />
-        </Suspense>
+        <SurfaceBoundary close={() => showProfileView(false)}>
+          <Suspense fallback={null}>
+            <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />
+          </Suspense>
+        </SurfaceBoundary>
       )}
       {subjectSettings && (
-        <Suspense fallback={null}>
-          <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} saveAccess={saveAccess} />
-        </Suspense>
+        <SurfaceBoundary close={() => showSubjectSettings(false)}>
+          <Suspense fallback={null}>
+            <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} saveAccess={saveAccess} />
+          </Suspense>
+        </SurfaceBoundary>
       )}
       {sheetOpen && (
-        <Suspense fallback={null}>
-          <SheetPanel data={data} topic={sheetOpen.topic} close={() => showSheet(undefined)} save={keepSheet} />
-        </Suspense>
+        <SurfaceBoundary close={() => showSheet(undefined)}>
+          <Suspense fallback={null}>
+            <SheetPanel data={data} topic={sheetOpen.topic} close={() => showSheet(undefined)} save={keepSheet} />
+          </Suspense>
+        </SurfaceBoundary>
       )}
       {palette && (
-        <Suspense fallback={null}>
-          <CommandPalette
-            data={data}
-            scope={palette}
-            initialQuery={paletteQuery}
-            unavailable={unavailableCommand}
-            close={() => {
-              setPaletteQuery('')
-              showPalette(undefined)
-            }}
-            run={(command) => runCommand(command, '', true)}
-            pick={pickQuick}
-            lookup={pickBankEntry}
-            everything={() => showPalette('all')}
-            mention={mentionItem}
-          />
-        </Suspense>
+        <SurfaceBoundary
+          close={() => {
+            setPaletteQuery('')
+            showPalette(undefined)
+          }}
+        >
+          <Suspense fallback={null}>
+            <CommandPalette
+              data={data}
+              scope={palette}
+              initialQuery={paletteQuery}
+              unavailable={unavailableCommand}
+              close={() => {
+                setPaletteQuery('')
+                showPalette(undefined)
+              }}
+              run={(command) => runCommand(command, '', true)}
+              pick={pickQuick}
+              lookup={pickBankEntry}
+              everything={() => showPalette('all')}
+              mention={mentionItem}
+            />
+          </Suspense>
+        </SurfaceBoundary>
       )}
       {lookup && (
-        <Suspense fallback={null}>
-          <BankLookup
-            id={bankLookupId}
-            entry={lookup.entry}
-            countsAsHelp={lookup.countsAsHelp}
-            at={lookup.at}
-            close={closeLookup}
-          />
-        </Suspense>
+        <SurfaceBoundary close={closeLookup}>
+          <Suspense fallback={null}>
+            <BankLookup
+              id={bankLookupId}
+              entry={lookup.entry}
+              countsAsHelp={lookup.countsAsHelp}
+              at={lookup.at}
+              close={closeLookup}
+            />
+          </Suspense>
+        </SurfaceBoundary>
       )}
       {naming && (
-        <Suspense fallback={null}>
-          <SaveDialog
-            title={naming.savedId ? 'Rename saved item' : 'Save to Notebook'}
-            suggested={naming.suggested}
-            close={() => nameCard(undefined)}
-            save={(name) => {
-              if (naming.savedId) {
-                edit(renameSaved(journal.data, naming.savedId, name))
-                say('Renamed to “' + name.trim() + '”.')
-              } else finishSave(naming.moduleId, name)
-            }}
-          />
-        </Suspense>
+        <SurfaceBoundary close={() => nameCard(undefined)}>
+          <Suspense fallback={null}>
+            <SaveDialog
+              title={naming.savedId ? 'Rename saved item' : 'Save to Notebook'}
+              suggested={naming.suggested}
+              close={() => nameCard(undefined)}
+              save={(name) => {
+                if (naming.savedId) {
+                  edit(renameSaved(journal.data, naming.savedId, name))
+                  say('Renamed to “' + name.trim() + '”.')
+                } else finishSave(naming.moduleId, name)
+              }}
+            />
+          </Suspense>
+        </SurfaceBoundary>
       )}
-      {book&&<Suspense fallback={null}><Notebook data={data} busy={busy} close={()=>showBook(false)}
+      {book&&<SurfaceBoundary close={()=>showBook(false)}><Suspense fallback={null}><Notebook data={data} busy={busy} close={()=>showBook(false)}
        onOpenModule={(id)=>{edit(openModule(journal.data,id));go('Learn');showHistory(false)}}
        onDeleteModule={(id)=>{if(maximizedId===id)setMaximizedId(undefined);edit(deleteModule(journal.data,id))}}
        onOpenSaved={(id)=>{const opened=openSaved(journal.data,id,Date.now());if(!opened)return;edit(opened.data);showTiles([opened.moduleId]);go('Learn');showHistory(false)}}
@@ -3315,7 +3351,7 @@ export function StudyRoom({
         showBook(false)
         if(changed===journal.data){fail('This reference could not be reopened. Your board is unchanged.');return}
         edit(changed);go('Learn');showActivity()
-       }}/></Suspense>}
+       }}/></Suspense></SurfaceBoundary>}
       {reviewHelp && (
         <Modal title="Earlier explanation" close={() => inspectHelp(undefined)}>
           <small>Practice copy · your current exercise stays open.</small>
@@ -3358,59 +3394,68 @@ export function StudyRoom({
         </PrivateCopy>
       )}
       {folderOpen && port.folder && (
-        <Suspense fallback={null}>
-          <SubjectFolder
-            data={data}
-            folder={port.folder}
-            root={root}
-            setRoot={link}
-            flush={flush}
-            addFiles={register}
-            close={() => showFolder(false)}
-            apply={async (next) => {
-              if (journal.data !== data) throw 'The lesson changed. Refresh before applying edits.'
-              stop()
-              edit(next)
-              if (!(await flush())) throw 'Edits are open but unsaved. Close and retry save.'
-              showFolder(false)
-              go('Learn')
-            }}
-          />
-        </Suspense>
+        <SurfaceBoundary close={() => showFolder(false)}>
+          <Suspense fallback={null}>
+            <SubjectFolder
+              data={data}
+              folder={port.folder}
+              root={root}
+              setRoot={link}
+              flush={flush}
+              addFiles={register}
+              close={() => showFolder(false)}
+              apply={async (next) => {
+                if (journal.data !== data) throw 'The lesson changed. Refresh before applying edits.'
+                stop()
+                edit(next)
+                if (!(await flush())) throw 'Edits are open but unsaved. Close and retry save.'
+                showFolder(false)
+                go('Learn')
+              }}
+            />
+          </Suspense>
+        </SurfaceBoundary>
       )}
       {source !== undefined && (
-        <Suspense fallback={null}>
-          <Sources
-            port={port}
-            subjectId={data.id}
-            linked={!!root || library}
-            chooseFolder={async () => {
-              if (!port.folder || !(await flush())) throw Error()
-              const result = await port.folder.manage(data.id, 'link')
-              if (result) link(result.root)
-            }}
-            addFiles={register}
-            sources={data.sources}
-            save={(sources) => {
-              setUnavailable(0)
-              stop()
-              resetContext(thread.entries.length)
-              edit({ sources })
-            }}
-            refs={refs}
-            select={select}
-            initial={source ?? undefined}
-            viewFile={(file) => {
-              materials(undefined)
-              setViewingFile(file)
-              visit('Artifacts')
-            }}
-            close={() => {
-              materials(undefined)
-              if (page === 'Learn') focusDraft.current = true
-            }}
-          />
-        </Suspense>
+        <SurfaceBoundary
+          close={() => {
+            materials(undefined)
+            if (page === 'Learn') focusDraft.current = true
+          }}
+        >
+          <Suspense fallback={null}>
+            <Sources
+              port={port}
+              subjectId={data.id}
+              linked={!!root || library}
+              chooseFolder={async () => {
+                if (!port.folder || !(await flush())) throw Error()
+                const result = await port.folder.manage(data.id, 'link')
+                if (result) link(result.root)
+              }}
+              addFiles={register}
+              sources={data.sources}
+              save={(sources) => {
+                setUnavailable(0)
+                stop()
+                resetContext(thread.entries.length)
+                edit({ sources })
+              }}
+              refs={refs}
+              select={select}
+              initial={source ?? undefined}
+              viewFile={(file) => {
+                materials(undefined)
+                setViewingFile(file)
+                visit('Artifacts')
+              }}
+              close={() => {
+                materials(undefined)
+                if (page === 'Learn') focusDraft.current = true
+              }}
+            />
+          </Suspense>
+        </SurfaceBoundary>
       )}
       {leaveUnsaved && (
         <Modal title="Couldn’t save recent changes" close={() => confirmLeave(false)}>

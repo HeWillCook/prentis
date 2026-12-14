@@ -8,6 +8,7 @@ import { SkillTrail, TrailLink } from './SkillTrail'
 import { courseOverview, summarize, type Course, type Topic, type StudyCalendar } from '../app'
 import { dateLabel, type CourseProps } from './courseNavigation'
 import { TopicPage } from './TopicPage'
+import { SurfaceBoundary } from './SurfaceBoundary'
 import './course.css'
 
 // The export sheet opens from one button; its form and print layout load on that click.
@@ -116,21 +117,23 @@ export function Progress({ draft, edit, go, library, page = { from: 'progress' }
   }, [page.from, page.topic, draft.view])
   if (draft.view === 'export')
     return (
-      <Suspense fallback={<p className="viewer-loading" role="status">Opening export…</p>}>
-        <ExportTask
-          challenge={challenge}
-          timelineFirst={draft.timelineFirst}
-          chat={draft.exportChat}
-          update={(exportChat) => edit({ exportChat })}
-          create={library?.create}
-          progress={progress}
-          setTimelineFirst={(timelineFirst) => edit({ timelineFirst })}
-          corrected={!!last && !!corrections[last.checkpoint.attemptId]}
-          gap={context.gaps.length > 0}
-          onChange={(challenge) => edit({ challenge })}
-          onProgress={() => go('progress')}
-        />
-      </Suspense>
+      <SurfaceBoundary close={() => go('progress')}>
+        <Suspense fallback={<p className="viewer-loading" role="status">Opening export…</p>}>
+          <ExportTask
+            challenge={challenge}
+            timelineFirst={draft.timelineFirst}
+            chat={draft.exportChat}
+            update={(exportChat) => edit({ exportChat })}
+            create={library?.create}
+            progress={progress}
+            setTimelineFirst={(timelineFirst) => edit({ timelineFirst })}
+            corrected={!!last && !!corrections[last.checkpoint.attemptId]}
+            gap={context.gaps.length > 0}
+            onChange={(challenge) => edit({ challenge })}
+            onProgress={() => go('progress')}
+          />
+        </Suspense>
+      </SurfaceBoundary>
     )
 
   if (page.from === 'artifacts' && library) return <Library draft={draft} {...library} topics={() => go('index')} />

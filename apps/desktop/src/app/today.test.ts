@@ -188,6 +188,8 @@ describe('when Today may rank again', () => {
   it('ranks again when a field it reads has changed', () => {
     const before = pathSubject()
     expect(sameTodayInputs(before, { ...before, evidence: [slip('1', '2026-12-01')] })).toBe(false)
+    // A deadline is read through the fallback overview, so changing it can change the why-now.
+    expect(sameTodayInputs(before, { ...before, deadline: '2026-12-17' })).toBe(false)
     expect(
       sameTodayInputs(before, {
         ...before,

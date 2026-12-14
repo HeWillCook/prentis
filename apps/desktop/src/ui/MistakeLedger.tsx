@@ -45,7 +45,7 @@ export function MistakeLedger({
                 <small className="overview-attempts">
                   {group.attempts.map((attempt) => (
                     <span key={attempt.id}>
-                      {weekday(attempt.day)} · step {attempt.step + 1}
+                      <span data-time>{weekday(attempt.day)} · </span>step {attempt.step + 1}
                     </span>
                   ))}
                 </small>

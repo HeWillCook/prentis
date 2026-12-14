@@ -4,6 +4,7 @@ import type { BankEntry, BankKind, BankSymbol, DrillOutcome } from '../contracts
 import { drillableEntries, searchBank, verificationWarnings, type BankEdit } from '../app'
 import { MathText } from './MathText'
 import { SourceChip } from './SourceChip'
+import { SurfaceBoundary } from './SurfaceBoundary'
 import './bank.css'
 
 // The drill is a focus view of its own: it loads only when the learner asks for it, so the
@@ -230,9 +231,11 @@ export function BankView({
   if (drilling) {
     return (
       <section className="bank" aria-label="Bank">
-        <Suspense fallback={<p role="status">Loading the drill…</p>}>
-          <BankDrill entries={entries} record={drill} finish={finishDrill} close={() => setDrilling(false)} />
-        </Suspense>
+        <SurfaceBoundary close={() => setDrilling(false)}>
+          <Suspense fallback={<p role="status">Loading the drill…</p>}>
+            <BankDrill entries={entries} record={drill} finish={finishDrill} close={() => setDrilling(false)} />
+          </Suspense>
+        </SurfaceBoundary>
       </section>
     )
   }

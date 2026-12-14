@@ -76,7 +76,10 @@ export function MathEntry({value,set,field,...props}:Omit<ComponentPropsWithRef<
   </div>}
   {search!==undefined&&<Modal title="Symbols and templates" close={()=>find(undefined)}>
     <input type="search" autoFocus required aria-label="Search symbols" value={search} placeholder="Search for a fraction, integral, delta…" onChange={e=>find(e.target.value)}
-     onKeyDown={e=>{if(e.key==='Enter'&&matches[0]&&!e.nativeEvent.isComposing){e.preventDefault();insert(matches[0][1])}}}/>
+     onKeyDown={e=>{
+      if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.preventDefault();find(undefined);return}
+      if(e.key==='Enter'&&matches[0]&&!e.nativeEvent.isComposing){e.preventDefault();insert(matches[0][1])}
+     }}/>
     <p>Use Tab to fill the next box.</p>
     <div className="symbol-list">{matches.length?matches.map(s=>button(s)):'No matching symbols.'}</div>
   </Modal>}

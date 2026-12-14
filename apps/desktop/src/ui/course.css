@@ -149,7 +149,7 @@ button.topic-link {
 .subject-overview .overview-list li { display: flex; align-items: center; gap: 10px; }
 .subject-overview .overview-list label { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--muted); }
 .subject-overview .overview-list input:not([type="checkbox"]) { width: auto; max-width: 11em; }
-.subject-overview .overview-notes h2 { font-size: 1rem; margin: 6px 0; }
+.subject-overview .overview-notes h2 { font-size: calc(1rem * var(--access-type, 1)); margin: 6px 0; }
 .subject-overview .overview-notes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .subject-overview .overview-notes li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .subject-overview .overview-notes small { color: var(--muted); }

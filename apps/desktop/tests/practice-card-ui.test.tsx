@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { useState } from 'react'
@@ -386,24 +386,41 @@ test('Done names what happened and the next day anything comes back', async () =
   await screen.findByText('Matches the key.')
   await user.keyboard('{Enter}')
   // Monday plus the ladder's next rung is Thursday. The line counts what happened, once.
-  const line = await screen.findByText('1 done · 1 right · next review Thu')
+  const line = await screen.findByText('1 done · 1 right')
+  expect(line.textContent).toBe('1 done · 1 right · next review Thu')
   expect(line).toBeVisible()
+  // The next day is a time: its own hook keeps the separator inside, so clock off hides the
+  // whole phrase rather than leaving a dot.
+  expect(line.querySelector('[data-time]')?.textContent).toBe(' · next review Thu')
   // Done is announced once: the progress line stops speaking when the summary does.
   const card = line.closest('section')!
   expect(within(card).getAllByRole('status')).toHaveLength(1)
   expect(calls.live().evidence).toHaveLength(2)
 })
 
-test('two fast clicks on Check settle one result instead of skipping it', async () => {
+test('two fast clicks on Check settle one result instead of recording twice', async () => {
   const user = userEvent.setup()
   const calls = open(withBeat())
   await user.type(screen.getByLabelText('Final answer'), '2')
   await user.dblClick(screen.getByRole('button', { name: 'Check' }))
-  // A browser sends the second click of a double-click to whatever now sits under the
-  // pointer, which is Next. That click must not skip the result.
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }), { detail: 2 })
+  // The attempt settles once. The second click is not a second attempt: a settled result
+  // cannot check again, so the evidence holds one new record.
   expect(await screen.findByText('Matches the key.')).toBeVisible()
-  expect(screen.queryByText('Done')).not.toBeInTheDocument()
+  expect(calls.recorded).toHaveLength(1)
+  expect(calls.live().evidence).toHaveLength(2)
+})
+
+test('a quick click on the button that replaced the one just pressed still works', async () => {
+  const user = userEvent.setup()
+  const calls = open(withTool(openEnded, { stage: 0 }, [record({ task: openTask })]))
+  await user.type(screen.getByLabelText('Final answer'), 'observed minus fitted{Enter}')
+  await screen.findByText(/no local key/)
+  // A fast pair of clicks reports the second one with detail 2, even on the button that
+  // appeared under the pointer. That is a click on Next, and Next must do its one job.
+  fireEvent.click(screen.getByRole('button', { name: 'I had it' }), { detail: 2 })
+  await screen.findByText(/Marked as yours/)
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }), { detail: 2 })
+  expect(await screen.findByText('Done')).toBeVisible()
   expect(calls.recorded).toHaveLength(1)
   expect(calls.live().evidence).toHaveLength(2)
 })
@@ -487,6 +504,35 @@ test('a backlog the ceiling held back is counted honestly at the end', async () 
   expect(await screen.findByText(/1 more waiting · they’ll come back over the next days/)).toBeVisible()
   expect(screen.getByText(/0 done · 0 right/)).toBeVisible()
   expect(calls.deferred).toHaveLength(12)
+})
+
+test('Enter in the Symbols dialog inserts a symbol and never checks the stale answer', async () => {
+  const user = userEvent.setup()
+  const calls = open(withBeat())
+  const field = screen.getByLabelText('Final answer')
+  await user.type(field, '2')
+  await user.click(screen.getByRole('button', { name: 'Symbols' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Symbols and templates' })
+  await user.type(within(dialog).getByLabelText('Search symbols'), '{Enter}')
+  // The key belonged to the symbol list. The card behind it must not settle the stale "2".
+  expect(calls.recorded).toEqual([])
+  expect(screen.getByText('Item 1 of 1')).toBeVisible()
+  expect(field).not.toHaveValue('2')
+})
+
+test('Escape in the Symbols dialog closes only it and keeps the typed answer', async () => {
+  const user = userEvent.setup()
+  const calls = open(withBeat())
+  const field = screen.getByLabelText('Final answer')
+  await user.type(field, '2')
+  await user.click(screen.getByRole('button', { name: 'Symbols' }))
+  await screen.findByRole('dialog', { name: 'Symbols and templates' })
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Symbols and templates' })).not.toBeInTheDocument())
+  // The card did not close under the dialog: the answer and the item are still there.
+  expect(calls.closed).not.toHaveBeenCalled()
+  expect(field).toHaveValue('2')
+  expect(screen.getByText('Item 1 of 1')).toBeVisible()
 })
 
 // Progress keeps the same count the card serves. The estimate carries `data-time`, so the
