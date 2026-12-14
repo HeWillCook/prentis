@@ -23,6 +23,9 @@ export const evidenceRecord = z.strictObject({
     walkthrough: z.boolean(),
     visual: z.boolean(),
     revealed: z.boolean(),
+    // A bank entry read during the attempt. Absent in records made before it existed;
+    // absent means no reference was consulted.
+    reference: z.boolean().optional(),
   }),
 })
 export type EvidenceRecord = z.infer<typeof evidenceRecord>
@@ -55,6 +58,8 @@ export const pendingHelp = z.strictObject({
   hint: z.int().min(0).max(3),
   walkthrough: z.boolean(),
   visual: z.boolean(),
+  // A bank lookup; absent on help recorded before it existed.
+  reference: z.boolean().optional(),
 })
 export type PendingHelp = z.infer<typeof pendingHelp>
 

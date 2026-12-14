@@ -8,7 +8,7 @@ export type TopicProgress = { level: StepLevel; retention: boolean; attempts: nu
 const retentionDelay = 86_400_000
 
 export function helpKinds(help: EvidenceRecord['help']) {
-  return Number(help.hint > 0) + Number(help.walkthrough) + Number(help.visual)
+  return Number(help.hint > 0) + Number(help.walkthrough) + Number(help.visual) + Number(!!help.reference)
 }
 function unaided(help: EvidenceRecord['help']) {
   return !helpKinds(help) && !help.revealed
@@ -53,6 +53,7 @@ export function isStuck(records: EvidenceRecord[], at: { thread: string; board: 
     if (help.hint > 0) kinds.add('hint')
     if (help.walkthrough) kinds.add('walkthrough')
     if (help.visual) kinds.add('visual')
+    if (help.reference) kinds.add('reference')
   }
   return kinds.size >= 2
 }

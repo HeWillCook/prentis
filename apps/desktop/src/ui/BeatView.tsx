@@ -158,6 +158,7 @@ function CheckpointInput({
       field={stableRef.current}
       rows={1}
       aria-label={label}
+      data-answer-field=""
       placeholder="Type your final answer (e.g. (1 + 2t)e^(-2t)) · Enter to check"
       maxLength={1000}
       value={value}

@@ -9,6 +9,7 @@ import {
   Square,
 } from 'lucide-react'
 import { BeatView } from './BeatView'
+import { BankLookup } from './BankLookup'
 import { ComposerDock } from './ComposerDock'
 import { CommandPalette, SaveDialog } from './CommandPalette'
 import { FileViewer } from './FileViewer'
@@ -39,6 +40,7 @@ import {
   pinBlockAsReference,
   keepDetourOnDesk,
   stepAt,
+  noteHelp,
   activeExplanation,
   fitsWork,
   canShareEntry,
@@ -93,9 +95,11 @@ import {
   quickItems,
   searchWithPage,
   findMentions,
+  lookupCountsAsHelp,
   setPacks,
   type Command,
   type CommandId,
+  type PaletteScope,
   type QuickItem,
 } from '../app'
 import {
@@ -104,6 +108,7 @@ import {
   modelNames,
   providerName,
   teacherModels,
+  type BankEntry,
   type TeacherModel,
   type Entry,
   type Install,
@@ -202,7 +207,14 @@ export function StudyRoom({
   const { narrow, setDrawing, reveal } = view
   const [book,showBook]=useState(false)
   const [subjectSettings,showSubjectSettings]=useState(false)
-  const [palette, showPalette] = useState<'all' | 'open'>()
+  const [palette, showPalette] = useState<PaletteScope>()
+  // A bank entry read beside an answer. `counts` is decided once, when it is opened.
+  const [lookup, setLookup] = useState<{
+    entry: BankEntry
+    counts: boolean
+    at?: { top: number; left: number }
+  }>()
+  const answerTarget = useRef<HTMLElement | null>(null)
   const [naming, nameCard] = useState<{ moduleId: string; savedId?: string; suggested: string }>()
   const [history,showHistory]=useState(false)
   const [maximizedId, setMaximizedId] = useState<string>()
@@ -1006,7 +1018,16 @@ export function StudyRoom({
       if (document.querySelector('dialog[open]')) return
       if (key === ',') showSubjectSettings(true)
       else if (key === 's') saveFocused()
-      else showPalette(key === 'k' ? 'all' : 'open')
+      else if (key === 'k') {
+        // In an answer field the same chord looks something up: the palette is already
+        // scoped to the bank, and the entry will be read beside the answer, never typed in.
+        const field =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement.closest<HTMLElement>('[data-answer-field]')
+            : null
+        answerTarget.current = field
+        showPalette(field ? 'bank' : 'all')
+      } else showPalette('open')
     }
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
@@ -1098,6 +1119,41 @@ export function StudyRoom({
   const hintLevelAt = (at: ReturnType<typeof stepAt>) => {
     const help = data.pendingHelp
     return at && help && help.thread === at.thread && help.board === at.board && help.step === at.step ? help.hint : 0
+  }
+  // Reading an entry beside an open answer marks this attempt with a reference. It never
+  // writes into the answer, and it never messages the teacher.
+  function pickBankEntry(entry: BankEntry) {
+    const target = answerTarget.current
+    const live = journal.data
+    let counts = false
+    if (target?.isConnected && !(target instanceof HTMLTextAreaElement && target.readOnly) && lookupCountsAsHelp(entry)) {
+      const tileId = target.closest('[data-tile-id]')?.getAttribute('data-tile-id')
+      const mod = ensureWorkspace(live).modules.find((m) => m.id === tileId)
+      if (mod?.kind === 'activity' && !isPracticeCopy(mod)) {
+        // The same board the Beat's own evidence will name, so the lookup reaches that attempt.
+        const main = mainThread(live)
+        const at = { thread: main.id, board: mod.entryIndex ?? main.current, step: mod.work.beat?.stage ?? 0 }
+        edit(noteHelp(live, at, 'reference'))
+        counts = true
+      }
+    }
+    const rect = target?.isConnected ? target.getBoundingClientRect() : undefined
+    setLookup({
+      entry,
+      counts,
+      ...(rect
+        ? {
+            at: {
+              top: Math.max(8, Math.min(rect.top, window.innerHeight - 340)),
+              left: Math.max(8, Math.min(rect.right + 12, window.innerWidth - 360)),
+            },
+          }
+        : {}),
+    })
+  }
+  function closeLookup() {
+    setLookup(undefined)
+    if (answerTarget.current?.isConnected) answerTarget.current.focus()
   }
   const offer = !offerClosed && !busy && !thread.returnTo ? openingOffer(data, localDay()) : undefined
   function tryOne() {
@@ -1861,6 +1917,7 @@ export function StudyRoom({
                           hint: data.pendingHelp.hint,
                           walkthrough: data.pendingHelp.walkthrough,
                           visual: data.pendingHelp.visual,
+                          reference: data.pendingHelp.reference,
                         }
                       : undefined
                   // Side examples and reopened saved copies are practice: no evidence, no path moves.
@@ -2418,7 +2475,17 @@ export function StudyRoom({
           close={() => showPalette(undefined)}
           run={(command) => runCommand(command, '')}
           pick={pickQuick}
+          lookup={pickBankEntry}
+          everything={() => showPalette('all')}
           mention={mentionItem}
+        />
+      )}
+      {lookup && (
+        <BankLookup
+          entry={lookup.entry}
+          counts={lookup.counts}
+          at={lookup.at}
+          close={closeLookup}
         />
       )}
       {naming && (

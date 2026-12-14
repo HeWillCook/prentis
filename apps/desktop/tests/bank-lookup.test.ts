@@ -1,0 +1,75 @@
+import { expect, test } from 'vitest'
+import { bankLookupItems, lookupCountsAsHelp, searchBank, usableBankEntries } from '../src/app'
+import { bankEntry, type BankEntry, type EvidenceRecord } from '../src/contracts'
+import { helpKinds, rollupEvidence, stepProgress } from '../src/learning'
+
+function entry(over: Partial<BankEntry> & Pick<BankEntry, 'id' | 'title' | 'body'>): BankEntry {
+  return bankEntry.parse({
+    kind: 'formula',
+    source: { kind: 'learner', label: 'Typed it in' },
+    status: 'confirmed',
+    by: 'learner',
+    createdAt: 1,
+    updatedAt: 1,
+    ...over,
+  })
+}
+
+const titleMatch = entry({ id: 'b-mse', title: 'MSE', body: 'MSE = SSE / (n - p)' })
+const bodyMatch = entry({ id: 'b-residual', title: 'Residual', body: 'The residual feeds the MSE.' })
+const awaitingCheck = entry({
+  id: 'b-rule',
+  title: 'MSE rule of thumb',
+  body: 'MSE usually lands under 5.',
+  status: 'unverified',
+})
+
+test('the lookup lists only confirmed entries, in the bank’s own ranking', () => {
+  const bank = [awaitingCheck, bodyMatch, titleMatch]
+  const items = bankLookupItems(bank, 'MSE')
+  expect(items.map((item) => item.id)).toEqual(['b-mse', 'b-residual'])
+  expect(items.map((item) => item.id)).toEqual(
+    searchBank(usableBankEntries(bank), 'MSE').map((match) => match.entry.id),
+  )
+  expect(bankLookupItems(bank, '').map((item) => item.id)).toEqual(['b-residual', 'b-mse'])
+})
+
+test('a lookup is help unless the exam’s sheet provides the entry', () => {
+  expect(lookupCountsAsHelp(titleMatch)).toBe(true)
+  expect(lookupCountsAsHelp(titleMatch, [titleMatch.id])).toBe(false)
+})
+
+const help = (reference: boolean): EvidenceRecord['help'] => ({
+  hint: 0,
+  walkthrough: false,
+  visual: false,
+  reference,
+  revealed: false,
+})
+
+function record(at: number, reference: boolean): EvidenceRecord {
+  return {
+    id: 'r' + at,
+    thread: 'first',
+    at,
+    day: '2026-12-13',
+    topicId: 'mse',
+    board: 0,
+    step: 0,
+    task: '0123456789abcdef',
+    result: 'match',
+    keyed: true,
+    help: help(reference),
+  }
+}
+
+test('a reference is a help kind: it blocks independence in levels and rollups alike', () => {
+  expect(helpKinds(help(true))).toBe(1)
+  expect(helpKinds(help(false))).toBe(0)
+  const assisted = [record(1000, true)]
+  const unaided = [record(1000, false)]
+  expect(stepProgress(assisted, 1000).get('mse')?.level).toBe('with help')
+  expect(stepProgress(unaided, 1000).get('mse')?.level).toBe('independent')
+  expect(rollupEvidence(assisted, 1000).topics['mse']?.level).toBe('with help')
+  expect(rollupEvidence(unaided, 1000).topics['mse']?.level).toBe('independent')
+})

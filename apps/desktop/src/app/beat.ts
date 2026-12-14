@@ -54,7 +54,7 @@ export function beatBlockHelp(
   opts?: {
     hadPriorMiss?: boolean
     milestoneHintUsed?: boolean
-    teacherHelp?: { hint?: number; walkthrough?: boolean; visual?: boolean }
+    teacherHelp?: { hint?: number; walkthrough?: boolean; visual?: boolean; reference?: boolean }
   },
 ): EvidenceRecord['help'] {
   const baseHint = bw.hints?.[key] ?? 0
@@ -64,8 +64,9 @@ export function beatBlockHelp(
   )
   const walkthrough = !!bw.walkthroughSeen?.[key] || bw.walkthroughOpen?.[key] !== undefined || !!opts?.teacherHelp?.walkthrough
   const visual = !!opts?.teacherHelp?.visual
+  const reference = !!opts?.teacherHelp?.reference
   const revealed = !!bw.milestoneRevealed?.[key] || bw.completed?.[key] === 'revealed'
-  return { hint, walkthrough, visual, revealed }
+  return { hint, walkthrough, visual, reference, revealed }
 }
 
 // Unique per-problem task key (title + stage/block + active prompt) so distinct problems,
@@ -81,7 +82,7 @@ export function beatMilestoneKey(key: string, variantIndex: number, milestoneInd
 
 /** Any help at all, so every path that decides "Unaided" reads it the same way. */
 export function beatHelpUsed(help: EvidenceRecord['help']): boolean {
-  return help.hint > 0 || help.walkthrough || help.visual || help.revealed
+  return help.hint > 0 || help.walkthrough || help.visual || !!help.reference || help.revealed
 }
 
 /**

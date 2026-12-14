@@ -27,7 +27,7 @@ export type KeyDisputeResult = { data: Subject; saved?: SavedChange; reason?: Ke
 const maxEvidence = 4000
 const maxActiveStruggles = 12
 const maxKeyDisputes = 200
-const noHelp = { hint: 0, walkthrough: false, visual: false }
+const noHelp = { hint: 0, walkthrough: false, visual: false, reference: false }
 
 // The step a learner is on: the main board's, or the given activity tile's own entry and step.
 export function stepAt(data: Subject, module?: WorkspaceModule): StepAt | undefined {
@@ -102,7 +102,11 @@ function sameStep(a: StepAt, b: StepAt) {
   return a.thread === b.thread && a.board === b.board && a.step === b.step
 }
 
-export function noteHelp(data: Subject, at: StepAt, kind: 'hint' | 'walkthrough' | 'visual'): Subject {
+export function noteHelp(
+  data: Subject,
+  at: StepAt,
+  kind: 'hint' | 'walkthrough' | 'visual' | 'reference',
+): Subject {
   const current = data.pendingHelp && sameStep(data.pendingHelp, at) ? data.pendingHelp : { ...at, ...noHelp }
   const next =
     kind === 'hint'
@@ -138,6 +142,8 @@ export function recordStep(
       hint: pending?.hint ?? 0,
       walkthrough: pending?.walkthrough ?? false,
       visual: pending?.visual ?? false,
+      // Absent, rather than false, when no entry was read: older records keep their shape.
+      ...(pending?.reference ? { reference: true } : {}),
       revealed: seen,
     },
   }
@@ -206,6 +212,8 @@ export function recordBeatEvidence(
       hint: Math.min(3, Math.max(0, opts.help.hint, pending?.hint ?? 0)),
       walkthrough: opts.help.walkthrough || !!pending?.walkthrough,
       visual: opts.help.visual || !!pending?.visual,
+      // Absent, rather than false, when no entry was read: older records keep their shape.
+      ...(opts.help.reference || pending?.reference ? { reference: true } : {}),
       revealed: seen || opts.help.revealed || opts.result === 'revealed',
     },
   }
@@ -552,6 +560,7 @@ function describeHelp(record: EvidenceRecord) {
   if (help.hint) parts.push(help.hint === 1 ? 'a hint' : help.hint + ' hints')
   if (help.walkthrough) parts.push('a walkthrough')
   if (help.visual) parts.push('a visual')
+  if (help.reference) parts.push('a reference lookup')
   if (help.revealed || record.result === 'revealed') parts.push('seeing the answer')
   if (!parts.length && record.result === 'parked') parts.push('setting it aside')
   return parts.join(' and ')

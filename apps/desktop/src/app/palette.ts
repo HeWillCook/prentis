@@ -1,4 +1,5 @@
-import type { Subject } from '../contracts'
+import type { BankEntry, Subject } from '../contracts'
+import { searchBank, usableBankEntries } from './bank'
 import { kindLabel, savedItems } from './saved'
 import { ensureWorkspace } from './workspace'
 
@@ -60,6 +61,28 @@ export function parseSlash(text: string): Slash {
 export function matchCommands(name: string) {
   const q = name.toLowerCase()
   return commands.filter((c) => c.slash.startsWith(q) || (q.length > 1 && c.title.toLowerCase().includes(q)))
+}
+
+// The three shapes of the ⌘K panel: every command, quick open, and the bank lookup
+// that opens when focus is in an answer field.
+export type PaletteScope = 'all' | 'open' | 'bank'
+
+// Only a confirmed entry may be read, and the bank's own ranking decides the order.
+// Empty query lists the bank as it is kept.
+export function bankLookupItems(entries: readonly BankEntry[], query: string): BankEntry[] {
+  return searchBank(usableBankEntries([...entries]), query).map((match) => match.entry)
+}
+
+export function bankEntryDetail(entry: BankEntry): string {
+  const kind = entry.kind.charAt(0).toUpperCase() + entry.kind.slice(1)
+  return [kind, entry.source.label].filter(Boolean).join(' · ')
+}
+
+// Reading a bank entry during an attempt is help (ADR 8). The exam's reference-parity
+// sheet (TP11) is the one planned exception: when a sheet can name its entries, they
+// arrive here as exempt ids, so this stays the single place that decides.
+export function lookupCountsAsHelp(entry: BankEntry, examSheetEntryIds: readonly string[] = []): boolean {
+  return !examSheetEntryIds.includes(entry.id)
 }
 
 export type QuickItem = {

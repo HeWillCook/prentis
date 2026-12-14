@@ -70,3 +70,5 @@ No live run has yet shown that the teacher uses the brief well, respects hint le
 The Consequences above say nothing but the learner's attention catches a wrong teacher key. The dispute path gives that attention somewhere to go: the learner can put the record on hold instead of living with it.
 
 **2026-12-13. Evidence rollups.** A rollup is a per-topic summary of older evidence that derives exactly the same path levels and progress as the raw records, which property tests check. Storage does not use one yet. It is the route to keeping history past the 4,000-record cap without changing any derived result.
+
+**2026-12-14. Bank lookups.** Reading a confirmed bank entry while an answer is still open records `reference` help on that attempt, so the attempt shows as "with reference" and never as independent; the exam's reference-parity sheet will be its one exemption.

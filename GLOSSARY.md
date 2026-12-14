@@ -57,6 +57,10 @@ A moment in an activity when the learner deliberately shares work with the teach
 **Evidence**:
 A record of what a learner demonstrated about a competency at a checkpoint, including the task and any help received.
 
+**With reference**:
+An evidence result where the learner read a confirmed bank entry during the attempt. It is help, never independence; only entries the exam's reference-parity sheet provides will be exempt.
+_Avoid_: Cheating, open book, hint
+
 **Key dispute**:
 The learner's claim that a keyed answer's key is wrong. The learner opens it or withdraws it; while it is open that task's evidence stops counting toward path levels. Only a key the teacher actually changed settles it as corrected, which clears that question's work so it can be answered again under the new key. Every change is undoable from History.
 _Avoid_: Complaint, override
