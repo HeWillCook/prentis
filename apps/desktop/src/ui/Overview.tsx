@@ -1,5 +1,6 @@
 import { ArrowRight, CalendarDays, Activity as Pulse } from 'lucide-react'
-import { applyOverview, daysBetween, guidance, overviewOf } from '../app'
+import { useState } from 'react'
+import { applyOverview, daysBetween, guidance, mainThread, overviewOf } from '../app'
 import type { Overview as OverviewData, Subject } from '../contracts'
 import { MathText } from './MathText'
 import { localDay } from './clock'
@@ -9,6 +10,10 @@ type Props = {
   edit: (patch: Partial<Subject>) => void
   go: (page: 'Learn') => void
   openParked: (parkId: string) => void
+  // Withdrawing an open claim, with the same saved change and Undo as from the block itself.
+  withdrawDispute?: (disputeId: string) => void
+  // Fills the composer with a request; it never sends one.
+  ask?: (text: string) => void
   showProfile?: () => void
 }
 
@@ -18,13 +23,24 @@ function countdown(date: string, today: string) {
 }
 
 // What this subject is for and what's next, kept by the app and the teacher together.
-export function Overview({ data, edit, go, openParked, showProfile }: Props) {
+export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile }: Props) {
   const today = localDay()
   const overview = overviewOf(data)
   const { steps, next } = guidance(data)
   const upcoming = overview?.dates.filter((d) => d.date >= today).toSorted((a, b) => a.date.localeCompare(b.date))[0]
   const watch = (data.struggles ?? []).filter((s) => s.status === 'active')
   const parked = data.parked ?? []
+  // A claim stays reachable here even when its block is gone, so no dispute is ever stranded.
+  const disputes = (data.keyDisputes ?? []).filter((d) => !d.resolution).toSorted((a, b) => b.at - a.at)
+  const [allDisputes, showAllDisputes] = useState(false)
+  const shownDisputes = allDisputes ? disputes : disputes.slice(0, 3)
+  const claimPlace = (task: string) => {
+    const last = (data.evidence ?? []).findLast((r) => r.task === task)
+    const topic = last
+      ? (steps.find((s) => s.id === last.topicId)?.topic ?? mainThread(data).entries[last.board]?.tool?.title)
+      : undefined
+    return { topic: topic ?? 'This question', step: last ? last.step + 1 : undefined }
+  }
   const save = (patch: Partial<OverviewData>) => edit(applyOverview(data, patch).data)
   return (
     <section className="subject-overview" aria-label="Overview">
@@ -148,12 +164,12 @@ export function Overview({ data, edit, go, openParked, showProfile }: Props) {
           </ul>
         </section>
       )}
-      {!!parked.length && (
+      {(!!parked.length || !!disputes.length) && (
         <section className="overview-notes">
           <h2>Come back to</h2>
           <ul>
             {parked.map((p) => (
-              <li key={p.id}>
+              <li key={'p-' + p.id}>
                 <span>
                   <MathText>{steps.find((s) => s.id === p.topicId)?.topic ?? 'Step ' + (p.step + 1)}</MathText>
                   <small>
@@ -166,7 +182,44 @@ export function Overview({ data, edit, go, openParked, showProfile }: Props) {
                 </button>
               </li>
             ))}
+            {shownDisputes.map((d) => {
+              const { topic, step } = claimPlace(d.task)
+              return (
+                <li key={'d-' + d.id} className="overview-claim">
+                  <span>
+                    <MathText>{topic}</MathText>
+                    <small>
+                      {' · '}
+                      {step ? 'step ' + step + ' · ' : ''}key disputed
+                      {d.note ? ': ' : ''}
+                      {d.note && <MathText>{d.note}</MathText>}
+                    </small>
+                  </span>
+                  <span className="dispute-actions">
+                    <button
+                      className="suggestion"
+                      disabled={!withdrawDispute}
+                      onClick={() => withdrawDispute?.(d.id)}
+                    >
+                      The key was right
+                    </button>
+                    <button
+                      className="suggestion"
+                      disabled={!ask}
+                      onClick={() => ask?.(`Please check the key for this question: "${topic}". `)}
+                    >
+                      Ask the teacher to check
+                    </button>
+                  </span>
+                </li>
+              )
+            })}
           </ul>
+          {!allDisputes && disputes.length > shownDisputes.length && (
+            <button className="suggestion" onClick={() => showAllDisputes(true)}>
+              and {disputes.length - shownDisputes.length} more
+            </button>
+          )}
         </section>
       )}
       {showProfile && (

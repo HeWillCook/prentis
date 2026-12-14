@@ -68,6 +68,26 @@ mod tests {
         save(&db, 1, &s).unwrap();
         assert!(preview(&db, &share).is_err());
     }
+    #[test]
+    fn a_subject_carries_its_packs_into_the_teacher_payload() {
+        let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+        let data = json!({"version":1,"id":"one","name":"Stats","goal":"","deadline":"","active":"t",
+            "threads":[{"id":"t","draft":"Why?","entries":[]}],"sources":[]});
+        save(&db, 0, &data).unwrap();
+        let share = json!({"id":"one","revision":1,"refs":[],"focus":""});
+        let plain: Value = serde_json::from_str(&preview(&db, &share).unwrap()).unwrap();
+        assert!(plain.get("packs").is_none());
+        let mut packed = share.clone();
+        packed["packs"] = json!(["math-stats", "computing"]);
+        let prompt: Value = serde_json::from_str(&preview(&db, &packed).unwrap()).unwrap();
+        assert_eq!(prompt["packs"], json!(["math-stats", "computing"]));
+        // An empty list is the subject choosing no packs, so the host sees it and
+        // sends core only.
+        let mut empty = share.clone();
+        empty["packs"] = json!([]);
+        let prompt: Value = serde_json::from_str(&preview(&db, &empty).unwrap()).unwrap();
+        assert_eq!(prompt["packs"], json!([]));
+    }
 }
 
 fn string(v: &Value, max: usize) -> Result<&str> {
@@ -532,6 +552,16 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
             }
             prompt["learner"] = learner;
         }
+    }
+    // Which prompt sections this subject's packs switch on. Only short ids; the
+    // host ignores any it doesn't know. An absent field keeps the whole prompt;
+    // an explicit empty list means core only.
+    if !share["packs"].is_null() {
+        let mut packs = Vec::new();
+        for pack in array(&share["packs"], 12)? {
+            packs.push(string(pack, 32)?);
+        }
+        prompt["packs"] = json!(packs);
     }
     if share["proposal"] == true {
         let accepted = data["journey"]["accepted"].as_u64();

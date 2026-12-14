@@ -33,13 +33,78 @@ pub const DENIED_ROOTS: [&str; 6] = [
 ];
 const SETTINGS: &str = r#"{"agentMode":"","useG1Credits":false,"toolPermission":"strict","disableSlashCommands":true,"historySize":0,"permissions":{"deny":["command(*)","read_file(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]}}"#;
 
-fn lesson_instructions(library: bool, continuing: bool) -> String {
+// The teacher prompt is source sections, not one hand-edited file: a core every
+// subject gets, plus the sections belonging to the subject's packs. The host only
+// selects text; which packs a subject has is an app decision (ADR 1). A split can
+// land mid-sentence so a pack keeps exactly its own vocabulary; joining every file
+// in filename order still reproduces lesson.txt byte for byte (see prompt/README.md).
+struct PromptSection {
+    pack: Option<&'static str>,
+    text: &'static str,
+}
+const PROMPT_SECTIONS: [PromptSection; 13] = [
+    PromptSection { pack: None, text: include_str!("prompt/00__core__opening.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/01__math-stats__phase-line.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/02__core__beats.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/03__math-stats__examples.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/04__core__standalone.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/05__math-stats__standalone.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/06__core__guidance.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/07__math-stats__guidance-point-params.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/08__core__guidance-compare.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/09__math-stats__guidance-compare-params.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/10__core__guidance-demonstrate.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/11__math-stats__guidance-demonstrate-kinds.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/12__core__guidance-plan.txt") },
+];
+// Only these ids select text. An unknown id never selects a section, though the
+// payload still carries the list as data.
+const PROMPT_PACKS: [&str; 12] = [
+    "math-stats",
+    "physics-eng",
+    "chemistry",
+    "life-sci",
+    "computing",
+    "writing",
+    "music",
+    "languages",
+    "economics",
+    "accounting",
+    "law",
+    "business",
+];
+
+// No packs field means a subject saved before packs existed: every section stays.
+// An explicit empty list is a choice, so only core stays.
+fn selected_packs(payload: &Value) -> Option<Vec<&str>> {
+    let list = payload["packs"].as_array()?;
+    Some(
+        list.iter()
+            .filter_map(Value::as_str)
+            .filter(|pack| PROMPT_PACKS.contains(pack))
+            .take(PROMPT_PACKS.len())
+            .collect(),
+    )
+}
+
+fn prompt_sections(packs: Option<&[&str]>) -> String {
+    PROMPT_SECTIONS
+        .iter()
+        .filter(|section| match (section.pack, packs) {
+            (None, _) | (_, None) => true,
+            (Some(pack), Some(packs)) => packs.contains(&pack),
+        })
+        .map(|section| section.text)
+        .collect()
+}
+
+fn lesson_instructions(payload: &Value, library: bool, continuing: bool) -> String {
     let policy = match (library, continuing) {
         (false, _) => "Do not call external tools, read files or browse. Only approved excerpts or visible work are provided.",
         (true, false) => include_str!("library.txt"),
         (true, true) => "Check Library/Index.md and consult relevant current files as needed, but skip this for a small change to a module already on screen. Only group uploads when organizeUploads is true. Write Out/Next.json, then reply with only the word Saved (the JSON only if the write failed). No commands, browsing or external tools.",
     };
-    include_str!("lesson.txt").replace("{file_policy}", policy)
+    prompt_sections(selected_packs(payload).as_deref()).replace("{file_policy}", policy)
 }
 
 pub const FAST_MODEL: &str = "gemini-4-hydrogen-medium";
@@ -73,7 +138,7 @@ fn turn_instructions(payload: &Value, library: bool, continuing: bool) -> String
     if is_fast_check(payload) {
         return include_str!("checkpoint.txt").to_owned();
     }
-    lesson_instructions(library, continuing)
+    lesson_instructions(payload, library, continuing)
 }
 
 #[cfg(test)]
@@ -95,7 +160,67 @@ mod tests {
         let hint = json!({"visibleWork":{"submission":"exercise","keyMatches":false,"request":"hint"}});
         assert!(!is_fast_check(&hint));
         assert_eq!(effective_model(&json!({}), "gemini-4-neon-medium"), "gemini-4-neon-medium");
-        assert_eq!(turn_instructions(&json!({}), true, false), lesson_instructions(true, false));
+        assert_eq!(turn_instructions(&json!({}), true, false), lesson_instructions(&json!({}), true, false));
+    }
+    // The exact bytes lesson.txt held before it was split into source sections.
+    const PROMPT_2026_12_13: [u8; 32] = [
+        0xb8, 0x86, 0x67, 0x41, 0xb6, 0xec, 0x51, 0x74, 0x06, 0x35, 0x7c, 0x0c, 0xab, 0xb0, 0x69,
+        0x6e, 0x4c, 0x60, 0xbc, 0x59, 0x7e, 0xca, 0x01, 0x84, 0x6e, 0x68, 0x5a, 0x91, 0x32, 0x8d,
+        0x2f, 0xf5,
+    ];
+    #[test]
+    fn no_packs_assembles_todays_whole_prompt_byte_for_byte() {
+        let full = prompt_sections(None);
+        assert_eq!(full.len(), 29_661);
+        assert_eq!(
+            Sha256::digest(full.as_bytes()).as_slice(),
+            PROMPT_2026_12_13.as_slice()
+        );
+    }
+    #[test]
+    fn one_pack_selects_core_plus_only_that_pack() {
+        let core = prompt_sections(Some(&["physics-eng"]));
+        assert!(core.contains(r#""kind":"checkpoint""#));
+        assert!(core.contains(r#""kind":"quiz""#));
+        assert!(!core.contains("phase-line"));
+        assert!(!core.contains(r#""family":"normal""#));
+        // Core never teaches a kind only a pack defines, not even in prose.
+        assert!(!core.contains("For a plot") && !core.contains("For an ODE"));
+        assert!(!core.contains(r#""plot"/"ode""#));
+        // Math & statistics is the only pack with sections today, so it restores
+        // the whole prompt and stands as the no-growth ratchet for every pack.
+        assert_eq!(prompt_sections(Some(&["math-stats"])), prompt_sections(None));
+        for pack in PROMPT_PACKS {
+            assert!(prompt_sections(Some(&[pack])).len() <= 29_700, "{pack} grew the prompt");
+        }
+    }
+    #[test]
+    fn unknown_pack_ids_are_ignored() {
+        let no_packs: Vec<&str> = vec![];
+        assert_eq!(
+            prompt_sections(Some(&["astrology"])),
+            prompt_sections(Some(&no_packs))
+        );
+        let unknown = lesson_instructions(&json!({"packs":["astrology"]}), false, false);
+        assert!(!unknown.contains("phase-line"));
+        assert!(!unknown.contains("{file_policy}"));
+        assert!(lesson_instructions(&json!({"packs":["math-stats"]}), true, false)
+            .contains("phase-line"));
+    }
+    #[test]
+    fn an_empty_list_means_core_only_but_an_absent_field_keeps_every_section() {
+        let no_packs: &[&str] = &[];
+        // A subject saved before packs carries no field, so its prompt is unchanged.
+        let full = lesson_instructions(&json!({}), true, false);
+        assert!(full.contains("phase-line") && full.contains(r#""family":"normal""#));
+        // An explicit empty list is the subject saying it needs no pack vocabulary.
+        let core = lesson_instructions(&json!({"packs":[]}), true, false);
+        assert!(!core.contains("phase-line") && !core.contains(r#""family":"normal""#));
+        assert_eq!(
+            core,
+            prompt_sections(Some(no_packs)).replace("{file_policy}", include_str!("library.txt"))
+        );
+        assert_ne!(core, full);
     }
     #[test]
     fn module_chat_answers_in_plain_text_without_files() {
@@ -107,10 +232,10 @@ mod tests {
         assert_eq!(fast_model_for("gemini-4-neon-medium"), FAST_MODEL);
     }
     #[test]
-    fn teaching_actions_are_available_on_every_turn() {
+    fn the_lesson_prompt_documents_every_teaching_action_for_each_lane() {
         for library in [false, true] {
             for continuing in [false, true] {
-                let prompt = lesson_instructions(library, continuing);
+                let prompt = lesson_instructions(&json!({}), library, continuing);
                 for kind in ["beat", "formula", "classify", "spot-error", "checkpoint", "point", "compare", "demonstrate", "canvas", "pulse", "curve", "bars", "sketch", "ring", "quad", "field", "explain", "phase-line"] {
                     assert!(prompt.contains(&format!(r#""kind":"{kind}""#)));
                 }
@@ -1185,13 +1310,13 @@ Learner data follows.";
     let h_a = ready(Path::new("/"), "local", &cancel).unwrap();
     let mut conv_a = start_conv(&h_a, false);
     {
-        let inst = lesson_instructions(false, false);
+        let inst = lesson_instructions(&json!({}), false, false);
         let msg = json!({"event":"user","message":{"content":format!("{inst}{warmup}")}});
         let (raw, evs) = conv_a.turn_observed(msg, &cancel, 100).unwrap();
         summarize("A_t1_warmup", inst.len(), &raw, &evs);
     }
     for (name, payload) in &questions {
-        let inst = lesson_instructions(false, true);
+        let inst = lesson_instructions(&json!({}), false, true);
         let msg = json!({"event":"user","message":{"content":format!("{inst}{payload}")}});
         let (raw, evs) = conv_a.turn_observed(msg, &cancel, 100).unwrap();
         summarize(&format!("A_{name}"), inst.len(), &raw, &evs);
@@ -1203,7 +1328,7 @@ Learner data follows.";
     let h_b = ready(Path::new("/"), "local", &cancel).unwrap();
     let mut conv_b = start_conv(&h_b, false);
     {
-        let inst = lesson_instructions(false, false);
+        let inst = lesson_instructions(&json!({}), false, false);
         let msg = json!({"event":"user","message":{"content":format!("{inst}{warmup}")}});
         let (raw, evs) = conv_b.turn_observed(msg, &cancel, 100).unwrap();
         summarize("B_t1_warmup", inst.len(), &raw, &evs);
@@ -1293,7 +1418,7 @@ Learner data follows.";
     crate::subjects::save(&db, 1, &data).unwrap();
     h_c.prepare_library(&db, "s", 2).unwrap();
     let mut conv_c = start_conv(&h_c, true);
-    let inst_c = lesson_instructions(true, false);
+    let inst_c = lesson_instructions(&json!({}), true, false);
     let payload_c = json!({"subject":"Calculus","question":"Use the exact equation from Notes.md for an interactive ode slope field. Write the JSON lesson file as directed."});
     let msg_c = json!({"event":"user","message":{"content":format!("{inst_c}{payload_c}")}});
     let (raw_c, evs_c) = conv_c.turn_observed(msg_c, &cancel, 180).unwrap();

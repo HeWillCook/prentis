@@ -497,6 +497,72 @@
   font-size: 0.86rem;
 }
 
+/* A calm, in-place claim that the checkpoint's key is wrong. */
+.beat-dispute {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--ochre);
+  background: var(--nav);
+  border-radius: 0 6px 6px 0;
+  font-size: 0.88rem;
+}
+
+.beat-dispute-status {
+  margin: 0;
+  color: var(--ink);
+}
+
+/* Programmatic focus after Send is the only cue that the claim landed, so it shows for a
+   mouse too, not just for :focus-visible. */
+.beat-dispute-status:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.beat-dispute-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.beat-dispute-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.beat-dispute-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.beat-dispute-note {
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.beat-dispute-reason {
+  margin: 0;
+  color: var(--ochre);
+  font-size: 0.86rem;
+}
+
+.beat-dispute-link {
+  align-self: flex-start;
+}
+
 .beat-action-bar {
   display: flex;
   flex-wrap: wrap;

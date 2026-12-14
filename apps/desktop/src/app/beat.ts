@@ -1,6 +1,6 @@
 import { analyzePhaseLine } from '../teaching-tools'
 import type { FocusChecks } from '../agent'
-import { beat as beatSchema, type Beat, type BeatBlock, type BeatWork, type EvidenceRecord, type ReferenceSheet, type Walkthrough } from '../contracts'
+import { beat as beatSchema, type Beat, type BeatBlock, type BeatWork, type CheckpointBlock, type EvidenceRecord, type ReferenceSheet, type Walkthrough } from '../contracts'
 
 // Compact, collision-free key guaranteed <= 16 chars (well within beatWork's 64-char schema cap).
 export function beatBlockKey(stageIdx: number, blockIdx: number): string {
@@ -72,6 +72,83 @@ export function beatBlockHelp(
 // fresh variants, and "practice another" Beats never taint each other's reveal/retention history.
 export function beatTaskKey(tool: Beat, stageIdx: number, blockIdx: number, activePrompt: string): string {
   return `${tool.title}\n${stageIdx}:${blockIdx}\n${activePrompt.slice(0, 300)}`
+}
+
+// A milestone's work belongs to the variant it was answered on, so a fresh variant starts empty.
+export function beatMilestoneKey(key: string, variantIndex: number, milestoneIndex: number): string {
+  return `${key}:v${variantIndex}:m${milestoneIndex}`
+}
+
+/** Any help at all, so every path that decides "Unaided" reads it the same way. */
+export function beatHelpUsed(help: EvidenceRecord['help']): boolean {
+  return help.hint > 0 || help.walkthrough || help.visual || help.revealed
+}
+
+/**
+ * Revealing a hint is one step at a time, never past the hints the block actually has (the schema
+ * also caps hints at 3, so the `Math.min(3, …)` can only bind on unvalidated work), and never once
+ * the attempt is settled: a later key match would then be recorded as if it were unaided.
+ */
+export function nextBeatHint(
+  bw: BeatWork,
+  key: string,
+  hintCount: number,
+  available: number,
+  answered: boolean,
+): Partial<BeatWork> | null {
+  if (answered || hintCount >= available) return null
+  const next = Math.min(3, hintCount + 1)
+  if (next <= hintCount) return null
+  return { hints: { ...bw.hints, [key]: next } }
+}
+
+/** A milestone hint follows the same rule as the checkpoint's, under its own variant key. */
+export function nextMilestoneHint(
+  bw: BeatWork,
+  milestoneKey: string,
+  hintCount: number,
+  available: number,
+  answered: boolean,
+): Partial<BeatWork> | null {
+  return nextBeatHint(bw, milestoneKey, hintCount, available, answered)
+}
+
+/**
+ * Starting a fresh variant is a new unaided attempt at the same idea: the next variant opens with
+ * no answer, hints, misses, walkthrough or reveal. Only an attempt that needed help is repeated,
+ * and only while a variant is left. `stage` is the block's own stage, as today.
+ */
+export function freshBeatVariant(
+  block: CheckpointBlock,
+  bw: BeatWork,
+  key: string,
+  stage: number,
+): Partial<BeatWork> | null {
+  const vIdx = bw.variantIndex?.[key] ?? 0
+  const status = bw.completed?.[key]
+  if (vIdx >= (block.variants?.length ?? 0)) return null
+  if (status !== 'assisted' && status !== 'revealed') return null
+  const completed = { ...bw.completed }
+  delete completed[key]
+  const misses = { ...bw.misses }
+  delete misses[key]
+  const walkthroughOpen = { ...bw.walkthroughOpen }
+  delete walkthroughOpen[key]
+  const walkthroughSeen = { ...bw.walkthroughSeen }
+  delete walkthroughSeen[key]
+  const milestoneRevealed = { ...bw.milestoneRevealed }
+  delete milestoneRevealed[key]
+  return {
+    stage,
+    completed,
+    inputs: { ...bw.inputs, [key]: '' },
+    hints: { ...bw.hints, [key]: 0 },
+    misses,
+    walkthroughOpen,
+    walkthroughSeen,
+    milestoneRevealed,
+    variantIndex: { ...bw.variantIndex, [key]: vIdx + 1 },
+  }
 }
 
 export function beatSummary(tool: Beat, bw: BeatWork): string {

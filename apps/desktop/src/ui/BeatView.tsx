@@ -21,17 +21,23 @@ import type {
   BeatWork,
   CheckpointBlock,
   EvidenceRecord,
+  KeyDispute,
   ReferenceSection,
   Work,
 } from '../contracts'
 import {
   beatBlockHelp,
   beatBlockKey,
+  beatHelpUsed,
+  beatMilestoneKey,
   beatSummary,
   beatTaskKey,
+  freshBeatVariant,
   interactiveBeatEntries,
   isBeatComplete,
   beatStageDone,
+  nextBeatHint,
+  nextMilestoneHint,
   reachBeatStage,
   isInteractiveBeatBlock,
 } from '../app'
@@ -59,6 +65,9 @@ export type BeatEvidenceEvent = {
   beatComplete: boolean
 }
 
+export type BeatDisputeEvent = { taskKey: string; note?: string }
+export type BeatDisputeResolution = { taskKey: string; outcome: 'key-stands' }
+
 type Props = {
   identity: string
   tool: Beat
@@ -72,6 +81,8 @@ type Props = {
   teacherHelp?: { hint?: number; walkthrough?: boolean; visual?: boolean }
   change: (patch: Partial<Work>) => void
   ask: (prefill: string) => void
+  /** Puts a check request in the message box. Never sends it. */
+  onCheckKey?: (prefix: string) => void
   onPinReference: (title: string, sections: ReferenceSection[]) => void
   onEvidence: (event: BeatEvidenceEvent) => void
   onCompleteBeat?: () => void
@@ -80,11 +91,20 @@ type Props = {
   onNextBeat?: (summary: string) => void
   onPracticeSimilar?: (summary: string) => void
   onChangeTopic?: () => void
+  /** The latest dispute on a keyed block's hashed task id, if any. */
+  disputeFor?: (taskKey: string) => KeyDispute | undefined
+  /** Opens a dispute. A returned reason is shown in place and keeps the note. */
+  onDisputeKey?: (event: BeatDisputeEvent) => string | undefined
+  /** Withdraws an open dispute. A returned reason is shown in place. */
+  onResolveKey?: (event: BeatDisputeResolution) => string | undefined
 }
 
 const fmt = (n?: number) => (n === undefined ? '—' : String(+n.toPrecision(5)))
 const clampMiss = (n: number) => Math.min(50, Math.max(0, n))
 const clampMsg = (msg: string) => msg.slice(0, 400)
+
+/** One interactive block of the Beat, as `interactiveBeatEntries` lists it. */
+type InteractiveEntry = ReturnType<typeof interactiveBeatEntries>[number]
 
 
 /**
@@ -176,6 +196,7 @@ export function BeatView({
   teacherHelp,
   change,
   ask,
+  onCheckKey,
   onPinReference,
   onEvidence,
   onCompleteBeat,
@@ -184,6 +205,9 @@ export function BeatView({
   onNextBeat,
   onPracticeSimilar,
   onChangeTopic,
+  disputeFor,
+  onDisputeKey,
+  onResolveKey,
 }: Props) {
   const bw: BeatWork = work.beat ?? { stage: 0 }
   const stageIdx = Math.min(bw.stage, tool.stages.length - 1)
@@ -197,6 +221,157 @@ export function BeatView({
   const [openMilestonesLocal, setOpenMilestonesLocal] = useState<Record<string, boolean>>({})
   const checkpointFields = useRef<Map<string, HTMLTextAreaElement>>(new Map())
   const solutionRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+  // The key dispute starts in the checkpoint itself: a draft note, whether the form is open,
+  // and any refusal to show in place. The saved dispute lives in the subject, owned by the parent.
+  const [disputeFormOpen, setDisputeFormOpen] = useState<Record<string, boolean>>({})
+  const [disputeDrafts, setDisputeDrafts] = useState<Record<string, string>>({})
+  const [disputeReasons, setDisputeReasons] = useState<Record<string, string | undefined>>({})
+  const disputeTriggers = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const disputeNotes = useRef<Map<string, HTMLTextAreaElement>>(new Map())
+  const disputeStatuses = useRef<Map<string, HTMLElement>>(new Map())
+  const focusDispute = <T extends HTMLElement>(targets: { current: Map<string, T> }, key: string) =>
+    queueMicrotask(() => targets.current.get(key)?.focus())
+
+  // One claim UI shared by every keyed local check. The learner opens it after a wrong check
+  // or withdraws it; only a changed key from the teacher can settle it as corrected.
+  const renderDispute = (key: string, idx: number, prompt: string, canClaim: boolean) => {
+    if (temporary || !onDisputeKey || !disputeFor) return null
+    const taskKey = beatTaskKey(tool, stageIdx, idx, prompt)
+    const dispute = disputeFor(taskKey)
+    const disputed = !!dispute && !dispute.resolution
+    const settled = dispute?.resolution
+    const formOpen = !!disputeFormOpen[key] && !dispute
+    const sendDispute = () => {
+      const reason = onDisputeKey?.({ taskKey, note: (disputeDrafts[key] ?? '').trim() || undefined })
+      if (reason) {
+        setDisputeReasons((prev) => ({ ...prev, [key]: reason }))
+        return
+      }
+      setDisputeFormOpen((prev) => ({ ...prev, [key]: false }))
+      setDisputeDrafts((prev) => ({ ...prev, [key]: '' }))
+      setDisputeReasons((prev) => ({ ...prev, [key]: undefined }))
+      focusDispute(disputeStatuses, key)
+    }
+    const cancelDispute = () => {
+      setDisputeFormOpen((prev) => ({ ...prev, [key]: false }))
+      setDisputeDrafts((prev) => ({ ...prev, [key]: '' }))
+      setDisputeReasons((prev) => ({ ...prev, [key]: undefined }))
+      focusDispute(disputeTriggers, key)
+    }
+    // The learner has no new key: they can only say the key was right.
+    const keepKey = () => {
+      const reason = onResolveKey?.({ taskKey, outcome: 'key-stands' })
+      if (reason) {
+        setDisputeReasons((prev) => ({ ...prev, [key]: reason }))
+        return
+      }
+      setDisputeReasons((prev) => ({ ...prev, [key]: undefined }))
+      focusDispute(disputeStatuses, key)
+    }
+    return (
+      <>
+        {disputed && (
+          <div className="beat-dispute">
+            <p
+              className="beat-dispute-status"
+              role="status"
+              aria-live="polite"
+              tabIndex={-1}
+              ref={(el) => {
+                if (el) disputeStatuses.current.set(key, el)
+                else disputeStatuses.current.delete(key)
+              }}
+            >
+              Disputed: this question won't count toward your progress until the key is settled.
+            </p>
+            <div className="beat-dispute-actions">
+              <button type="button" className="suggestion" onClick={keepKey}>
+                The key was right
+              </button>
+              <button
+                type="button"
+                className="suggestion"
+                onClick={() =>
+                  (onCheckKey ?? ask)(
+                    `Please check the key for this question: "${prompt.slice(0, 80)}". `,
+                  )
+                }
+              >
+                Ask the teacher to check
+              </button>
+            </div>
+          </div>
+        )}
+
+        {settled && (
+          <p
+            className="beat-dispute-status"
+            role="status"
+            aria-live="polite"
+            tabIndex={-1}
+            ref={(el) => {
+              if (el) disputeStatuses.current.set(key, el)
+              else disputeStatuses.current.delete(key)
+            }}
+          >
+            {settled.outcome === 'key-stands'
+              ? 'The key stands. This question counts toward your progress again.'
+              : 'Key corrected. A new answer here can count.'}
+          </p>
+        )}
+
+        {disputeReasons[key] && (
+          <p className="beat-dispute-reason" role="status" aria-live="polite">
+            {disputeReasons[key]}
+          </p>
+        )}
+
+        {formOpen && (
+          <div className="beat-dispute-form">
+            <label className="beat-dispute-label">
+              <span>What looks wrong? (optional)</span>
+              <textarea
+                className="beat-dispute-note"
+                rows={2}
+                maxLength={300}
+                value={disputeDrafts[key] ?? ''}
+                ref={(el) => {
+                  if (el) disputeNotes.current.set(key, el)
+                  else disputeNotes.current.delete(key)
+                }}
+                onChange={(e) => setDisputeDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
+              />
+            </label>
+            <div className="beat-dispute-actions">
+              <button type="button" className="primary" onClick={sendDispute}>
+                <Send aria-hidden="true" /> Send
+              </button>
+              <button type="button" className="outline" onClick={cancelDispute}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {canClaim && !dispute && !formOpen && (
+          <button
+            type="button"
+            className="text-link beat-dispute-link"
+            ref={(el) => {
+              if (el) disputeTriggers.current.set(key, el)
+              else disputeTriggers.current.delete(key)
+            }}
+            onClick={() => {
+              setDisputeFormOpen((prev) => ({ ...prev, [key]: true }))
+              focusDispute(disputeNotes, key)
+            }}
+          >
+            I think the key is wrong
+          </button>
+        )}
+      </>
+    )
+  }
 
   const updateBeat = (patch: Partial<BeatWork>, extra?: Partial<Work>) => {
     const merged: BeatWork = { ...bw, ...patch, stage: bw.stage }
@@ -231,38 +406,19 @@ export function BeatView({
   }
 
   const firstCheckpointWithVariants = allInteractive.find(
-    ({ block, key }) =>
-      block.kind === 'checkpoint' &&
-      !!block.variants?.length &&
-      (variantMap[key] ?? 0) < block.variants.length &&
-      (completedMap[key] === 'assisted' || completedMap[key] === 'revealed'),
+    (entry): entry is InteractiveEntry & { block: CheckpointBlock } =>
+      entry.block.kind === 'checkpoint' &&
+      !!entry.block.variants?.length &&
+      (variantMap[entry.key] ?? 0) < entry.block.variants.length &&
+      (completedMap[entry.key] === 'assisted' || completedMap[entry.key] === 'revealed'),
   )
 
-  const startFreshVariant = (sIdx: number, key: string, nextVariant: number) => {
-    const nextCompleted = { ...completedMap }
-    delete nextCompleted[key]
-    const nextInputs = { ...inputsMap, [key]: '' }
-    const nextHints = { ...hintsMap, [key]: 0 }
-    const nextMisses = { ...missesMap }
-    delete nextMisses[key]
-    const nextWalkOpen = { ...walkthroughOpenMap }
-    delete nextWalkOpen[key]
-    const nextWalkSeen = { ...walkthroughSeenMap }
-    delete nextWalkSeen[key]
-    const nextMileRev = { ...milestoneRevealedMap }
-    delete nextMileRev[key]
+  const startFreshVariant = (block: CheckpointBlock, key: string, stage: number) => {
+    // app/beat decides when a fresh attempt is allowed and what it clears; the card only shows it.
+    const patch = freshBeatVariant(block, bw, key, stage)
+    if (!patch) return
     setOpenMilestonesLocal((prev) => ({ ...prev, [key]: false }))
-    updateBeat({
-      stage: sIdx,
-      completed: nextCompleted,
-      inputs: nextInputs,
-      hints: nextHints,
-      misses: nextMisses,
-      walkthroughOpen: nextWalkOpen,
-      walkthroughSeen: nextWalkSeen,
-      milestoneRevealed: nextMileRev,
-      variantIndex: { ...variantMap, [key]: nextVariant },
-    })
+    updateBeat(patch)
     onFreshVariant?.()
     queueMicrotask(() => checkpointFields.current.get(key)?.focus())
   }
@@ -284,13 +440,16 @@ export function BeatView({
     const hasMoreVariants = !!block.variants?.length && vIdx < block.variants.length
     const answerLabel =
       checkpointsInStage > 1 ? `Final answer · ${prompt.slice(0, 60)}` : 'Final answer'
+    // A keyed miss is the only moment a claim can start, never before an attempt or after a match.
+    const mismatchShown = !status && hasKey && !!missInfo && missInfo.lastKind === 'mismatch'
 
     const submitCheckpoint = () => {
       const trimmed = input.trim()
       // Never re-grade or overwrite evidence once this checkpoint attempt is already settled.
       if (!trimmed || status) return
+      setDisputeReasons((prev) => (prev[key] === undefined ? prev : { ...prev, [key]: undefined }))
       const taskKey = beatTaskKey(tool, stageIdx, idx, prompt)
-      const milestoneHintUsed = milestones.some((_, mi) => (hintsMap[`${key}:v${vIdx}:m${mi}`] ?? 0) > 0)
+      const milestoneHintUsed = milestones.some((_, mi) => (hintsMap[beatMilestoneKey(key, vIdx, mi)] ?? 0) > 0)
       const help = beatBlockHelp(bw, key, { milestoneHintUsed, teacherHelp })
       const res = checkBeatCheckpoint(block, trimmed, vIdx)
       if (!res) {
@@ -308,7 +467,7 @@ export function BeatView({
         return
       }
       if (res.matches) {
-        const usedHelp = help.hint > 0 || help.walkthrough || help.visual || help.revealed
+        const usedHelp = beatHelpUsed(help)
         const nextStatus = usedHelp ? 'assisted' : 'clean'
         const nextCompleted = { ...completedMap, [key]: nextStatus as 'clean' | 'assisted' }
         const nextBeatState: BeatWork = {
@@ -355,9 +514,8 @@ export function BeatView({
     }
 
     const revealHint = () => {
-      if (hintCount >= hints.length || status) return
-      const next = Math.min(3, hintCount + 1)
-      updateBeat({ hints: { ...hintsMap, [key]: next } })
+      const patch = nextBeatHint(bw, key, hintCount, hints.length, !!status)
+      if (patch) updateBeat(patch)
     }
 
     const toggleWalkthrough = () => {
@@ -377,7 +535,7 @@ export function BeatView({
     const revealAnswer = () => {
       if (status) return
       const taskKey = beatTaskKey(tool, stageIdx, idx, prompt)
-      const milestoneHintUsed = milestones.some((_, mi) => (hintsMap[`${key}:v${vIdx}:m${mi}`] ?? 0) > 0)
+      const milestoneHintUsed = milestones.some((_, mi) => (hintsMap[beatMilestoneKey(key, vIdx, mi)] ?? 0) > 0)
       const help = { ...beatBlockHelp(bw, key, { milestoneHintUsed, teacherHelp }), revealed: true }
       updateBeat({ completed: { ...completedMap, [key]: 'revealed' } })
       emitEvidence({
@@ -474,6 +632,8 @@ export function BeatView({
           </div>
         )}
 
+        {renderDispute(key, idx, prompt, mismatchShown)}
+
         {shouldEscalate && canEscalate && (
           <div className="beat-escalate">
             <span>Want your teacher to inspect your answer directly?</span>
@@ -530,7 +690,7 @@ export function BeatView({
             <button
               type="button"
               className="primary"
-              onClick={() => startFreshVariant(stageIdx, key, vIdx + 1)}
+              onClick={() => startFreshVariant(block, key, stageIdx)}
             >
               <RefreshCw aria-hidden="true" /> Try a fresh one unaided
             </button>
@@ -595,7 +755,7 @@ export function BeatView({
           <ol className="beat-milestones" aria-label="Intermediate checkpoints">
             {milestones.map((m, mi) => {
               // Namespaced by variant so switching to a fresh variant never leaks prior milestone work or explanations.
-              const mk = `${key}:v${vIdx}:m${mi}`
+              const mk = beatMilestoneKey(key, vIdx, mi)
               const mIn = inputsMap[mk] ?? ''
               const mFb = milestoneFeedback[mk]
               const mH = hintsMap[mk] ?? 0
@@ -675,7 +835,8 @@ export function BeatView({
                         type="button"
                         className="text-link"
                         onClick={() => {
-                          updateBeat({ hints: { ...hintsMap, [mk]: Math.min(3, mH + 1) } })
+                          const patch = nextMilestoneHint(bw, mk, mH, m.hints?.length ?? 0, mShow || !!status)
+                          if (patch) updateBeat(patch)
                         }}
                       >
                         Hint
@@ -1012,7 +1173,7 @@ export function BeatView({
             : missesMap
         const hadMiss = (nextMisses[key]?.count ?? 0) > 0
         const help = beatBlockHelp(bw, key, { hadPriorMiss: hadMiss, teacherHelp })
-        const usedHelp = help.hint > 0 || help.walkthrough || help.visual || help.revealed
+        const usedHelp = beatHelpUsed(help)
         const nextCompleted =
           allCorrect && !status
             ? { ...completedMap, [key]: (usedHelp ? 'assisted' : 'clean') as 'clean' | 'assisted' }
@@ -1085,6 +1246,7 @@ export function BeatView({
               )
             })}
           </ul>
+          {renderDispute(key, idx, block.prompt, !status && missesMap[key]?.lastKind === 'classify')}
         </div>
       )
     }
@@ -1108,7 +1270,7 @@ export function BeatView({
             : missesMap
         const hadMiss = (nextMisses[key]?.count ?? 0) > 0
         const help = beatBlockHelp(bw, key, { hadPriorMiss: hadMiss, teacherHelp })
-        const usedHelp = help.hint > 0 || help.walkthrough || help.visual || help.revealed
+        const usedHelp = beatHelpUsed(help)
         const nextCompleted =
           isBug && !status
             ? { ...completedMap, [key]: (usedHelp ? 'assisted' : 'clean') as 'clean' | 'assisted' }
@@ -1193,6 +1355,7 @@ export function BeatView({
               </span>
             </div>
           )}
+          {renderDispute(key, idx, block.prompt, !status && !!missesMap[key] && missesMap[key]?.lastKind === 'spot-error')}
         </div>
       )
     }
@@ -1392,8 +1555,11 @@ export function BeatView({
                 type="button"
                 className="primary"
                 onClick={() => {
-                  const nextV = (variantMap[firstCheckpointWithVariants.key] ?? 0) + 1
-                  startFreshVariant(firstCheckpointWithVariants.sIdx, firstCheckpointWithVariants.key, nextV)
+                  startFreshVariant(
+                    firstCheckpointWithVariants.block,
+                    firstCheckpointWithVariants.key,
+                    firstCheckpointWithVariants.sIdx,
+                  )
                 }}
               >
                 <RefreshCw aria-hidden="true" /> Try a fresh one unaided

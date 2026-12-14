@@ -5,7 +5,7 @@ import { changeMain, finishLesson, lessonContext, localEntry, mainThread, newSub
 import { activity, subject, type StudioPort, type Subject } from '../src/contracts'
 import { Shell } from '../src/ui/Shell'
 import { MathText } from '../src/ui/MathText'
-import lessonPrompt from '../src-tauri/src/lesson.txt?raw'
+import { fullPrompt as lessonPrompt } from './prompt'
 
 const drawing = {
  kind:'canvas',version:1,title:'Where does the shadow end?',

@@ -123,6 +123,9 @@ export function lessonContext(
     previous,
     proposal: guidance(data).pending >= 0,
     ...(previous ? { since } : {}),
+    // The host selects prompt sections by pack. Absent packs keeps the whole
+    // prompt; an empty list is a subject that chose none, so core only.
+    ...(data.packs ? { packs: data.packs } : {}),
     focus: focus.length<=12000?focus:chosen,
   }
 }

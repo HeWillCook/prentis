@@ -221,7 +221,7 @@ test('an explicit check never navigates, changes a draft, or applies a late poin
 })
 
 test('every example offered in the teaching instructions is accepted by the actual activity parser', async () => {
-  const prompt = (await import('../src-tauri/src/lesson.txt?raw')).default
+  const { fullPrompt: prompt } = await import('./prompt')
   const { activity } = await import('../src/contracts')
   const tools = prompt
     .split('\n')

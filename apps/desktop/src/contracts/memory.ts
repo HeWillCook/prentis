@@ -27,6 +27,27 @@ export const evidenceRecord = z.strictObject({
 })
 export type EvidenceRecord = z.infer<typeof evidenceRecord>
 
+// A learner's claim that a teacher-written key is wrong. While it is open the
+// task's evidence is frozen; a correction supersedes the records made before it.
+export const keyDispute = z
+  .strictObject({
+    id,
+    task: z.string().regex(/^[0-9a-f]{16}$/),
+    at: z.int().nonnegative(),
+    day,
+    note: z.string().trim().min(1).max(300).optional(),
+    resolution: z
+      .strictObject({
+        at: z.int().nonnegative(),
+        by: z.enum(['learner', 'teacher']),
+        outcome: z.enum(['key-corrected', 'key-stands']),
+      })
+      .optional(),
+  })
+  // A settlement cannot precede the claim it settles.
+  .refine((d) => !d.resolution || d.resolution.at >= d.at)
+export type KeyDispute = z.infer<typeof keyDispute>
+
 export const pendingHelp = z.strictObject({
   thread: id,
   board,

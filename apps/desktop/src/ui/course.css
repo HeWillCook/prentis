@@ -147,6 +147,9 @@ button.topic-link {
 .subject-overview .overview-notes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .subject-overview .overview-notes li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .subject-overview .overview-notes small { color: var(--muted); }
+.subject-overview .overview-notes .overview-claim { align-items: start; }
+.subject-overview .overview-notes .dispute-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.subject-overview .overview-notes .dispute-actions button { margin-left: 0; }
 .subject-overview > .suggestion { justify-self: start; margin-left: 0; }
 .profile-notes { list-style: none; padding: 0; display: grid; gap: 10px; }
 .profile-notes li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; }

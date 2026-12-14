@@ -1,0 +1,176 @@
+import { expect, test } from 'vitest'
+import { advancePath, learnerBrief, localEntry, pathLevels } from '../src/app'
+import { effectiveEvidence, rollupEvidence } from '../src/learning'
+import { subject, type EvidenceRecord, type KeyDispute, type SavedArtifact, type Subject } from '../src/contracts'
+
+// A subject at the edges of its stored bounds: the 4,000-record evidence cap over
+// 40 path topics, 200 key disputes and 150 saved items. Every value is invented here.
+const topics = 40
+const records = 4000
+const disputes = 200
+const saved = 150
+const hour = 3_600_000
+const start = 1_000_000
+const now = start + records * hour + 1
+
+const topicId = (i: number) => 'topic-' + (i % topics)
+const task = (i: number) => (i * 7919 + 13).toString(16).padStart(16, '0').slice(-16)
+const day = (i: number) =>
+  new Date(Date.UTC(2025, 0, 1) + Math.floor(i / 24) * 24 * hour).toISOString().slice(0, 10)
+
+const results: EvidenceRecord['result'][] = [
+  'match',
+  'match',
+  'mismatch',
+  'match',
+  'continue',
+  'retry',
+  'match',
+  'revealed',
+  'parked',
+  'match',
+]
+const helps: EvidenceRecord['help'][] = [
+  { hint: 0, walkthrough: false, visual: false, revealed: false },
+  { hint: 0, walkthrough: false, visual: false, revealed: false },
+  { hint: 0, walkthrough: false, visual: false, revealed: false },
+  { hint: 1, walkthrough: false, visual: false, revealed: false },
+  { hint: 0, walkthrough: true, visual: false, revealed: false },
+  { hint: 0, walkthrough: false, visual: true, revealed: false },
+  { hint: 0, walkthrough: false, visual: false, revealed: true },
+]
+
+const evidence: EvidenceRecord[] = Array.from({ length: records }, (_, i) => {
+  const result = results[i % results.length]!
+  return {
+    id: 'record-' + i,
+    thread: 'main',
+    at: start + i * hour,
+    day: day(i),
+    topicId: topicId(i),
+    board: i % 40,
+    step: i % 4,
+    task: task(i),
+    result,
+    keyed: result === 'match' || result === 'mismatch',
+    help: helps[i % helps.length]!,
+  }
+})
+
+const keyDisputes: KeyDispute[] = Array.from({ length: disputes }, (_, i) => {
+  const at = start + i * hour
+  return {
+    id: 'dispute-' + i,
+    task: task(i * 3),
+    at,
+    day: day(i),
+    ...(i % 2 ? { note: 'I checked this against the lecture notes.' } : {}),
+    // Half are settled, and a third of those corrected, so both branches are timed.
+    ...(i % 2
+      ? {}
+      : { resolution: { at: at + 1, by: i % 4 ? ('learner' as const) : ('teacher' as const), outcome: i % 3 ? ('key-stands' as const) : ('key-corrected' as const) } }),
+  }
+})
+
+const savedItems: SavedArtifact[] = Array.from({ length: saved }, (_, i) => ({
+  id: 'saved-' + i,
+  kind: 'reference',
+  name: 'Sheet ' + i,
+  savedAt: start + i,
+  origin: 'local',
+  topicId: topicId(i),
+  refs: [],
+  sections: [{ heading: 'Notes', body: 'Synthetic reference body for item ' + i + '.' }],
+}))
+
+const data: Subject = {
+  version: 1,
+  id: 'performance',
+  name: 'Synthetic subject at capacity',
+  goal: 'Hold the app to its budgets as packs and engines grow.',
+  deadline: '',
+  sources: [],
+  topics: Array.from({ length: topics }, (_, i) => 'Topic ' + i),
+  threads: [
+    {
+      id: 'main',
+      name: 'Getting started',
+      entries: [localEntry()],
+      current: 0,
+      draft: '',
+    },
+  ],
+  active: 'main',
+  journey: {
+    steps: Array.from({ length: topics }, (_, i) => ({
+      id: 'topic-' + i,
+      topic: 'Topic ' + i,
+      task: 'Practise topic ' + i,
+      minutes: 15,
+    })),
+    next: 'topic-0',
+    reason: 'Work through the course in order.',
+    accepted: 0,
+    archived: [],
+  },
+  evidence,
+  keyDisputes,
+  saved: savedItems,
+}
+
+// Median of several runs (performance.now, ms) so one slow sample cannot flake the suite.
+function median(run: () => void, runs = 7): number {
+  const samples: number[] = []
+  for (let i = 0; i < runs; i++) {
+    const began = performance.now()
+    run()
+    samples.push(performance.now() - began)
+  }
+  return samples.sort((a, b) => a - b)[Math.floor(runs / 2)]!
+}
+
+test('the capacity fixture is a valid subject', () => {
+  expect(subject.safeParse(data).success).toBe(true)
+})
+
+test('path levels derive in 50 ms or less at the 4,000-record cap', () => {
+  const ms = median(() => pathLevels(data, now))
+  console.info(`pathLevels: ${ms.toFixed(1)} ms`)
+  expect(ms).toBeLessThanOrEqual(50)
+})
+
+test('advancing the path costs 50 ms or less', () => {
+  const ms = median(() => advancePath(data, now))
+  console.info(`advancePath: ${ms.toFixed(1)} ms`)
+  expect(ms).toBeLessThanOrEqual(50)
+})
+
+test('building the teacher brief costs 50 ms or less with 200 disputes', () => {
+  const ms = median(() => learnerBrief(data, undefined, now, '2026-06-01', 'lesson'))
+  console.info(`learnerBrief: ${ms.toFixed(1)} ms`)
+  expect(ms).toBeLessThanOrEqual(50)
+})
+
+test('effective evidence with 200 disputes costs 20 ms or less', () => {
+  const ms = median(() => effectiveEvidence(evidence, keyDisputes))
+  console.info(`effectiveEvidence: ${ms.toFixed(1)} ms`)
+  expect(ms).toBeLessThanOrEqual(20)
+})
+
+test('rolling up 4,000 records costs 100 ms or less', () => {
+  const ms = median(() => rollupEvidence(evidence))
+  console.info(`rollupEvidence: ${ms.toFixed(1)} ms`)
+  expect(ms).toBeLessThanOrEqual(100)
+})
+
+test('parsing and serialising the whole subject costs 150 ms or less', () => {
+  let bytes = 0
+  const ms = median(() => {
+    const json = JSON.stringify(data)
+    bytes = new TextEncoder().encode(json).length
+    JSON.stringify(subject.parse(JSON.parse(json)))
+  })
+  console.info(`subject parse + serialise: ${ms.toFixed(1)} ms, ${(bytes / 1000).toFixed(1)} kB JSON`)
+  expect(bytes).toBeGreaterThan(0)
+  expect(ms).toBeLessThanOrEqual(150)
+})

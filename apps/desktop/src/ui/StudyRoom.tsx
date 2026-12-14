@@ -29,8 +29,11 @@ import {
   learnerBrief,
   applyProfile,
   openingOffer,
+  openKeyDispute,
+  resolveKeyDispute,
   unpark,
   recordBeatEvidence,
+  evidenceTaskId,
   clearBoardPendingHelp,
   recordStep,
   pinBlockAsReference,
@@ -47,6 +50,7 @@ import {
   changeMain,
   subjectHistory,
   type SavedItem,
+  type KeyDisputeResult,
   localEntry,
   parseLesson,
   parseFiling,
@@ -223,6 +227,35 @@ export function StudyRoom({
   const [changeNote, announceChanges] = useState('')
   const sayChanges = (items: { label: string }[]) =>
     announceChanges(items.length ? items.map((c) => c.label).join('. ') + '. Undo is in History.' : '')
+  // A key dispute is a saved change like parking: a chip in History, announced once, with an
+  // Undo that changes only that one dispute entry.
+  function saveKeyDispute(entry: number, result: KeyDisputeResult) {
+    const saved = result.saved
+    if (!saved?.undo) return
+    const undo = saved.undo
+    edit(result.data)
+    const item = {
+      label: saved.label,
+      undo: () => {
+        // A claim settled since was withdrawn or corrected; its old Undo must say so, never
+        // un-correct a key.
+        const refusal = saved.refusal?.(journal.data)
+        if (refusal) {
+          announceChanges(refusal)
+          return
+        }
+        edit(undo(journal.data))
+      },
+    }
+    setChips((prev) => ({ entry, items: [...(prev?.entry === entry ? prev.items : []), item] }))
+    sayChanges([item])
+  }
+  // Withdrawing from Progress carries the same saved change as withdrawing on the block.
+  function withdrawKeyDispute(disputeId: string) {
+    const open = journal.data.keyDisputes?.some((d) => d.id === disputeId && !d.resolution)
+    if (!open) return
+    saveKeyDispute(thread.current, resolveKeyDispute(journal.data, disputeId, 'key-stands', 'learner', localClock()))
+  }
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   const active = activeExplanation(thread)
   const method=currentMethod(thread)
@@ -1477,6 +1510,7 @@ export function StudyRoom({
               go('Learn')
               showActivity()
             }}
+            withdrawDispute={withdrawKeyDispute}
             showProfile={port.loadProfile ? () => showProfileView(true) : undefined}
             onOpenDocument={(file) => {
               const opened = openDocumentSource(journal.data, file, 1, Date.now())
@@ -1917,6 +1951,49 @@ export function StudyRoom({
                           onNextBeat={nextBeat}
                           onPracticeSimilar={similarBeat}
                           onChangeTopic={changeTopic}
+                          onCheckKey={ask}
+                          disputeFor={
+                            isDetourLike
+                              ? undefined
+                              : (taskKey) => {
+                                  const task = evidenceTaskId(taskKey)
+                                  return [...(data.keyDisputes ?? [])].reverse().find((d) => d.task === task)
+                                }
+                          }
+                          onDisputeKey={
+                            isDetourLike
+                              ? undefined
+                              : ({ taskKey, note }) => {
+                                  const result = openKeyDispute(
+                                    journal.data,
+                                    evidenceTaskId(taskKey),
+                                    note,
+                                    localClock(),
+                                  )
+                                  saveKeyDispute(mod.entryIndex ?? thread.current, result)
+                                  return result.reason
+                                }
+                          }
+                          onResolveKey={
+                            isDetourLike
+                              ? undefined
+                              : ({ taskKey }) => {
+                                  const task = evidenceTaskId(taskKey)
+                                  const open = journal.data.keyDisputes?.find(
+                                    (d) => d.task === task && !d.resolution,
+                                  )
+                                  if (!open) return 'That dispute is already settled.'
+                                  const result = resolveKeyDispute(
+                                    journal.data,
+                                    open.id,
+                                    'key-stands',
+                                    'learner',
+                                    localClock(),
+                                  )
+                                  saveKeyDispute(mod.entryIndex ?? thread.current, result)
+                                  return result.reason
+                                }
+                          }
                         />
                       </PrivateCopy>
                     </fieldset>

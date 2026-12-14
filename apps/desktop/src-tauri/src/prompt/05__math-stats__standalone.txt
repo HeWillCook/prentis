@@ -1,0 +1,2 @@
+{"kind":"plot","title":"prediction","family":"normal","a":0,"b":1,"x":1.96} (P(X<=x), normal a=mean b=SD, binomial a=n 1..100 b=p, poisson a=mean b=0, exponential a=rate b=0, rates 0.01..100. Optional tail "right" for P(X>x). Optional sample integer 1..10000 for a normal sample mean, b remains population SD.)
+{"kind":"ode","title":"prediction","a":-2,"b":6,"initial":1} (interactive slope field only for y'=ay+b, |a|<=5, y(0)=initial, otherwise use steps)

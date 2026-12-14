@@ -2,8 +2,10 @@ import { z } from 'zod'
 import { canvas, answerCheck } from './canvas'
 import { beat, beatBlock, beatWork } from './beat'
 import { id } from './activity'
+import { packId, type PackId } from './packs'
 import {
   evidenceRecord,
+  keyDispute,
   overview,
   parked,
   pendingHelp,
@@ -579,17 +581,22 @@ export const subject = z
     journey: journey.optional(),
     calibrating: z.boolean().optional(),
     evidence: z.array(evidenceRecord).max(4000).optional(),
+    keyDisputes: z.array(keyDispute).max(200).optional(),
     pendingHelp: pendingHelp.optional(),
     overview: overview.optional(),
     struggles: z.array(struggle).max(40).optional(),
     parked: z.array(parked).max(30).optional(),
     workspace: workspace.optional(),
     saved: z.array(savedArtifact).max(savedLimit).optional(),
+    // Turning packs on narrows the teacher's prompt vocabulary to what the subject needs.
+    packs: z.array(packId).max(12).optional(),
   })
   .refine(
     (s) =>
       s.threads.some((t) => t.id === s.active) &&
       new Set((s.saved ?? []).map((i) => i.id)).size === (s.saved ?? []).length &&
+      new Set((s.packs ?? [])).size === (s.packs ?? []).length &&
+      new Set((s.keyDisputes ?? []).map((d) => d.id)).size === (s.keyDisputes ?? []).length &&
       new Set(s.threads.map((t) => t.id)).size === s.threads.length &&
       new Set(s.sources.map((t) => t.id)).size === s.sources.length,
   )
@@ -612,6 +619,8 @@ export type Share = {
   proposal: boolean
   since?: number
   folder?: boolean
+  // Absent keeps the whole prompt; [] selects core only.
+  packs?: PackId[]
   brief?: string
 }
 export interface StudioPort {

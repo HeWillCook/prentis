@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, test, vi } from 'vitest'
-import { addModule, createActivityModule, foldIntoBeat, newSubject } from '../src/app'
+import { addModule, beatBlockKey, beatMilestoneKey, createActivityModule, foldIntoBeat, newSubject } from '../src/app'
 import { activity, blankWork, subject, type Beat, type StudioPort, type Subject, type Work } from '../src/contracts'
 import { BeatView } from '../src/ui/BeatView'
 import { StudyRoom } from '../src/ui/StudyRoom'
@@ -480,5 +480,73 @@ describe('Guided explanation', () => {
     expect(steps()).toHaveLength(3)
     expect(view.container.querySelector('.beat-explain-done')).not.toBeNull()
     expect(work.beat).toMatchObject({ explained: { '0:0': 2 }, taps: { '0:0:1': '6' } })
+  })
+})
+
+describe('Beat milestone hints', () => {
+  test('a milestone hint link goes once that step is shown, and Show records no further hint', async () => {
+    const tool = activity.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Repeated roots',
+      archetype: 'intuition',
+      stages: [
+        {
+          id: 's1',
+          label: 'Your turn',
+          blocks: [
+            {
+              kind: 'checkpoint',
+              id: 'cp1',
+              prompt: "Solve $y'' + 4y' + 4y = 0$.",
+              answerExpr: '(1 + 2*t)*exp(-2*t)',
+              why: 'Repeated root r = -2 gives $y(t) = (1 + 2t)e^{-2t}$.',
+              milestones: [
+                {
+                  label: 'Repeated root',
+                  ask: 'What root solves $r^2 + 4r + 4 = 0$?',
+                  answerExpr: '-2',
+                  why: '(r+2)^2 = 0 gives r = -2.',
+                  hints: ['Look at the discriminant.', 'The root repeats.'],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    let work: Work = { ...blankWork, beat: { stage: 0 } }
+    const props = {
+      identity: 'b',
+      tool,
+      change: (next: Partial<Work>) => {
+        work = { ...work, ...next }
+      },
+      ask: () => {},
+      onPinReference: () => {},
+      onEvidence: () => {},
+      onEscalate: () => {},
+    }
+    const view = render(<BeatView {...props} work={work} />)
+    const user = userEvent.setup()
+    const milestoneKey = beatMilestoneKey(beatBlockKey(0, 0), 0, 0)
+    const step = () => within(screen.getByLabelText('Repeated root').closest('li') as HTMLElement)
+
+    await user.click(screen.getByRole('button', { name: /Check intermediate steps/i }))
+    expect(step().getByRole('button', { name: 'Hint' })).toBeInTheDocument()
+
+    await user.click(step().getByRole('button', { name: 'Hint' }))
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(work.beat?.hints?.[milestoneKey]).toBe(1)
+    expect(step().getByText(/discriminant/i)).toBeInTheDocument()
+    // A second hint is still offered while the step is open.
+    expect(step().getByRole('button', { name: 'Hint' })).toBeInTheDocument()
+
+    await user.click(step().getByRole('button', { name: 'Show' }))
+    view.rerender(<BeatView {...props} work={work} />)
+    expect(step().queryByRole('button', { name: 'Hint' })).not.toBeInTheDocument()
+    expect(work.beat?.hints?.[milestoneKey]).toBe(1)
+    expect(step().getByText(/gives r = -2/i)).toBeInTheDocument()
   })
 })

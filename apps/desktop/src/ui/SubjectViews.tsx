@@ -159,6 +159,7 @@ type Props = {
   calibrate: () => void
   edit: (patch: Partial<Subject>) => void
   openParked: (parkId: string) => void
+  withdrawDispute?: (disputeId: string) => void
   showProfile?: () => void
   materials: (r: Reference | null) => void
   start: () => void
@@ -180,6 +181,7 @@ export function SubjectViews({
   calibrate,
   edit,
   openParked,
+  withdrawDispute,
   showProfile,
   viewingFile,
   onViewFile,
@@ -437,7 +439,15 @@ export function SubjectViews({
                 revise={() => ask('I’d like to change ')}
               />
             ) : (
-              <Overview data={data} edit={edit} go={go} openParked={openParked} showProfile={showProfile} />
+              <Overview
+                data={data}
+                edit={edit}
+                go={go}
+                openParked={openParked}
+                withdrawDispute={withdrawDispute}
+                ask={ask}
+                showProfile={showProfile}
+              />
             )}
             {!!steps.length && !data.calibrating && (
               <>

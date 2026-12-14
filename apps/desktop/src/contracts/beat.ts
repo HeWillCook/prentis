@@ -303,7 +303,7 @@ export const beatWork = z.strictObject({
   classifications: z.record(z.string().max(64), z.record(z.string().max(64), z.string().max(160))).optional(),
   predictions: z.record(z.string().max(64), z.string().max(160)).optional(),
   spotted: z.record(z.string().max(64), z.int().min(1).max(8)).optional(),
-  variantIndex: z.record(z.string().max(64), z.int().min(0).max(4)).optional(),
+  variantIndex: z.record(z.string().max(64), z.int().min(0).max(6)).optional(),
   // How far through each guided explanation the learner is, and the tap they chose at a step.
   explained: z.record(z.string().max(64), z.int().min(0).max(8)).optional(),
   taps: z.record(z.string().max(64), z.string().max(160)).optional(),

@@ -1,0 +1,1 @@
+- "phase-line": {"kind":"phase-line","id":"pl1","equation":"y' = y(y-2)","f":"y*(y-2)","points":[0,2],"caption":"opt"} for autonomous $y'=f(y)$; list every equilibrium; the app draws the arrows.

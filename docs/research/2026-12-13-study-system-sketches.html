@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Prentis — study system sketches</title>
+<style>
+:root{--bg:#111b2b;--grid:#1d2a3f;--grid2:#243450;--card:#172335;--card2:#1c2a3e;--line:#34465f;--line2:#45597a;--ink:#e7edf6;--mut:#9babc0;--dim:#6f7f96;--gold:#d9b25c;--teal:#5fc4b4;--amber:#e0a85a;--red:#e2786f;--blue:#7fa8e8}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif}
+.fit{width:100%;overflow:hidden}
+.app,.app *{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 4px}
+.lede{color:var(--muted-foreground,#9babc0);max-width:900px;margin:0 0 22px}
+.lede b{color:inherit;filter:brightness(1.3)}
+.shot{margin:0 0 34px}
+.cap{display:flex;gap:12px;align-items:baseline;margin:0 0 8px}
+.cap h2{font-size:15px;margin:0}
+.cap span{color:var(--muted-foreground,#9babc0);font-size:13px}
+.tag{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#0a111c;background:var(--gold);border-radius:4px;padding:1px 6px;font-weight:700}
+.app{position:relative;color:var(--ink);width:1040px;height:600px;border:1px solid #2a3a52;border-radius:10px;overflow:hidden;background:var(--bg);
+ background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px),linear-gradient(var(--grid2) 1px,transparent 1px),linear-gradient(90deg,var(--grid2) 1px,transparent 1px);
+ background-size:22px 22px,22px 22px,110px 110px,110px 110px}
+.app.narrow{width:600px;height:640px}
+.top{position:absolute;inset:0 0 auto 0;height:40px;background:#0f1828;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 14px;font-size:13px}
+.top .logo{font-weight:700;font-size:15px}
+.top .mut{color:var(--mut)}
+.top .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.pill{border:1px solid var(--line);border-radius:7px;padding:3px 9px;font-size:12px;color:var(--ink);background:#132036}
+.pill.on{background:#22324c}
+.tabs{position:absolute;top:40px;left:0;right:0;height:34px;background:#0f1828;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:0 14px;font-size:13px;color:var(--mut)}
+.tabs .on{color:var(--ink);border-bottom:2px solid var(--blue);padding-bottom:6px;margin-bottom:-8px}
+.tabs .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.sel{border:1px solid var(--line2);border-radius:6px;padding:2px 22px 2px 8px;font-size:12px;color:var(--ink);position:relative}
+.sel:after{content:"⌃⌄";position:absolute;right:6px;top:1px;font-size:9px;color:var(--mut);line-height:8px;width:6px;word-break:break-all}
+.sel.sit{border-color:var(--amber);color:var(--amber)}
+.card{position:absolute;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 10px 30px #0006;overflow:hidden}
+.ch{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line);font-weight:600;font-size:13px;background:var(--card2)}
+.ch .ic{width:20px;height:20px;border:1px solid var(--line2);border-radius:50%;display:grid;place-items:center;font-size:10px;color:var(--mut)}
+.ch .acts{margin-left:auto;display:flex;gap:10px;color:var(--mut);font-size:13px}
+.ch .acts .sv{border:1px solid var(--gold);border-radius:4px;padding:0 3px;color:var(--gold)}
+.cb{padding:14px 16px}
+.rail{display:flex;gap:6px;margin:0 0 12px;font-size:11.5px;color:var(--mut)}
+.rail span{border:1px solid var(--line);border-radius:999px;padding:2px 9px}
+.rail .on{border-color:var(--blue);color:var(--ink)}
+.rail .done{color:var(--teal);border-color:#2e5f5a}
+.btn{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:8px;padding:6px 12px;font-size:12.5px;background:#1a2a42;color:var(--ink)}
+.btn.primary{background:#e7edf6;color:#0f1828;border-color:#e7edf6;font-weight:600}
+.btn.ghost{background:transparent;color:var(--mut)}
+.btn.focus{outline:2px solid var(--blue);outline-offset:2px}
+.k{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--mut)}
+.blk{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:10px 0;background:#152033}
+.mut{color:var(--mut)} .dim{color:var(--dim)} .sm{font-size:12px}
+.math{font-family:"Times New Roman",Georgia,serif;font-style:italic;font-size:15px}
+.field{display:inline-block;min-width:120px;border:1px solid var(--blue);border-radius:6px;padding:3px 8px;font:13px ui-monospace,Menlo,monospace;background:#0f1828}
+.beside{position:absolute;border:1px solid #3d5a7a;border-left:3px solid var(--blue);border-radius:8px;background:#14243a;padding:8px 10px;font-size:12px;box-shadow:0 8px 22px #0007}
+.chip{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:999px;padding:0 7px;color:var(--mut)}
+.chip.teal{color:var(--teal);border-color:#2e5f5a}
+.chip.amb{color:var(--amber);border-color:#6b5232}
+.composer{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);width:460px;height:40px;border:1px solid var(--line2);border-radius:999px;background:#152238e6;display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;font-size:12.5px;color:var(--mut)}
+.composer .r{margin-left:auto;display:flex;gap:6px;align-items:center}
+.composer .p{border:1px solid var(--line);border-radius:999px;padding:2px 8px;font-size:11.5px;color:var(--ink);white-space:nowrap}
+.composer .ph{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.composer .send{width:28px;height:28px;border-radius:50%;border:1px solid var(--line2);display:grid;place-items:center;color:var(--ink)}
+.composer.off{opacity:.45}
+.sprite{position:absolute;bottom:16px;width:36px;height:36px;border-radius:50%;border:1px solid var(--gold);background:#2a2a24;display:grid;place-items:center;color:var(--gold);font-size:16px}
+.shelf{position:absolute;right:12px;bottom:12px;width:200px;border:1px solid var(--line2);border-radius:10px;background:#152238;padding:7px 9px;font-size:11px}
+.shelf b{font-size:10.5px;letter-spacing:.06em;color:var(--mut)}
+.shelf .it{border:1px solid var(--line);border-radius:999px;padding:2px 8px;margin-top:5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold);margin-right:5px}
+.note{position:absolute;font-size:11.5px;color:var(--gold);max-width:190px;line-height:1.35}
+.note:before{content:"";position:absolute;left:-14px;top:7px;width:10px;border-top:1px dashed var(--gold)}
+.note.l:before{left:auto;right:-14px}
+.pop{position:absolute;display:flex;gap:2px;background:#e7edf6;border-radius:8px;padding:3px;box-shadow:0 8px 20px #000a}
+.pop span{color:#0f1828;font-size:12px;padding:3px 9px;border-radius:6px;font-weight:600}
+.pop span.more{color:#556}
+.hl{background:#2c4a7a;border-radius:3px;padding:0 2px}
+.pal{position:absolute;left:50%;top:110px;transform:translateX(-50%);width:560px;background:#16233a;border:1px solid var(--line2);border-radius:12px;box-shadow:0 30px 70px #000b;overflow:hidden}
+.pal .in{padding:12px 14px;border-bottom:1px solid var(--line);font-size:15px}
+.pal .row{display:flex;gap:10px;align-items:center;padding:8px 14px;font-size:13px;border-bottom:1px solid #22324a}
+.pal .row.on{background:#22324c}
+.pal .row .r{margin-left:auto;font-size:11px;color:var(--dim)}
+.scrim{position:absolute;inset:74px 0 0 0;background:#060b14a0}
+table.bank{width:100%;border-collapse:collapse;font-size:12.5px}
+table.bank td,table.bank th{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left}
+table.bank th{color:var(--mut);font-weight:500;font-size:11.5px}
+.side{position:absolute;left:0;top:74px;bottom:0;width:190px;border-right:1px solid var(--line);background:#0f1828cc;padding:12px;font-size:12.5px}
+.side div{padding:5px 8px;border-radius:6px;color:var(--mut)}
+.side .on{background:#22324c;color:var(--ink)}
+.timer{position:absolute;top:84px;right:16px;font-size:12px;color:var(--mut)}
+.legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 26px;color:var(--muted-foreground,#9babc0);font-size:13px;margin:6px 0 26px}
+.legend b{color:var(--foreground,#e7edf6)}
+.row2{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap}
+</style></head><body>
+<h1>Study-system sketches <span class="tag">Sketch</span></h1>
+<p class="lede">These are proposals drawn over the current Blueprint desk, <b>not the app</b>. The top bar, tab row, composer pill, sprite and Shelf are copied from today's screen and <b>do not change</b>. Gold notes mark what's new. Content is illustrative (ISYE 3770 and a Spanish class).</p>
+
+<div class="legend">
+<div><b>Unchanged chrome:</b> top bar · Progress/Learn/Topics/Artifacts · History · mode · composer (3 controls) · sprite · Shelf</div>
+<div><b>New:</b> five card kinds in the Beat's frame · a selection popover · a Settings card (⌘,) · <i>Add to bank</i> replaces <i>Pin to desk</i></div>
+</div>
+
+<!-- 1 TODAY -->
+<section class="shot"><div class="cap"><h2>1 · Open the subject: Today</h2><span>Only on an empty desk. One lead action, one count, at most one offer.</span></div>
+<div class="fit"><div class="app" id="s1"></div></div></section>
+
+<!-- 2 PRACTICE -->
+<section class="shot"><div class="cap"><h2>2 · Practice card with lookup beside the answer</h2><span>⌘K in an answer field opens scoped to the Bank; the entry sits beside the field, never inside it.</span></div>
+<div class="fit"><div class="app" id="s2"></div></div></section>
+
+<!-- 3 BEAT END -->
+<section class="shot"><div class="cap"><h2>3 · A Beat that leaves things behind</h2><span>The formula block's button is now “Add to bank”. The end row says what the Beat produced.</span></div>
+<div class="fit"><div class="app" id="s3"></div></div></section>
+
+<!-- 4 PALETTE -->
+<section class="shot"><div class="cap"><h2>4 · ⌘K is the one way in</h2><span>Prefixes f: i: n:. Commands are scoped to the subject's packs; cost shown on every row.</span></div>
+<div class="fit"><div class="app" id="s4"></div></div></section>
+
+<!-- 5 READER (Spanish) -->
+<section class="shot"><div class="cap"><h2>5 · Same shell, different pack: a Spanish reader</h2><span>The selection popover is the only new control, and it exists only while text is selected.</span></div>
+<div class="fit"><div class="app" id="s5"></div></div></section>
+
+<!-- 6 SITTING -->
+<section class="shot"><div class="cap"><h2>6 · Sitting: the one state that locks the desk</h2><span>Mode select shows Sitting only with an exam date. Composer and chat are off until submit; the sprite rests.</span></div>
+<div class="fit"><div class="app" id="s6"></div></div></section>
+
+<!-- 7 BANK -->
+<section class="shot"><div class="cap"><h2>7 · Artifacts → Bank</h2><span>A section inside a destination that already exists. Unverified entries wait for one-press confirmation.</span></div>
+<div class="fit"><div class="app" id="s7"></div></div></section>
+
+<!-- 8 NARROW -->
+<section class="shot"><div class="cap"><h2>8 · Narrow window (600 px)</h2><span>Lookup stacks under the field; card keys stay listed in the footer. Top bar and composer are abbreviated here: today's narrow layout wasn't checked, and nothing in this plan removes controls from it.</span></div>
+<div class="fit" data-cols="2"><div class="row2" style="gap:16px;flex-wrap:nowrap"><div class="app narrow" id="s8"></div>
+<div class="app narrow" id="s9"></div></div></div></section>
+
+<script>
+function chrome(subj,opts={}){
+ const narrow=opts.narrow;
+ return `<div class="top"><span class="logo">⟋ Prentis</span><span class="mut">← Subjects</span><b>${subj}</b>${narrow?'':'<span class="mut sm">Saved to folder</span>'}
+ <div class="r">${narrow?'<span class="pill">Notebook</span>':'<span class="pill">Subject folder</span><span class="pill">Notebook</span><span class="pill">Paper</span><span class="pill on">Blueprint</span><span class="mut">≋</span>'}</div></div>
+ <div class="tabs"><span class="${opts.tab==='p'?'on':''}">Progress</span><span class="${!opts.tab?'on':''}">Learn</span><span>Topics</span><span class="${opts.tab==='a'?'on':''}">Artifacts</span>
+ <div class="r">${narrow?'':'<span>History</span>'}<span class="sel ${opts.mode==='Sitting'?'sit':''}">${opts.mode||'Guided'}</span><span>▯</span></div></div>`
+}
+function bottom(opts={}){
+ const w=opts.narrow?300:460, left=opts.narrow?'calc(50% - 175px)':'calc(50% - 280px)';
+ return `<div class="sprite" style="left:${left}${opts.rest?';opacity:.45':''}">✦</div>
+ <div class="composer ${opts.off?'off':''}" style="width:${w}px"><span class="ph">${opts.off?'Off until you submit the sitting':(opts.ph||'Ask for formulas, a PDF, a visual, or practice…')}</span><div class="r">${opts.narrow?'':'<span class="p">15 files</span><span class="p">Gemini 4 Neon</span>'}<span class="send">↑</span></div></div>
+ ${opts.noshelf?'':`<div class="shelf" ${opts.narrow?'style="display:none"':''}><b><span class="dot"></span>SHELF (${opts.shelf||1})</b>${(opts.items||['Chapter 10: Two-Sample…']).map(i=>`<div class="it">${i}</div>`).join('')}</div>`}`
+}
+const H=(ic,t,extra='')=>`<div class="ch"><span class="ic">${ic}</span>${t}${extra}<span class="acts"><span>▭</span><span class="sv">⎙</span><span>⤢</span><span>✕</span></span></div>`;
+
+s1.innerHTML=chrome('ISYE 3770')+`
+<div class="card" style="left:270px;top:120px;width:500px">${H('◎','Today')}
+<div class="cb">
+ <div class="mut sm">Quiz 3 on Thursday · 2 days</div>
+ <div style="font-size:17px;font-weight:600;margin:6px 0 2px">Review · 7 due</div>
+ <div class="mut sm">About 6 minutes · fresh numbers on every item</div>
+ <div style="margin:14px 0 16px"><span class="btn primary focus">Start reviews <span class="k" style="color:#0f1828;border-color:#9aa">⏎</span></span></div>
+ <div class="blk" style="display:flex;align-items:center;gap:10px"><div><div style="font-weight:600">Next: two-way ANOVA interaction</div><div class="mut sm">Not checked · on Thursday's quiz · ~15 min</div></div><span class="btn" style="margin-left:auto">Start</span></div>
+ <div class="sm mut" style="margin-top:10px">Your syllabus lists Quiz 3 on Thursday. Build a backward plan? <span class="btn ghost" style="padding:2px 8px">Build</span> <span class="btn ghost" style="padding:2px 8px">Not now</span></div>
+ <div class="sm dim" style="margin-top:12px">or <u>ask for something new</u></div>
+</div></div>
+<div class="note" style="left:790px;top:170px">Lead action already focused: Enter starts it. Tab reaches the rest.</div>
+<div class="note" style="left:790px;top:300px">At most one offer per session, with “Not now” and “Don't offer again”.</div>
+<div class="note l" style="left:60px;top:200px;text-align:right">Shows only on an empty desk. Gone once work starts.</div>
+`+bottom({shelf:0,items:[],noshelf:true});
+
+s2.innerHTML=chrome('ISYE 3770')+`
+<div class="card" style="left:150px;top:96px;width:740px;height:340px">${H('↻','Review · 2 of 7')}
+<div class="cb">
+ <div class="rail"><span class="done">1 ✓</span><span class="on">2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>Done</span></div>
+ <div class="chip">ANOVA · from Beat “Regression Variance Split”</div> <div class="chip teal">fresh numbers</div>
+ <div class="blk" style="margin-top:12px"><div style="font-weight:600;margin-bottom:6px">A simple linear regression on <span class="math">n</span> = 18 points gives <span class="math">SS<sub>R</sub></span> = 96 and <span class="math">SS<sub>E</sub></span> = 64. Compute <span class="math">F<sub>0</sub></span>.</div>
+ <div style="margin-top:10px"><span class="math">MS<sub>E</sub></span> = <span class="field">64/</span>&nbsp;&nbsp; <span class="math">F<sub>0</sub></span> = <span class="field" style="border-color:var(--line2)">&nbsp;</span></div></div>
+ <div style="display:flex;gap:8px;margin-top:14px"><span class="btn">Check</span><span class="btn ghost">Hint</span><span class="btn ghost">Later</span><span style="margin-left:auto" class="btn ghost">Ask</span></div>
+ <div class="sm dim" style="position:absolute;bottom:10px;left:16px">Card keys when focus isn't in a field: <span class="k">Space</span> check · <span class="k">L</span> later · turn off in Settings</div>
+</div></div>
+<div class="beside" style="left:420px;top:278px;width:300px"><div class="mut sm" style="margin-bottom:3px">From your bank · Ch. 11 Slides p.16</div><span class="math">MS<sub>E</sub> = SS<sub>E</sub> / (n − 2)</span><div class="dim sm" style="margin-top:4px">Recorded as <b style="color:var(--amber)">with reference</b> · Esc closes</div></div>
+<div class="note" style="left:905px;top:280px">⌘K inside the field → Bank. The entry sits beside, never typed in.</div>
+<div class="note" style="left:905px;top:380px">“Later” defers with no penalty. No streak, no score.</div>
+<div class="note l" style="left:10px;top:150px;text-align:right;max-width:120px">Same frame and stage rail as a Beat.</div>
+`+bottom({items:['Two-way ANOVA (Beat)']});
+
+s3.innerHTML=chrome('ISYE 3770')+`
+<div class="card" style="left:150px;top:96px;width:740px;height:440px">${H('◎','Two-way ANOVA: interaction')}
+<div class="cb">
+ <div class="rail"><span class="done">1 See the plot</span><span class="done">2 Read the output</span><span class="on">3 Test interaction</span></div>
+ <div class="blk"><div class="mut sm" style="margin-bottom:6px">Formula</div>
+ <div class="math" style="font-size:18px">F<sub>AB</sub> = MS<sub>AB</sub> / MS<sub>E</sub>, &nbsp; df = ((a−1)(b−1), ab(n−1))</div>
+ <div style="display:flex;gap:6px;margin-top:8px"><span class="chip">MS<sub>AB</sub></span><span class="chip">MS<sub>E</sub></span><span class="chip">a, b, n</span>
+ <span class="btn" style="margin-left:auto;outline:1px solid var(--gold)">＋ Add to bank</span><span class="btn ghost">Ask</span></div></div>
+ <div class="blk"><div style="font-weight:600">Checkpoint · With <span class="math">a</span>=3, <span class="math">b</span>=2, <span class="math">n</span>=4, what are the df for <span class="math">F<sub>AB</sub></span>?</div><div style="margin-top:8px"><span class="field">(2, 18)</span> <span class="chip teal">✓ matches the key</span></div></div>
+ <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:10px;display:flex;align-items:center;gap:10px">
+  <span class="sm"><b>This Beat left:</b> 1 formula to confirm · 3 items added to review</span>
+  <span class="btn" style="margin-left:auto">Confirm formula</span><span class="btn primary">Continue</span></div>
+</div></div>
+<div class="note" style="left:905px;top:210px">Was “Pin to desk”. Adds to the bank's verify queue and still pins it.</div>
+<div class="note" style="left:905px;top:440px">End row: what this lesson left behind. Items come back on fresh numbers.</div>
+`+bottom({items:['Review · 7 of 7 done']});
+
+s4.innerHTML=chrome('ISYE 3770')+`
+<div class="card" style="left:150px;top:96px;width:740px;height:420px;opacity:.55">${H('◎','Two-way ANOVA: interaction')}<div class="cb"><div class="rail"><span class="done">1</span><span class="on">2</span><span>3</span></div></div></div>
+<div class="scrim"></div>
+<div class="pal"><div class="in">f: mse<span style="color:var(--blue)">|</span></div>
+<div class="row on"><span class="chip">Bank</span><span class="math">MS<sub>E</sub> = SS<sub>E</sub>/(n−2)</span><span class="r">Ch. 11 p.16 · confirmed</span></div>
+<div class="row"><span class="chip">Bank</span><span class="math">MS<sub>E</sub> = SS<sub>E</sub>/(ab(n−1))</span><span class="r">two-way ANOVA · unverified</span></div>
+<div class="row"><span class="chip">Bank</span>Mean squared error — definition<span class="r">Final Review p.70</span></div>
+<div class="row" style="color:var(--mut);font-size:11.5px;background:#111c2e">COMMANDS IN THIS SUBJECT</div>
+<div class="row">/review<span class="mut sm">Practice card · 7 due</span><span class="r">local</span></div>
+<div class="row">/calc F 2 24 3.9<span class="mut sm">p-value with what it means</span><span class="r">local · Math &amp; stats</span></div>
+<div class="row">/sheet<span class="mut sm">Cheat sheet under your quiz rules</span><span class="r">local · Math &amp; stats</span></div>
+<div class="row">/author 10 items on interaction<span class="r">teacher</span></div>
+</div>
+<div class="note" style="left:820px;top:130px">f: Bank · i: Items · n: Notes · all: other subjects (opt-in)</div>
+<div class="note" style="left:820px;top:300px">No /conjugate or /balance here: only this subject's packs.</div>
+`+bottom({items:['Review · 7 of 7 done']});
+
+s5.innerHTML=chrome('SPAN 2002')+`
+<div class="card" style="left:150px;top:96px;width:740px;height:430px">${H('▤','Reader · “La ciudad que no duerme” (prof. handout)','<span class="chip teal" style="margin-left:10px;font-weight:400">94% known · 31 new</span>')}
+<div class="cb" style="font-size:15px;line-height:1.9;font-family:Georgia,serif;padding-top:52px">
+ <p style="margin:0 0 10px">Madrid tiene fama de ser una ciudad que nunca duerme. <span class="hl">Es posible que los turistas se sorprendan al ver restaurantes llenos a medianoche.</span> Para los madrileños, sin embargo, cenar tarde es lo más normal del mundo.</p>
+ <p style="margin:0;color:var(--mut)">Las costumbres cambian con las estaciones: en verano, la vida se traslada a las terrazas…</p>
+ <div class="blk" style="font-family:inherit;font-size:13px;margin-top:18px;width:320px"><b style="font-family:-apple-system,system-ui">sorprendan</b> <span class="mut">· sorprender, pres. subjunctive, 3pl</span><br><span class="mut">“be surprised” — tap any word</span></div>
+</div></div>
+<div class="pop" style="left:300px;top:140px"><span>Highlight</span><span>Add to bank</span><span>Mine sentence</span><span>Ask</span><span class="more">More ▾</span></div>
+<div class="note" style="left:905px;top:150px">Same four slots in every subject. In Languages, “Card” becomes “Mine sentence”.</div>
+<div class="note" style="left:905px;top:300px">Tap-to-gloss and the difficulty badge come from the Languages pack, not new chrome.</div>
+`+bottom({ph:'Ask about the reading, grammar, or practice…',items:['Composición 2 (Draft)']});
+
+s6.innerHTML=chrome('ISYE 3770',{mode:'Sitting'})+`
+<div class="timer">Time shown on request · <u>show</u></div>
+<div class="card" style="left:60px;top:96px;width:920px;height:390px;border-color:var(--amber)">${H('⧖','Sitting · Quiz 2 (2025) · 9 items · 50 min','<span class="chip amb" style="margin-left:10px;font-weight:400">exam rules · parity sheet only</span>')}
+<div class="cb">
+ <div class="rail"><span class="on">Answer</span><span>Blind review</span><span>Tag misses</span><span>Wrapper</span></div>
+ <div style="display:flex;gap:6px;margin-bottom:12px">${[1,2,3,4,5,6,7,8,9].map(i=>`<span class="chip ${i<4?'teal':''} ${i==5?'amb':''}">${i}${i==5?' ⚑':''}</span>`).join('')}</div>
+ <div class="blk"><b>4.</b> A 3×2 factorial with 4 replicates gives <span class="math">MS<sub>AB</sub></span> = 12.6, <span class="math">MS<sub>E</sub></span> = 3.0. At α = 0.05, is the interaction significant?
+ <div style="margin-top:10px;display:flex;gap:8px"><span class="btn">Yes</span><span class="btn">No</span><span class="btn ghost">⚑ Flag with a reason</span></div></div>
+ <div class="sm dim" style="margin-top:14px">No hints, card chat or composer until you submit. The formula sheet the real quiz allows is pinned. <span class="k">1</span>–<span class="k">2</span> answer · <span class="k">F</span> flag</div>
+ <div style="position:absolute;bottom:14px;right:16px;display:flex;gap:8px"><span class="btn ghost">Abandon (keeps your work)</span><span class="btn primary">Submit</span></div>
+</div></div>
+`+bottom({off:true,rest:true,items:['Two-way ANOVA (Beat)','Review']});
+
+s7.innerHTML=chrome('ISYE 3770',{tab:'a'})+`
+<div class="side"><div>Uploads</div><div>Created</div><div class="on">Bank · 41</div><div>Items · 63</div><div>Drafts</div><div style="margin-top:16px" class="dim">Export…</div></div>
+<div style="position:absolute;left:210px;top:90px;right:20px">
+ <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><span class="pill" style="width:260px;color:var(--mut)">Search the bank…</span><span class="chip">All</span><span class="chip">Formulas</span><span class="chip">Definitions</span><span class="chip">Tables</span><span class="chip amb">Unverified · 3</span></div>
+ <table class="bank"><tr><th>Entry</th><th>Applies when</th><th>Source</th><th>Status</th><th></th></tr>
+ <tr><td class="math">F<sub>AB</sub> = MS<sub>AB</sub>/MS<sub>E</sub></td><td class="mut">two-factor, interaction test</td><td class="mut">Beat · Dec 15</td><td><span class="chip amb">unverified</span></td><td><span class="btn" style="padding:2px 8px">Confirm</span></td></tr>
+ <tr><td class="math">MS<sub>E</sub> = SS<sub>E</sub>/(n−2)</td><td class="mut">simple linear regression</td><td class="mut">Ch. 11 Slides p.16</td><td><span class="chip teal">confirmed</span></td><td class="dim sm">my slip: used n−1 ×3</td></tr>
+ <tr><td class="math">R<sup>2</sup> = SS<sub>R</sub>/SS<sub>T</sub></td><td class="mut">fit of a regression</td><td class="mut">Final Review p.70</td><td><span class="chip teal">confirmed</span></td><td></td></tr>
+ <tr><td class="math">t = b<sub>1</sub>/se(b<sub>1</sub>), df = n−2</td><td class="mut">slope test</td><td class="mut">Ch. 11 Slides p.21</td><td><span class="chip teal">confirmed</span></td><td></td></tr>
+ <tr><td>t-table (two-sided)</td><td class="mut">on the quiz sheet</td><td class="mut">Quiz rules</td><td><span class="chip">parity sheet</span></td><td></td></tr>
+ </table>
+ <div class="sm dim" style="margin-top:10px">Entries proposed by the teacher stay unverified until you confirm them, and never reach a hint or a key before that.</div>
+</div>
+`+bottom({items:['Two-way ANOVA (Beat)']});
+
+const n=(id,html,o)=>{document.getElementById(id).innerHTML=chrome('ISYE 3770',{narrow:1})+html+bottom(Object.assign({narrow:1},o))};
+n('s8',`<div class="card" style="left:12px;top:86px;right:12px;height:470px">${H('↻','Review · 2 of 7')}
+<div class="cb"><div class="rail"><span class="done">1</span><span class="on">2</span><span>3</span><span>…</span><span>7</span></div>
+<div class="blk"><b>n</b> = 18, <span class="math">SS<sub>R</sub></span> = 96, <span class="math">SS<sub>E</sub></span> = 64. Compute <span class="math">F<sub>0</sub></span>.
+<div style="margin-top:8px"><span class="math">MS<sub>E</sub></span> = <span class="field">64/</span></div>
+<div class="beside" style="position:static;margin-top:8px"><div class="mut sm">From your bank · Ch. 11 p.16</div><span class="math">MS<sub>E</sub> = SS<sub>E</sub>/(n−2)</span><div class="dim sm">with reference</div></div></div>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="btn">Check</span><span class="btn ghost">Hint</span><span class="btn ghost">Later</span></div>
+<div class="sm dim" style="margin-top:12px"><span class="k">Space</span> check · <span class="k">L</span> later</div></div></div>`,{});
+n('s9',`<div class="card" style="left:12px;top:86px;right:12px;height:470px">${H('◎','Today')}
+<div class="cb"><div class="mut sm">Quiz 3 on Thursday · 2 days</div><div style="font-size:17px;font-weight:600;margin:6px 0">Review · 7 due</div>
+<span class="btn primary focus">Start reviews</span>
+<div class="blk" style="margin-top:14px"><b>Next: two-way ANOVA interaction</b><div class="mut sm">Not checked · ~15 min</div></div>
+<div class="sm dim">or <u>ask for something new</u></div></div></div>`,{});
+
+function fit(){document.querySelectorAll('.app').forEach(a=>{const host=a.closest('.fit');const w=host.clientWidth;const nat=a.classList.contains('narrow')?600:1040;const per=host.dataset.cols?Number(host.dataset.cols):1;const z=Math.min(1,(w-(per-1)*16)/per/nat);a.style.zoom=z;});}
+window.addEventListener('resize',fit);fit();
+</script>
+</body></html>

@@ -1,0 +1,3 @@
+
+{"text":"The sample size counts observations in each average.","explanation":{"version":1,"kind":"point","target":"sample","label":"Look at the number in each sample."}}
+- A change, trend or counterfactual: show both cases on shared axes.

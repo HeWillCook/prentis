@@ -16,6 +16,10 @@ _Avoid_: Session, lesson
 An editable set of competencies and their prerequisite relationships. Multiple next steps can be worthwhile at once.
 _Avoid_: Fixed syllabus, checklist
 
+**Pack**:
+The discipline a subject switches on, such as Math & statistics or Languages. A pack selects which prompt sections, block kinds, Bank entry types, engines and commands the subject has; turning it off hides them and deletes nothing. The teacher proposes packs and the learner confirms them.
+_Avoid_: Template, track
+
 **Competency**:
 Something the learner can demonstrate, such as identifying an event order that loses a notification. A topic like “concurrency” may contain several competencies.
 
@@ -44,6 +48,14 @@ A moment in an activity when the learner deliberately shares work with the teach
 
 **Evidence**:
 A record of what a learner demonstrated about a competency at a checkpoint, including the task and any help received.
+
+**Key dispute**:
+The learner's claim that a keyed answer's key is wrong. The learner opens it or withdraws it; while it is open that task's evidence stops counting toward path levels. Only a key the teacher actually changed settles it as corrected, which clears that question's work so it can be answered again under the new key. Every change is undoable from History.
+_Avoid_: Complaint, override
+
+**Evidence rollup**:
+A per-topic summary of older evidence that derives exactly the path levels and progress the raw records would. Storage does not use it yet; it is the route to keeping history past the 4,000-record cap without changing any derived result.
+_Avoid_: Score, aggregate
 
 **Overview**:
 A subject's own page of what it's for: the kind of goal, dates, scores or materials that matter, and what's next. The teacher fills it through conversation, and the learner can edit it.
