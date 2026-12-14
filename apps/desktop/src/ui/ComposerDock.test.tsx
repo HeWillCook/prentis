@@ -32,6 +32,7 @@ type Overrides = {
   runCommand?: (command: Command, arg: string) => void
   openBankEntry?: (entry: BankEntry, query: string) => void
   unavailableCommand?: (id: Command['id']) => string | undefined
+  bankUnavailable?: string
   submit?: (mode: 'send' | 'start' | 'steer') => void
 }
 
@@ -41,6 +42,7 @@ function Harness({
   runCommand = vi.fn(),
   openBankEntry = vi.fn(),
   unavailableCommand,
+  bankUnavailable,
   submit = vi.fn(),
 }: Overrides) {
   const [draft, setDraft] = useState(initial)
@@ -77,6 +79,7 @@ function Harness({
       runCommand={runCommand}
       unavailableCommand={unavailableCommand}
       bank={bank}
+      bankUnavailable={bankUnavailable}
       openBankEntry={openBankEntry}
     />
   )
@@ -116,19 +119,33 @@ test('/re filters to review and keeps the palette’s matcher order', async () =
   expect(screen.getByRole('option', { name: /Find in your bank/ })).toBeVisible()
 })
 
-test('↓ then Enter on a no-argument command runs it and clears the draft', async () => {
+test('filtering to a no-argument command and pressing Enter runs it once and clears the draft', async () => {
   const user = userEvent.setup()
   const run = vi.fn()
   render(<Harness runCommand={run} />)
   const box = screen.getByLabelText('Ask the teacher')
-  await user.type(box, '/')
-  // /open, /find, /save, /rename, /notebook
-  await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}')
+  await user.type(box, '/note')
   expect(screen.getByRole('option', { name: /Open the Notebook/ })).toHaveAttribute('aria-selected', 'true')
   await user.keyboard('{Enter}')
+  expect(run).toHaveBeenCalledTimes(1)
   expect(run).toHaveBeenCalledWith(expect.objectContaining({ id: 'notebook' }), '')
   expect(box).toHaveValue('')
   expect(screen.queryByRole('listbox', { name: 'Commands' })).toBeNull()
+})
+
+test('exact /review with the list open runs once on Enter', async () => {
+  const user = userEvent.setup()
+  const run = vi.fn()
+  const submit = vi.fn()
+  render(<Harness runCommand={run} submit={submit} />)
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/review')
+  expect(screen.getByRole('option', { name: /Start today’s review/ })).toHaveAttribute('aria-selected', 'true')
+  await user.keyboard('{Enter}')
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(run).toHaveBeenCalledWith(expect.objectContaining({ id: 'review' }), '')
+  expect(submit).not.toHaveBeenCalled()
+  expect(box).toHaveValue('')
 })
 
 test('Tab on an argument command inserts "/f " and leaves the caret ready for the query', async () => {
@@ -180,7 +197,7 @@ test('bank matches stop at five and hover or click selects a row', async () => {
   expect(open).toHaveBeenCalledWith(bank[2], 'variance')
 })
 
-test('Esc closes the list without clearing the draft', async () => {
+test('Esc closes the list without clearing the draft and the live region stays mounted', async () => {
   const user = userEvent.setup()
   const run = vi.fn()
   const submit = vi.fn()
@@ -188,14 +205,85 @@ test('Esc closes the list without clearing the draft', async () => {
   const box = screen.getByLabelText('Ask the teacher')
   await user.type(box, '/rev')
   expect(screen.getByRole('listbox', { name: 'Commands' })).toBeVisible()
+  const status = screen.getByRole('status')
+  expect(status).toHaveTextContent('command')
   await user.keyboard('{Escape}')
   expect(screen.queryByRole('listbox', { name: 'Commands' })).toBeNull()
+  expect(screen.getByRole('status')).toBe(status)
+  expect(status).toHaveTextContent(/^$/)
   expect(box).toHaveValue('/rev')
   expect(run).not.toHaveBeenCalled()
   expect(submit).not.toHaveBeenCalled()
   // A second Esc is not consumed by the closed list.
   await user.keyboard('{Escape}')
   expect(box).toHaveValue('/rev')
+})
+
+test('suggestions hide when focus leaves the textarea and return on focus', async () => {
+  const user = userEvent.setup()
+  render(<Harness />)
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/rev')
+  expect(screen.getByRole('listbox', { name: 'Commands' })).toBeVisible()
+  fireEvent.blur(box)
+  expect(screen.queryByRole('listbox', { name: 'Commands' })).toBeNull()
+  fireEvent.focus(box)
+  expect(screen.getByRole('listbox', { name: 'Commands' })).toBeVisible()
+})
+
+test('Tab never opens a bank match; Shift+Tab never selects a command', async () => {
+  const user = userEvent.setup()
+  const open = vi.fn()
+  const run = vi.fn()
+  render(<Harness bank={[variance]} openBankEntry={open} runCommand={run} />)
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/f variance')
+  expect(screen.getByRole('listbox', { name: 'Bank matches' })).toBeVisible()
+  await user.keyboard('{Tab}')
+  expect(open).not.toHaveBeenCalled()
+  expect(box).toHaveValue('/f variance')
+  expect(box).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(open).toHaveBeenCalledTimes(1)
+  expect(open).toHaveBeenCalledWith(variance, 'variance')
+
+  await user.clear(box)
+  await user.type(box, '/note')
+  expect(screen.getByRole('listbox', { name: 'Commands' })).toBeVisible()
+  await user.tab({ shift: true })
+  expect(run).not.toHaveBeenCalled()
+  expect(box).toHaveValue('/note')
+})
+
+test('a newline in the draft hides suggestions', async () => {
+  const user = userEvent.setup()
+  render(<Harness bank={[variance]} />)
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/f variance')
+  expect(screen.getByRole('listbox', { name: 'Bank matches' })).toBeVisible()
+  await user.keyboard('{Shift>}{Enter}{/Shift}')
+  expect(box).toHaveValue('/f variance\n')
+  expect(screen.queryByRole('listbox', { name: 'Bank matches' })).toBeNull()
+})
+
+test('unavailable bank matches stay listed, disabled, with the reason', async () => {
+  const user = userEvent.setup()
+  const open = vi.fn()
+  render(
+    <Harness
+      bank={[variance]}
+      openBankEntry={open}
+      bankUnavailable="Wait for the current reply to finish."
+    />,
+  )
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/f variance')
+  const option = screen.getByRole('option', { name: /Variance/ })
+  expect(option).toHaveAttribute('aria-disabled', 'true')
+  expect(within(option).getByText('Wait for the current reply to finish.')).toBeVisible()
+  await user.keyboard('{Enter}')
+  expect(open).not.toHaveBeenCalled()
+  expect(box).toHaveValue('/f variance')
 })
 
 test('//text never opens or runs a command', async () => {

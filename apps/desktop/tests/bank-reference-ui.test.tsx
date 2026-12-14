@@ -348,6 +348,8 @@ test('a local answer in a practice copy records nothing and the card does not cl
 test('/f mse lists confirmed bank matches and Enter answers with the highlighted entry in the thread', async () => {
   const user = userEvent.setup()
   const { flush, teach, preview } = room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
+  // Let the lazy Today card take its opening focus before the learner starts typing.
+  await screen.findByRole('region', { name: 'Today' })
   const box = screen.getByLabelText('Ask the teacher')
   await user.type(box, '/f mse')
 
@@ -414,6 +416,7 @@ test('/f from the message box answers with a card that counts while a checkpoint
 test('/f suggestions close on Escape and a later ⌘K opens with an empty box', async () => {
   const user = userEvent.setup()
   room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
+  await screen.findByRole('region', { name: 'Today' })
   const box = screen.getByLabelText('Ask the teacher')
   await user.type(box, '/f mse')
   expect(screen.getByRole('listbox', { name: 'Bank matches' })).toBeVisible()
@@ -426,12 +429,35 @@ test('/f suggestions close on Escape and a later ⌘K opens with an empty box', 
   expect(within(all).getByRole('combobox')).toHaveValue('')
 })
 
-test('choosing a /f entry while a reply is pending leaves no card and keeps the draft', async () => {
+test('/f with no match opens the bank palette searching, Escape closes it, and a later ⌘K starts empty', async () => {
+  const user = userEvent.setup()
+  room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
+  await screen.findByRole('region', { name: 'Today' })
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/f no-such-entry')
+  expect(screen.queryByRole('listbox', { name: 'Bank matches' })).toBeNull()
+  await user.keyboard('{Enter}')
+  const bank = await screen.findByRole('dialog', { name: 'Look up in your bank' })
+  expect(within(bank).getByRole('combobox')).toHaveValue('no-such-entry')
+
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Look up in your bank' })).toBeNull())
+  await user.keyboard('{Meta>}k{/Meta}')
+  const all = await screen.findByRole('dialog', { name: 'Commands' })
+  expect(within(all).getByRole('combobox')).toHaveValue('')
+})
+
+test('choosing a /f entry while a reply is pending leaves no card, keeps the draft and shows the reason', async () => {
   const user = userEvent.setup()
   room(subjectWithBeat(), { pendingTeacher: true })
   await user.type(screen.getByLabelText('Ask the teacher'), 'Explain why the residual is small here.{Enter}')
   const box = screen.getByLabelText('Ask the teacher')
-  await user.type(box, '/f mse{Enter}')
+  await user.type(box, '/f mse')
+  const matches = screen.getByRole('listbox', { name: 'Bank matches' })
+  const option = within(matches).getByRole('option', { name: /^MSE/ })
+  expect(option).toHaveAttribute('aria-disabled', 'true')
+  expect(within(option).getByText('Wait for the current reply to finish.')).toBeVisible()
+  await user.keyboard('{Enter}')
 
   expect(screen.queryByRole('region', { name: 'From your bank' })).toBeNull()
   expect(box).toHaveValue('/f mse')

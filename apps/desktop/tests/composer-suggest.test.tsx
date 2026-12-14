@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, expect, test, vi } from 'vitest'
 import { newSubject } from '../src/app'
@@ -72,6 +72,7 @@ function room(data: Subject, reply?: () => Promise<string>) {
 test('/f variance opens the highlighted confirmed bank entry from the chat bar and never asks the teacher', async () => {
   const user = userEvent.setup()
   const { teach, preview } = room({ ...newSubject('stats', 'Statistics'), bank: [unconfirmed, variance] })
+  await screen.findByRole('region', { name: 'Today' })
   const box = screen.getByLabelText('Ask the teacher')
   await user.type(box, '/f var')
   const list = await screen.findByRole('listbox', { name: 'Bank matches' })
@@ -87,16 +88,66 @@ test('/f variance opens the highlighted confirmed bank entry from the chat bar a
   expect(preview).not.toHaveBeenCalled()
 })
 
-test('↓ Enter runs a no-argument slash command from the suggestion list', async () => {
+test('filtering to /note and pressing Enter runs the slash command from the suggestion list', async () => {
   const user = userEvent.setup()
   const { teach } = room(newSubject('calc', 'Calculus'))
   const box = screen.getByLabelText('Ask the teacher')
-  await user.type(box, '/')
-  // /open, /find, /save, /rename, /notebook
-  await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}')
+  await user.type(box, '/note')
+  expect(screen.getByRole('option', { name: /Open the Notebook/ })).toHaveAttribute('aria-selected', 'true')
+  await user.keyboard('{Enter}')
   expect(await screen.findByRole('dialog', { name: 'Notebook' })).toBeVisible()
   expect(box).toHaveValue('')
   expect(teach).not.toHaveBeenCalled()
+})
+
+test('/f variance with no bank matches falls back to the bank palette with the query', async () => {
+  const user = userEvent.setup()
+  const { teach, preview } = room({ ...newSubject('stats', 'Statistics'), bank: [] })
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/f variance')
+  expect(screen.queryByRole('listbox', { name: 'Bank matches' })).toBeNull()
+  await user.keyboard('{Enter}')
+  const dialog = await screen.findByRole('dialog', { name: 'Look up in your bank' })
+  expect(within(dialog).getByRole('combobox')).toHaveValue('variance')
+  expect(teach).not.toHaveBeenCalled()
+  expect(preview).not.toHaveBeenCalled()
+})
+
+test('blurring the composer hides suggestions so Esc stops the reply with no stale list', async () => {
+  const user = userEvent.setup()
+  const { teach, cancel } = room(newSubject('calc', 'Calculus'), () => new Promise<string>(() => {}))
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Why?{Enter}')
+  await waitFor(() => expect(teach).toHaveBeenCalledTimes(1))
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/rev')
+  expect(screen.getByRole('listbox', { name: 'Commands' })).toBeVisible()
+  fireEvent.blur(box)
+  expect(screen.queryByRole('listbox', { name: 'Commands' })).toBeNull()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1))
+})
+
+test('a /f match chosen after stopping a reply clears both draft and nextDraft', async () => {
+  const user = userEvent.setup()
+  const { teach, preview } = room(
+    { ...newSubject('stats', 'Statistics'), bank: [variance] },
+    () => new Promise<string>(() => {}),
+  )
+  await screen.findByRole('region', { name: 'Today' })
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, 'Why?{Enter}')
+  await waitFor(() => expect(teach).toHaveBeenCalledTimes(1))
+  await user.type(box, '/f var')
+  await user.click(await screen.findByRole('button', { name: 'Stop' }))
+  const list = await screen.findByRole('listbox', { name: 'Bank matches' })
+  expect(within(list).getByRole('option', { name: /Variance/ })).toBeVisible()
+  await user.keyboard('{Enter}')
+  const card = await screen.findByRole('region', { name: 'From your bank' })
+  expect(within(card).getByRole('heading', { name: 'Variance' })).toBeVisible()
+  expect(box).toHaveValue('')
+  expect(screen.queryByRole('listbox', { name: 'Bank matches' })).toBeNull()
+  expect(teach).toHaveBeenCalledTimes(1)
+  expect(preview).toHaveBeenCalledTimes(1)
 })
 
 test('the first Esc only closes the slash list; a second Esc still stops a reply', async () => {

@@ -53,6 +53,8 @@ type Props = {
   // The confirmed bank entries `/f <query>` searches, and the path that opens the chosen one.
   bank?: readonly BankEntry[]
   openBankEntry?: (entry: BankEntry, query: string) => void
+  // Why a `/f` match cannot be opened right now, shown on each row like an unavailable command.
+  bankUnavailable?: string
   // What the last local command did. Shown under the box, where it stays visible during a reply.
   notice?: string
 }
@@ -114,12 +116,14 @@ export function ComposerDock({
   unavailableCommand,
   bank,
   openBankEntry,
+  bankUnavailable,
   notice,
 }: Props) {
   const list = useId()
   const [caret, setCaret] = useState(0)
   const [active, setActive] = useState(0)
   const [dismissed, dismiss] = useState('')
+  const [focused, setFocused] = useState(false)
   const composing = useRef(false)
   const before = draft.slice(0, caret)
   const mention = items && /(?:^|\s)@([^@\n]{0,40})$/.exec(before)
@@ -140,10 +144,10 @@ export function ComposerDock({
           ? 'at:' + (caret - mention[1]!.length)
           : ''
   const suggestions: Suggestion[] =
-    !context || context === dismissed || locked
+    !focused || !context || context === dismissed || locked || /[\r\n]/.test(draft)
       ? []
       : findQuery !== undefined
-        ? bankMatches.map((entry) => ({ key: 'b:' + entry.id, entry }))
+        ? bankMatches.map((entry) => ({ key: 'b:' + entry.id, entry, disabled: bankUnavailable }))
         : slashName !== undefined
           ? matchCommands(slashName, commands).map((c) => ({
               key: c.id,
@@ -191,6 +195,8 @@ export function ComposerDock({
       return
     }
     if (s.entry) {
+      // Tab only moves through the bar; opening a bank entry is Enter or click.
+      if (key === 'tab') return
       if (findQuery) openBankEntry?.(s.entry, findQuery)
       return
     }
@@ -200,11 +206,9 @@ export function ComposerDock({
   }
   return (
     <div className="study-compose">
-      {suggestions.length > 0 && (
-        <span className="composer-suggest-count" role="status" aria-live="polite" aria-atomic="true">
-          {announcement}
-        </span>
-      )}
+      <span className="composer-suggest-count" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </span>
       {suggestions.length > 0 && (
         <ul className="composer-suggest" role="listbox" id={list} aria-label={listLabel}>
           {suggestions.map((s, index) => (
@@ -239,7 +243,7 @@ export function ComposerDock({
                   <span className="suggest-title">
                     <MathText>{s.entry.title}</MathText>
                   </span>
-                  <small>{bankEntryDetail(s.entry)}</small>
+                  <small>{s.disabled ?? bankEntryDetail(s.entry)}</small>
                 </>
               ) : (
                 <>
@@ -280,6 +284,8 @@ export function ComposerDock({
             setActive(0)
             compose(e.target.value)
           }}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onCompositionStart={() => {
             composing.current = true
@@ -296,7 +302,7 @@ export function ComposerDock({
                 setActive((current + (e.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length)
                 return
               }
-              if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+              if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey)) {
                 e.preventDefault()
                 choose(suggestions[current], e.key === 'Tab' ? 'tab' : 'enter')
                 return
