@@ -13,7 +13,9 @@ import {
   overviewOf,
   slipDraftFor,
   slipLedgerOf,
+  todayLeadLabel,
   watchForFull,
+  type TodayPlan,
   type WatchForDraft,
 } from '../app'
 import type { Overview as OverviewData, SlipClass, Subject } from '../contracts'
@@ -45,6 +47,10 @@ type Props = {
   draftOffer?: DraftOffer
   // The Practice card, opened from the due line. Without it the line is not shown at all.
   openReview?: () => void
+  // Today's derived plan and the card's opener. Progress borrows one line from it: when the
+  // desk has work, Today never takes the desk, it names its lead here instead.
+  today?: TodayPlan
+  openToday?: () => void
 }
 
 function countdown(date: string, today: string) {
@@ -53,7 +59,7 @@ function countdown(date: string, today: string) {
 }
 
 // What this subject is for and what's next, kept by the app and the teacher together.
-export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile, focus, keepDraft, draftOffer, openReview }: Props) {
+export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile, focus, keepDraft, draftOffer, openReview, today: plan, openToday }: Props) {
   const today = localDay()
   // The day's review queue, derived once per subject change. It is the same count the card
   // serves, and the estimate is deliberately rough.
@@ -198,6 +204,14 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
             </li>
           ))}
         </ul>
+      )}
+      {plan && openToday && (
+        <p className="today-line">
+          Today:{' '}
+          <button className="suggestion" onClick={openToday}>
+            {todayLeadLabel(plan)}
+          </button>
+        </p>
       )}
       {openReview && due.backlog > 0 && (
         <p className="review-due">

@@ -19,6 +19,7 @@ export type CommandId =
   | 'errors'
   | 'watch'
   | 'review'
+  | 'today'
   | 'close'
   | 'back'
   | 'next'
@@ -47,6 +48,7 @@ export const commands: readonly Command[] = [
   { id: 'errors', slash: 'errors', title: 'See your mistake ledger', uses: 'local' },
   { id: 'watch', slash: 'watch', title: 'Jump to Watch for', uses: 'local' },
   { id: 'review', slash: 'review', title: 'Start today’s review', uses: 'local' },
+  { id: 'today', slash: 'today', title: 'Today: your next step', uses: 'local' },
   { id: 'close', slash: 'close', title: 'Close the focused card', uses: 'local' },
   { id: 'back', slash: 'back', title: 'Return to my work', uses: 'local' },
   { id: 'next', slash: 'next', title: 'Next beat', uses: 'teacher' },
@@ -90,9 +92,15 @@ export function parseSlash(text: string): Slash {
   return command ? { kind: 'command', command, arg: match[3]!.trim() } : { kind: 'unknown', name }
 }
 
+// A slash prefix comes first, then a word from a title. Typing /today must not be beaten to
+// Enter by "Start today's review" because its title happens to contain the word "today".
 export function matchCommands(name: string, available: readonly Command[] = commands) {
   const q = name.toLowerCase()
-  return available.filter((c) => c.slash.startsWith(q) || (q.length > 1 && c.title.toLowerCase().includes(q)))
+  const prefix = available.filter((c) => c.slash.startsWith(q))
+  const titled = available.filter(
+    (c) => !c.slash.startsWith(q) && q.length > 1 && c.title.toLowerCase().includes(q),
+  )
+  return [...prefix, ...titled]
 }
 
 // The three shapes of the ⌘K panel: every command, quick open, and the bank lookup

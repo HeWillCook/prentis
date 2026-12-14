@@ -28,6 +28,9 @@
 /* The due line: one local count and a rough estimate, never a streak. */
 .review-due { margin: 14px 0 0; }
 .review-due button { font-size: .92rem; }
+/* Today's one line on Progress: the same lead the card would show, never the card itself. */
+.today-line { margin: 14px 0 0; font-size: .92rem; }
+.today-line button { font-size: .92rem; }
 .path-title { margin: 20px 0 12px; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
 .path-title:first-child { margin-top: 0; }
 .path-title h2 { font-size: 1.18rem; }

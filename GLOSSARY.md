@@ -97,6 +97,10 @@ _Avoid_: Weakness, struggle label
 A named mistake the local checker was confident about, such as a sign flip, a missing + C or an off-by-one. It is recorded on the attempt, never changes a level, and a repeated class may propose a watch-for note the learner keeps or dismisses.
 _Avoid_: Error score, weakness
 
+**Today card**:
+The one recommended next step when a subject opens on an empty desk, or after `/today`: one lead action with why now and a rough estimate, one review count, the parked steps whose return day has passed, and at most one offer. It is derived on every read, writes no evidence and asks no teacher. When the desk has work it never takes over; it becomes one line on Progress and a command in ⌘K.
+_Avoid_: Dashboard, daily plan, agenda
+
 **Session summary**:
 One line on the Subjects screen after the learner leaves a subject, naming only what changed in that visit: entries confirmed, items added to review, any slip class seen twice, and the next due day. It compares the subject as the room opened with the subject now, is local and dismissible, and makes no judgement.
 _Avoid_: Report, scorecard, recap

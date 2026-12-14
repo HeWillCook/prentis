@@ -36,6 +36,7 @@ export * from './access'
 export * from './moduleChat'
 export * from './contract'
 export * from './slips'
+export * from './today'
 
 // LA28's line is loaded when a visit ends, not with the room: the Subjects screen is its only
 // reader, so the lazy edge lives here and the room's first paint does not pay for it.

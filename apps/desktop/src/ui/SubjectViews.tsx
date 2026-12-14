@@ -17,7 +17,7 @@ import {
   Route,
   Upload,
 } from 'lucide-react'
-import { guidance, mainThread, overviewOf, pathLevels, slipLedgerOf, subjectHistory, type PathLevel, type SavedItem, type WatchForDraft } from '../app'
+import { guidance, mainThread, overviewOf, pathLevels, slipLedgerOf, subjectHistory, type PathLevel, type SavedItem, type TodayPlan, type WatchForDraft } from '../app'
 import { Overview, type DraftOffer } from './Overview'
 import { useMaterialSearch } from './useMaterialSearch'
 import {
@@ -174,6 +174,9 @@ type Props = {
   draftOffer?: DraftOffer
   /** Opens the Practice card from the Progress due line. */
   openReview?: () => void
+  /** Today's derived plan, so Progress can name its lead in one line. */
+  today?: TodayPlan
+  openToday?: () => void
   materials: (r: Reference | null) => void
   start: () => void
   viewingFile?: StoredMaterial
@@ -201,6 +204,8 @@ export function SubjectViews({
   keepDraft,
   draftOffer,
   openReview,
+  today,
+  openToday,
   viewingFile,
   onViewFile,
   onOpenDocument,
@@ -495,6 +500,8 @@ export function SubjectViews({
                 keepDraft={keepDraft}
                 draftOffer={draftOffer}
                 openReview={openReview}
+                today={today}
+                openToday={openToday}
               />
             )}
             {!!steps.length && !data.calibrating && (

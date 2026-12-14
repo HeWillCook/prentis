@@ -614,6 +614,9 @@ function describeHelp(record: EvidenceRecord) {
   return parts.join(' and ')
 }
 
+// The teacher bubble's own nudge for the board in front of the learner: the last attempt on
+// this topic took help, and it was not today. Today (app/today.ts) is this rule grown into the
+// card's whole ranking; it supersedes the bubble while an empty desk shows the card.
 export function openingOffer(data: Subject, today: string): { topicId?: string; text: string } | undefined {
   const evidence = data.evidence ?? []
   const at = stepAt(data)

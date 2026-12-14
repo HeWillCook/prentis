@@ -19,7 +19,7 @@ Start with directories under `apps/desktop/src/`. The table lists **allowed dire
 | Module | Owns | May import |
 | --- | --- | --- |
 | `contracts` | Versioned schemas, identifiers and interfaces for external effects | None |
-| `learning` | Evidence interpretation, review suggestions and path rules | `contracts` |
+| `learning` | Evidence interpretation, review suggestions, path rules and Today's local ranking | `contracts` |
 | `workbench` | Generic tool interface, revisions, action validation and replay | `contracts` |
 | `teaching-tools` | Built-in tools, checkers, declarative scene vocabulary and registry | `contracts`, `workbench` |
 | `agent` | Context selection, turn budget, teacher protocol and cancellation | `contracts` |

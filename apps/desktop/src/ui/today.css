@@ -1,0 +1,135 @@
+/* The Today card: one lead action, one count, no stage rail. It is the same size as a lone
+   Beat and sits on the empty desk, so a learner arriving sees exactly one next decision. */
+.today-shell {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.today-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(560px, 100%);
+  padding: 22px clamp(16px, 4vw, 30px);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--sheet) 94%, transparent);
+  box-shadow: 0 12px 34px -10px var(--shadow);
+}
+.today-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.today-head h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 640;
+}
+
+/* The lead is the one primary control and holds focus, so Enter starts it. */
+.today-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 2px 0;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.today-lead-name {
+  overflow-wrap: anywhere;
+}
+
+.today-reason {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* One due line, never a count for every kind of thing. */
+.today-due {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 0.92rem;
+}
+.today-due .today-reviews {
+  margin-left: auto;
+}
+
+.today-returns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.today-returns li {
+  display: flex;
+  align-items: center;
+  gap: 8px 10px;
+}
+.today-return-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.today-return-name small {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.today-return-when {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.today-offer p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.today-offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.today-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+}
+
+@media (max-width: 560px) {
+  .today-card {
+    padding: 18px 14px;
+  }
+  .today-return-when {
+    display: none;
+  }
+}

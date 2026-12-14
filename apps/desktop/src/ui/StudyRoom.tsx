@@ -50,6 +50,10 @@ import {
   changeMain,
   subjectHistory,
   keepSlipDraft,
+  notNowSlipDraft,
+  neverSuggestSlip,
+  today,
+  type TodayReturn,
   type SavedItem,
   type WatchForDraft,
   type KeyDisputeResult,
@@ -195,6 +199,9 @@ const SheetPanel = lazy(() => import('./SheetPanel').then((module) => ({ default
 // The Practice card is its own lazy chunk for the same reason: a subject with nothing due
 // never loads the queue's card.
 const PracticeCard = lazy(() => import('./PracticeCard').then((module) => ({ default: module.PracticeCard })))
+// Today is lazy for the same reason: the ranking is eager (Progress names its lead), but the
+// card itself is only fetched on an empty desk or from /today.
+const TodayCard = lazy(() => import('./TodayCard').then((module) => ({ default: module.TodayCard })))
 
 // Surfaces a learner opens on purpose: settings, the bank's lookup card, the folder panel,
 // Notebook and the command palette. None is needed for the first paint, so each fetches its
@@ -288,9 +295,10 @@ export function StudyRoom({
   const { next, pending } = guidance(data)
   const [page, visit] = useState<Page>(next && !data.journey ? 'Progress' : 'Learn')
   const [progressFocus, setProgressFocus] = useState<{ kind: 'ledger' | 'watch'; nonce: number }>()
-  // At most one watch-for draft is offered per session (the one-offer rule in the spec).
-  // Session-only: a reload offers the next class again.
-  const [offeredSlip, setOfferedSlip] = useState<DraftOffer['slip']>()
+  // One offer per session, across Today and Progress: the first watch-for draft shown is the
+  // session's offer, and a later class waits for the next session. Session-only: a reload
+  // offers the next class again.
+  const [sessionOffer, markOffer] = useState<DraftOffer['slip']>()
   const [topic, pick] = useState<string>()
   const [item, open] = useState<SavedItem>()
   const entry = thread.entries[thread.current]!
@@ -558,8 +566,8 @@ export function StudyRoom({
     if (!change?.undo) return
     recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal })
   }
-  // One draft offer per session: the first class offered stays offered, later ones wait.
-  const draftOffer: DraftOffer = { slip: offeredSlip, offer: (slip) => setOfferedSlip((seen) => seen ?? slip) }
+  // One offer per session: the first class offered stays offered, later ones wait.
+  const draftOffer: DraftOffer = { slip: sessionOffer, offer: (slip) => markOffer((seen) => seen ?? slip) }
   const bank: BankActions = {
     entries: data.bank ?? [],
     moduleExists: (id) => ensureWorkspace(data).modules.some((m) => m.id === id),
@@ -648,6 +656,27 @@ export function StudyRoom({
   const hasBoard = hasDesk || (pending < 0 && (!!entry.tool || !!note || standaloneWalkthrough))
   const showBench = hasBoard && !history
   const showChat=!narrow||!showBench
+  // Today's plan, derived from the subject each time it changes: the ranking is local, small
+  // and never stored. Progress names its lead in one line; the card is a lazy chunk.
+  const clockDay = localDay()
+  const plan = useMemo(
+    () => today(journal.data, localClock().now, clockDay, (at) => localDay(new Date(at))),
+    [journal.data, clockDay],
+  )
+  // The one offer this session may show: a draft already shown (or answered) waits its turn.
+  const shownOffer =
+    plan.offer && (!sessionOffer || sessionOffer === plan.offer.draft.slip) ? plan.offer : undefined
+  // An empty desk: nothing open, no note or walkthrough in view, no proposal waiting, nothing
+  // being read from Notebook. Today appears there; work on the desk always wins.
+  const openTiles = ws.modules.filter((m) => m.open && !m.minimized)
+  // A subject still being calibrated keeps its own choice: the learner asked to plan, so
+  // Today only takes the desk when it actually has something to recommend.
+  const firstLesson =
+    !!data.calibrating || (!next && pending < 0 && !data.journey && plan.lead.kind === 'ask')
+  const deskEmpty = pending < 0 && !note && !standaloneWalkthrough && !history && openTiles.length === 0
+  // Esc or starting an action closes the card for this visit; /today reopens it on purpose.
+  const [todayClosed, closeToday] = useState(false)
+  const [todayPinned, pinToday] = useState(false)
   const restoring=useRef<number|undefined>(undefined)
   function changePane(open:boolean){
     showHistory(!open)
@@ -1113,6 +1142,9 @@ export function StudyRoom({
       case 'review':
         openPractice()
         return
+      case 'today':
+        openToday()
+        return
       case 'save':
         saveFocused(arg)
         return
@@ -1192,6 +1224,95 @@ export function StudyRoom({
       draft.includes('My response was “' + entry.work.input + '”'))
   const full = thread.entries.length >= (busy ? 499 : 500)
   const locked = busy && !sending && !checking
+  // Today stays out of the way of a running turn, and never takes over a desk with work on
+  // it unless the learner asked for /today. A brand-new subject keeps its calibration choice.
+  const todayOpen =
+    !locked && (todayPinned || (deskEmpty && !todayClosed && !firstLesson))
+  // Opening the card with the pending draft is this session's one offer; Progress then waits
+  // for another class (or the next session), so Today and Progress never stack two.
+  useEffect(() => {
+    if (!todayOpen || !shownOffer) return
+    draftOffer.offer(shownOffer.draft.slip)
+  }, [todayOpen, shownOffer?.draft.slip])
+  // Esc and starting any action close the card for this visit. It is not a saved change: no
+  // History chip, no evidence, and it comes back on the next visit.
+  function dismissToday() {
+    closeToday(true)
+    pinToday(false)
+  }
+  // /today (or the Progress line) opens the card on purpose, even over work on the desk.
+  function openToday() {
+    showPractice(false)
+    setPracticeLookup(undefined)
+    closeToday(false)
+    pinToday(true)
+    go('Learn')
+  }
+  // A step is one gesture wherever it is clicked: old work on the topic opens as a practice
+  // copy, and a step with nothing yet asks the teacher for a first activity.
+  function startStep(step: { id: string; task: string }) {
+    const old = subjectHistory(journal.data).find((t) => t.id === step.id)?.items.findLast((i) => i.entry.tool)
+    if (old) open(old)
+    else ask('Can we work on ' + step.task + ' next? Adjust our path and give me a first activity.')
+  }
+  // The same unpark Progress's Come back to does: the step returns to the desk as current.
+  function resumeParked(parkId: string) {
+    stop()
+    edit(unpark(journal.data, parkId))
+    go('Learn')
+    showActivity()
+  }
+  function startTodayLead() {
+    const lead = plan.lead
+    dismissToday()
+    if (lead.kind === 'reviews') openPractice()
+    else if (lead.kind === 'step') startStep({ id: lead.stepId, task: lead.task })
+    else if (lead.kind === 'resume') resumeParked(lead.parkId)
+    else askFromToday()
+  }
+  function startTodayReviews() {
+    dismissToday()
+    openPractice()
+  }
+  function resumeToday(item: TodayReturn) {
+    dismissToday()
+    resumeParked(item.id)
+  }
+  // Ask is the composer's own gesture: focus it and send nothing.
+  function askFromToday() {
+    dismissToday()
+    go('Learn')
+    focusDraft.current = true
+  }
+  function keepTodayOffer() {
+    if (plan.offer) keepWatchDraft(plan.offer.draft)
+  }
+  function notNowTodayOffer() {
+    if (plan.offer) edit(notNowSlipDraft(journal.data, plan.offer.draft))
+  }
+  function neverTodayOffer() {
+    if (plan.offer) edit(neverSuggestSlip(journal.data, plan.offer.draft))
+  }
+  // One element for both places the card can stand: the empty desk's centre, or the chat
+  // pane on a subject whose desk has never had a card. The chunk lands on the first visit.
+  const todayView = (
+    <div className="today-shell">
+      <Suspense fallback={<p className="practice-loading" role="status">Opening Today…</p>}>
+        <TodayCard
+          plan={plan}
+          offer={shownOffer ? { text: shownOffer.draft.text, count: shownOffer.draft.count } : undefined}
+          onLead={startTodayLead}
+          onReviews={startTodayReviews}
+          onResume={resumeToday}
+          onKeepOffer={keepTodayOffer}
+          onNotNow={notNowTodayOffer}
+          onNever={neverTodayOffer}
+          onAsk={askFromToday}
+          onDismiss={dismissToday}
+        />
+      </Suspense>
+    </div>
+  )
   const canStart = library && !next && pending < 0 && !hasBoard && !draft.trim() && !thread.draft
   async function release(id: number) {
     const saved = await flush()
@@ -1207,6 +1328,8 @@ export function StudyRoom({
     targetModuleId?: string,
   ) {
     setNotice('')
+    // A message is work starting, so Today steps aside and the reply has the desk to land on.
+    if (!checkpoint && !directQuestion) dismissToday()
     // A message that starts with / runs a command and never reaches the teacher, even mid-reply.
     let typed = draft
     if (!checkpoint && !directQuestion && (mode === 'send' || mode === 'steer')) {
@@ -1690,7 +1813,7 @@ export function StudyRoom({
     setLookup(undefined)
     if (answerTarget.current?.isConnected) answerTarget.current.focus()
   }
-  const offer = !offerClosed && !busy && !thread.returnTo ? openingOffer(data, localDay()) : undefined
+  const offer = !offerClosed && !busy && !thread.returnTo && !todayOpen ? openingOffer(data, localDay()) : undefined
   function tryOne() {
     closeOffer(true)
     const text = 'Give me one fresh question on what I needed help with last time.'
@@ -1804,7 +1927,7 @@ export function StudyRoom({
                     following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48
                   }}
                 >
-                  {!hasBoard && (
+                  {!hasBoard && !todayOpen && (
                     <h1>
                       <MathText>{next?.topic ?? 'Let’s plan your first lesson'}</MathText>
                     </h1>
@@ -2153,6 +2276,8 @@ export function StudyRoom({
             keepDraft={keepWatchDraft}
             draftOffer={draftOffer}
             openReview={openPractice}
+            today={plan}
+            openToday={openToday}
             onOpenDocument={(file) => {
               const opened = openDocumentSource(journal.data, file, 1, Date.now())
               edit(opened.data)
@@ -2211,7 +2336,10 @@ export function StudyRoom({
                 </button>
               </div>
             )}
-            {(() => {
+            {todayOpen ? (
+              <div className="desk-empty-wrap">{todayView}</div>
+            ) : (
+              (() => {
               const lastEntry = thread.entries.at(-1)
               // Desks saved before replies stopped setting status may still hold a module's message there
               // (status is stored cut to 1000 characters).
@@ -2963,7 +3091,8 @@ export function StudyRoom({
               }}
             />
               )
-            })()}
+            })()
+            )}
             <div className="study-chat">
               <ComposerDock
                 input={input}
@@ -3007,6 +3136,7 @@ export function StudyRoom({
                    <h1><MathText>{next?.topic??data.name}</MathText></h1>
                    <button ref={view.openDrawing} onClick={()=>changePane(true)}><PanelRight/>{narrow?'Open workbench':'Show workbench'}</button>
                 </div>}
+                {!showBench&&todayOpen&&todayView}
                 {!showBench&&lessonLog}
                 <ComposerDock
                   input={input}
