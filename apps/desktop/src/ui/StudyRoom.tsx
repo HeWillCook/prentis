@@ -1,5 +1,5 @@
 import { folderColor } from './folderColor'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import {
   FolderOpen,
   ArrowLeft,
@@ -91,6 +91,7 @@ import {
   removeSaved,
   suggestSavedName,
   parseSlash,
+  commandsFor,
   quickItems,
   searchWithPage,
   findMentions,
@@ -102,6 +103,7 @@ import {
   type BankResult,
   addBankEntry,
   findBankDuplicate,
+  saveSheet,
   type Command,
   type CommandId,
   type QuickItem,
@@ -172,6 +174,10 @@ const walkthroughAsk =
   'Walk me through this method before I try. Show how each step works and why, using a nearby example. Keep my current problem open.'
 const hintAsk = (level: number) => 'Give me a level ' + level + ' hint (of 3) for this step without revealing the answer.'
 
+// The exam sheet is its own lazy chunk: the Bank, MathText and print styles are already
+// loaded, but a learner who never opens it never pays for its panel.
+const SheetPanel = lazy(() => import('./SheetPanel').then((module) => ({ default: module.SheetPanel })))
+
 // What a turn says for assistive technology: its labels in order, then where Undo lives,
 // but only when some change actually has an Undo to find.
 export function changesNote(items: { label: string; undo?: () => void }[]): string {
@@ -235,6 +241,7 @@ export function StudyRoom({
   const { narrow, setDrawing, reveal } = view
   const [book,showBook]=useState(false)
   const [subjectSettings,showSubjectSettings]=useState(false)
+  const [sheetOpen, showSheet] = useState<{ topic?: string }>()
   const [palette, showPalette] = useState<'all' | 'open'>()
   const [naming, nameCard] = useState<{ moduleId: string; savedId?: string; suggested: string }>()
   const [history,showHistory]=useState(false)
@@ -454,6 +461,32 @@ export function StudyRoom({
     confirm: (id) => saveBank(confirmBankEntry(journal.data, id, localClock())),
     edit: (id, patch) => saveBank(editBankEntry(journal.data, id, patch, localClock())),
     remove: (id) => saveBank(removeBankEntry(journal.data, id)),
+  }
+  // The learner's picks are subject data, like packs: one change, one History chip, one
+  // announcement. The sheet's own words come back when a later save moved it on.
+  function keepSheet(entryIds: string[]): string | undefined {
+    const result = saveSheet(journal.data, entryIds, localClock())
+    const change = result.saved
+    if (!change?.undo) return result.reason
+    const undo = change.undo
+    edit(result.data)
+    const item = {
+      label: change.label,
+      undo: () => {
+        const refusal = change.refusal?.(journal.data)
+        if (refusal) {
+          announceChanges(refusal)
+          return
+        }
+        edit(undo(journal.data))
+      },
+    }
+    setChips((prev) => ({
+      entry: thread.current,
+      items: [...(prev?.entry === thread.current ? prev.items : []), item],
+    }))
+    sayChanges([item])
+    return undefined
   }
   const active = activeExplanation(thread)
   const method=currentMethod(thread)
@@ -703,6 +736,12 @@ export function StudyRoom({
         return completedBeat() ? undefined : 'Finish the Beat on your desk first.'
       case 'topic':
         return locked ? 'Wait for the current reply to finish.' : undefined
+      case 'sheet':
+        // A pack command is hidden from a subject whose packs exclude it, and refused if
+        // typed: the note under the box says why before Enter, and the palette never lists it.
+        return data.packs === undefined || data.packs.includes('math-stats')
+          ? undefined
+          : 'That command belongs to a pack that is off for this subject. Turn it on in Settings (⌘,).'
       default:
         return undefined
     }
@@ -816,6 +855,9 @@ export function StudyRoom({
         return
       case 'settings':
         showSubjectSettings(true)
+        return
+      case 'sheet':
+        showSheet({ ...(arg.trim() ? { topic: arg.trim() } : {}) })
         return
       case 'close':
         if (maximizedId === card!.id) setMaximizedId(undefined)
@@ -2526,6 +2568,7 @@ export function StudyRoom({
                 submit={(mode) => void submit(mode)}
                 stop={stop}
                 items={quickItems(data)}
+                commands={commandsFor(data)}
                 runCommand={runAfterClear}
                 notice={notice}
                 unavailableCommand={unavailableCommand}
@@ -2568,6 +2611,7 @@ export function StudyRoom({
                   submit={(mode) => void submit(mode)}
                   stop={stop}
                   items={quickItems(data)}
+                  commands={commandsFor(data)}
                   runCommand={runAfterClear}
                 notice={notice}
                   unavailableCommand={unavailableCommand}
@@ -2606,6 +2650,11 @@ export function StudyRoom({
       {profileView && <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />}
       {subjectSettings && (
         <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} />
+      )}
+      {sheetOpen && (
+        <Suspense fallback={null}>
+          <SheetPanel data={data} topic={sheetOpen.topic} close={() => showSheet(undefined)} save={keepSheet} />
+        </Suspense>
       )}
       {palette && (
         <CommandPalette

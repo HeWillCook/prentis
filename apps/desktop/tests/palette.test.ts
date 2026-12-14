@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import {
   addModule,
   commands,
+  commandsFor,
   createActivityModule,
   findMentions,
   minimizeModule,
@@ -49,6 +50,30 @@ test('every command has a unique slash name and states whether it uses the teach
   expect(new Set(names).size).toBe(names.length)
   for (const c of commands) expect(['local', 'teacher', 'compose']).toContain(c.uses)
   expect(commands.filter((c) => c.uses === 'teacher').map((c) => c.id).sort()).toEqual(['next', 'similar'])
+})
+
+test('a pack command appears for a legacy subject and its pack, and hides for another pack', () => {
+  const ids = (data: Subject) => commandsFor(data).map((command) => command.id)
+  // No packs is the legacy subject: every tool stays, including /sheet.
+  expect(ids(newSubject('s1', 'Diff Eq'))).toContain('sheet')
+  expect(ids({ ...newSubject('s2', 'Diff Eq'), packs: ['math-stats'] })).toContain('sheet')
+  expect(ids({ ...newSubject('s3', 'Essay'), packs: ['writing'] })).not.toContain('sheet')
+  // Every core command stays whatever the packs say.
+  expect(ids({ ...newSubject('s3', 'Essay'), packs: [] })).toEqual(
+    commands.filter((command) => !command.pack).map((command) => command.id),
+  )
+  // /sheet is the cheat-sheet builder: local, with an optional topic argument.
+  expect(commands.find((command) => command.id === 'sheet')).toMatchObject({
+    slash: 'sheet',
+    uses: 'local',
+    pack: 'math-stats',
+    arg: 'topic',
+  })
+  expect(parseSlash('/sheet phase portraits')).toMatchObject({
+    kind: 'command',
+    command: { id: 'sheet' },
+    arg: 'phase portraits',
+  })
 })
 
 test('quick open lists uploads, saved items and cards on the desk, without duplicates', () => {

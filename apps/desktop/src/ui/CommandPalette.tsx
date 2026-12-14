@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import { Bookmark, Command as CommandIcon, FileText, LayoutGrid, Sparkles } from 'lucide-react'
-import { commands, quickItems, searchWithPage, type Command, type CommandId, type QuickItem } from '../app'
+import { commandsFor, quickItems, searchWithPage, type Command, type CommandId, type QuickItem } from '../app'
 import type { Subject } from '../contracts'
 import { MathText } from './MathText'
 import { Modal } from './StudySetup'
@@ -33,11 +33,12 @@ export function CommandPalette({
   const [active, setActive] = useState(0)
   const list = useId()
   const items = useMemo(() => quickItems(data), [data])
+  const available = useMemo(() => commandsFor(data), [data])
   const found = searchWithPage(items, query)
   const q = query.trim().toLowerCase().replace(/^\//, '')
   const rows: Row[] = [
     ...(scope === 'all'
-      ? commands
+      ? available
           .filter((c) => c.id !== 'commands' && (!q || c.slash.startsWith(q) || c.title.toLowerCase().includes(q)))
           .map((c) => ({ key: 'c:' + c.id, command: c, disabled: unavailable(c.id) }))
       : []),
