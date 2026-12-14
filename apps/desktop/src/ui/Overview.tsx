@@ -1,21 +1,31 @@
 import { ArrowRight, CalendarDays, Activity as Pulse } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Ref } from 'react'
 import {
   applyOverview,
   daysBetween,
   guidance,
   keepSlipDraft,
   mainThread,
+  maxActiveStruggles,
   neverSuggestSlip,
   notNowSlipDraft,
   overviewOf,
   slipDraftFor,
   slipLedgerOf,
+  watchForFull,
   type WatchForDraft,
 } from '../app'
-import type { Overview as OverviewData, Subject } from '../contracts'
+import type { Overview as OverviewData, SlipClass, Subject } from '../contracts'
 import { MathText } from './MathText'
 import { localClock, localDay } from './clock'
+
+// The ledger the app derives from evidence. Named from the app function so this module
+// reads it without depending on the learning layer.
+type SlipLedger = ReturnType<typeof slipLedgerOf>
+
+// Which watch-for class this session has offered, if any. The room owns it; Overview reads it.
+export type DraftOffer = { slip?: SlipClass; offer: (slip: SlipClass) => void }
 
 type Props = {
   data: Subject
@@ -31,6 +41,9 @@ type Props = {
   focus?: { kind: 'ledger' | 'watch'; nonce: number }
   // Keeping a draft goes through the room's saved change and Undo.
   keepDraft?: (draft: WatchForDraft) => void
+  // At most one watch-for draft is offered per session. The room holds the class already
+  // offered; a later class waits for the next session.
+  draftOffer?: DraftOffer
 }
 
 function weekday(day: string) {
@@ -42,30 +55,99 @@ function countdown(date: string, today: string) {
   return days === 0 ? 'Today' : days === 1 ? '1 day left' : days + ' days left'
 }
 
+// The mistake ledger: one row per slip class and topic, with the attempts behind it.
+// It is derived on demand, so a closed ledger costs nothing.
+export function MistakeLedger({
+  ledger,
+  steps,
+  hide,
+  ref,
+}: {
+  ledger: SlipLedger
+  steps: readonly { id: string; topic: string }[]
+  hide?: () => void
+  ref?: Ref<HTMLElement>
+}) {
+  return (
+    <section className="overview-notes" aria-label="Mistake ledger" ref={ref}>
+      <h2>
+        Mistakes{' '}
+        {hide && (
+          <button className="suggestion" onClick={hide}>
+            Hide
+          </button>
+        )}
+      </h2>
+      {ledger.groups.length ? (
+        <ul>
+          {ledger.groups.map((group) => (
+            <li key={group.slip + '|' + (group.topicId ?? '')}>
+              <details>
+                <summary>
+                  {group.label} · {steps.find((step) => step.id === group.topicId)?.topic ?? 'Step'} ·{' '}
+                  {group.attempts.length}
+                </summary>
+                <small className="overview-attempts">
+                  {group.attempts.map((attempt) => (
+                    <span key={attempt.id}>
+                      {weekday(attempt.day)} · step {attempt.step + 1}
+                    </span>
+                  ))}
+                </small>
+              </details>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No named mistakes yet.</p>
+      )}
+    </section>
+  )
+}
+
 // What this subject is for and what's next, kept by the app and the teacher together.
-export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile, focus, keepDraft }: Props) {
+export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile, focus, keepDraft, draftOffer }: Props) {
   const today = localDay()
   const overview = overviewOf(data)
   const { steps, next } = guidance(data)
   const upcoming = overview?.dates.filter((d) => d.date >= today).toSorted((a, b) => a.date.localeCompare(b.date))[0]
   const watch = (data.struggles ?? []).filter((s) => s.status === 'active')
-  const draft = slipDraftFor(data)
-  const ledger = slipLedgerOf(data)
+  const offeredSlip = draftOffer?.slip
+  const draft = useMemo(() => {
+    const candidate = slipDraftFor(data)
+    if (!candidate) return undefined
+    // One offer per session: the class already offered stays available, a later one waits.
+    return !offeredSlip || offeredSlip === candidate.slip ? candidate : undefined
+  }, [data, offeredSlip])
   const [ledgerOpen, setLedgerOpen] = useState(false)
+  const ledger = useMemo(() => (ledgerOpen ? slipLedgerOf(data) : undefined), [ledgerOpen, data])
   const [draftAttempts, setDraftAttempts] = useState(false)
   const watchSection = useRef<HTMLElement>(null)
+  const ledgerSection = useRef<HTMLElement>(null)
+  const openedFor = useRef<number | undefined>(undefined)
   // /errors opens the ledger and /watch brings the Watch for section into view. The
   // nonce makes a second command run even while the same section is already open.
   useEffect(() => {
     if (!focus) return
     if (focus.kind === 'ledger') setLedgerOpen(true)
-    watchSection.current?.scrollIntoView?.({ block: 'nearest' })
+    else watchSection.current?.scrollIntoView?.({ block: 'nearest' })
   }, [focus])
+  // The ledger mounts on the next render, so /errors brings it into view then, once.
+  useEffect(() => {
+    if (!ledger || focus?.kind !== 'ledger' || openedFor.current === focus.nonce) return
+    openedFor.current = focus.nonce
+    ledgerSection.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [focus, ledger])
+  // Mark the one class this session offered, so Progress never stacks draft lines.
+  useEffect(() => {
+    if (draft && draftOffer && draftOffer.slip !== draft.slip) draftOffer.offer(draft.slip)
+  }, [draft, draftOffer])
   const parked = data.parked ?? []
   // A claim stays reachable here even when its block is gone, so no dispute is ever stranded.
   const disputes = (data.keyDisputes ?? []).filter((d) => !d.resolution).toSorted((a, b) => b.at - a.at)
   const [allDisputes, showAllDisputes] = useState(false)
   const shownDisputes = allDisputes ? disputes : disputes.slice(0, 3)
+  const watchFull = watch.length >= maxActiveStruggles
   const claimPlace = (task: string) => {
     const last = (data.evidence ?? []).findLast((r) => r.task === task)
     const topic = last
@@ -204,6 +286,8 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
                 <span className="draft-actions">
                   <button
                     className="suggestion"
+                    disabled={watchFull}
+                    title={watchFull ? watchForFull : undefined}
                     onClick={() =>
                       keepDraft ? keepDraft(draft) : edit(keepSlipDraft(data, draft, localClock()).data)
                     }
@@ -238,39 +322,7 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
           {!draft && !watch.length && <p>Nothing yet. Repeated named mistakes will show up here.</p>}
         </section>
       )}
-      {ledgerOpen && (
-        <section className="overview-notes" aria-label="Mistake ledger">
-          <h2>
-            Mistakes{' '}
-            <button className="suggestion" onClick={() => setLedgerOpen(false)}>
-              Hide
-            </button>
-          </h2>
-          {ledger.totals.length ? (
-            <ul>
-              {ledger.totals.map((total) => (
-                <li key={total.slip}>
-                  <details>
-                    <summary>
-                      {total.label} · {total.count}
-                    </summary>
-                    <small className="overview-attempts">
-                      {total.attempts.map((attempt) => (
-                        <span key={attempt.id}>
-                          {steps.find((step) => step.id === attempt.topicId)?.topic ?? 'Step'} ·{' '}
-                          {weekday(attempt.day)} · step {attempt.step + 1}
-                        </span>
-                      ))}
-                    </small>
-                  </details>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>No named mistakes yet.</p>
-          )}
-        </section>
-      )}
+      {ledger && <MistakeLedger ledger={ledger} steps={steps} hide={() => setLedgerOpen(false)} ref={ledgerSection} />}
       {(!!parked.length || !!disputes.length) && (
         <section className="overview-notes">
           <h2>Come back to</h2>
@@ -297,7 +349,8 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
                     <MathText>{topic}</MathText>
                     <small>
                       {' · '}
-                      {step ? 'step ' + step + ' · ' : ''}key disputed
+                      {step ? 'step ' + step + ' · ' : ''}
+                      key disputed
                       {d.note ? ': ' : ''}
                       {d.note && <MathText>{d.note}</MathText>}
                     </small>

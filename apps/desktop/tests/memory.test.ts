@@ -479,6 +479,12 @@ test('the brief carries slip counts, never the attempts behind them', () => {
   expect(JSON.stringify(brief)).not.toContain('"task"')
 })
 
+test('a slip is only stored on a mismatch, and old data with one dropped still loads', () => {
+  const mismatched = { ...evidence, id: 'e2', result: 'mismatch' as const, slip: 'sign' as const }
+  const old = subject.parse({ ...withMemory(), evidence: [mismatched, { ...evidence, slip: 'sign' }] })
+  expect(old.evidence?.map((record) => record.slip)).toEqual(['sign', undefined])
+})
+
 test('a note naming the topic, containing $x$ or 3.4641 is rejected', () => {
   const data = { ...onPath(), sources: [] }
   expect(acceptProfileText('Learns best from a worked example first', data)).toBe(true)

@@ -90,3 +90,18 @@ test('a draft can be hidden until the class recurs, or for good', () => {
   expect(slipDrafts(later, [], [{ slip: 'sign', until: 'new-slip', count: 3 }])).toHaveLength(1)
   expect(slipDrafts(later, [], [{ slip: 'sign', until: 'never', count: 3 }])).toEqual([])
 })
+
+test('"new slip" means later than the one the learner saw, not a higher count', () => {
+  const evidence = slips('sign', ['2026-12-01', '2026-12-02', '2026-12-03'])
+  const seen = { slip: 'sign' as const, until: 'new-slip' as const, count: 3, last: { id: 'e2', at: 3 } }
+  expect(slipDrafts(evidence, [], [seen])).toEqual([])
+  const later = [...evidence, record({ id: 'e3', at: 4, day: '2026-12-04', slip: 'sign', task: '0000000000000004' })]
+  expect(slipDrafts(later, [], [seen])).toHaveLength(1)
+  // A dispute removes the middle record, so the count falls back to three. The slip the
+  // learner had not seen yet is still later than the one they had, so the draft stays.
+  const disputed: KeyDispute = { id: 'd1', task: evidence[1]!.task, at: 5, day: '2026-12-04' }
+  expect(slipDrafts(later, [disputed], [seen])).toHaveLength(1)
+  // The record seen when the draft was dismissed no longer counts, and nothing newer exists.
+  const disputedSeen: KeyDispute = { id: 'd2', task: evidence[2]!.task, at: 5, day: '2026-12-04' }
+  expect(slipDrafts(evidence, [disputedSeen], [seen])).toEqual([])
+})

@@ -1,18 +1,11 @@
-import type { EvidenceRecord, KeyDispute, SlipClass } from '../contracts'
+import { slipLabels, type EvidenceRecord, type KeyDispute, type SlipClass, type SlipDismissal } from '../contracts'
 import { effectiveEvidence } from './disputes'
 
 // A slip is a mistake the local checker could name. The ledger is bookkeeping only:
 // nothing here can raise or lower a level, and no teacher is asked.
 
-export const slipLabels: Record<SlipClass, string> = {
-  sign: 'Sign flipped',
-  'constant-missing': 'Missing + C',
-  factor: 'Off by a constant factor',
-  reciprocal: 'Upside down',
-  unit: 'Unit dropped or wrong',
-  rounding: 'Rounded too early / wrong sig figs',
-  'off-by-one': 'Off by one',
-}
+// The label map lives in contracts so the checker and the ledger cannot drift apart.
+export { slipLabel, slipLabels } from '../contracts'
 
 // A watch-for note describes the work, never the learner (survey rule 4).
 export const slipWordings: Record<SlipClass, string> = {
@@ -23,10 +16,6 @@ export const slipWordings: Record<SlipClass, string> = {
   unit: 'Watch for: dropped or wrong units',
   rounding: 'Watch for: rounding too early or the wrong significant figures',
   'off-by-one': 'Watch for: an off-by-one count, such as degrees of freedom',
-}
-
-export function slipLabel(slip: SlipClass) {
-  return slipLabels[slip]
 }
 
 export type SlipAttempt = {
@@ -83,7 +72,12 @@ export function slipLedger(records: readonly EvidenceRecord[], disputes?: readon
     const slip = record.slip!
     const item = attempt(record)
     const key = slip + '|' + (record.topicId ?? '')
-    const group = groups.get(key) ?? { slip, label: slipLabels[slip], ...(record.topicId ? { topicId: record.topicId } : {}), attempts: [] }
+    const group = groups.get(key) ?? {
+      slip,
+      label: slipLabels[slip],
+      ...(record.topicId ? { topicId: record.topicId } : {}),
+      attempts: [],
+    }
     group.attempts.push(item)
     groups.set(key, group)
     const total = totals.get(slip) ?? { slip, label: slipLabels[slip], count: 0, attempts: [] }
@@ -97,11 +91,7 @@ export function slipLedger(records: readonly EvidenceRecord[], disputes?: readon
   }
 }
 
-export type SlipDismissalRule = {
-  slip: SlipClass
-  until: 'new-slip' | 'never'
-  count: number
-}
+export type SlipDismissalRule = SlipDismissal
 
 export type WatchForDraft = {
   slip: SlipClass
@@ -113,18 +103,28 @@ export type WatchForDraft = {
 
 export const slipDraftThreshold = 3
 
+// A later slip than the one the learner had seen when they said "Not now". The id is exact;
+// a record a dispute removed no longer counts, so the time it was seen is the fallback.
+function slippedAgain(attempts: readonly SlipAttempt[], last: NonNullable<SlipDismissal['last']>) {
+  const index = attempts.findIndex((item) => item.id === last.id)
+  if (index >= 0) return attempts.length > index + 1
+  return attempts.some((item) => item.at > last.at)
+}
+
 // Three effective slips of one class propose a watch-for draft with the attempts linked.
 // A disputed task's records never count, and a dismissal hides the draft until the class
 // recurs (or for good). Drafts themselves are always derived from evidence.
 export function slipDrafts(
   records: readonly EvidenceRecord[],
   disputes?: readonly KeyDispute[],
-  dismissals: readonly SlipDismissalRule[] = [],
+  dismissals: readonly SlipDismissal[] = [],
 ): WatchForDraft[] {
   const bySlip = new Map<SlipClass, SlipAttempt[]>()
   for (const record of slipping(records, disputes)) {
     const slip = record.slip!
-    bySlip.set(slip, [...(bySlip.get(slip) ?? []), attempt(record)])
+    const items = bySlip.get(slip)
+    if (items) items.push(attempt(record))
+    else bySlip.set(slip, [attempt(record)])
   }
   const hidden = new Map(dismissals.map((dismissal) => [dismissal.slip, dismissal]))
   const drafts: WatchForDraft[] = []
@@ -132,8 +132,12 @@ export function slipDrafts(
     if (attempts.length < slipDraftThreshold) continue
     const dismissal = hidden.get(slip)
     if (dismissal?.until === 'never') continue
-    // "Not now" hides while the count stands; one more slip of that class brings it back.
-    if (dismissal?.until === 'new-slip' && attempts.length <= dismissal.count) continue
+    // "Not now" hides the draft until one more slip of that class lands; older dismissals
+    // that stored only a count keep their old meaning.
+    if (dismissal?.until === 'new-slip') {
+      const seen = dismissal.last ? slippedAgain(attempts, dismissal.last) : attempts.length > dismissal.count
+      if (!seen) continue
+    }
     drafts.push({
       slip,
       text: slipWordings[slip],

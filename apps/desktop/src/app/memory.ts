@@ -26,7 +26,8 @@ export type StepAt = { thread: string; board: number; step: number }
 export type KeyDisputeResult = { data: Subject; saved?: SavedChange; reason?: KeyDisputeRefusal }
 
 const maxEvidence = 4000
-const maxActiveStruggles = 12
+// Watch for holds at most 12 notes; the draft path says so when it cannot add one.
+export const maxActiveStruggles = 12
 const maxKeyDisputes = 200
 const noHelp = { hint: 0, walkthrough: false, visual: false, reference: false }
 

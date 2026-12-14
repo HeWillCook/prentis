@@ -20,7 +20,23 @@ export const slipClass = z.enum([
 ])
 export type SlipClass = z.infer<typeof slipClass>
 
-export const evidenceRecord = z.strictObject({
+// The one line the app shows for a named slip. It lives in contracts so the checker, the
+// ledger and the checkpoint all read the same words without any one module owning copy.
+export const slipLabels: Record<SlipClass, string> = {
+  sign: 'Sign flipped',
+  'constant-missing': 'Missing + C',
+  factor: 'Off by a constant factor',
+  reciprocal: 'Upside down',
+  unit: 'Unit dropped or wrong',
+  rounding: 'Rounded too early / wrong sig figs',
+  'off-by-one': 'Off by one',
+}
+
+export function slipLabel(slip: SlipClass) {
+  return slipLabels[slip]
+}
+
+const evidence = z.strictObject({
   id,
   thread: id,
   at: z.int().nonnegative(),
@@ -42,6 +58,26 @@ export const evidenceRecord = z.strictObject({
     // absent means no reference was consulted.
     reference: z.boolean().optional(),
   }),
+})
+
+// A slip names what a wrong answer got wrong, so it belongs only to a mismatch. Data written
+// before that rule (or by another version) still loads: the stray slip is dropped, never the
+// subject.
+export const evidenceRecord = evidence.transform((record) => {
+  if (!record.slip || record.result === 'mismatch') return record
+  return {
+    id: record.id,
+    thread: record.thread,
+    at: record.at,
+    day: record.day,
+    ...(record.topicId ? { topicId: record.topicId } : {}),
+    board: record.board,
+    step: record.step,
+    task: record.task,
+    result: record.result,
+    keyed: record.keyed,
+    help: record.help,
+  }
 })
 export type EvidenceRecord = z.infer<typeof evidenceRecord>
 
@@ -125,6 +161,9 @@ export const slipDismissal = z.strictObject({
   slip: slipClass,
   until: z.enum(['new-slip', 'never']),
   count: z.int().min(0).max(1000),
+  // The last attempt the learner had seen when they answered. A later attempt is a new slip;
+  // a count alone breaks once a dispute removes a record. Absent on dismissals made before it.
+  last: z.strictObject({ id, at: z.int().nonnegative() }).optional(),
 })
 export type SlipDismissal = z.infer<typeof slipDismissal>
 
