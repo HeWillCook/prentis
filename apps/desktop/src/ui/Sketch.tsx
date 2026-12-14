@@ -5,6 +5,7 @@ import { HaloText } from './HaloText'
 import { Illustration } from './Illustration'
 import { MathText } from './MathText'
 import { placeSketchLabels, type LabelRequest, type SketchBox } from './sketchLayout'
+import { sketchLabelRuns } from './sketchLabel'
 
 type SketchBlock = Extract<Canvas['blocks'][number], { kind: 'sketch' }>
 type Handle = { value: number; x: number; y: number }
@@ -16,6 +17,41 @@ type Props = {
   highlighted?: number
   control: Canvas['control']
   change?: (value: number) => void
+}
+
+function SketchLabelText({ text, fill }: { text: string; fill: string }) {
+  const runs = sketchLabelRuns(text)
+  let baseline = 0
+  return (
+    <>
+      {runs.map((run, i) => {
+        const shift = run.script === 'sub' ? 3 : run.script === 'sup' ? -4 : 0
+        const dy = shift - baseline
+        baseline = shift
+        const style = run.overline
+          ? {
+              color: fill,
+              textDecoration: 'overline',
+              textDecorationColor: fill,
+              textDecorationThickness: '0.09em',
+              textUnderlineOffset: '0.12em',
+            }
+          : undefined
+        return (
+          <tspan
+            key={i}
+            dy={dy || undefined}
+            fontSize={run.script ? '0.72em' : undefined}
+            data-script={run.script}
+            data-overline={run.overline ? 'true' : undefined}
+            style={style}
+          >
+            {run.text}
+          </tspan>
+        )
+      })}
+    </>
+  )
 }
 
 type PreparedMark = {
@@ -233,13 +269,24 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                     className="move-ring"
                     cx={x}
                     cy={y}
-                    r="10"
+                    r="13"
                     fill="none"
                     stroke={color}
-                    strokeWidth="1.6"
+                    strokeWidth="1.8"
                     strokeDasharray="3 3"
                     pointerEvents="none"
                   />
+                  <g className="move-grip" aria-hidden="true" pointerEvents="none">
+                    <circle cx={x} cy={y} r="9" fill="var(--canvas)" stroke={color} strokeWidth="1.6" />
+                    <path
+                      d={`M${x - 4.2} ${y}h8.4M${x - 4.2} ${y}l2.1-2.1M${x - 4.2} ${y}l2.1 2.1M${x + 4.2} ${y}l-2.1-2.1M${x + 4.2} ${y}l-2.1 2.1`}
+                      fill="none"
+                      stroke={color}
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
                 </>
               )}
               {mark.kind === 'dot' ? (
@@ -289,7 +336,7 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                   fontSize={12}
                   fontWeight={550}
                 >
-                  {mark.label}
+                  <SketchLabelText text={mark.label} fill={color} />
                 </HaloText>
               </g>
             )

@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useState, type CSSProperties } from 'react'
 import type { Canvas, Formula } from '../contracts'
 import { calculate, normalArea, normalDensity } from '../teaching-tools'
 import { HaloText } from './HaloText'
@@ -8,7 +8,7 @@ import './stats.css'
 
 type StatsBlock = Extract<Canvas['blocks'][number], { kind: 'stats' }>
 type Coord = number | Formula
-type StatsColor = 'mint' | 'gold' | 'clay' | 'violet' | 'ink'
+type StatsColor = 'mint' | 'gold' | 'clay' | 'violet' | 'ink' | 'sky'
 type FigureColor = string
 
 const W = 520
@@ -345,6 +345,7 @@ function buildStats(block: StatsBlock, value: number) {
     top,
     axisY,
     px,
+    py,
     ticks,
     tickStep,
     readoutRows,
@@ -368,6 +369,7 @@ export function Stats({
 }) {
   const prepared = buildStats(block, value)
   const description = 'error' in prepared ? block.label : prepared.description
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const [announced, setAnnounced] = useState(description)
   useEffect(() => {
     if (announced === description) return
@@ -388,6 +390,7 @@ export function Stats({
     top,
     axisY,
     px,
+    py,
     ticks,
     tickStep,
     readoutRows,
@@ -398,6 +401,13 @@ export function Stats({
     xmax,
   } = prepared
 
+  const patternKinds = ['hatch', 'dots', 'cross'] as const
+  const shadeTones = [...new Set(shades.map((region) => region.color))]
+  const patternFor = (color: string) => {
+    const tone = Math.max(0, shadeTones.indexOf(color))
+    return { id: `${uid}-shade-${tone}`, kind: patternKinds[tone % patternKinds.length]! }
+  }
+
   return (
     <div className="stats-figure" data-stats="">
       <div className="stats-title">
@@ -406,7 +416,12 @@ export function Stats({
       {legendItems.length > 0 && (
         <div className="stats-legend" role="group" aria-label="Legend">
           {legendItems.map((item) => (
-            <span key={item.key} className={'stats-key is-' + item.kind} style={swatchStyle(item.color)}>
+            <span
+              key={item.key}
+              className={'stats-key is-' + item.kind}
+              data-pattern={item.kind === 'shade' ? patternFor(item.color).kind : undefined}
+              style={swatchStyle(item.color)}
+            >
               <i aria-hidden="true" />
               <MathText>{item.label}</MathText>
             </span>
@@ -415,6 +430,33 @@ export function Stats({
       )}
       <div className="drawing-sheet math-graph stats-sheet">
         <Illustration identity={identity} label={description} viewBox={`0 0 ${W} ${height}`} hideRedraw>
+          <defs>
+            {shadeTones.map((tone) => {
+              const pattern = patternFor(tone)
+              return (
+                <pattern
+                  key={tone}
+                  id={pattern.id}
+                  data-pattern={pattern.kind}
+                  width="6"
+                  height="6"
+                  patternUnits="userSpaceOnUse"
+                >
+                  {pattern.kind === 'dots' ? (
+                    <circle cx="2" cy="2" r="1.15" fill={tone} fillOpacity=".85" />
+                  ) : (
+                    <path
+                      d={pattern.kind === 'cross' ? 'M0 0H6M0 0V6' : 'M-1 5L5 -1M1 7L7 1'}
+                      fill="none"
+                      stroke={tone}
+                      strokeWidth="1.25"
+                      strokeOpacity=".8"
+                    />
+                  )}
+                </pattern>
+              )
+            })}
+          </defs>
           {/* Axes and ticks */}
           <path d={`M${LEFT} ${axisY}H${RIGHT}`} stroke="var(--line)" fill="none" strokeWidth="1.3" />
           <path d={`M${LEFT} ${top}V${axisY}`} stroke="var(--line)" fill="none" strokeWidth="1.1" />
@@ -446,15 +488,24 @@ export function Stats({
             {shades.map((region) => {
               const path = shadePath(region.curve, region.from, region.to)
               if (!path) return null
+              const pattern = patternFor(region.color)
               return (
-                <path
-                  key={region.index}
-                  data-shade={region.index}
-                  d={path}
-                  fill={region.color}
-                  fillOpacity=".22"
-                  stroke="none"
-                />
+                <g key={region.index}>
+                  <path
+                    data-shade={region.index}
+                    d={path}
+                    fill={region.color}
+                    fillOpacity=".26"
+                    stroke="none"
+                  />
+                  <path
+                    data-shade-hatch={pattern.kind}
+                    d={path}
+                    fill={`url(#${pattern.id})`}
+                    stroke="none"
+                    pointerEvents="none"
+                  />
+                </g>
               )
             })}
             {validCurves.map((curve) => {
@@ -500,6 +551,31 @@ export function Stats({
               {shortNumber(line.at)}
             </HaloText>
           ))}
+          {/* Direct labels inside each shaded region so colour is never the only cue. */}
+          {shades.map((region) => {
+            const from = Math.max(xmin, region.from ?? xmin)
+            const to = Math.min(xmax, region.to ?? xmax)
+            if (!(to > from)) return null
+            const x1 = px(from)
+            const x2 = px(to)
+            if (!Number.isFinite(x1) || !Number.isFinite(x2) || x2 - x1 < 14) return null
+            const density = normalDensity(region.curve.mean, region.curve.sd, (from + to) / 2) ?? 0
+            const labelY = Math.min(axisY - 6, py(density) + 14)
+            if (!Number.isFinite(labelY)) return null
+            return (
+              <HaloText
+                key={region.index}
+                x={(x1 + x2) / 2}
+                y={labelY}
+                textAnchor="middle"
+                fill={region.color}
+                className="stats-shade-label"
+                extra={{ 'data-shade-label': region.index }}
+              >
+                {region.label}
+              </HaloText>
+            )
+          })}
           {/* Horizontal interval bars on the same real x axis */}
           {visibleIntervals.map((interval, index) => {
             const rowY = intervalTop + index * ROW_H

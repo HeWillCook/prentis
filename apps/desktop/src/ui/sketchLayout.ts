@@ -1,3 +1,5 @@
+import { sketchLabelWidth } from './sketchLabel'
+
 export type SketchBox = { l: number; r: number; t: number; b: number }
 
 export type LabelRequest = {
@@ -28,7 +30,7 @@ const MAX_Y = VIEW_H - 6
 const LABEL_H = 15
 
 function estimateWidth(text: string): number {
-  return Math.min(200, Math.max(24, text.length * 6.8 + 8))
+  return sketchLabelWidth(text)
 }
 
 function boxFor(x: number, y: number, anchor: 'start' | 'middle' | 'end', width: number): SketchBox {

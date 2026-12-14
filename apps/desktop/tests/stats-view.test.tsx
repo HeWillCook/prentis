@@ -169,6 +169,48 @@ test('sketch labels use a two-layer halo and draggable marks show a subtle hover
   expect(ring!.getAttribute('r')).not.toBe('21')
 })
 
+test('Type II regions use distinct sky and clay fills with different hatching, direct labels and patterned legend keys', async () => {
+  const skyTypeTwo = {
+    ...typeTwo,
+    blocks: [
+      {
+        ...typeTwo.blocks[0],
+        shade: [
+          { curve: 0, from: null, to: 98.04, label: 'α/2', color: 'clay' },
+          { curve: 0, from: 101.96, to: null, label: 'α/2', color: 'clay' },
+          { curve: 1, from: 98.04, to: 101.96, label: 'β', color: 'sky' },
+        ],
+        readouts: [
+          { label: 'Type I error', of: { shades: [0, 1] }, format: 'percent', color: 'clay' },
+          { label: 'Type II error', of: { shade: 2 }, format: 'percent', color: 'sky' },
+          { label: 'Power', of: { complement: 2 }, format: 'percent', color: 'mint' },
+        ],
+      },
+    ],
+  }
+  const tool = activity.parse(skyTypeTwo)
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = await draw(tool)
+
+  expect(container.querySelector('[data-shade="0"]')?.getAttribute('fill')).toBe('var(--clay)')
+  expect(container.querySelector('[data-shade="2"]')?.getAttribute('fill')).toBe('var(--sky)')
+  const hatches = [...container.querySelectorAll('[data-shade-hatch]')]
+  expect(hatches).toHaveLength(3)
+  expect(new Set(hatches.map((node) => node.getAttribute('data-shade-hatch')))).toEqual(new Set(['hatch', 'dots']))
+  expect(hatches[0]!.getAttribute('data-shade-hatch')).toBe(hatches[1]!.getAttribute('data-shade-hatch'))
+  expect(hatches[2]!.getAttribute('data-shade-hatch')).toBe('dots')
+  expect(container.querySelectorAll('pattern[data-pattern]')).toHaveLength(2)
+
+  const directLabels = [...container.querySelectorAll('[data-shade-label]')].map((node) => node.textContent)
+  expect(directLabels.filter((label) => label === 'α/2')).toHaveLength(2)
+  expect(directLabels).toContain('β')
+
+  const betaKey = [...container.querySelectorAll('.stats-key.is-shade')].find((node) => node.textContent === 'β')!
+  expect(betaKey.getAttribute('data-pattern')).toBe('dots')
+  expect(betaKey.getAttribute('style')).toContain('--sky')
+  expect(container.querySelector('[data-readout="Type II error"]')?.getAttribute('style')).toContain('--sky')
+})
+
 function statsCanvas(block: Record<string, unknown>, control = { label: 't', min: 0, max: 2, start: 0, step: 1 }) {
   return activity.parse({
     kind: 'canvas',

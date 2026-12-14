@@ -72,7 +72,7 @@ export type BankCandidates = {
 // entry: the turn reads them, then keeps only what the bank saved.
 export type TeacherOutput = TeacherReply & { bank?: BankCandidates }
 
-const colorAliases: Record<string, 'mint' | 'gold' | 'clay' | 'violet' | 'ink'> = {
+const colorAliases: Record<string, 'mint' | 'gold' | 'clay' | 'violet' | 'ink' | 'sky'> = {
   mint: 'mint',
   green: 'mint',
   teal: 'mint',
@@ -90,10 +90,11 @@ const colorAliases: Record<string, 'mint' | 'gold' | 'clay' | 'violet' | 'ink'> 
   crimson: 'clay',
   pink: 'clay',
   violet: 'violet',
+  sky: 'sky',
+  azure: 'sky',
   purple: 'violet',
   indigo: 'violet',
   blue: 'violet',
-  sky: 'violet',
   ink: 'ink',
   white: 'ink',
   black: 'ink',

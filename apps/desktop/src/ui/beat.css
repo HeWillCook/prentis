@@ -226,13 +226,14 @@
 }
 .eq-math:focus-visible { outline: 2px solid var(--focus, var(--accent)); }
 .eq-math .eq-term {
-  cursor: help;
+  cursor: pointer;
   color: inherit;
-  background-color: transparent;
-  background-image: linear-gradient(var(--term), var(--term));
+  background-color: color-mix(in srgb, var(--term-line, var(--term)) 7%, transparent);
+  background-image: linear-gradient(var(--term-line, var(--term)), var(--term-line, var(--term)));
   background-repeat: no-repeat;
-  background-position: 0 100%;
-  background-size: 100% 1.5px;
+  /* Keep the underline close enough to the glyphs that a fraction numerator's bar stays clear. */
+  background-position: 0 calc(100% - 0.1em);
+  background-size: 100% 2.5px;
   border-radius: 3px;
   /* Painted padding is cancelled by negative margin: a soft hit area and underline clearance
      without shifting the surrounding KaTeX. */
@@ -242,14 +243,19 @@
 }
 .eq-math .eq-term.active,
 .eq-math .eq-term:hover {
-  background-color: color-mix(in srgb, var(--term) 14%, transparent);
-  background-size: 100% 2px;
+  background-color: color-mix(in srgb, var(--term-line, var(--term)) 20%, transparent);
+  background-size: 100% 3.5px;
 }
 .eq-term.pigment-mint, .eq-tip.pigment-mint, .eq-also-term.pigment-mint { --term: var(--mint); }
 .eq-term.pigment-gold, .eq-tip.pigment-gold, .eq-also-term.pigment-gold { --term: var(--ochre); }
 .eq-term.pigment-clay, .eq-tip.pigment-clay, .eq-also-term.pigment-clay { --term: var(--clay); }
 .eq-term.pigment-violet, .eq-tip.pigment-violet, .eq-also-term.pigment-violet { --term: var(--violet); }
 .eq-term.pigment-ink, .eq-tip.pigment-ink, .eq-also-term.pigment-ink { --term: var(--ink, var(--accent)); }
+.eq-term.pigment-mint { --term-line: var(--underline-mint); }
+.eq-term.pigment-gold { --term-line: var(--underline-gold); }
+.eq-term.pigment-clay { --term-line: var(--underline-clay); }
+.eq-term.pigment-violet { --term-line: var(--underline-violet); }
+.eq-term.pigment-ink { --term-line: var(--underline-ink); }
 .eq-tip {
   position: absolute;
   z-index: 3;

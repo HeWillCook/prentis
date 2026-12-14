@@ -290,7 +290,7 @@
         {
           "id": "stats-type2",
           "title": "New stats figure: Type II error",
-          "check": "Compare with the ChatGPT screenshot you sent. Drag **True population mean**.\n\n**Right:** two curves, dashed critical lines at 98.04 / 101.96 with values on the axis, red α tails, gold β region, legend, slider shows its value, tiles **Type I error 5.00% · Type II error 60.24% · Power 39.76%** at 101.7 and they update as you drag.",
+          "check": "Compare with the ChatGPT screenshot you sent. Drag **True population mean**.\n\n**Right:** two curves, dashed critical lines at 98.04 / 101.96 with values on the axis, red hatched α tails, blue dotted β region with direct labels, legend, slider shows its value, tiles **Type I error 5.00% · Type II error 60.24% · Power 39.76%** at 101.7 and they update as you drag.",
           "blocks": [
             {
               "kind": "stats",
@@ -343,7 +343,7 @@
                   "from": 98.04,
                   "to": 101.96,
                   "label": "β",
-                  "color": "gold"
+                  "color": "sky"
                 }
               ],
               "readouts": [
@@ -364,7 +364,7 @@
                     "shade": 2
                   },
                   "format": "percent",
-                  "color": "gold"
+                  "color": "sky"
                 },
                 {
                   "label": "Power",
@@ -434,7 +434,7 @@
                   "from": 98.04,
                   "to": 101.96,
                   "label": "β",
-                  "color": "gold"
+                  "color": "sky"
                 }
               ],
               "readouts": [
@@ -455,7 +455,7 @@
                     "shade": 2
                   },
                   "format": "percent",
-                  "color": "gold"
+                  "color": "sky"
                 },
                 {
                   "label": "Power",

@@ -36,6 +36,30 @@
   border-radius: 2px;
   background: color-mix(in srgb, var(--swatch) 45%, transparent);
 }
+.stats-key.is-shade[data-pattern=hatch] i {
+  background: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--swatch) 80%, transparent) 0 1.2px,
+    color-mix(in srgb, var(--swatch) 26%, transparent) 1.2px 3.6px
+  );
+}
+.stats-key.is-shade[data-pattern=dots] i {
+  background: radial-gradient(circle, var(--swatch) 0 0.9px, transparent 1px) 0 0 / 4px 4px,
+    color-mix(in srgb, var(--swatch) 26%, transparent);
+}
+.stats-key.is-shade[data-pattern=cross] i {
+  background: repeating-linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--swatch) 75%, transparent) 0 1px,
+      transparent 1px 4px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      color-mix(in srgb, var(--swatch) 75%, transparent) 0 1px,
+      transparent 1px 4px
+    ),
+    color-mix(in srgb, var(--swatch) 24%, transparent);
+}
 .stats-key.is-line i {
   border-top-style: dashed;
 }
@@ -83,6 +107,10 @@
 .stats-sheet svg .stats-endpoint {
   font-size: calc(10px * var(--access-type, 1));
   font-weight: 500;
+}
+.stats-sheet svg .stats-shade-label {
+  font-size: calc(10.5px * var(--access-type, 1));
+  font-weight: 700;
 }
 .stats-readouts {
   display: grid;
