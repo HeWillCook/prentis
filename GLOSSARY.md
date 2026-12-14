@@ -93,6 +93,10 @@ _Avoid_: Weakness, struggle label
 A named mistake the local checker was confident about, such as a sign flip, a missing + C or an off-by-one. It is recorded on the attempt, never changes a level, and a repeated class may propose a watch-for note the learner keeps or dismisses.
 _Avoid_: Error score, weakness
 
+**Session summary**:
+One line on the Subjects screen after the learner leaves a subject, naming only what changed in that visit: entries confirmed, items added to review, any slip class seen twice, and the next due day. It compares the subject as the room opened with the subject now, is local and dismissible, and makes no judgement.
+_Avoid_: Report, scorecard, recap
+
 **Parked step**:
 A step set aside, with a reason and a return date, because the learner was stuck and other material was worth more before the deadline. It appears under Come back to, and **Stay on this** undoes it.
 _Avoid_: Skipped, failed

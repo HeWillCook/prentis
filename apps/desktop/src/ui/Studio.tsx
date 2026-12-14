@@ -1,7 +1,7 @@
 import { folderColor } from './folderColor'
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, FolderOpen, Plus, Settings2 } from 'lucide-react'
-import { newSubject } from '../app'
+import { newSubject, type SessionSummary } from '../app'
 import { teacherModels, modelNames, type StudioPort, type StudyStore, type Subject } from '../contracts'
 import { Modal, Setup } from './StudySetup'
 import { StudyRoom } from './StudyRoom'
@@ -96,6 +96,17 @@ export function Studio({
   const [list, setList] = useState<{ id: string; name: string }[]>([])
   const [current, open] = useState<{ data: Subject; revision: number }>()
   const [working, setWorking] = useState<typeof current>()
+  // What the last visit changed, said once on the Subjects screen. Session-only: it is never
+  // stored, and opening a subject clears it (LA28).
+  const [lastSession, setLastSession] = useState<SessionSummary>()
+  // The line is shown in a live region, and a region that arrives with its text already in
+  // it is not announced. So the empty region is mounted with the Subjects screen and the
+  // line fills it a tick later; that one frame is the price of a screen reader hearing it.
+  const [announced, announce] = useState<SessionSummary>()
+  useEffect(() => {
+    const timer = window.setTimeout(() => announce(lastSession), 0)
+    return () => window.clearTimeout(timer)
+  }, [lastSession])
   const [notice, notify] = useState<{ id: string; status: string }>()
   const saves = useRef(new Map<string, () => Promise<number | null>>()).current
   const [closeFailed, failClose] = useState(false)
@@ -133,6 +144,7 @@ export function Studio({
   }, [port])
   async function resume(id?: string) {
     fail('')
+    setLastSession(undefined)
     if (working && id === working.data.id) {
       notify(undefined)
       open(working)
@@ -187,7 +199,8 @@ export function Studio({
               install={install}
               model={model}
               setup={() => show(true)}
-              home={() => {
+              home={(summary) => {
+                setLastSession(summary)
                 open(undefined)
                 void refresh()
               }}
@@ -235,6 +248,26 @@ export function Studio({
                     <button onClick={refresh}>Try again</button>
                   </p>
                 )}
+                <div className="last-session" data-shown={!!announced}>
+                  <p role="status">
+                    {announced && (
+                      <>
+                        Last session · {announced.parts.join(' · ')}
+                        {announced.nextDue && (
+                          <>
+                            {' '}
+                            <span data-time>· next review {announced.nextDue}</span>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </p>
+                  {announced && (
+                    <button aria-label="Dismiss last session" onClick={() => setLastSession(undefined)}>
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  )}
+                </div>
                 <div className="subject-folders">
                   {list.map((row) => (
                     <button
@@ -297,6 +330,7 @@ export function Studio({
               : { data, revision: await port.save(data, 0) }
             if (row) {
               create(false)
+              setLastSession(undefined)
               open(row)
             }
           }}

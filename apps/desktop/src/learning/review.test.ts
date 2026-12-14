@@ -4,6 +4,7 @@ import {
   addDays,
   dayNumber,
   earnsRetention,
+  nextDue,
   planReview,
   reviewCeiling,
   reviewLadder,
@@ -343,5 +344,59 @@ describe('the day’s queue', () => {
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28')
     expect(addDays('2028-02-28', 1)).toBe('2028-02-29')
+  })
+})
+
+describe('the next due day', () => {
+  const today = '2026-12-20'
+  const now = nowAt(today)
+
+  it('names the soonest scheduled day, and the day itself while an item waits', () => {
+    const missed = record({ at: nowAt('2026-12-19'), day: '2026-12-19', task: 'task-0', result: 'mismatch' })
+    // A miss yesterday comes back today, so the queue is not waiting on a later day.
+    expect(nextDue([candidate()], [missed], undefined, today, now, utcDayOf)).toBe(today)
+    // A clean success two days ago on the first rung was due yesterday.
+    const clean = record({ at: nowAt('2026-12-18'), day: '2026-12-18', task: 'task-0' })
+    expect(nextDue([candidate()], [clean], undefined, today, now, utcDayOf)).toBe('2026-12-19')
+    // The soonest of several, not simply the first candidate in the list.
+    const early = record({ at: nowAt('2026-12-17'), day: '2026-12-17', task: 'task-9', result: 'mismatch' })
+    const other = candidate({ id: 'checkpoint:t:2:0:0', tasks: ['task-9'] })
+    expect(nextDue([candidate(), other], [clean, early], undefined, today, now, utcDayOf)).toBe('2026-12-18')
+  })
+
+  it('schedules a never-drilled bank entry from its own confirmed day, not a far day', () => {
+    const entry = bankCandidate({ confirmedAt: nowAt('2026-12-19') })
+    expect(nextDue([entry], [], undefined, today, now, utcDayOf)).toBe(today)
+    // The far day the planner used to be asked with is never this answer.
+    expect(dayNumber(nextDue([entry], [], undefined, today, now, utcDayOf)!)).toBeLessThan(
+      dayNumber(addDays(today, 3650)),
+    )
+  })
+
+  it('leaves a parked-only candidate unscheduled instead of naming a day', () => {
+    const parked = record({ at: nowAt('2026-12-19'), day: '2026-12-19', task: 'task-0', result: 'parked' })
+    expect(nextDue([candidate()], [parked], undefined, today, now, utcDayOf)).toBeUndefined()
+    expect(nextDue([candidate()], [], undefined, today, now, utcDayOf)).toBeUndefined()
+  })
+
+  it('keeps a later deferral without moving the schedule', () => {
+    const missed = record({ at: nowAt('2026-12-19'), day: '2026-12-19', task: 'task-0', result: 'mismatch' })
+    const deferred = nextDue(
+      [candidate()],
+      [missed],
+      { deferred: [{ item: 'checkpoint:t:1:0:0', until: '2026-12-24' }] },
+      today,
+      now,
+      utcDayOf,
+    )
+    expect(deferred).toBe('2026-12-24')
+  })
+
+  it('reads the soonest day in one pass over a large evidence set', () => {
+    const many = Array.from({ length: 4000 }, (_, i) =>
+      record({ id: 'e' + i, task: 'task-' + i, at: nowAt('2026-12-01'), day: '2026-12-01', result: 'parked' }),
+    )
+    const first = record({ id: 'last', at: nowAt('2026-12-19'), day: '2026-12-19', task: 'task-0', result: 'mismatch' })
+    expect(nextDue([candidate()], [...many, first], undefined, today, now, utcDayOf)).toBe(today)
   })
 })
