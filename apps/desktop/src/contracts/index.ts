@@ -7,3 +7,4 @@ export type { Canvas, CanvasBlock, Formula, PropertyCheck, SymbolicTrapContract 
 export * from './beat'
 export * from './memory'
 export * from './packs'
+export * from './classContract'

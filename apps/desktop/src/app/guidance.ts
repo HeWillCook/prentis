@@ -1,4 +1,5 @@
 import { activeExplanation, bindHelp, visibleLesson } from './explanation'
+import { contractForTeacher } from './contract'
 import { calibrationIntro } from './studio'
 import { describeModuleFocus, describeOpenModules, ensureWorkspace } from './workspace'
 import {
@@ -126,6 +127,9 @@ export function lessonContext(
     // The host selects prompt sections by pack. Absent packs keeps the whole
     // prompt; an empty list is a subject that chose none, so core only.
     ...(data.packs ? { packs: data.packs } : {}),
+    // Its own bounded field, beside the brief rather than inside it: the contract
+    // changes rarely and every turn needs it.
+    ...(data.contract ? { classContract: contractForTeacher(data.contract) } : {}),
     focus: focus.length<=12000?focus:chosen,
   }
 }

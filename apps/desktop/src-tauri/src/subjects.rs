@@ -88,6 +88,36 @@ mod tests {
         let prompt: Value = serde_json::from_str(&preview(&db, &empty).unwrap()).unwrap();
         assert_eq!(prompt["packs"], json!([]));
     }
+    #[test]
+    fn a_subject_carries_a_bounded_class_contract_into_the_teacher_payload() {
+        let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+        let data = json!({"version":1,"id":"one","name":"Physics","goal":"","deadline":"","active":"t",
+            "threads":[{"id":"t","draft":"Why?","entries":[]}],"sources":[]});
+        save(&db, 0, &data).unwrap();
+        let share = json!({"id":"one","revision":1,"refs":[],"focus":""});
+        let plain: Value = serde_json::from_str(&preview(&db, &share).unwrap()).unwrap();
+        assert!(plain.get("classContract").is_none());
+        // A subject with conventions sends them as their own field, unchanged.
+        let contract = json!({"notation":[{"ours":"μ(x)","means":"chemical potential"}],
+            "constants":[{"name":"g","value":"9.8","unit":"m/s²"}],"rounding":{"sigFigs":3}});
+        let mut bounded = share.clone();
+        bounded["classContract"] = contract.clone();
+        let prompt: Value = serde_json::from_str(&preview(&db, &bounded).unwrap()).unwrap();
+        assert_eq!(prompt["classContract"], contract);
+        // The host repeats the app's ceiling and rejects anything else.
+        let mut wrong = share.clone();
+        wrong["classContract"] = json!("μ(x)");
+        assert!(preview(&db, &wrong).is_err());
+        wrong["classContract"] = json!([{"name":"g","value":"9.8"}]);
+        assert!(preview(&db, &wrong).is_err());
+        let exact = format!("{{\"methods\":[\"{}\"]}}", "x".repeat(1484));
+        assert_eq!(exact.len(), 1500);
+        wrong["classContract"] = serde_json::from_str(&exact).unwrap();
+        assert!(preview(&db, &wrong).is_ok());
+        let mut oversized = share.clone();
+        oversized["classContract"] = json!({"methods":["x".repeat(1485)]});
+        assert!(preview(&db, &oversized).is_err());
+    }
 }
 
 fn string(v: &Value, max: usize) -> Result<&str> {
@@ -562,6 +592,23 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
             packs.push(string(pack, 32)?);
         }
         prompt["packs"] = json!(packs);
+    }
+    // The class's own conventions sit beside the brief, never inside it. The app
+    // has already applied its own drop order; the host only confirms the value is
+    // an object and still under the same ceiling before copying it.
+    if !share["classContract"].is_null() {
+        let class_contract = &share["classContract"];
+        if class_contract.as_object().is_none() {
+            return Err(INVALID);
+        }
+        if serde_json::to_string(class_contract)
+            .map_err(|_| INVALID)?
+            .len()
+            > 1500
+        {
+            return Err(INVALID);
+        }
+        prompt["classContract"] = class_contract.clone();
     }
     if share["proposal"] == true {
         let accepted = data["journey"]["accepted"].as_u64();

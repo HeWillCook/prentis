@@ -20,6 +20,10 @@ _Avoid_: Fixed syllabus, checklist
 The discipline a subject switches on, such as Math & statistics or Languages. A pack selects which prompt sections, block kinds, Bank entry types, engines and commands the subject has; turning it off hides them and deletes nothing. The teacher proposes packs and the learner confirms them.
 _Avoid_: Template, track
 
+**Class contract**:
+How this class wants work written: its notation, constant values, rounding, essay frame, citation style and preferred methods. It is convention, not a claim about the learner, so it shapes hints and checks but never progress. It travels with each teacher request as its own bounded field, outside the brief, and is absent for a subject that has none.
+_Avoid_: Preferences, style guide
+
 **Competency**:
 Something the learner can demonstrate, such as identifying an event order that loses a notification. A topic like “concurrency” may contain several competencies.
 
