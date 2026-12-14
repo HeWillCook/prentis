@@ -26,21 +26,32 @@
   max-width: 60ch;
 }
 
-/* Line focus dims every readable block until the pointer or keyboard picks one. The
-   reading-focus hook puts blocks in the Tab order, follows the hovered or focused
-   block's line with .reading-line-band, and leaves questions, feedback and controls
-   fully visible. Motion is limited to a short opacity change, disabled below. */
-.study-room[data-line-focus='on'] [data-reading-block] {
-  opacity: 0.45;
-  transition: opacity 0.15s ease;
-  border-radius: 3px;
+/* Line focus dims only the active readable block to the muted text token and paints the
+   current line with the strongest ink through the CSS custom highlight API. Blocks with no
+   active line are not dimmed; the reading-focus hook puts blocks in the Tab order, follows
+   the hovered or focused block's line, and leaves questions, feedback and controls fully
+   visible. Older webviews without CSS.highlights keep the tinted band and dimmed inactive
+   blocks, marked by data-reading-focus='band'. No colour transition is used. */
+.study-room[data-line-focus='on'] [data-reading-block][data-reading-dim] {
+  color: var(--muted);
 }
-.study-room[data-line-focus='on'] [data-reading-block][data-reading-current] {
-  opacity: 1;
+.study-room[data-line-focus='on'] [data-reading-block][data-reading-dim] * {
+  color: inherit;
+}
+::highlight(reading-line) {
+  color: var(--ink);
 }
 .study-room[data-line-focus='on'] [data-reading-block]:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+.study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block] {
+  opacity: 0.45;
+  transition: opacity 0.15s ease;
+  border-radius: 3px;
+}
+.study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block][data-reading-current] {
+  opacity: 1;
 }
 .reading-line-band {
   position: fixed;
@@ -50,6 +61,20 @@
   background: color-mix(in srgb, var(--mint) 20%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--mint) 34%, transparent);
   transition: none !important;
+}
+/* Windows High Contrast / forced colours: keep system text colours and never dim. */
+@media (forced-colors: active) {
+  .study-room[data-line-focus='on'] [data-reading-block][data-reading-dim],
+  .study-room[data-line-focus='on'] [data-reading-block][data-reading-dim] * {
+    color: inherit;
+  }
+  ::highlight(reading-line) {
+    color: inherit;
+  }
+  .study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block],
+  .study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block][data-reading-current] {
+    opacity: 1;
+  }
 }
 
 /* Reduced motion stills the room. It follows the learner's explicit choice, or the Mac

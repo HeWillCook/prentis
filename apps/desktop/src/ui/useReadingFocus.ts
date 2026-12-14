@@ -68,6 +68,19 @@ const EXCLUDED_ANCESTOR = [
 const INTERACTIVE_TARGET = 'a, button, input, textarea, select, [contenteditable]'
 
 type LineBox = { left: number; top: number; right: number; bottom: number }
+type LineSegment = { node: Text; start: number; end: number }
+type HighlightRegistryLike = { set(name: string, highlight: Highlight): void; delete(name: string): void }
+
+const HIGHLIGHT_NAME = 'reading-line'
+
+// Chosen once per enabled session. The CSS custom highlight API paints the active line
+// without a layout overlay; older webviews (and jsdom) keep the band fallback.
+function findHighlightRegistry(): HighlightRegistryLike | null {
+  if (typeof CSS === 'undefined' || typeof Highlight === 'undefined') return null
+  const registry = (CSS as unknown as { highlights?: HighlightRegistryLike }).highlights
+  if (!registry || typeof registry.set !== 'function' || typeof registry.delete !== 'function') return null
+  return registry
+}
 
 function isExcluded(el: HTMLElement) {
   return !!el.closest(EXCLUDED_ANCESTOR) || !!el.closest('[aria-hidden="true"]')
@@ -113,6 +126,83 @@ function linesOf(block: HTMLElement): LineBox[] {
     }
   }
   return boxes
+}
+
+function lineAtRange(range: Range, node: Text, start: number, end: number, lines: LineBox[]) {
+  range.setStart(node, start)
+  range.setEnd(node, end)
+  const rects = typeof range.getClientRects === 'function' ? Array.from(range.getClientRects()) : []
+  let best = -1
+  let bestDistance = Number.POSITIVE_INFINITY
+  for (const rect of rects) {
+    if (rect.width <= 0 || rect.height <= 0) continue
+    const center = (rect.top + rect.bottom) / 2
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!
+      if (center < line.top - 2 || center > line.bottom + 2) continue
+      const distance = Math.abs(center - (line.top + line.bottom) / 2)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = i
+      }
+    }
+  }
+  return best
+}
+
+/**
+ * Maps each measured line box back to the text nodes on it. The block's characters are
+ * walked once, coalesced into runs by line, and cached alongside the line boxes until
+ * scroll, resize or a content change invalidates them.
+ */
+function lineSegmentsOf(block: HTMLElement, lines: LineBox[]): LineSegment[][] {
+  const segments = lines.map(() => [] as LineSegment[])
+  if (!lines.length) return segments
+  const range = document.createRange()
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode() as Text | null
+  while (node) {
+    const text = node.data
+    if (text) {
+      let runLine = -1
+      let runStart = 0
+      let previousLine = -1
+      for (let i = 0; i < text.length; ) {
+        const code = text.codePointAt(i) ?? 0
+        const length = code > 0xffff ? 2 : 1
+        const found = lineAtRange(range, node, i, Math.min(i + length, text.length), lines)
+        const line = found >= 0 ? found : previousLine >= 0 ? previousLine : 0
+        if (line !== runLine) {
+          if (runLine >= 0 && i > runStart) segments[runLine]!.push({ node, start: runStart, end: i })
+          runLine = line
+          runStart = i
+        }
+        previousLine = line
+        i += length
+      }
+      if (runLine >= 0 && text.length > runStart) {
+        segments[runLine]!.push({ node, start: runStart, end: text.length })
+      }
+    }
+    node = walker.nextNode() as Text | null
+  }
+  return segments
+}
+
+function rangesForLine(block: HTMLElement, line: number, lines: LineBox[], segments: LineSegment[][]): Range[] {
+  const runs = segments[line] ?? []
+  if (!runs.length) {
+    if (lines.length !== 1) return []
+    const whole = document.createRange()
+    whole.selectNodeContents(block)
+    return [whole]
+  }
+  return runs.map(({ node, start, end }) => {
+    const range = document.createRange()
+    range.setStart(node, start)
+    range.setEnd(node, end)
+    return range
+  })
 }
 
 function scrollContainerFor(block: HTMLElement): HTMLElement | null {
@@ -162,6 +252,11 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       hasRaf ? requestAnimationFrame(() => cb()) : window.setTimeout(cb, 16)
     const cancelFrame = (id: number) => (hasRaf ? cancelAnimationFrame(id) : window.clearTimeout(id))
 
+    const registry = findHighlightRegistry()
+    const usesHighlight = registry !== null
+    if (usesHighlight) host.dataset.readingFocus = 'highlight'
+    else host.dataset.readingFocus = 'band'
+
     const marked = new Map<HTMLElement, string | null>()
     let focusedBlock: HTMLElement | null = null
     let focusedLine = 0
@@ -172,6 +267,10 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
     let cachedBlock: HTMLElement | null = null
     let cachedEpoch = -1
     let cachedLines: LineBox[] = []
+    let cachedSegments: LineSegment[][] | null = null
+    let highlightBlock: HTMLElement | null = null
+    let highlightLine = -1
+    let highlightEpoch = -1
     let overlay: HTMLDivElement | null = null
     let lastOverlayKey = ''
     let pointerFrame = 0
@@ -193,11 +292,13 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       marked.delete(block)
       block.removeAttribute('data-reading-block')
       block.removeAttribute('data-reading-current')
+      block.removeAttribute('data-reading-dim')
       if (previous === null) block.removeAttribute('tabindex')
       else block.setAttribute('tabindex', previous)
       if (activeBlock === block) {
         activeBlock = null
         activeLine = 0
+        if (usesHighlight) clearHighlight()
         hideOverlay()
       }
       if (focusedBlock === block) {
@@ -224,7 +325,25 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       cachedBlock = block
       cachedEpoch = cacheEpoch
       cachedLines = linesOf(block)
+      cachedSegments = null
       return cachedLines
+    }
+
+    function getSegments(block: HTMLElement, lines: LineBox[]) {
+      if (cachedBlock === block && cachedEpoch === cacheEpoch && cachedSegments) return cachedSegments
+      const segments = lineSegmentsOf(block, lines)
+      cachedBlock = block
+      cachedEpoch = cacheEpoch
+      cachedLines = lines
+      cachedSegments = segments
+      return segments
+    }
+
+    function clearHighlight() {
+      if (registry) registry.delete(HIGHLIGHT_NAME)
+      highlightBlock = null
+      highlightLine = -1
+      highlightEpoch = -1
     }
 
     function ensureOverlay(container: HTMLElement) {
@@ -245,11 +364,38 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
     function showLine(block: HTMLElement, index: number, lines: LineBox[]) {
       const clamped = lines.length ? Math.max(0, Math.min(index, lines.length - 1)) : 0
       if (block !== activeBlock) {
-        activeBlock?.removeAttribute('data-reading-current')
+        if (activeBlock) {
+          activeBlock.removeAttribute('data-reading-current')
+          activeBlock.removeAttribute('data-reading-dim')
+        }
         activeBlock = block
         block.setAttribute('data-reading-current', '')
       }
       activeLine = clamped
+      if (usesHighlight) {
+        if (!lines.length) {
+          block.removeAttribute('data-reading-dim')
+          clearHighlight()
+          return
+        }
+        if (highlightBlock === block && highlightLine === clamped && highlightEpoch === cacheEpoch) {
+          block.setAttribute('data-reading-dim', '')
+          return
+        }
+        const segments = getSegments(block, lines)
+        const ranges = rangesForLine(block, clamped, lines, segments)
+        if (!ranges.length) {
+          block.removeAttribute('data-reading-dim')
+          clearHighlight()
+          return
+        }
+        registry!.set(HIGHLIGHT_NAME, new Highlight(...ranges))
+        block.setAttribute('data-reading-dim', '')
+        highlightBlock = block
+        highlightLine = clamped
+        highlightEpoch = cacheEpoch
+        return
+      }
       const rect = lines[clamped]
       if (!rect) {
         hideOverlay()
@@ -283,8 +429,10 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
     function clearActive() {
       if (!activeBlock) return
       activeBlock.removeAttribute('data-reading-current')
+      activeBlock.removeAttribute('data-reading-dim')
       activeBlock = null
       activeLine = 0
+      if (usesHighlight) clearHighlight()
       hideOverlay()
     }
 
@@ -408,8 +556,7 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       ensureLineVisible(block, lines[next]!)
     }
 
-    function onScroll() {
-      cacheEpoch++
+    function refreshActiveLine() {
       if (!activeBlock || scrollFrame) return
       scrollFrame = nextFrame(() => {
         scrollFrame = 0
@@ -418,9 +565,16 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       })
     }
 
+    function onScroll() {
+      cacheEpoch++
+      // A highlight is anchored to text, not coordinates, so scrolling needs no work.
+      if (usesHighlight) return
+      refreshActiveLine()
+    }
+
     function onResize() {
       cacheEpoch++
-      onScroll()
+      refreshActiveLine()
     }
 
     scan()
@@ -476,9 +630,12 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       for (const [block, previous] of marked) {
         block.removeAttribute('data-reading-block')
         block.removeAttribute('data-reading-current')
+        block.removeAttribute('data-reading-dim')
         if (previous === null) block.removeAttribute('tabindex')
         else block.setAttribute('tabindex', previous)
       }
+      clearHighlight()
+      host.removeAttribute('data-reading-focus')
       overlay?.remove()
       overlay = null
     }

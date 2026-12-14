@@ -164,8 +164,12 @@ test('the stylesheets carry the gates, root type factor and reading-focus rules'
   expect(read('studio-drafting.css')).toMatch(/\.math-graph text \{ font: calc\(13px \* var\(--access-type, 1\)\) var\(--mono\)/)
   // Stats SVG labels are CSS pixels, so they keep the factor directly.
   expect(read('stats.css')).toMatch(/\.stats-sheet svg text \{[\s\S]*?font-size: calc\(11px \* var\(--access-type, 1\)\)/)
-  // Line focus is drawn from the reading-focus hook's data attributes and the line band.
-  expect(css).toMatch(/\.study-room\[data-line-focus='on'\] \[data-reading-block\] \{[\s\S]*?opacity: 0\.45/)
+  // Line focus dims the active block with the muted text token, paints the current line ink
+  // via a CSS custom highlight, and keeps the band plus opacity dimming only as fallback.
+  expect(css).toMatch(/\[data-reading-block\]\[data-reading-dim\] \{[\s\S]*?color: var\(--muted\)/)
+  expect(css).toMatch(/::highlight\(reading-line\) \{[\s\S]*?color: var\(--ink\)/)
+  expect(css).toMatch(/\[data-reading-focus='band'\] \[data-reading-block\] \{[\s\S]*?opacity: 0\.45/)
+  expect(css).toMatch(/@media \(forced-colors: active\)/)
   expect(css).toMatch(/\.reading-line-band \{[\s\S]*?pointer-events: none/)
   expect(css).toMatch(/\.reading-line-band \{[\s\S]*?transition: none !important/)
   expect(css).not.toMatch(/tabindex/i)
