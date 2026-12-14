@@ -33,8 +33,8 @@ export function MethodGuide({method,retry,busy,shareable,provider,hasExercise=tr
   </div>
  }
  return <section aria-label="Method walkthrough" className="walkthrough">
-  {part&&<div aria-live="polite">
-   <div className="method-head">
+  {part&&<div>
+   <div className="method-head" aria-live="polite">
     <small>Method · {index+1} of {steps.length}</small>
     {steps.length>1&&<div className="method-trail" role="navigation" aria-label="Walkthrough parts">
      {steps.map((_,i)=><button key={i} type="button" aria-label={'Part '+(i+1)} aria-current={i===index?'step':undefined}

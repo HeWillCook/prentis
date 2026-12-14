@@ -1,6 +1,7 @@
 import { useId, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Canvas, Formula } from '../contracts'
 import { calculate } from '../teaching-tools'
+import { useAccessScale } from './accessScale'
 import { HaloText } from './HaloText'
 import { Illustration } from './Illustration'
 import { MathText } from './MathText'
@@ -9,18 +10,6 @@ import { placeSketchLabels, type LabelRequest, type SketchBox } from './sketchLa
 type SketchBlock = Extract<Canvas['blocks'][number], { kind: 'sketch' }>
 type Handle = { value: number; x: number; y: number }
 
-// HaloText renders labels at 12px × --access-type; label placement must use the same scale.
-function accessTypeFactor() {
-  if (typeof document === 'undefined') return 1
-  const inline = document.documentElement.style.getPropertyValue('--access-type')
-  const raw =
-    inline ||
-    (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
-      ? window.getComputedStyle(document.documentElement).getPropertyValue('--access-type')
-      : '')
-  const value = Number.parseFloat(raw)
-  return Number.isFinite(value) && value > 0 ? value : 1
-}
 type Props = {
   block: SketchBlock
   value: number
@@ -47,6 +36,7 @@ type PreparedMark = {
 
 export function Sketch({ block, value, identity, ask, control, change, highlighted }: Props) {
   const arrow = useId()
+  const scale = useAccessScale()
   const drag = useRef<{ start: DOMPoint; dx: number; dy: number; points: Handle[] } | undefined>(undefined)
   const count = Math.round((control.max - control.min) / control.step)
   const local = (event: PointerEvent<SVGGElement>) => {
@@ -188,7 +178,7 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
 
   if (prepared.some((m) => m === null)) return <p role="status">The drawing is undefined here. Try another setting.</p>
   const valid = prepared as PreparedMark[]
-  const placedLabels = placeSketchLabels(labelRequests, obstacles, accessTypeFactor())
+  const placedLabels = placeSketchLabels(labelRequests, obstacles, scale)
 
   const ariaLabel = positions.length > 0 ? block.label + ' — ' + positions.join('; ') : block.label
 

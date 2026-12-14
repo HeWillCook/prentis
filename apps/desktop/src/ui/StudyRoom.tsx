@@ -1,5 +1,5 @@
 import { folderColor } from './folderColor'
-import { useEffect, useId, useMemo, useRef, useState, lazy, Suspense } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import {
   FolderOpen,
   ArrowLeft,
@@ -171,6 +171,7 @@ import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { useSubject } from './useSubject'
 import { useReadingFocus } from './useReadingFocus'
+import { AccessScaleProvider } from './accessScale'
 
 type Props = {
   port: StudioPort
@@ -280,8 +281,9 @@ export function StudyRoom({
   const { data, edit, flush, status, saveError, journal, addFiles, organize } = useSubject(initial, port, saves)
   const roomRoot = useRef<HTMLElement>(null)
   const typeScale = accessTypeScale(data.access)
-  // Text size is one factor on the document root, so every rem-sized surface follows it.
-  useEffect(() => {
+  // Text size is one factor on the document root, set before paint so every rem-sized
+  // surface and the layout-reading JS scale agree on the first frame.
+  useLayoutEffect(() => {
     const root = document.documentElement
     if (typeScale === 1) root.style.removeProperty('--access-type')
     else root.style.setProperty('--access-type', String(typeScale))
@@ -2285,6 +2287,7 @@ export function StudyRoom({
                 </div>
   )
   const room = (
+    <AccessScaleProvider scale={typeScale}>
     <main ref={roomRoot} className="study-room" data-folder={folderColor(data.id)} {...accessData(data.access)}>
       <div className="study-top">
         <button
@@ -3650,6 +3653,7 @@ export function StudyRoom({
         </Modal>
       )}
     </main>
+    </AccessScaleProvider>
   )
   return (
     <PracticeSession

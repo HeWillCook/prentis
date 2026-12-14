@@ -1,12 +1,11 @@
 import { useEffect, useState, type RefObject } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { pdfPageLayout, type PdfPageLayout } from './pdfLayout'
+import { pdfPageLayout } from './pdfLayout'
 
 export type PdfCanvasMetrics = { width: number; dpr: number }
 
 export type PdfCanvasState = {
   metrics: PdfCanvasMetrics
-  layout?: PdfPageLayout
   failed: boolean
 }
 
@@ -33,7 +32,6 @@ export function usePdfCanvas({
   canvasRef: RefObject<HTMLCanvasElement | null>
 }): PdfCanvasState {
   const [metrics, setMetrics] = useState<PdfCanvasMetrics>({ width: 0, dpr: initialDpr() })
-  const [layout, setLayout] = useState<PdfPageLayout>()
   const [failed, setFailed] = useState(false)
   const active = !!pdf
 
@@ -94,12 +92,13 @@ export function usePdfCanvas({
   }, [active, stageRef])
 
   useEffect(() => {
+    // A new document, page or zoom starts clean, including when there is nothing to draw.
+    setFailed(false)
     if (!pdf || metrics.width <= 0) return
     const element = canvasRef.current
     if (!element) return
     let cancelled = false
     let task: { cancel: () => void } | undefined
-    setFailed(false)
     const safePage = Math.max(1, Math.min(page, pdf.numPages))
     void pdf
       .getPage(safePage)
@@ -119,7 +118,6 @@ export function usePdfCanvas({
         element.height = next.backingHeight
         element.style.width = next.cssWidth + 'px'
         element.style.height = next.cssHeight + 'px'
-        setLayout(next)
         const render = item.render({ canvas: element, viewport })
         task = render
         await render.promise
@@ -133,5 +131,5 @@ export function usePdfCanvas({
     }
   }, [pdf, page, zoom, metrics.width, metrics.dpr, canvasRef])
 
-  return { metrics, layout, failed }
+  return { metrics, failed }
 }

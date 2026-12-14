@@ -9,12 +9,34 @@ function rule(cssText: string, selector: string) {
   return match?.[1] ?? ''
 }
 
-test('figure notes keep their ruling on the relative line-height at every text size', () => {
+test('figure notes keep 23px ruling parity at standard size and scale with the type factor', () => {
   const note = rule(css('drafting-room.css'), '& .figure-note')
   expect(note).not.toBe('')
-  expect(note).toMatch(/font:\s*1\.38rem\/1\.45\s/)
-  expect(note).toMatch(/repeating-linear-gradient\(#fff3c8 0 1\.45em, #f3e6c0 1\.45em calc\(1\.45em \+ 1px\)\)/)
-  expect(note).not.toMatch(/22px|23px/)
+  const line = /line-height:\s*([^;]+)/.exec(note)?.[1]?.trim()
+  expect(line).toBe('calc(23px * var(--access-type, 1))')
+  const background = /background:\s*([^;]+)/.exec(note)?.[1]?.trim()
+  expect(background).toBe(
+    'repeating-linear-gradient(#fff3c8 0 calc(22px * var(--access-type, 1)), #f3e6c0 calc(22px * var(--access-type, 1)) calc(23px * var(--access-type, 1)))',
+  )
+  const band = 'calc(22px * var(--access-type, 1))'
+  const evaluate = (expression: string, factor: number) => {
+    const value = expression.slice(5, -1)
+    return value
+      .split('*')
+      .map((term) => term.trim())
+      .reduce((product, term) => {
+        if (term.endsWith('px')) return product * Number.parseFloat(term)
+        if (term === 'var(--access-type, 1)') return product * factor
+        throw new Error(`unexpected term: ${term}`)
+      }, 1)
+  }
+  // Standard text size keeps the original 23px line with a 22px band + 1px rule.
+  expect(evaluate(line!, 1)).toBe(23)
+  expect(evaluate(band, 1)).toBe(22)
+  // Larger text scales the line and the ruling together (× 1.16).
+  expect(evaluate(line!, 1.16)).toBeCloseTo(26.68, 5)
+  expect(evaluate(band, 1.16)).toBeCloseTo(25.52, 5)
+  expect(note).not.toMatch(/font:\s*1\.38rem\/1\.45/)
 })
 
 test('math graph labels keep 13px parity at standard text size and still scale', () => {

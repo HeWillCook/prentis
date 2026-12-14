@@ -50,9 +50,18 @@ export function pdfPageLayout({
   )
   const wanted = scale * effectiveDpr
   const renderScale = Math.min(wanted, limit)
-  const clamped = wanted > limit
-  const backingWidth = Math.max(1, clamped ? Math.floor(width * renderScale) : Math.round(width * renderScale))
-  const backingHeight = Math.max(1, clamped ? Math.floor(height * renderScale) : Math.round(height * renderScale))
+  const clamped = wanted >= limit
+  // Near the cap, rounding both edges up can push the area over 16M; floor when that
+  // would happen (or when already clamped) so the cap always holds.
+  const roundedWidth = Math.max(1, Math.round(width * renderScale))
+  const roundedHeight = Math.max(1, Math.round(height * renderScale))
+  const overCap =
+    roundedWidth > PDF_MAX_BACKING_SIDE ||
+    roundedHeight > PDF_MAX_BACKING_SIDE ||
+    roundedWidth * roundedHeight > PDF_MAX_BACKING_AREA
+  const floor = clamped || overCap
+  const backingWidth = Math.max(1, floor ? Math.floor(width * renderScale) : roundedWidth)
+  const backingHeight = Math.max(1, floor ? Math.floor(height * renderScale) : roundedHeight)
   return {
     scale,
     renderScale,

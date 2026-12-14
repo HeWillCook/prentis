@@ -21,6 +21,11 @@ export const READING_BLOCK_SELECTOR = [
   '.module-chat-text p',
   '.module-chat-text .math-copy',
   '.reference .math-copy',
+  '.reference-section-body',
+  '.reference-section-body .math-copy',
+  '.module-note-content p',
+  '.note-board > .math-copy',
+  '.viewer-nb-md .math-copy',
   '.personal-note .math-copy',
   '.today-reason',
   '.today-offer p',
@@ -30,6 +35,12 @@ export const READING_BLOCK_SELECTOR = [
   '.viewer-prose .md-paragraph',
   '.reading p',
   '.reading .md-paragraph',
+  '.beat-walk-how',
+  '.beat-deriv-why',
+  '.beat-solution p',
+  '.method-how',
+  '.method-why',
+  '.past-why',
   '.explanation .help-label',
   '.figure-note',
   '[data-reading-block]',
@@ -53,10 +64,12 @@ const EXCLUDED_ANCESTOR = [
   '.math-entry',
 ].join(',')
 
+const INTERACTIVE_TARGET = 'a, button, input, textarea, select, [contenteditable]'
+
 type LineBox = { left: number; top: number; right: number; bottom: number }
 
 function isExcluded(el: HTMLElement) {
-  return !!el.closest(EXCLUDED_ANCESTOR) || el.getAttribute('aria-hidden') === 'true'
+  return !!el.closest(EXCLUDED_ANCESTOR) || !!el.closest('[aria-hidden="true"]')
 }
 
 /** The outermost uncounted reading blocks in `root`, in document order. */
@@ -368,8 +381,9 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.altKey || event.ctrlKey || event.metaKey) return
+      if (event.defaultPrevented || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
       const target = event.target
+      if (target instanceof Element && target.closest(INTERACTIVE_TARGET)) return
       const block = target instanceof Element ? target.closest<HTMLElement>('[data-reading-block]') : null
       if (!block || !host.contains(block)) return
       const lines = getLines(block)
@@ -409,13 +423,21 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
     }
 
     scan()
+    // Class and ARIA changes only matter when the changed node is (or contains) a reading
+    // candidate; unrelated class churn must not schedule a full scan.
+    const affectsBlocks = (record: MutationRecord) => {
+      if (record.type !== 'attributes') return true
+      const target = record.target
+      if (!(target instanceof Element)) return true
+      return target.matches(READING_BLOCK_SELECTOR) || !!target.querySelector(READING_BLOCK_SELECTOR)
+    }
     const observer =
       typeof MutationObserver === 'undefined'
         ? undefined
         : new MutationObserver((records) => {
             // New or changed text invalidates cached line rects for the hovered block only.
             cacheEpoch++
-            const structural = records.some((record) => record.type === 'childList' || record.type === 'attributes')
+            const structural = records.some(affectsBlocks)
             if (!structural || scanFrame) return
             scanFrame = nextFrame(() => {
               scanFrame = 0

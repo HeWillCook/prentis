@@ -1,11 +1,11 @@
 import { useRef } from 'react'
-import { render, waitFor } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { afterEach, expect, test, vi } from 'vitest'
 import { newSubject } from '../src/app'
 import type { StudioPort } from '../src/contracts'
 import { FileViewer } from '../src/ui/FileViewer'
-import { pdfPageLayout, type PdfPageLayout } from '../src/ui/pdfLayout'
+import { pdfPageLayout } from '../src/ui/pdfLayout'
 import { usePdfCanvas } from '../src/ui/usePdfCanvas'
 
 const mocks = vi.hoisted(() => ({ openPdf: vi.fn() }))
@@ -130,23 +130,143 @@ test.each([2, 3])('the PDF viewer applies the computed CSS and capped backing si
 function CanvasHarness({
   pdf,
   zoom,
-  onLayout,
+  page = 1,
 }: {
-  pdf: PDFDocumentProxy
+  pdf?: PDFDocumentProxy
   zoom: number
-  onLayout: (layout: PdfPageLayout | undefined) => void
+  page?: number
 }) {
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const { layout } = usePdfCanvas({ pdf, page: 1, zoom, stageRef, canvasRef })
-  onLayout(layout)
+  const { failed } = usePdfCanvas({ pdf, page, zoom, stageRef, canvasRef })
   return (
     <div>
       <div ref={stageRef} className="pdf-test-stage" />
       <canvas ref={canvasRef} />
+      <output data-testid="failed">{failed ? 'failed' : 'ok'}</output>
     </div>
   )
 }
+
+function scriptedPdf(pages: Array<{ fail?: 'getPage' | 'render' }>) {
+  const doc = {
+    numPages: pages.length,
+    loadingTask: { destroy: async () => {} },
+    getPage: async (pageNumber: number) => {
+      const spec = pages[pageNumber - 1]
+      if (!spec) throw new Error('missing page')
+      if (spec.fail === 'getPage') throw new Error('getPage failed')
+      return {
+        getTextContent: async () => ({ items: [] }),
+        getViewport: ({ scale }: { scale: number }) => ({ scale, width: 612 * scale, height: 792 * scale }),
+        render: () => {
+          if (spec.fail === 'render') {
+            return { promise: Promise.reject(new Error('render failed')), cancel: () => {} }
+          }
+          return { promise: Promise.resolve(), cancel: () => {} }
+        },
+      }
+    },
+  }
+  return doc as unknown as PDFDocumentProxy
+}
+
+test('a failed render resets when moving to another page or another document', async () => {
+  mockStageWidth(760, '.pdf-test-stage')
+  setDpr(1)
+  const badPage = scriptedPdf([{ fail: 'render' }, {}])
+  const badDoc = scriptedPdf([{ fail: 'getPage' }])
+  const goodDoc = scriptedPdf([{}])
+  const view = render(<CanvasHarness pdf={badPage} page={1} zoom={1} />)
+  await waitFor(() => expect(view.getByTestId('failed')).toHaveTextContent('failed'))
+
+  // Next page in the same document clears the failed state.
+  view.rerender(<CanvasHarness pdf={badPage} page={2} zoom={1} />)
+  await waitFor(() => expect(view.getByTestId('failed')).toHaveTextContent('ok'))
+
+  // Failure on another document clears when the document changes.
+  view.rerender(<CanvasHarness pdf={badDoc} page={1} zoom={1} />)
+  await waitFor(() => expect(view.getByTestId('failed')).toHaveTextContent('failed'))
+  view.rerender(<CanvasHarness pdf={goodDoc} page={1} zoom={1} />)
+  await waitFor(() => expect(view.getByTestId('failed')).toHaveTextContent('ok'))
+
+  // Closing the document also clears any previous failure.
+  view.rerender(<CanvasHarness pdf={badDoc} page={1} zoom={1} />)
+  await waitFor(() => expect(view.getByTestId('failed')).toHaveTextContent('failed'))
+  view.rerender(<CanvasHarness pdf={undefined} page={1} zoom={1} />)
+  await waitFor(() => expect(view.getByTestId('failed')).toHaveTextContent('ok'))
+})
+
+function pendingPdf(pages = 2) {
+  const renders: Array<{
+    scale: number
+    canvasWidth: number
+    canvasHeight: number
+    cancel: ReturnType<typeof vi.fn>
+    resolve: () => void
+    reject: (error: Error) => void
+  }> = []
+  const doc = {
+    numPages: pages,
+    loadingTask: { destroy: async () => {} },
+    getPage: async () => ({
+      getTextContent: async () => ({ items: [] }),
+      getViewport: ({ scale }: { scale: number }) => ({ scale, width: 612 * scale, height: 792 * scale }),
+      render: ({ canvas, viewport }: { canvas: HTMLCanvasElement; viewport: { scale: number } }) => {
+        let resolve!: () => void
+        let reject!: (error: Error) => void
+        const promise = new Promise<void>((ok, fail) => {
+          resolve = ok
+          reject = fail
+        })
+        const cancel = vi.fn()
+        renders.push({
+          scale: viewport.scale,
+          canvasWidth: canvas.width,
+          canvasHeight: canvas.height,
+          cancel,
+          resolve,
+          reject,
+        })
+        return { promise, cancel }
+      },
+    }),
+  }
+  return { doc: doc as unknown as PDFDocumentProxy, renders }
+}
+
+test.each([
+  ['zoom', (view: ReturnType<typeof render>, pdf: PDFDocumentProxy) => view.rerender(<CanvasHarness pdf={pdf} page={1} zoom={2} />)],
+  ['page', (view: ReturnType<typeof render>, pdf: PDFDocumentProxy) => view.rerender(<CanvasHarness pdf={pdf} page={2} zoom={1} />)],
+])('changing %s while a render is pending cancels the old task and never writes stale sizes', async (_name, change) => {
+  mockStageWidth(760, '.pdf-test-stage')
+  setDpr(1)
+  const pdf = pendingPdf()
+  const view = render(<CanvasHarness pdf={pdf.doc} page={1} zoom={1} />)
+  const canvas = view.container.querySelector('canvas')!
+  await waitFor(() => expect(pdf.renders).toHaveLength(1))
+  const previous = pdf.renders[0]!
+  const next =
+    _name === 'zoom'
+      ? pdfPageLayout({ pageWidth: 612, pageHeight: 792, viewportWidth: 760, zoom: 2, devicePixelRatio: 1 })
+      : pdfPageLayout({ pageWidth: 612, pageHeight: 792, viewportWidth: 760, zoom: 1, devicePixelRatio: 1 })
+
+  change(view, pdf.doc)
+  await waitFor(() => expect(pdf.renders).toHaveLength(2))
+  expect(previous.cancel).toHaveBeenCalledTimes(1)
+  expect(canvas.width).toBe(next.backingWidth)
+  expect(canvas.height).toBe(next.backingHeight)
+
+  // Resolving the cancelled render must not overwrite the current canvas or fail the view.
+  await act(async () => {
+    previous.resolve()
+    await Promise.resolve()
+  })
+  expect(canvas.width).toBe(next.backingWidth)
+  expect(canvas.height).toBe(next.backingHeight)
+  expect(view.getByTestId('failed')).toHaveTextContent('ok')
+  view.unmount()
+})
 
 test('the shared PDF hook detects DPR changes with a re-armed matchMedia listener', async () => {
   mockStageWidth(760, '.pdf-test-stage')
@@ -172,8 +292,7 @@ test('the shared PDF hook detects DPR changes with a re-armed matchMedia listene
   })
 
   const pdf = fakePdf()
-  const layouts: Array<PdfPageLayout | undefined> = []
-  const view = render(<CanvasHarness pdf={pdf.doc} zoom={2} onLayout={(layout) => layouts.push(layout)} />)
+  const view = render(<CanvasHarness pdf={pdf.doc} zoom={2} />)
   const canvas = view.container.querySelector('canvas')!
   const at = (dpr: number) =>
     pdfPageLayout({ pageWidth: 612, pageHeight: 792, viewportWidth: 760, zoom: 2, devicePixelRatio: dpr })

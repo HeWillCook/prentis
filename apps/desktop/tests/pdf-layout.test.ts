@@ -87,6 +87,21 @@ test('landscape and narrow pages keep their own shape at any width', () => {
   expect(narrow.backingHeight).toBe(Math.round(narrow.cssHeight * 1.5))
 })
 
+test('rounding near the 16M area cap floors the backing store so the area never exceeds the cap', () => {
+  const layout = pdfPageLayout({
+    pageWidth: 600,
+    pageHeight: 608,
+    viewportWidth: 1986.798,
+    zoom: 1,
+    devicePixelRatio: 2,
+  })
+  expect(layout.backingWidth * layout.backingHeight).toBeLessThanOrEqual(16_000_000)
+  expect(layout.backingWidth).toBeLessThanOrEqual(4096)
+  expect(layout.backingHeight).toBeLessThanOrEqual(4096)
+  expect(layout.backingWidth).toBe(Math.floor(600 * layout.renderScale))
+  expect(layout.backingHeight).toBe(Math.floor(608 * layout.renderScale))
+})
+
 test('invalid inputs fall back to a sane default instead of producing NaN sizes', () => {
   const layout = pdfPageLayout({
     pageWidth: 0,

@@ -1,9 +1,10 @@
 import { useRef } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { AnnotatedEquation } from './AnnotatedEquation'
 import { MathText } from './MathText'
+import { ReferenceView } from './ReferenceView'
 import { useReadingFocus } from './useReadingFocus'
 
 function makeRects(lines: Array<[number, number, number, number]>) {
@@ -282,4 +283,241 @@ test('turning line focus off restores the original Tab order and removes the ban
   expect(first).not.toHaveAttribute('tabindex')
   expect(first).not.toHaveAttribute('data-reading-current')
   expect(document.querySelector('.reading-line-band')).toBeNull()
+})
+
+function ProseHarness() {
+  const ref = useRef<HTMLDivElement>(null)
+  useReadingFocus(ref, true)
+  return (
+    <div ref={ref}>
+      <ReferenceView
+        sections={[{ heading: 'Rules', body: 'A reference body with $x$ and enough prose.' }]}
+        notes={[{ id: 'n1', target: 1, text: 'A module note body with prose.', createdAt: 0 }]}
+      />
+      <div className="viewer-notebook">
+        <article className="viewer-nb-md">
+          <MathText>{'Notebook markdown cell with plain prose.'}</MathText>
+        </article>
+      </div>
+      <div className="beat-inline-walkthrough">
+        <p className="beat-walk-how">
+          <MathText>{'Walkthrough step how prose.'}</MathText>
+        </p>
+        <p className="beat-deriv-why">
+          <MathText>{'Derivation line reason prose.'}</MathText>
+        </p>
+      </div>
+      <section className="note-board">
+        <MathText>{'Notebook body from the board.'}</MathText>
+      </section>
+      <div className="beat-solution">
+        <strong>Why it works</strong>
+        <p>
+          <MathText>{'Worked solution prose.'}</MathText>
+        </p>
+      </div>
+      <section className="walkthrough">
+        <div className="method-how">
+          <MathText>{'Method how prose.'}</MathText>
+        </div>
+        <div className="method-why">
+          <MathText>{'Method why prose.'}</MathText>
+        </div>
+      </section>
+      <div className="past-why">
+        <MathText>{'Earlier step reason prose.'}</MathText>
+      </div>
+    </div>
+  )
+}
+
+test('reference, notebook, walkthrough and method prose are reading blocks', async () => {
+  const view = render(<ProseHarness />)
+  const reference = view.container.querySelector<HTMLElement>('.reference-section-body')!
+  await waitFor(() => expect(reference).toHaveAttribute('data-reading-block'))
+  expect(reference.querySelector('.md-paragraph')).not.toBeNull()
+  expect(reference.querySelector('.md-paragraph')).not.toHaveAttribute('data-reading-block')
+  expect(view.container.querySelector<HTMLElement>('.module-note-content p')).toHaveAttribute('data-reading-block')
+  expect(view.container.querySelector<HTMLElement>('.viewer-nb-md .math-copy')).toHaveAttribute('data-reading-block')
+  expect(view.container.querySelector('.viewer-nb-md .md-paragraph')).toBeNull()
+  expect(view.container.querySelector<HTMLElement>('.beat-walk-how')).toHaveAttribute('data-reading-block')
+  expect(view.container.querySelector<HTMLElement>('.beat-deriv-why')).toHaveAttribute('data-reading-block')
+  expect(view.container.querySelector<HTMLElement>('.note-board > .math-copy')).toHaveAttribute('data-reading-block')
+  expect(view.container.querySelector<HTMLElement>('.beat-solution p')).toHaveAttribute('data-reading-block')
+  expect(view.container.querySelector<HTMLElement>('.method-how')).toHaveAttribute('data-reading-block')
+  expect(view.container.querySelector<HTMLElement>('.method-why')).toHaveAttribute('data-reading-block')
+  expect(view.container.querySelector<HTMLElement>('.past-why')).toHaveAttribute('data-reading-block')
+})
+
+function AriaHiddenHarness({ hidden }: { hidden: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useReadingFocus(ref, true)
+  return (
+    <div ref={ref}>
+      <div aria-hidden={hidden ? 'true' : undefined}>
+        <p className="beat-explain-say">First readable block has two lines.</p>
+      </div>
+    </div>
+  )
+}
+
+test('a block under an aria-hidden ancestor is excluded and returns when the ancestor unhides', async () => {
+  const view = render(<AriaHiddenHarness hidden={false} />)
+  const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+  await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+  expect(block).toHaveAttribute('tabindex', '0')
+
+  view.rerender(<AriaHiddenHarness hidden />)
+  await waitFor(() => expect(block).not.toHaveAttribute('data-reading-block'))
+  expect(block).not.toHaveAttribute('tabindex')
+
+  view.rerender(<AriaHiddenHarness hidden={false} />)
+  await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+  expect(block).toHaveAttribute('tabindex', '0')
+})
+
+function InteractiveHarness() {
+  const ref = useRef<HTMLDivElement>(null)
+  useReadingFocus(ref, true)
+  return (
+    <div ref={ref}>
+      <div className="beat-explain-say">
+        First readable block has two lines.
+        <button type="button">Action</button>
+        <a href="#details">Details</a>
+        <input aria-label="Field" />
+        <textarea aria-label="Notes" />
+        <select aria-label="Choice">
+          <option>One</option>
+        </select>
+        <span contentEditable suppressContentEditableWarning>
+          Editable
+        </span>
+      </div>
+    </div>
+  )
+}
+
+test('reading keys ignore handled events, shift-selection and interactive descendants', async () => {
+  const view = render(<InteractiveHarness />)
+  const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+  await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+  block.focus()
+  const band = document.querySelector('.reading-line-band') as HTMLElement
+  expect(band.style.top).toBe('20px')
+
+  // Shift+Arrow is how a learner extends a text selection.
+  expect(fireEvent.keyDown(block, { key: 'ArrowDown', shiftKey: true })).toBe(true)
+  expect(band.style.top).toBe('20px')
+
+  // A keydown another handler already consumed is left alone.
+  const stop = (event: KeyboardEvent) => event.preventDefault()
+  block.addEventListener('keydown', stop)
+  fireEvent.keyDown(block, { key: 'ArrowDown' })
+  block.removeEventListener('keydown', stop)
+  expect(band.style.top).toBe('20px')
+
+  // Interactive descendants keep their own keys.
+  const interactive = block.querySelectorAll<HTMLElement>('a, button, input, textarea, select, [contenteditable]')
+  expect(interactive).toHaveLength(6)
+  for (const target of interactive) {
+    expect(fireEvent.keyDown(target, { key: 'ArrowDown' })).toBe(true)
+    expect(band.style.top).toBe('20px')
+  }
+  // The reading block itself still moves between lines.
+  fireEvent.keyDown(block, { key: 'ArrowDown' })
+  expect(band.style.top).toBe('42px')
+})
+
+function ExistingTabIndexHarness({ enabled, excluded }: { enabled: boolean; excluded?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useReadingFocus(ref, enabled)
+  return (
+    <div ref={ref}>
+      <p className="beat-explain-say" tabIndex={-1}>
+        First readable block has two lines.
+      </p>
+      <p className={excluded ? 'beat-explain-say beat-prompt' : 'beat-explain-say'} tabIndex={-1}>
+        Second readable block has two lines.
+      </p>
+    </div>
+  )
+}
+
+test('a pre-existing tabindex is restored when a block is unmarked or line focus is disabled', async () => {
+  const view = render(<ExistingTabIndexHarness enabled />)
+  const [first, second] = [...view.container.querySelectorAll<HTMLElement>('.beat-explain-say')]
+  await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+  expect(first).toHaveAttribute('tabindex', '0')
+  expect(second).toHaveAttribute('tabindex', '0')
+
+  view.rerender(<ExistingTabIndexHarness enabled excluded />)
+  await waitFor(() => expect(second).not.toHaveAttribute('data-reading-block'))
+  expect(second).toHaveAttribute('tabindex', '-1')
+  expect(first).toHaveAttribute('tabindex', '0')
+
+  view.rerender(<ExistingTabIndexHarness enabled={false} excluded />)
+  await waitFor(() => expect(first).not.toHaveAttribute('data-reading-block'))
+  expect(first).toHaveAttribute('tabindex', '-1')
+  expect(second).toHaveAttribute('tabindex', '-1')
+})
+
+test('disabling removes every reading-focus listener and a later scroll recreates nothing', async () => {
+  const originalAdd = EventTarget.prototype.addEventListener
+  const originalRemove = EventTarget.prototype.removeEventListener
+  const listenerIds = new Map<unknown, number>()
+  const active = new Map<string, { target: EventTarget; type: string }>()
+  const watchedTypes = new Set(['pointermove', 'pointerleave', 'focusin', 'focusout', 'keydown', 'scroll', 'resize'])
+  let nextId = 1
+  const idFor = (value: unknown) => {
+    let id = listenerIds.get(value)
+    if (!id) {
+      id = nextId++
+      listenerIds.set(value, id)
+    }
+    return id
+  }
+  const keyFor = (target: EventTarget, type: string, listener: EventListenerOrEventListenerObject | null) =>
+    listener ? `${idFor(target)}:${type}:${idFor(listener)}` : ''
+  const addSpy = vi
+    .spyOn(EventTarget.prototype, 'addEventListener')
+    .mockImplementation(function (this: EventTarget, type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) {
+      if (watchedTypes.has(type) && listener) {
+        active.set(keyFor(this, type, listener), { target: this, type })
+      }
+      return originalAdd.call(this, type, listener, options)
+    })
+  const removeSpy = vi
+    .spyOn(EventTarget.prototype, 'removeEventListener')
+    .mockImplementation(function (this: EventTarget, type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) {
+      active.delete(keyFor(this, type, listener))
+      return originalRemove.call(this, type, listener, options)
+    })
+  try {
+    const view = render(<Harness enabled />)
+    const host = view.container.firstElementChild as HTMLElement
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(document.querySelector('.reading-line-band')).not.toBeNull()
+    const relevant = () =>
+      [...active.values()].filter((entry) => entry.target === host || entry.target === window)
+    expect(relevant().length).toBeGreaterThan(0)
+
+    view.rerender(<Harness enabled={false} />)
+    await waitFor(() => expect(first).not.toHaveAttribute('data-reading-block'))
+    expect(document.querySelector('.reading-line-band')).toBeNull()
+    expect(relevant()).toEqual([])
+
+    firstOffset = 100
+    fireEvent.scroll(document)
+    first!.focus()
+    fireEvent.keyDown(first!, { key: 'ArrowDown' })
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(document.querySelector('.reading-line-band')).toBeNull()
+    expect(first).not.toHaveAttribute('data-reading-current')
+  } finally {
+    addSpy.mockRestore()
+    removeSpy.mockRestore()
+  }
 })
