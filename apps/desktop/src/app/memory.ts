@@ -191,6 +191,11 @@ export function recordBeatEvidence(
     topicId?: string
     /** The Beat block this attempt belongs to, when the caller knows it. */
     block?: string
+    /**
+     * A retention claim the caller has already checked: a clean key match on a fresh
+     * variant a week after the item's last success. Never set from a recall prompt.
+     */
+    retention?: boolean
   },
   clock: Clock,
 ): Subject {
@@ -228,6 +233,9 @@ export function recordBeatEvidence(
       ...(opts.help.reference || pendingReference ? { reference: true } : {}),
       revealed: seen || opts.help.revealed || opts.result === 'revealed',
     },
+    // Only a caller that served a fresh variant and found the item's last success a week
+    // old sets this. A recall prompt has no fresh variant, so it never can.
+    ...(opts.retention ? { retention: true } : {}),
   }
   const solved = opts.result === 'match' || opts.result === 'continue'
   // A scoped reference is spent by the attempt it belongs to; other teacher help on the
@@ -560,14 +568,19 @@ export function settleCorrectedKeys(
   }
 }
 
-export type PathLevel = 'not checked' | 'with help' | 'reviewed' | 'independent' | 'parked'
+export type PathLevel = 'not checked' | 'with help' | 'reviewed' | 'independent' | 'parked' | 'retained'
 
-// What the evidence says about each path step, for the learner's own view.
+// What the evidence says about each path step, for the learner's own view. A step whose
+// latest clean success was a retention one keeps its independence and takes the retention
+// label: still independent, shown as "Independent again after 7 days".
 export function pathLevels(data: Subject, now: number): Map<string, PathLevel> {
   const progress = stepProgress(effectiveEvidence(data.evidence ?? [], data.keyDisputes), now)
   const parked = new Set((data.parked ?? []).map((p) => p.topicId).filter(Boolean))
-  return new Map(
-    guidance(data).steps.map((s) => [s.id, parked.has(s.id) ? 'parked' : (progress.get(s.id)?.level ?? 'not checked')]),
+  return new Map<string, PathLevel>(
+    guidance(data).steps.map((s): [string, PathLevel] => {
+      const level: PathLevel = parked.has(s.id) ? 'parked' : (progress.get(s.id)?.level ?? 'not checked')
+      return [s.id, level === 'independent' && progress.get(s.id)?.retained ? 'retained' : level]
+    }),
   )
 }
 

@@ -14,12 +14,15 @@ const retentionDelay = 86_400_000
 const version = 1
 
 // The topic a record belongs to. stepProgress groups by `topicId ?? ''`.
-export type RollupTopic = { task: string; day: string; at: number }
+export type RollupTopic = { task: string; day: string; at: number; retained?: boolean }
 export type RollupReview = { task: string; at: number }
 
 export type TopicRollup = {
   level: StepLevel
   retention: boolean
+  // The latest clean success was recorded retention. Read from the Newest independent pair,
+  // so a rollup and the raw records agree on the label.
+  retained: boolean
   attempts: number
   last?: EvidenceRecord
   // A match or continue that was not clean: "with help", unless something better exists.
@@ -137,12 +140,21 @@ function topicRollup(
   return {
     level: levelOf(supported, pairs, reviewed),
     retention: retentionOf(pairs),
+    retained: retainedOf(pairs),
     attempts,
     ...(last ? { last } : {}),
     supported,
     independent: pairs,
     reviewed: uniqueReviews(reviewed),
   }
+}
+
+// The newest clean success says whether the step shows the retention label. Ties keep the
+// order the records arrived in, as the stable sort in stepProgress does.
+function retainedOf(pairs: readonly RollupTopic[]) {
+  if (!pairs.length) return false
+  const latest = [...pairs].sort((left, right) => left.at - right.at).at(-1)
+  return latest?.retained === true
 }
 
 function laterThrough(first: number | undefined, second: number | undefined) {
@@ -188,6 +200,7 @@ export function rollupEvidence(
         task: record.task,
         day: record.day,
         at: record.at,
+        ...(record.retention === true ? { retained: true } : {}),
       })
     } else if (record.result === 'continue' && !record.keyed && clean) {
       const prior = draft.reviewed.get(record.task)
@@ -253,6 +266,7 @@ export function deriveRollupProgress(
     topics.set(key, {
       level: topic.level,
       retention: topic.retention,
+      retained: topic.retained === true,
       attempts: topic.attempts,
       ...(topic.last ? { last: topic.last } : {}),
     })
@@ -262,7 +276,12 @@ export function deriveRollupProgress(
   const ordered = records.filter((record) => record.at <= now).sort((a, b) => a.at - b.at)
   for (const record of ordered) {
     const key = record.topicId ?? ''
-    const topic: TopicProgress = topics.get(key) ?? { level: 'not checked', retention: false, attempts: 0 }
+    const topic: TopicProgress = topics.get(key) ?? {
+      level: 'not checked',
+      retention: false,
+      retained: false,
+      attempts: 0,
+    }
     topics.set(key, topic)
     topic.attempts++
     topic.last = record
@@ -277,8 +296,9 @@ export function deriveRollupProgress(
           pair.day !== record.day &&
           record.at - pair.at >= retentionDelay,
       )
-      pairs.push({ task: record.task, day: record.day, at: record.at })
+      pairs.push({ task: record.task, day: record.day, at: record.at, ...(record.retention === true ? { retained: true } : {}) })
       independent.set(key, pairs)
+      topic.retained = record.retention === true
       topic.level = 'independent'
     } else if (topic.level !== 'independent') {
       if (record.result === 'continue' && !record.keyed && clean) topic.level = 'reviewed'

@@ -11,6 +11,7 @@ import {
   overview,
   parked,
   pendingHelp,
+  reviewQueue,
   struggle,
   type LearnerProfile,
   type OverviewPatch,
@@ -610,6 +611,8 @@ export const subject = z
         updatedAt: z.int().nonnegative(),
       })
       .optional(),
+    // The review queue's own state: deferrals only. Absent on subjects saved before it.
+    review: reviewQueue.optional(),
     // Turning packs on narrows the teacher's prompt vocabulary to what the subject needs.
     packs: z.array(packId).max(12).optional(),
     // The class's own conventions. Absent on subjects saved before there was a contract.
@@ -621,6 +624,7 @@ export const subject = z
       new Set((s.saved ?? []).map((i) => i.id)).size === (s.saved ?? []).length &&
       new Set((s.bank ?? []).map((e) => e.id)).size === (s.bank ?? []).length &&
       new Set(s.sheet?.entryIds ?? []).size === (s.sheet?.entryIds ?? []).length &&
+      new Set((s.review?.deferred ?? []).map((d) => d.item)).size === (s.review?.deferred ?? []).length &&
       new Set((s.packs ?? [])).size === (s.packs ?? []).length &&
       new Set((s.keyDisputes ?? []).map((d) => d.id)).size === (s.keyDisputes ?? []).length &&
       new Set(s.threads.map((t) => t.id)).size === s.threads.length &&

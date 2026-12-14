@@ -57,6 +57,9 @@ export function learnerBrief(
   const topicName = (id?: string) => steps.find((s) => s.id === id)?.topic
   const byId = new Map(evidence.map((r) => [r.id, r]))
   const board = at ? mainThread(data).entries[at.board] : undefined
+  // How many path steps rest on a retention claim. A count, not a list: the brief stays
+  // bounded, and each step's own level is already in `path`.
+  const retention = [...progress.values()].filter((topic) => topic.retained).length
   const before = evidence.filter((r) => r.day < today).at(-1)?.day
   const thatDay = before ? evidence.filter((r) => r.day === before) : []
   const recentBeats = mainThread(data)
@@ -103,6 +106,7 @@ export function learnerBrief(
       ? { at: { ...(board.topicId ? { topicId: board.topicId } : {}), title: board.tool.title, step: at.step + 1 } }
       : {}),
     stuck,
+    ...(retention ? { retention } : {}),
     ...(openDisputes.length
       ? { disputes: openDisputes.slice(0, 3).map(disputeEntry), disputeCount: openDisputes.length }
       : {}),
