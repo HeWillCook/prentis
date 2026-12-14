@@ -43,6 +43,7 @@ export function CommandPalette({
   lookup,
   everything,
   mention,
+  initialQuery,
 }: {
   data: Subject
   scope: PaletteScope
@@ -53,8 +54,10 @@ export function CommandPalette({
   lookup?: (entry: BankEntry) => void
   everything?: () => void
   mention?: (item: QuickItem) => void
+  /** A query to start with, e.g. the words after /f. */
+  initialQuery?: string
 }) {
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery ?? '')
   const [active, setActive] = useState(0)
   const list = useId()
   const items = useMemo(() => quickItems(data), [data])

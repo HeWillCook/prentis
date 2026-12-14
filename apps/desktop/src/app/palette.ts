@@ -9,6 +9,7 @@ import { ensureWorkspace } from './workspace'
 export type CommandUse = 'local' | 'teacher' | 'compose'
 export type CommandId =
   | 'open'
+  | 'find'
   | 'commands'
   | 'save'
   | 'rename'
@@ -23,6 +24,7 @@ export type Command = { id: CommandId; slash: string; title: string; keys?: stri
 
 export const commands: readonly Command[] = [
   { id: 'open', slash: 'open', title: 'Open a file or saved item', keys: '⌘O', uses: 'local', arg: 'name' },
+  { id: 'find', slash: 'f', title: 'Find in your bank', uses: 'local', arg: 'query' },
   { id: 'save', slash: 'save', title: 'Save the focused card', keys: '⌘S', uses: 'local', arg: 'name' },
   { id: 'rename', slash: 'rename', title: 'Rename the focused saved card', uses: 'local', arg: 'new name' },
   { id: 'notebook', slash: 'notebook', title: 'Open the Notebook', uses: 'local' },

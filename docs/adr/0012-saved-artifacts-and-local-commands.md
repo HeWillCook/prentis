@@ -20,11 +20,13 @@ Since [ADR 11](0011-composable-beats-and-symbolic-checking.md), each teacher tur
 
 | Cost | Meaning | Commands |
 | --- | --- | --- |
-| `local` | Changes the desk or the saved list; sends nothing to the teacher and records no evidence | `/open` ⌘O, `/save` ⌘S, `/rename`, `/notebook`, `/close`, `/back`, `/help` ⌘K, `/settings` ⌘, |
+| `local` | Changes the desk or the saved list; sends nothing to the teacher and records no evidence | `/open` ⌘O, `/save` ⌘S, `/f`, `/rename`, `/notebook`, `/close`, `/back`, `/help` ⌘K, `/settings` ⌘, |
 | `teacher` | Sends exactly the same request as the matching Beat button | `/next`, `/similar` |
 | `compose` | Only puts text in the message box | `/topic` |
 
 No command sets progress or marks work done. A message that starts with `/` is intercepted at the top of `submit`, before steering, so a command typed during a reply never steers or cancels it; `/back`, `/next` and `/similar` wait until the reply finishes. Escape closes the panel or the suggestion list without interrupting a reply. An unknown or unavailable command is never sent; the note under the message box says why. Start with `//` to send a message that begins with a slash.
+
+`/f [query]` (Find in your bank) opens the bank's own scope with the query already typed. From the message box, choosing an entry leaves it as the bank answer card in the thread; from an answer field it reads the entry beside the field, exactly as ⌘K does there. Either route during an open checkpoint records the reference for that one checkpoint only ([ADR 8](0008-learner-memory.md)).
 
 **Quick open covers the current subject only.** It lists cards on the desk (including the tray), saved items and uploads, each once. Closed cards stay in History. Search is loose word matching on name, kind and topic. "midterm p.7", "midterm page 7" and "midterm :7" open an upload at that page. A bare trailing number counts as a page only when the full text matches no name, so "week 3" still finds "Lecture notes week 3.pdf". Opening is local and makes no teacher request.
 

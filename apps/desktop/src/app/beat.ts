@@ -46,6 +46,26 @@ export function isBeatComplete(tool: Beat, bw: BeatWork): boolean {
   return interactive.every(({ key }) => !!completed[key])
 }
 
+/**
+ * The checkpoint the learner is working on right now: the current stage's first checkpoint that
+ * has not been checked. A checkpoint left unchecked in an earlier stage is not this attempt's, and
+ * a checked one is closed, so help read here can only ever attach to the attempt it helped.
+ * A practice copy is not an attempt at all, so it has no open checkpoint.
+ */
+export function openCheckpointBlock(tool: Beat, bw: BeatWork, practice = false): string | undefined {
+  if (practice) return undefined
+  const stageIdx = Math.min(Math.max(0, bw.stage), tool.stages.length - 1)
+  const stage = tool.stages[stageIdx]
+  if (!stage) return undefined
+  const completed = bw.completed ?? {}
+  for (let bIdx = 0; bIdx < stage.blocks.length; bIdx++) {
+    if (stage.blocks[bIdx]!.kind !== 'checkpoint') continue
+    const key = beatBlockKey(stageIdx, bIdx)
+    if (!completed[key]) return key
+  }
+  return undefined
+}
+
 // Compute explicit per-block help snapshot from persisted BeatWork so hints/walkthroughs/reveals
 // on one block can never be consumed by, or leak into, another block.
 export function beatBlockHelp(

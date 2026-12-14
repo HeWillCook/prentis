@@ -88,6 +88,7 @@ import {
   revealChatSpoiler,
   beatSummary,
   isBeatComplete,
+  openCheckpointBlock,
   isPracticeCopy,
   saveModule,
   savedFor,
@@ -250,6 +251,8 @@ export function StudyRoom({
   const [book,showBook]=useState(false)
   const [subjectSettings,showSubjectSettings]=useState(false)
   const [palette, showPalette] = useState<PaletteScope>()
+  // The words after /f, so the bank opens already searching.
+  const [paletteQuery, setPaletteQuery] = useState('')
   // A bank entry read beside an answer. `countsAsHelp` is decided once, when it is opened.
   const [lookup, setLookup] = useState<{
     entry: BankEntry
@@ -259,6 +262,9 @@ export function StudyRoom({
     block?: string
   }>()
   const bankLookupId = useId()
+  // Local answers given while a checkpoint was open, named by entry and question, so their
+  // card can say it counts. Session-only: a reload does not re-claim it for the learner.
+  const countedAnswers = useRef(new Set<string>())
   const answerTarget = useRef<HTMLElement | null>(null)
   const [naming, nameCard] = useState<{ moduleId: string; savedId?: string; suggested: string }>()
   const [history,showHistory]=useState(false)
@@ -641,18 +647,49 @@ export function StudyRoom({
     go('Learn')
     showActivity()
   }
+  // A local answer's card is identified by the entry it read and the words that asked for it,
+  // which is also how the same question is recognised as already answered.
+  function bankAnswerKey(id: string, question: string) {
+    return id + '\n' + question
+  }
+  // The Beat the composer's question belongs to: the focused activity tile, else the board's own
+  // tool. A saved copy has no board entry, so nothing could carry its reference.
+  function openBeatAttempt(live: Subject) {
+    const lws = ensureWorkspace(live)
+    const tile = lws.modules.find((m) => m.id === lws.focused && m.open && !m.minimized)
+    if (tile?.kind === 'activity' && tile.tool.kind === 'beat') {
+      const at = stepAt(live, tile)
+      return at ? { at, tool: tile.tool, work: tile.work, practice: isPracticeCopy(tile) } : undefined
+    }
+    const board = mainThread(live).entries[mainThread(live).current]
+    if (board?.tool?.kind === 'beat') {
+      const at = stepAt(live)
+      return at ? { at, tool: board.tool, work: board.work, practice: false } : undefined
+    }
+    return undefined
+  }
   // A lookup the bank already answers never reaches the teacher. The question stays in
-  // the thread with a local card, and nothing is recorded: asking is not an attempt.
+  // the thread with a local card. It is not an attempt, but reading it while a checkpoint is
+  // open is the same reference help as ⌘K in that checkpoint's answer field (ADR 8), scoped to
+  // that one block so a later checkpoint stays independent.
   function answerLocally(question: string, answer: BankLookupMatch) {
     const live = journal.data
     const current = mainThread(live)
+    const attempt = openBeatAttempt(live)
+    const block = attempt && openCheckpointBlock(attempt.tool, attempt.work.beat ?? { stage: 0 }, attempt.practice)
+    const key = bankAnswerKey(answer.entry.id, question)
+    const counted = (data: Subject) => {
+      if (!attempt || !block) return data
+      countedAnswers.current.add(key)
+      return noteHelp(data, attempt.at, 'reference', { block })
+    }
     // The same question asked again focuses the card it already has rather than stacking
     // a second copy in the thread.
     const asked = current.entries.findIndex(
       (e) => e.bankAnswer && e.bankId === answer.entry.id && e.question === question,
     )
     if (asked >= 0) {
-      edit(changeMain(live, { draft: '' }))
+      edit(counted(changeMain(live, { draft: '' })))
       focusBankAnswer(answer.entry.id)
       say('Answered from your bank · nothing was sent.')
       return
@@ -671,7 +708,7 @@ export function StudyRoom({
       ...(next ? { topicId: next.id } : {}),
     }
     // The card sits after the learner's work without moving them off it: `current` stays.
-    edit(changeMain(live, { entries: [...current.entries, record], current: current.current, draft: '' }))
+    edit(counted(changeMain(live, { entries: [...current.entries, record], current: current.current, draft: '' })))
     following.current = true
     input.current?.focus({ preventScroll: true })
     fail('')
@@ -863,7 +900,7 @@ export function StudyRoom({
     if (name.trim()) finishSave(card.id, name)
     else nameCard({ moduleId: card.id, suggested: suggestSavedName(journal.data, card, localDay()) })
   }
-  function runCommand(command: Command, arg: string) {
+  function runCommand(command: Command, arg: string, fromPalette = false) {
     const blocked = unavailableCommand(command.id)
     setNotice('')
     if (blocked) {
@@ -882,6 +919,19 @@ export function StudyRoom({
         const top = found.results[0]
         if (!top) fail('Nothing matches “' + arg + '”. Press ⌘O to browse.')
         else pickQuick(top, top.kind === 'upload' ? found.page : undefined)
+        return
+      }
+      case 'find': {
+        // In an answer field this is ⌘K's gesture: the entry is read beside the field and counts
+        // for that checkpoint. Chosen from the palette, it keeps the field the palette opened on.
+        const field =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement.closest<HTMLElement>('[data-answer-field]')
+            : null
+        if (field) answerTarget.current = field
+        else if (!fromPalette) answerTarget.current = null
+        setPaletteQuery(arg)
+        showPalette('bank')
         return
       }
       case 'commands':
@@ -1402,6 +1452,11 @@ export function StudyRoom({
   function pickBankEntry(chosen: BankEntry) {
     const target = answerTarget.current
     const live = journal.data
+    // No answer field open: the entry is the answer itself, a card in the thread.
+    if (!target?.isConnected) {
+      answerLocally(paletteQuery.trim() || chosen.title, { entry: chosen, matched: 'title' })
+      return
+    }
     const block = target?.closest('[data-answer-block]')?.getAttribute('data-answer-block') ?? undefined
     const readOnly = target instanceof HTMLTextAreaElement && target.readOnly
     let countsAsHelp = false
@@ -1599,6 +1654,7 @@ export function StudyRoom({
                               <BankAnswer
                                 entry={bankAnswer.entry}
                                 stale={bankAnswer.stale}
+                                counted={!!e.bankId && countedAnswers.current.has(bankAnswerKey(e.bankId, e.question))}
                                 disabled={busy || !!otherTeacher || full}
                                 askTeacher={() => askTeacherInstead(e)}
                               />
@@ -2785,9 +2841,13 @@ export function StudyRoom({
         <CommandPalette
           data={data}
           scope={palette}
+          initialQuery={paletteQuery}
           unavailable={unavailableCommand}
-          close={() => showPalette(undefined)}
-          run={(command) => runCommand(command, '')}
+          close={() => {
+            setPaletteQuery('')
+            showPalette(undefined)
+          }}
+          run={(command) => runCommand(command, '', true)}
           pick={pickQuick}
           lookup={pickBankEntry}
           everything={() => showPalette('all')}
