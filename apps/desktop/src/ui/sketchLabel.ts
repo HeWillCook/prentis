@@ -4,12 +4,16 @@ export type SketchLabelRun = {
   script?: 'sub' | 'sup'
   /** A base glyph with a combining overline, rendered as explicit overline geometry. */
   overline?: boolean
+  /** A bold run (e.g. from \mathbf). */
+  bold?: boolean
 }
 
 const OVERLINE_MARKS = new Set(['\u0304', '\u0305'])
 const SCRIPT_MARKS = new Set(['_', '^'])
 const CHAR_WIDTH = 6.8
 const SCRIPT_SCALE = 0.72
+const OVERLINE_X_HEIGHT = 0.68
+const OVERLINE_CAP_HEIGHT = 0.84
 export const SKETCH_LABEL_FONT_SIZE = 12
 /** Maximum estimated text width for one rendered sketch/figure label inside the sheet. */
 export const SKETCH_LABEL_MAX_TEXT_WIDTH = 192
@@ -52,6 +56,10 @@ const COMMANDS: Record<string, string> = {
   Psi: 'Ψ',
   Omega: 'Ω',
   cdot: '·',
+  cdots: '⋯',
+  ldots: '…',
+  dots: '…',
+  div: '÷',
   times: '×',
   pm: '±',
   mp: '∓',
@@ -66,11 +74,41 @@ const COMMANDS: Record<string, string> = {
   rightarrow: '→',
   leftarrow: '←',
   infty: '∞',
+  partial: '∂',
+  nabla: '∇',
   sum: '∑',
   prod: '∏',
+  in: '∈',
+  notin: '∉',
+  subset: '⊂',
+  subseteq: '⊆',
+  cup: '∪',
+  cap: '∩',
+  forall: '∀',
+  exists: '∃',
+  empty: '∅',
+  mid: '|',
   sqrt: '√',
   percent: '%',
+  degree: '°',
 }
+
+const ACCENTS: Record<string, string> = {
+  hat: '\u0302',
+  widehat: '\u0302',
+  tilde: '\u0303',
+  widetilde: '\u0303',
+  vec: '\u20d7',
+  dot: '\u0307',
+  ddot: '\u0308',
+  acute: '\u0301',
+  grave: '\u0300',
+  check: '\u030c',
+}
+
+const TEXT_COMMANDS = new Set(['text', 'textrm', 'mathrm', 'operatorname'])
+const BOLD_COMMANDS = new Set(['mathbf', 'textbf', 'boldsymbol'])
+const ITALIC_COMMANDS = new Set(['mathit', 'textit'])
 
 function codePointLength(char: string): number {
   return char.codePointAt(0)! > 0xffff ? 2 : 1
@@ -96,16 +134,14 @@ function matchingGroupEnd(input: string, open: number): number {
   return -1
 }
 
-function countingGroupEnd(input: string, open: number): number {
-  return matchingGroupEnd(input, open)
-}
-
 /**
  * Turn a teacher-written sketch/figure label into plain runs, subscript/superscript runs
  * and overline runs. Labels are short plain text, but teachers and the visual check write
- * things like `x̄ = 100`, `X_{n+1}`, `X_(n+1)`, `t_{α/2}` and `$\beta$`. Parsing them here
- * keeps both halo layers structurally identical while letting SVG place real scripts and a
- * centred bar instead of relying on a font's combining-mark or text-decoration placement.
+ * things like `x̄ = 100`, `X_{n+1}`, `X_(n+1)`, `t_{α/2}`, `$\beta$`, `$\hat{p}$` and
+ * `X_12`. Parsing them here keeps both halo layers structurally identical while letting SVG
+ * place real scripts, accents and a centred bar instead of relying on a font's
+ * combining-mark or text-decoration placement. Unknown commands and malformed braces
+ * degrade to readable text without leaking raw LaTeX syntax.
  */
 export function sketchLabelRuns(label: string): SketchLabelRun[] {
   const runs: SketchLabelRun[] = []
@@ -117,21 +153,46 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
     if (!text) return
     const script = extra.script
     const overline = extra.overline === true
+    const bold = extra.bold === true
     const last = list[list.length - 1]
-    if (last && last.script === script && (last.overline === true) === overline) {
+    if (last && last.script === script && (last.overline === true) === overline && (last.bold === true) === bold) {
       last.text += text
       return
     }
     const run: SketchLabelRun = { text }
     if (script) run.script = script
     if (overline) run.overline = true
+    if (bold) run.bold = true
     list.push(run)
   }
   const push = (text: string, extra: Omit<SketchLabelRun, 'text'> = {}) => append(runs, text, extra)
+  const copyRun = (run: SketchLabelRun, extra: Omit<SketchLabelRun, 'text'> = {}): Omit<SketchLabelRun, 'text'> => ({
+    script: extra.script ?? run.script,
+    overline: extra.overline ?? run.overline,
+    bold: extra.bold ?? run.bold,
+  })
 
   function parse(input: string, math: boolean): SketchLabelRun[] {
     const innerRuns: SketchLabelRun[] = []
     const add = (text: string, extra: Omit<SketchLabelRun, 'text'> = {}) => append(innerRuns, text, extra)
+    const addParsed = (parsed: SketchLabelRun[], extra: Omit<SketchLabelRun, 'text'> = {}) => {
+      for (const run of parsed) add(run.text, copyRun(run, extra))
+    }
+
+    function readArgument(start: number): { content: string; next: number } | undefined {
+      let j = start
+      while (j < input.length && input[j] === ' ') j++
+      if (j >= input.length) return undefined
+      const opener = input[j]
+      if (opener === '{' || opener === '(') {
+        const end = matchingGroupEnd(input, j)
+        if (end > 0) return { content: input.slice(j + 1, end - 1), next: end }
+        // Malformed/unclosed group: keep its contents readable and drop the opener.
+        return { content: input.slice(j + 1), next: input.length }
+      }
+      const size = codePointLength(input.slice(j))
+      return { content: input.slice(j, j + size), next: j + size }
+    }
 
     let i = 0
     while (i < input.length) {
@@ -149,9 +210,7 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
           close++
         }
         if (close < input.length) {
-          for (const run of parse(input.slice(i + opener.length, close), true)) {
-            add(run.text, { script: run.script, overline: run.overline })
-          }
+          addParsed(parse(input.slice(i + opener.length, close), true))
           i = close + opener.length
           continue
         }
@@ -160,73 +219,136 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
         continue
       }
       if (ch === '\\') {
-        const command = /^\\(bar|overline)\{/.exec(input.slice(i))
-        if (command) {
-          const open = i + command[0].length - 1
-          const end = matchingGroupEnd(input, open)
-          if (end > 0) {
-            const content = input.slice(open + 1, end - 1)
-            for (const run of parse(content, math)) {
-              add(run.text, { ...run, overline: true })
-            }
-            i = end
-            continue
-          }
-        }
-        const fraction = /^\\frac\{/.exec(input.slice(i))
-        if (math && fraction) {
-          const firstOpen = i + fraction[0].length - 1
-          const firstEnd = countingGroupEnd(input, firstOpen)
-          if (firstEnd > 0 && input[firstEnd] === '{') {
-            const secondEnd = matchingGroupEnd(input, firstEnd)
-            if (secondEnd > 0) {
-              for (const run of parse(input.slice(firstOpen + 1, firstEnd - 1), true)) {
-                add(run.text, { script: run.script, overline: run.overline })
-              }
-              add('/')
-              for (const run of parse(input.slice(firstEnd + 1, secondEnd - 1), true)) {
-                add(run.text, { script: run.script, overline: run.overline })
-              }
-              i = secondEnd
-              continue
-            }
-          }
-        }
-        const textCommand = /^\\(?:text|textrm|mathrm)\{/.exec(input.slice(i))
-        if (textCommand) {
-          const open = i + textCommand[0].length - 1
-          const end = matchingGroupEnd(input, open)
-          if (end > 0) {
-            for (const run of parse(input.slice(open + 1, end - 1), false)) {
-              add(run.text, { script: run.script, overline: run.overline })
-            }
-            i = end
-            continue
-          }
-        }
-        const word = /^\\([a-zA-Z]+)/.exec(input.slice(i))
-        if (word) {
-          if (word[1] === 'left' || word[1] === 'right') {
-            i += word[0].length
-            continue
-          }
-          const symbol = COMMANDS[word[1]!]
-          if (symbol) {
-            add(symbol)
-            i += word[0].length
-            continue
-          }
-          add('\\')
+        const next = input[i + 1]
+        if (next === undefined) {
           i++
           continue
         }
-        const next = input[i + 1]
-        if (next !== undefined && /[_^\\{}()$,%#&~]/.test(next)) {
+        const word = /^\\([a-zA-Z]+)/.exec(input.slice(i))
+        if (!word) {
+          if (next === '{' || next === '}') {
+            i += 2
+            continue
+          }
+          if (/[_^$(),%#&~]/.test(next)) {
+            add(next)
+            i += 2
+            continue
+          }
+          if (next === '\\') {
+            i += 2
+            continue
+          }
+          if (next === ' ') {
+            add(' ')
+            i += 2
+            continue
+          }
+          // Unknown control symbol: drop the backslash but keep its visible character.
           add(next)
           i += 2
           continue
         }
-        add('\\')
+        const name = word[1]!
+        const afterWord = i + word[0].length
+        if (name === 'bar' || name === 'overline' || ACCENTS[name]) {
+          const arg = readArgument(afterWord)
+          if (arg) {
+            const parsed = parse(arg.content, math)
+            if (name === 'bar' || name === 'overline') {
+              addParsed(parsed, { overline: true })
+            } else if (parsed.length) {
+              const last = parsed[parsed.length - 1]!
+              last.text += ACCENTS[name]!
+              addParsed(parsed)
+            }
+            i = arg.next
+            continue
+          }
+          i = afterWord
+          continue
+        }
+        if (name === 'frac') {
+          const first = readArgument(afterWord)
+          const second = first ? readArgument(first.next) : undefined
+          if (first && second) {
+            addParsed(parse(first.content, true))
+            add('/')
+            addParsed(parse(second.content, true))
+            i = second.next
+            continue
+          }
+          i = afterWord
+          continue
+        }
+        if (TEXT_COMMANDS.has(name)) {
+          const arg = readArgument(afterWord)
+          if (arg) {
+            addParsed(parse(arg.content, false))
+            i = arg.next
+            continue
+          }
+          i = afterWord
+          continue
+        }
+        if (BOLD_COMMANDS.has(name)) {
+          const arg = readArgument(afterWord)
+          if (arg) {
+            addParsed(parse(arg.content, math), { bold: true })
+            i = arg.next
+            continue
+          }
+          i = afterWord
+          continue
+        }
+        if (ITALIC_COMMANDS.has(name)) {
+          const arg = readArgument(afterWord)
+          if (arg) {
+            addParsed(parse(arg.content, math))
+            i = arg.next
+            continue
+          }
+          i = afterWord
+          continue
+        }
+        if (name === 'left' || name === 'right') {
+          i = afterWord
+          continue
+        }
+        const symbol = COMMANDS[name]
+        if (symbol) {
+          add(symbol)
+          i = afterWord
+          continue
+        }
+        // Unknown command: drop the backslash and command word, keeping a braced
+        // argument's readable contents or the command word itself.
+        let j = afterWord
+        while (j < input.length && input[j] === ' ') j++
+        if (j < input.length && (input[j] === '{' || input[j] === '(')) {
+          const end = matchingGroupEnd(input, j)
+          const content = end > 0 ? input.slice(j + 1, end - 1) : input.slice(j + 1)
+          const nextIndex = end > 0 ? end : input.length
+          addParsed(parse(content, math))
+          i = nextIndex
+          continue
+        }
+        add(name)
+        i = afterWord
+        continue
+      }
+      if (ch === '{') {
+        const end = matchingGroupEnd(input, i)
+        if (end > 0) {
+          addParsed(parse(input.slice(i + 1, end - 1), math))
+          i = end
+        } else {
+          addParsed(parse(input.slice(i + 1), math))
+          i = input.length
+        }
+        continue
+      }
+      if (ch === '}') {
         i++
         continue
       }
@@ -238,20 +360,27 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
           i++
           continue
         }
+        if (ch === '_' && /[0-9]/.test(input[next]!)) {
+          const before = i > 0 ? [...input.slice(0, i)].at(-1) : undefined
+          if (before && /\p{L}/u.test(before)) {
+            let end = next
+            while (end < input.length && /[0-9]/.test(input[end]!)) end++
+            add(input.slice(next, end), { script: 'sub' })
+            i = end
+            continue
+          }
+        }
         const opener = input[next]
         if (opener === '{' || opener === '(') {
           const end = matchingGroupEnd(input, next)
           if (end > 0) {
             const content = input.slice(next + 1, end - 1)
-            for (const run of parse(content, math)) {
-              add(run.text, { ...run, script })
-            }
+            addParsed(parse(content, math), { script })
             i = end
-            continue
+          } else {
+            addParsed(parse(input.slice(next + 1), math), { script })
+            i = input.length
           }
-          // Malformed group: leave the marker literal instead of scripting `{` or `(`.
-          add(ch)
-          i++
           continue
         }
         const size = codePointLength(input.slice(next))
@@ -296,8 +425,12 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
     return innerRuns
   }
 
-  for (const run of parse(label, false)) push(run.text, { script: run.script, overline: run.overline })
+  for (const run of parse(label, false)) push(run.text, copyRun(run))
   return runs
+}
+
+function safeFontScale(fontSize: number): number {
+  return Number.isFinite(fontSize) && fontSize > 0 ? fontSize / SKETCH_LABEL_FONT_SIZE : 1
 }
 
 function runUnits(run: SketchLabelRun): number {
@@ -305,10 +438,11 @@ function runUnits(run: SketchLabelRun): number {
   return count * (run.script ? SCRIPT_SCALE : 1)
 }
 
-/** Width estimate in sketch units, weighting smaller script runs a bit narrower. */
-export function sketchLabelWidth(label: string): number {
+/** Width estimate in sketch units, weighted by the rendered font size. */
+export function sketchLabelWidth(label: string, fontSize: number = SKETCH_LABEL_FONT_SIZE): number {
   const units = sketchLabelRuns(label).reduce((sum, run) => sum + runUnits(run), 0)
-  return Math.min(200, Math.max(24, units * CHAR_WIDTH + 8))
+  const scale = safeFontScale(fontSize)
+  return Math.min(200, Math.max(24, units * CHAR_WIDTH * scale + 8))
 }
 
 export type FittedSketchLabel = {
@@ -321,11 +455,13 @@ export type FittedSketchLabel = {
 export function fitSketchLabelRuns(
   label: string,
   maxWidth: number = SKETCH_LABEL_MAX_TEXT_WIDTH,
+  fontSize: number = SKETCH_LABEL_FONT_SIZE,
 ): FittedSketchLabel {
+  const scale = safeFontScale(fontSize)
   const runs = sketchLabelRuns(label)
-  const width = runs.reduce((sum, run) => sum + runUnits(run) * CHAR_WIDTH, 0)
+  const width = runs.reduce((sum, run) => sum + runUnits(run) * CHAR_WIDTH * scale, 0)
   if (width <= maxWidth) return { runs, truncated: false, width }
-  const ellipsisWidth = CHAR_WIDTH
+  const ellipsisWidth = CHAR_WIDTH * scale
   const budget = Math.max(0, maxWidth - ellipsisWidth)
   const fitted: SketchLabelRun[] = []
   let used = 0
@@ -334,7 +470,7 @@ export function fitSketchLabelRuns(
     if (done) break
     let text = ''
     for (const char of run.text) {
-      const charWidth = (/^\p{M}$/u.test(char) ? 0 : CHAR_WIDTH * (run.script ? SCRIPT_SCALE : 1))
+      const charWidth = /^\p{M}$/u.test(char) ? 0 : CHAR_WIDTH * scale * (run.script ? SCRIPT_SCALE : 1)
       if (used + charWidth > budget) {
         done = true
         break
@@ -348,46 +484,159 @@ export function fitSketchLabelRuns(
   return { runs: fitted, truncated: true, width: used + ellipsisWidth }
 }
 
+export type MeasuredRunBox = { x: number; width: number }
+
+export type MeasurableTextElement = {
+  textContent?: string | null
+  getNumberOfChars?: () => number
+  getStartPositionOfChar?: (charNum: number) => { x: number; y: number }
+  getEndPositionOfChar?: (charNum: number) => { x: number; y: number }
+  getComputedTextLength?: () => number
+}
+
+/**
+ * Measure each rendered run's horizontal box from the mounted SVG tspans. Returns
+ * undefined when the environment cannot measure text (e.g. jsdom), leaving the caller
+ * to fall back to the deterministic estimate.
+ */
+export function measureSketchLabelBoxes(
+  elements: ArrayLike<MeasurableTextElement>,
+  options: { x: number; textAnchor?: 'start' | 'middle' | 'end' },
+): MeasuredRunBox[] | undefined {
+  const count = elements.length
+  if (!count) return undefined
+  const measured: { startX?: number; width: number }[] = []
+  for (let index = 0; index < count; index++) {
+    const element = elements[index]!
+    const textLength = Array.from(element.textContent ?? '').length
+    let startX: number | undefined
+    let width: number | undefined
+    try {
+      if (typeof element.getStartPositionOfChar === 'function') {
+        const start = element.getStartPositionOfChar(0)
+        if (Number.isFinite(start?.x)) startX = start.x
+      }
+    } catch {
+      startX = undefined
+    }
+    try {
+      if (
+        typeof element.getStartPositionOfChar === 'function' &&
+        typeof element.getEndPositionOfChar === 'function' &&
+        textLength > 0
+      ) {
+        const chars = typeof element.getNumberOfChars === 'function' ? element.getNumberOfChars() : textLength
+        if (chars > 0) {
+          const start = element.getStartPositionOfChar(0)
+          const end = element.getEndPositionOfChar(chars - 1)
+          if (Number.isFinite(start?.x) && Number.isFinite(end?.x) && end.x > start.x) {
+            startX = start.x
+            width = end.x - start.x
+          }
+        }
+      }
+    } catch {
+      width = undefined
+    }
+    if (width === undefined) {
+      try {
+        if (typeof element.getComputedTextLength === 'function') {
+          const computed = element.getComputedTextLength()
+          if (Number.isFinite(computed) && (textLength === 0 || computed > 0)) width = computed
+        }
+      } catch {
+        width = undefined
+      }
+    }
+    if (width === undefined) return undefined
+    measured.push({ startX, width })
+  }
+
+  const total = measured.reduce((sum, box) => sum + box.width, 0)
+  const anchor = options.textAnchor ?? 'start'
+  let cursor = anchor === 'middle' ? options.x - total / 2 : anchor === 'end' ? options.x - total : options.x
+  const allPositioned = measured.every((box) => typeof box.startX === 'number')
+  if (!allPositioned) {
+    // Mixed/environment without char positions: position runs cumulatively from the anchor.
+    cursor = anchor === 'middle' ? options.x - total / 2 : anchor === 'end' ? options.x - total : options.x
+  }
+  const boxes: MeasuredRunBox[] = []
+  for (const box of measured) {
+    const x = allPositioned ? box.startX! : cursor
+    boxes.push({ x, width: box.width })
+    cursor = x + box.width
+  }
+  return boxes
+}
+
 export type SketchLabelLayout = {
   runs: (SketchLabelRun & { dy: number; x: number; y: number; width: number })[]
   overlines: { x1: number; x2: number; y: number; fontSize: number }[]
   width: number
 }
 
+function isUppercaseBase(run: SketchLabelRun): boolean {
+  const letter = [...run.text].find((char) => /\p{L}/u.test(char))
+  if (!letter) return false
+  return letter !== letter.toLowerCase() && letter === letter.toUpperCase()
+}
+
 /**
  * Place runs horizontally and vertically within an SVG <text>. Overlines are explicit
  * geometry (not CSS text-decoration, which WebKit does not place reliably on SVG tspans),
- * centred over their run and just above the x-height.
+ * centred over their run and above cap height for uppercase bases (`\bar{X}`) or x-height
+ * for lowercase ones. Measured run boxes from the mounted SVG are used when available.
  */
 export function sketchLabelLayout(
   runs: SketchLabelRun[],
-  options: { x: number; y: number; fontSize?: number; textAnchor?: 'start' | 'middle' | 'end' },
+  options: {
+    x: number
+    y: number
+    fontSize?: number
+    textAnchor?: 'start' | 'middle' | 'end'
+    measured?: (MeasuredRunBox | undefined)[]
+  },
 ): SketchLabelLayout {
   const fontSize = options.fontSize ?? SKETCH_LABEL_FONT_SIZE
   const anchor = options.textAnchor ?? 'start'
-  const scale = fontSize / SKETCH_LABEL_FONT_SIZE
-  const widths = runs.map((run) => runUnits(run) * CHAR_WIDTH * scale)
-  const total = widths.reduce((sum, width) => sum + width, 0)
+  const scale = safeFontScale(fontSize)
+  const measured =
+    options.measured &&
+    options.measured.length === runs.length &&
+    options.measured.every(
+      (box): box is MeasuredRunBox => !!box && Number.isFinite(box.x) && Number.isFinite(box.width) && box.width >= 0,
+    )
+      ? options.measured
+      : undefined
+  const estimatedWidths = runs.map((run) => runUnits(run) * CHAR_WIDTH * scale)
+  const total = estimatedWidths.reduce((sum, width) => sum + width, 0)
   let cursor = anchor === 'middle' ? options.x - total / 2 : anchor === 'end' ? options.x - total : options.x
   let baseline = 0
   const placed: SketchLabelLayout['runs'] = []
   const overlines: SketchLabelLayout['overlines'] = []
+  let minX = Infinity
+  let maxX = -Infinity
   runs.forEach((run, index) => {
     const shift = run.script === 'sub' ? fontSize * 0.25 : run.script === 'sup' ? -fontSize * (4 / 12) : 0
     const dy = shift - baseline
     baseline = shift
-    const width = widths[index]!
+    const box = measured ? measured[index] : undefined
+    const x = box ? box.x : cursor
+    const width = box ? box.width : estimatedWidths[index]!
     const runFontSize = run.script ? fontSize * SCRIPT_SCALE : fontSize
     if (run.overline) {
+      const ratio = isUppercaseBase(run) ? OVERLINE_CAP_HEIGHT : OVERLINE_X_HEIGHT
       overlines.push({
-        x1: cursor,
-        x2: cursor + width,
-        y: options.y + shift - runFontSize * 0.68,
+        x1: x,
+        x2: x + width,
+        y: options.y + shift - runFontSize * ratio,
         fontSize: runFontSize,
       })
     }
-    placed.push({ ...run, dy, x: cursor, y: options.y + shift, width })
+    placed.push({ ...run, dy, x, y: options.y + shift, width })
+    minX = Math.min(minX, x)
+    maxX = Math.max(maxX, x + width)
     cursor += width
   })
-  return { runs: placed, overlines, width: total }
+  return { runs: placed, overlines, width: runs.length ? maxX - minX : 0 }
 }

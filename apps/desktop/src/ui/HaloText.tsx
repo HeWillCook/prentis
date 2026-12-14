@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, ReactNode, Ref } from 'react'
 
 type Props = {
   x: number
@@ -15,6 +15,8 @@ type Props = {
   extra?: Record<string, string | number | boolean | undefined>
   /** Decorative SVG geometry drawn beside each layer (e.g. an explicit overline). */
   decorations?: (layer: 'halo' | 'text') => ReactNode
+  /** Ref to the readable top text element, for measuring rendered run geometry. */
+  topRef?: Ref<SVGTextElement>
 }
 
 // Never rely on paint-order: WKWebView paints a thick SVG stroke over glyph interiors.
@@ -32,6 +34,7 @@ export function HaloText({
   fontWeight,
   extra,
   decorations,
+  topRef,
 }: Props) {
   const layers = ['halo-layer', className].filter(Boolean).join(' ')
   const top = ['halo-text', className].filter(Boolean).join(' ')
@@ -61,6 +64,7 @@ export function HaloText({
       {decorations?.('halo')}
       <text
         {...extra}
+        ref={topRef}
         x={x}
         y={y}
         className={top}

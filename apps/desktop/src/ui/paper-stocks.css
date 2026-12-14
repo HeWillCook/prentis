@@ -6,8 +6,8 @@
   --accent: #b1d3ff; --action: #bddaff; --action-side: #668fbc; --on-action: #0c2341;
   --key-face: #182c48; --key-side: #071222; --key-stroke: #6786ad; --key-glyph: var(--accent);
   --past: #233e60; --past-side: #3e5878; --on-past: var(--ink);
-  --grid: #a1cfff10; --major: #bad8ff17; --ochre: #ffcf83;
-  --mint: #82ddbd; --clay: #ffae84; --violet: #ccb5ff; --sky: #7cc8ff;
+  --grid: #a1cfff10; --major: #bad8ff17; --ochre: #ffe066;
+  --mint: #74d9b4; --clay: #ff665c; --violet: #ccb5ff; --sky: #4fc8ff;
   /* Formula term underlines stay equally legible against canvas and nav in this theme. */
   --underline-mint: #9af0d9; --underline-gold: #ffe0a6; --underline-clay: #ffc2a3;
   --underline-violet: #e0d0ff; --underline-ink: #f5f8ff; --underline-sky: #a6dcff;
@@ -18,8 +18,8 @@
   --accent: #194dbb; --action: var(--accent); --action-side: #103b8b; --on-action: white;
   --key-face: #fffefb; --key-side: #b7c3cf; --key-stroke: #99b3d3;
   --past: #e3ecfa; --past-side: #99b3d3;
-  --grid: #2564ad12; --major: #2564ad18; --ochre: #895117;
-  --mint: #12745b; --clay: #a94719; --violet: #6844ad; --sky: #0b6e99;
+  --grid: #2564ad12; --major: #2564ad18; --ochre: #806000;
+  --mint: #12745b; --clay: #b3261e; --violet: #6844ad; --sky: #00708f;
   --underline-mint: #0b6550; --underline-gold: #7a4a10; --underline-clay: #94400f;
   --underline-violet: #5f3da4; --underline-ink: #122f5e; --underline-sky: #075c7d;
 }

@@ -329,45 +329,42 @@ test('draggable sketch marks are sliders with aria values, stop arrow propagatio
   expect(container.textContent).toContain('arrow keys')
 })
 
-test('the old teacher-style Type II fixture (clay alpha, gold beta) resolves to distinct effective fills and patterns everywhere', async () => {
+test('the old teacher-style Type II fixture keeps explicit clay alpha and gold beta and separates duplicates by pattern', async () => {
   const tool = activity.parse(typeTwo)
   if (tool.kind !== 'canvas') throw new Error('expected canvas')
   const { container } = await draw(tool)
 
   const fills = [...container.querySelectorAll<SVGElement>('[data-shade]')].map((node) => node.getAttribute('fill'))
-  expect(fills).toHaveLength(3)
-  expect(new Set(fills).size).toBe(3)
+  expect(fills).toEqual(['var(--clay)', 'var(--clay)', 'var(--ochre)'])
   const hatches = [...container.querySelectorAll('[data-shade-hatch]')].map((node) => node.getAttribute('data-shade-hatch'))
   expect(hatches).toEqual(['hatch', 'dots', 'cross'])
 
-  const betaFill = fills[2]!
   const betaLabel = container.querySelector('[data-shade-label="2"]')
-  expect(betaLabel?.getAttribute('fill')).toBe(betaFill)
+  expect(betaLabel?.getAttribute('fill')).toBe('var(--ochre)')
   const betaKey = [...container.querySelectorAll('.stats-key.is-shade')].find((node) => node.textContent === 'β')!
-  expect(betaKey.getAttribute('style')).toContain(betaFill.match(/--[\w-]+/)?.[0] ?? 'missing')
-  expect(betaKey.getAttribute('style')).not.toContain('--ochre')
-  expect(container.querySelector('[data-readout="Type II error"]')?.getAttribute('style')).toContain(
-    betaFill.match(/--[\w-]+/)?.[0] ?? 'missing',
-  )
+  expect(betaKey.getAttribute('style')).toContain('--ochre')
+  expect(container.querySelector('[data-readout="Type II error"]')?.getAttribute('style')).toContain('--ochre')
   // Direct labels for matching pigments also use the resolved region colour.
   const alphaLabel = container.querySelector('[data-shade-label="0"]')
   expect(alphaLabel?.getAttribute('fill')).toBe('var(--clay)')
 })
 
-test('duplicate shade pigments and shades with no pigment still get distinct fills and patterns', async () => {
+test('duplicate explicit pigments keep their hue and use distinct patterns while uncoloured shades get distinct auto fills', async () => {
   const duplicate = statsCanvas({
     curves: [{ label: 'A', mean: 0, sd: 1, color: 'violet' }],
     shade: [
       { curve: 0, from: null, to: 0, label: 'left', color: 'clay' },
       { curve: 0, from: 0, to: null, label: 'right', color: 'clay' },
+      { curve: 0, from: null, to: null, label: 'all', color: 'gold' },
     ],
   })
   if (duplicate.kind !== 'canvas') throw new Error('expected canvas')
   const first = await draw(duplicate)
   const fills = [...first.container.querySelectorAll<SVGElement>('[data-shade]')].map((n) => n.getAttribute('fill'))
-  expect(new Set(fills).size).toBe(2)
+  expect(fills).toEqual(['var(--clay)', 'var(--clay)', 'var(--ochre)'])
   const patterns = [...first.container.querySelectorAll('[data-shade-hatch]')].map((n) => n.getAttribute('data-shade-hatch'))
-  expect(new Set(patterns).size).toBe(2)
+  expect(patterns).toEqual(['hatch', 'dots', 'cross'])
+  expect(new Set(patterns).size).toBe(3)
 
   const none = statsCanvas({
     curves: [{ label: 'A', mean: 0, sd: 1 }],
@@ -398,9 +395,9 @@ test('an explicit sky shade keeps its sky token even beside earlier clay regions
   if (tool.kind !== 'canvas') throw new Error('expected canvas')
   const { container } = await draw(tool)
   const fills = [...container.querySelectorAll<SVGElement>('[data-shade]')].map((n) => n.getAttribute('fill'))
-  expect(fills[0]).toBe('var(--clay)')
-  expect(fills[2]).toBe('var(--sky)')
-  expect(new Set(fills).size).toBe(3)
+  expect(fills).toEqual(['var(--clay)', 'var(--clay)', 'var(--sky)'])
+  const patterns = [...container.querySelectorAll('[data-shade-hatch]')].map((n) => n.getAttribute('data-shade-hatch'))
+  expect(new Set(patterns).size).toBe(3)
 })
 
 test('direct region labels anchor at the densest point inside a thin tail, stay in the band, and render math', async () => {
@@ -425,4 +422,27 @@ test('direct region labels anchor at the densest point inside a thin tail, stay 
   // down in the band, not float above it.
   expect(y).toBeGreaterThan(178)
   expect(y).toBeLessThanOrEqual(184)
+})
+
+test('long shade labels truncate at the placement width and colliding labels keep a leader fallback', async () => {
+  const tool = statsCanvas({
+    curves: [{ label: 'Normal', mean: 0, sd: 1, color: 'mint' }],
+    x: { label: 'x', min: -4, max: 4 },
+    shade: [
+      { curve: 0, from: 3.5, to: null, label: 'A very long region label that must truncate inside the tail', color: 'clay' },
+      { curve: 0, from: 3.5, to: null, label: 'Another long region label that collides with the first', color: 'gold' },
+    ],
+  })
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = await draw(tool)
+  const labels = [...container.querySelectorAll('[data-shade-label]')]
+  expect(labels).toHaveLength(2)
+  for (const label of labels) {
+    expect(label.textContent).toMatch(/…$/)
+    const widths = [...label.querySelectorAll<SVGElement>('[data-run-width]')].map((run) =>
+      Number(run.getAttribute('data-run-width')),
+    )
+    expect(widths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(180)
+  }
+  expect(container.querySelectorAll('.stats-shade-leader').length).toBeGreaterThan(0)
 })

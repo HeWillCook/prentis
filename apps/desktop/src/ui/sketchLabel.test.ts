@@ -25,7 +25,11 @@ test('brace and parenthesis subscripts and superscripts become script runs', () 
 test('script markers inside words, backslash escapes, malformed groups, nested braces and empty input', () => {
   expect(sketchLabelRuns('file_name')).toEqual([{ text: 'file_name' }])
   expect(sketchLabelRuns('file\\_name')).toEqual([{ text: 'file_name' }])
-  expect(sketchLabelRuns('X_{n+1')).toEqual([{ text: 'X_{n+1' }])
+  // Malformed braces degrade cleanly instead of leaking raw brace syntax.
+  expect(sketchLabelRuns('X_{n+1')).toEqual([{ text: 'X' }, { text: 'n+1', script: 'sub' }])
+  expect(sketchLabelRuns('X_(n+1')).toEqual([{ text: 'X' }, { text: 'n+1', script: 'sub' }])
+  expect(sketchLabelRuns('{a')).toEqual([{ text: 'a' }])
+  expect(sketchLabelRuns('a}')).toEqual([{ text: 'a' }])
   expect(sketchLabelRuns('\\bar{X}_{n+1}')).toEqual([
     { text: 'X', overline: true },
     { text: 'n+1', script: 'sub' },
@@ -36,6 +40,37 @@ test('script markers inside words, backslash escapes, malformed groups, nested b
   ])
   expect(sketchLabelRuns('X_{a_{b}}')).toEqual([{ text: 'X' }, { text: 'ab', script: 'sub' }])
   expect(sketchLabelRuns('')).toEqual([])
+})
+
+test('underscore before a digit run is a subscript while underscores inside words stay literal', () => {
+  expect(sketchLabelRuns('X_12')).toEqual([{ text: 'X' }, { text: '12', script: 'sub' }])
+  expect(sketchLabelRuns('X_{12}')).toEqual([{ text: 'X' }, { text: '12', script: 'sub' }])
+  expect(sketchLabelRuns('file_name')).toEqual([{ text: 'file_name' }])
+  expect(sketchLabelRuns('snake_case_2')).toEqual([
+    { text: 'snake_case' },
+    { text: '2', script: 'sub' },
+  ])
+})
+
+test('common accents, bold and unbraced commands parse without raw LaTeX syntax', () => {
+  expect(sketchLabelRuns('$\\hat{p}$')).toEqual([{ text: 'p\u0302' }])
+  expect(sketchLabelRuns('$\\tilde{p}$')).toEqual([{ text: 'p\u0303' }])
+  expect(sketchLabelRuns('$\\vec{v}$')).toEqual([{ text: 'v\u20d7' }])
+  expect(sketchLabelRuns('$\\mathbf{x}$')).toEqual([{ text: 'x', bold: true }])
+  expect(sketchLabelRuns('\\bar x')).toEqual([{ text: 'x', overline: true }])
+  expect(sketchLabelRuns('\\bar{x')).toEqual([{ text: 'x', overline: true }])
+  expect(sketchLabelRuns('$\\hat{p}$')[0]!.text).not.toMatch(/[\\{}]/)
+})
+
+test('unknown commands and malformed braces degrade to readable text with no raw syntax', () => {
+  for (const input of ['$\\wibble$', '$\\wibble{x}$', '\\bar{x', 'X_{n+1', 'a {b} c', '$\\frac{a}{b$']) {
+    const text = sketchLabelRuns(input)
+      .map((run) => run.text)
+      .join('')
+    expect(text, input).not.toMatch(/[\\{}]/)
+    expect(text.length, input).toBeGreaterThan(0)
+  }
+  expect(sketchLabelRuns('\\wibble{x}').map((run) => run.text).join('')).toBe('x')
 })
 
 test('simple $…$ math labels become readable runs rather than literal delimiters', () => {

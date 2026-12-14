@@ -3,6 +3,7 @@ import { fireEvent, render } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import { activity } from '../src/contracts'
 import { CanvasView } from '../src/ui/CanvasView'
+import { FigureLabel } from '../src/ui/FigureLabel'
 import { animateFigure as animateSvg } from '../src/ui/figureMotion'
 
 function sketchTool(marks: Record<string, unknown>[], label = 'Interval labels') {
@@ -193,4 +194,33 @@ test('a sketch without draggable marks remains an img', () => {
   const { container } = render(<CanvasView tool={tool} identity="sketch-static" value={1} change={() => {}} />)
   const svg = container.querySelector('svg')!
   expect(svg.getAttribute('role')).toBe('img')
+})
+
+test('overline geometry uses measured run advances and sits higher over uppercase bases', () => {
+  const original = Object.getOwnPropertyDescriptor(SVGElement.prototype, 'getComputedTextLength')
+  Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', {
+    configurable: true,
+    value: function (this: SVGElement) {
+      const text = this.textContent ?? ''
+      return [...text].reduce((sum, char) => sum + (char === 'W' ? 14 : char === 'i' ? 4 : 6), 0)
+    },
+  })
+  try {
+    const view = render(
+      <svg>
+        <FigureLabel text="\bar{W}" x={100} y={60} fill="var(--ink)" fontSize={12} />
+        <FigureLabel text="\bar{i}" x={200} y={60} fill="var(--ink)" fontSize={12} />
+      </svg>,
+    )
+    const lines = [...view.container.querySelectorAll<SVGLineElement>('[data-overline-line="top"]')]
+    expect(lines).toHaveLength(2)
+    const [upper, lower] = lines
+    expect(Number(upper!.getAttribute('x2')) - Number(upper!.getAttribute('x1'))).toBeCloseTo(14, 1)
+    expect(Number(lower!.getAttribute('x2')) - Number(lower!.getAttribute('x1'))).toBeCloseTo(4, 1)
+    // Uppercase cap-height overline clears the taller glyph, so it sits above the lowercase bar.
+    expect(Number(upper!.getAttribute('y1'))).toBeLessThan(Number(lower!.getAttribute('y1')))
+  } finally {
+    if (original) Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', original)
+    else Reflect.deleteProperty(SVGElement.prototype, 'getComputedTextLength')
+  }
 })

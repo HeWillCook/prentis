@@ -6,7 +6,6 @@ import { HaloText } from './HaloText'
 import { Illustration } from './Illustration'
 import { MathText } from './MathText'
 import {
-  currentFigureTheme,
   pigmentColor,
   resolveShadePigments,
   type FigurePigment,
@@ -28,6 +27,8 @@ const PLOT_H = 154
 const SHORT_PLOT_H = 34
 const ROW_H = 32
 const SHADE_PATTERNS = ['hatch', 'dots', 'cross'] as const
+const SHADE_LABEL_FONT_SIZE = 10.5
+const SHADE_LABEL_MAX_WIDTH = 180
 // Auto domains stay within the contract's finite number range.
 const DOMAIN_LIMIT = 10000
 
@@ -165,11 +166,13 @@ function buildStats(block: StatsBlock, value: number) {
   const effectiveShadePigments = resolveShadePigments(
     validShadeEntries.map((region) => region.requested),
     validShadeEntries.map((region) => region.fallback),
-    currentFigureTheme(),
   )
+  const pigmentUses = new Map<FigurePigment, number>()
   const shades = validShadeEntries.map((region, i) => {
     const tone = effectiveShadePigments[i]!
-    return { ...region, pigment: tone, color: pigment(tone) }
+    const use = pigmentUses.get(tone) ?? 0
+    pigmentUses.set(tone, use + 1)
+    return { ...region, pigment: tone, color: pigment(tone), tone: use }
   })
   const lines = (block.lines ?? []).flatMap((line, index) => {
     const at = coordinate(line.at, value)
@@ -339,9 +342,29 @@ function buildStats(block: StatsBlock, value: number) {
   })
 
   // Direct labels sit at the densest visible part of each shaded band, clamped inside the
-  // band and skipped when another label already occupies the same space.
+  // band. If every in-band slot collides, the label moves just outside the band with a short
+  // leader line instead of being dropped.
   const placedShadeLabels: { l: number; r: number; t: number; b: number }[] = []
-  const shadeLabels = shades.flatMap((region) => {
+  const collidesWithPlaced = (box: { l: number; r: number; t: number; b: number }) =>
+    placedShadeLabels.some(
+      (other) => box.l < other.r + 4 && box.r > other.l - 4 && box.t < other.b + 2 && box.b > other.t - 2,
+    )
+  const boxForLabel = (x: number, y: number, width: number) => ({
+    l: x - width / 2,
+    r: x + width / 2,
+    t: y - 11,
+    b: y + 3,
+  })
+  type ShadeLabel = {
+    index: number
+    x: number
+    y: number
+    color: FigureColor
+    label: string
+    maxWidth: number
+    leader?: { x1: number; y1: number; x2: number; y2: number }
+  }
+  const shadeLabels: ShadeLabel[] = shades.flatMap((region): ShadeLabel[] => {
     const from = Math.max(xmin, region.from ?? xmin)
     const to = Math.min(xmax, region.to ?? xmax)
     if (!(to > from)) return []
@@ -363,7 +386,8 @@ function buildStats(block: StatsBlock, value: number) {
     const peakY = py(peakDensity)
     if (!Number.isFinite(peakY)) return []
     const bandTop = Math.min(peakY, axisY)
-    const width = Math.min(180, sketchLabelWidth(region.label))
+    // Placement and truncation share this one clamped width at the rendered font size.
+    const width = Math.min(SHADE_LABEL_MAX_WIDTH, sketchLabelWidth(region.label, SHADE_LABEL_FONT_SIZE))
     const left = px(from)
     const right = px(to)
     const clampX = (x: number) => {
@@ -384,15 +408,65 @@ function buildStats(block: StatsBlock, value: number) {
       }
     }
     for (const candidate of candidates) {
-      const box = { l: candidate.x - width / 2, r: candidate.x + width / 2, t: candidate.y - 11, b: candidate.y + 3 }
-      const collides = placedShadeLabels.some(
-        (other) => box.l < other.r + 4 && box.r > other.l - 4 && box.t < other.b + 2 && box.b > other.t - 2,
-      )
-      if (collides) continue
+      const box = boxForLabel(candidate.x, candidate.y, width)
+      if (collidesWithPlaced(box)) continue
       placedShadeLabels.push(box)
-      return [{ index: region.index, x: candidate.x, y: candidate.y, color: region.color, label: region.label }]
+      return [{
+        index: region.index,
+        x: candidate.x,
+        y: candidate.y,
+        color: region.color,
+        label: region.label,
+        maxWidth: width,
+        leader: undefined,
+      }]
     }
-    return []
+
+    const anchor = { x: px(peakX), y: peakY }
+    const clampOutsideX = (center: number) => {
+      const min = 6 + width / 2
+      const max = W - 6 - width / 2
+      return min <= max ? Math.min(max, Math.max(min, center)) : W / 2
+    }
+    const fallbackCandidates: { x: number; y: number }[] = [
+      { x: clampOutsideX(left - width / 2 - 6), y: baseY },
+      { x: clampOutsideX(right + width / 2 + 6), y: baseY },
+      { x: clampX(baseX), y: Math.max(top + 11, bandTop - 6) },
+      { x: clampOutsideX(left - width / 2 - 24), y: Math.max(top + 11, bandTop - 6) },
+      { x: clampOutsideX(right + width / 2 + 24), y: Math.max(top + 11, bandTop - 6) },
+    ]
+    let chosen = fallbackCandidates[0]!
+    let chosenBox = boxForLabel(chosen.x, chosen.y, width)
+    let fewestCollisions = collidesWithPlaced(chosenBox) ? placedShadeLabels.length : 0
+    for (const candidate of fallbackCandidates.slice(1)) {
+      const box = boxForLabel(candidate.x, candidate.y, width)
+      if (!collidesWithPlaced(box)) {
+        chosen = candidate
+        chosenBox = box
+        fewestCollisions = 0
+        break
+      }
+      const collisions = placedShadeLabels.filter(
+        (other) => box.l < other.r + 4 && box.r > other.l - 4 && box.t < other.b + 2 && box.b > other.t - 2,
+      ).length
+      if (collisions < fewestCollisions) {
+        fewestCollisions = collisions
+        chosen = candidate
+        chosenBox = box
+      }
+    }
+    placedShadeLabels.push(chosenBox)
+    const lx = Math.max(chosenBox.l, Math.min(chosenBox.r, anchor.x))
+    const ly = Math.max(chosenBox.t, Math.min(chosenBox.b, anchor.y))
+    return [{
+      index: region.index,
+      x: chosen.x,
+      y: chosen.y,
+      color: region.color,
+      label: region.label,
+      maxWidth: width,
+      leader: { x1: anchor.x, y1: anchor.y, x2: lx, y2: ly },
+    }]
   })
 
   // Accessible text description, debounced so dragging the slider does not chatter.
@@ -542,14 +616,14 @@ export function Stats({
                   patternUnits="userSpaceOnUse"
                 >
                   {pattern.kind === 'dots' ? (
-                    <circle cx="2" cy="2" r="1.15" fill={region.color} fillOpacity=".85" />
+                    <circle cx="2" cy="2" r="1.15" fill={region.color} fillOpacity={region.tone ? '.95' : '.85'} />
                   ) : (
                     <path
                       d={pattern.kind === 'cross' ? 'M0 0H6M0 0V6' : 'M-1 5L5 -1M1 7L7 1'}
                       fill="none"
                       stroke={region.color}
                       strokeWidth="1.25"
-                      strokeOpacity=".8"
+                      strokeOpacity={region.tone ? '.95' : '.8'}
                     />
                   )}
                 </pattern>
@@ -592,9 +666,10 @@ export function Stats({
                 <g key={region.index}>
                   <path
                     data-shade={region.index}
+                    data-tone={region.tone}
                     d={path}
                     fill={region.color}
-                    fillOpacity=".26"
+                    fillOpacity={region.tone ? Math.min(0.54, 0.26 + region.tone * 0.14) : 0.26}
                     stroke="none"
                   />
                   <path
@@ -653,14 +728,29 @@ export function Stats({
           {/* Direct labels inside each shaded region so colour is never the only cue. */}
           {shadeLabels.map((label) => (
             <g key={label.index}>
-              {fitSketchLabelRuns(label.label).truncated && <title>{label.label}</title>}
+              {fitSketchLabelRuns(label.label, label.maxWidth, SHADE_LABEL_FONT_SIZE).truncated && <title>{label.label}</title>}
+              {label.leader && (
+                <line
+                  className="stats-shade-leader"
+                  data-shade-leader={label.index}
+                  x1={label.leader.x1}
+                  y1={label.leader.y1}
+                  x2={label.leader.x2}
+                  y2={label.leader.y2}
+                  stroke={label.color}
+                  strokeWidth="1"
+                  strokeOpacity=".6"
+                  strokeDasharray="3 2"
+                />
+              )}
               <FigureLabel
                 text={label.label}
                 x={label.x}
                 y={label.y}
                 textAnchor="middle"
                 fill={label.color}
-                metricFontSize={10.5}
+                fontSize={SHADE_LABEL_FONT_SIZE}
+                maxWidth={label.maxWidth}
                 className="stats-shade-label"
                 extra={{ 'data-shade-label': label.index }}
               />

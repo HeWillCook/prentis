@@ -75,11 +75,16 @@ test('Type II region colours are distinct from each other and the canvas in both
   for (const [theme, vars] of Object.entries(themes)) {
     expect(vars.canvas, theme).toBeTruthy()
     expect(vars.clay, theme).toBeTruthy()
+    expect(vars.ochre, theme).toBeTruthy()
     expect(vars.sky, theme).toBeTruthy()
     expect(contrast(vars.clay!, vars.canvas!), theme).toBeGreaterThanOrEqual(4.5)
     expect(contrast(vars.sky!, vars.canvas!), theme).toBeGreaterThanOrEqual(4.5)
     // CIE76 ΔE > 40 keeps the two token values far apart in perceptual colour space.
     expect(deltaE(vars.clay!, vars.sky!), theme).toBeGreaterThan(40)
+    expect(deltaE(vars.clay!, vars.ochre!), theme).toBeGreaterThanOrEqual(40)
+    for (const name of ['mint', 'ochre', 'clay', 'violet', 'ink', 'sky']) {
+      expect(contrast(vars[name]!, vars.canvas!), `${theme} ${name}`).toBeGreaterThanOrEqual(3)
+    }
   }
   // Region fills also carry different patterns, direct labels and patterned legend keys.
   for (const pattern of ['hatch', 'dots', 'cross']) {
@@ -105,32 +110,46 @@ test('the renderer palettes mirror the resolved theme tokens', () => {
   }
 })
 
-test('teacher-path pigment pairs resolve to distinct fills and preserve an explicit sky', () => {
-  const cases: { requested?: (FigurePigment | undefined)[]; fallbacks?: FigurePigment[] }[] = [
-    { requested: ['clay', 'gold'] },
-    { requested: ['gold', 'clay'] },
-    { requested: ['clay', 'clay'] },
-    { requested: ['clay', 'clay', 'gold'] },
-    { requested: ['clay', 'clay', 'sky'] },
-    { requested: [undefined, undefined], fallbacks: ['violet', 'violet'] },
-  ]
-  for (const theme of ['blueprint', 'paper'] as const) {
-    for (const testCase of cases) {
-      const resolved = resolveShadePigments(
-        testCase.requested ?? testCase.fallbacks!.map(() => undefined),
-        testCase.fallbacks ?? [],
-        theme,
-      )
-      expect(new Set(resolved).size, `${theme} ${JSON.stringify(testCase)}`).toBe(resolved.length)
-      for (let i = 0; i < resolved.length; i++) {
-        for (let j = i + 1; j < resolved.length; j++) {
-          const pair = `${theme} ${resolved[i]} vs ${resolved[j]}`
-          expect(deltaE(figurePalettes[theme][resolved[i]!], figurePalettes[theme][resolved[j]!]), pair).toBeGreaterThanOrEqual(40)
+test('explicit pigments are never renamed; auto picks are distinct and reserve later explicit colours', () => {
+  expect(resolveShadePigments(['clay', 'gold'])).toEqual(['clay', 'gold'])
+  expect(resolveShadePigments(['gold', 'clay'])).toEqual(['gold', 'clay'])
+  expect(resolveShadePigments(['clay', 'clay'])).toEqual(['clay', 'clay'])
+  expect(resolveShadePigments(['clay', 'clay', 'gold'])).toEqual(['clay', 'clay', 'gold'])
+  expect(resolveShadePigments(['clay', 'clay', 'sky'])).toEqual(['clay', 'clay', 'sky'])
+  expect(resolveShadePigments(['sky'])).toEqual(['sky'])
+
+  // Resolution is pure and deterministic, with identical names regardless of theme.
+  for (const input of [
+    { requested: [undefined, 'violet'] as (FigurePigment | undefined)[] },
+    { requested: [undefined, undefined, undefined] as (FigurePigment | undefined)[], fallbacks: ['violet', 'violet', 'clay'] as FigurePigment[] },
+    { requested: ['clay', undefined, 'gold', undefined] as (FigurePigment | undefined)[] },
+  ]) {
+    const blueprint = resolveShadePigments(input.requested, input.fallbacks ?? [], 'blueprint')
+    const paper = resolveShadePigments(input.requested, input.fallbacks ?? [], 'paper')
+    expect(paper).toEqual(blueprint)
+    if (input.requested.includes('violet')) {
+      const index = input.requested.indexOf('violet')
+      expect(blueprint[index]).toBe('violet')
+      for (let i = 0; i < index; i++) expect(blueprint[i]).not.toBe('violet')
+    }
+    // Every auto-picked pigment is separated from its neighbours in both palettes.
+    for (let i = 0; i < blueprint.length; i++) {
+      if (input.requested[i]) continue
+      for (let j = 0; j < blueprint.length; j++) {
+        if (i === j) continue
+        for (const theme of ['blueprint', 'paper'] as const) {
+          expect(
+            deltaE(figurePalettes[theme][blueprint[i]!], figurePalettes[theme][blueprint[j]!]),
+            `${theme} ${blueprint[i]} vs ${blueprint[j]}`,
+          ).toBeGreaterThanOrEqual(40)
         }
       }
     }
-    expect(resolveShadePigments(['sky'], [], theme)).toEqual(['sky'])
-    expect(resolveShadePigments(['clay', 'clay', 'sky'], [], theme)[2]).toBe('sky')
+  }
+  const auto = resolveShadePigments([undefined, undefined], ['violet', 'violet'])
+  expect(new Set(auto).size).toBe(2)
+  for (const theme of ['blueprint', 'paper'] as const) {
+    expect(deltaE(figurePalettes[theme][auto[0]!], figurePalettes[theme][auto[1]!])).toBeGreaterThanOrEqual(40)
   }
 })
 

@@ -5,20 +5,20 @@ export type FigureTheme = 'blueprint' | 'paper'
 // resolved theme values rather than on their token names.
 export const figurePalettes: Record<FigureTheme, Record<FigurePigment, string>> = {
   blueprint: {
-    mint: '#82ddbd',
-    gold: '#ffcf83',
-    clay: '#ffae84',
+    mint: '#74d9b4',
+    gold: '#ffe066',
+    clay: '#ff665c',
     violet: '#ccb5ff',
     ink: '#edf3fc',
-    sky: '#7cc8ff',
+    sky: '#4fc8ff',
   },
   paper: {
     mint: '#12745b',
-    gold: '#895117',
-    clay: '#a94719',
+    gold: '#806000',
+    clay: '#b3261e',
     violet: '#6844ad',
     ink: '#122f5e',
-    sky: '#0b6e99',
+    sky: '#00708f',
   },
 }
 
@@ -34,14 +34,10 @@ const CSS_VARIABLE: Record<FigurePigment, string> = {
 // CIE76 ΔE below which two region fills read as the same colour on the same figure.
 export const MIN_SHADE_DELTA_E = 40
 const SUBSTITUTES: FigurePigment[] = ['sky', 'mint', 'violet', 'clay', 'gold', 'ink']
+const THEMES: FigureTheme[] = ['blueprint', 'paper']
 
 export function pigmentColor(color: FigurePigment | undefined, fallback: FigurePigment = 'mint'): string {
   return `var(${CSS_VARIABLE[color ?? fallback]})`
-}
-
-export function currentFigureTheme(): FigureTheme {
-  if (typeof document === 'undefined') return 'blueprint'
-  return document.documentElement?.dataset?.theme === 'light' ? 'paper' : 'blueprint'
 }
 
 function rgb(hex: string): [number, number, number] {
@@ -63,39 +59,52 @@ function lab(hex: string): [number, number, number] {
   return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))]
 }
 
-export function pigmentDeltaE(a: FigurePigment, b: FigurePigment, theme: FigureTheme = currentFigureTheme()): number {
+export function pigmentDeltaE(a: FigurePigment, b: FigurePigment, theme: FigureTheme = 'blueprint'): number {
   const [l1, a1, b1] = lab(figurePalettes[theme][a])
   const [l2, a2, b2] = lab(figurePalettes[theme][b])
-  return Math.hypot(l1 - l2, a1 - a2, b1 - b2)
+  return Math.hypot(l1! - l2!, a1! - a2!, b1! - b2!)
+}
+
+/** Smallest separation across both themes; used to resolve colours independently of the DOM theme. */
+export function pigmentPairDeltaE(a: FigurePigment, b: FigurePigment): number {
+  return Math.min(...THEMES.map((theme) => pigmentDeltaE(a, b, theme)))
+}
+
+function distinct(a: FigurePigment, b: FigurePigment): boolean {
+  return a !== b && pigmentPairDeltaE(a, b) >= MIN_SHADE_DELTA_E
 }
 
 /**
- * Resolve the effective pigments for one figure's shade regions, in draw order. The first
- * region keeps its requested pigment; a later identical or too-close pigment is replaced by
- * another token that stays visually distinct from every region already assigned.
+ * Resolve the effective pigments for one figure's shade regions, in draw order.
+ *
+ * Explicit pigments are never renamed: a teacher's "gold region" stays gold, and duplicate
+ * explicit pigments are separated by pattern (and a tone variant) in the renderer. Only
+ * regions without an explicit colour are auto-picked, keeping them distinct from every other
+ * region and leaving later explicitly requested colours reserved for their own regions.
+ * The result depends only on the inputs, never on the displayed theme.
  */
 export function resolveShadePigments(
   requested: (FigurePigment | undefined)[],
   fallbacks: (FigurePigment | undefined)[] = [],
-  theme: FigureTheme = currentFigureTheme(),
+  // Retained for callers that used to pass a theme; resolution is now theme-independent.
+  _theme?: FigureTheme,
 ): FigurePigment[] {
   const resolved: FigurePigment[] = []
   requested.forEach((raw, index) => {
-    const base = raw ?? fallbacks[index] ?? 'mint'
-    const used = new Set(resolved)
-    const distinctFromPrior = (candidate: FigurePigment) =>
-      !used.has(candidate) &&
-      resolved.every((prior) => pigmentDeltaE(prior, candidate, theme) >= MIN_SHADE_DELTA_E)
-    // Keep an explicit pigment the teacher asked for later in the figure (e.g. sky for the
-    // beta region) available for that region instead of spending it on an earlier duplicate.
-    const reserved = new Set(
+    if (raw) {
+      resolved.push(raw)
+      return
+    }
+    const laterExplicit = new Set(
       requested.slice(index + 1).filter((candidate): candidate is FigurePigment => candidate !== undefined),
     )
+    const base = fallbacks[index] ?? 'mint'
     const fits = (candidate: FigurePigment) =>
-      distinctFromPrior(candidate) &&
-      !reserved.has(candidate) &&
-      [...reserved].every((future) => pigmentDeltaE(future, candidate, theme) >= MIN_SHADE_DELTA_E)
-    if (distinctFromPrior(base)) {
+      !resolved.includes(candidate) &&
+      resolved.every((prior) => distinct(prior, candidate)) &&
+      !laterExplicit.has(candidate) &&
+      [...laterExplicit].every((future) => distinct(future, candidate))
+    if (fits(base)) {
       resolved.push(base)
       return
     }
@@ -104,14 +113,16 @@ export function resolveShadePigments(
       resolved.push(substitute)
       return
     }
-    // With more regions than comfortably separated tokens, still avoid reusing a fill.
-    const pool = SUBSTITUTES.filter((candidate) => !used.has(candidate))
-    const choices = pool.length ? pool : SUBSTITUTES
-    const best = choices.reduce((a, b) => {
+    // With more regions than comfortably separated tokens, still avoid reusing a fill and
+    // never spend a colour a later region explicitly asks for.
+    const pool = SUBSTITUTES.filter((candidate) => !laterExplicit.has(candidate) && !resolved.includes(candidate))
+    const choices = pool.length ? pool : SUBSTITUTES.filter((candidate) => !laterExplicit.has(candidate))
+    const candidates = choices.length ? choices : SUBSTITUTES
+    const best = candidates.reduce((a, b) => {
       const score = (candidate: FigurePigment) =>
         resolved.length
-          ? Math.min(...resolved.map((prior) => pigmentDeltaE(prior, candidate, theme)))
-          : Infinity
+          ? Math.min(...resolved.map((prior) => pigmentPairDeltaE(prior, candidate)))
+          : 0
       return score(b) > score(a) ? b : a
     })
     resolved.push(best)

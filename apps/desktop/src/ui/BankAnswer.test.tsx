@@ -102,7 +102,7 @@ test('a lookup is answered from the bank with no teacher request and no evidence
   const { saved, teach } = room(banking(), teacher)
   await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
 
-  const card = await screen.findByRole('region', { name: 'From your bank' }, { timeout: 4000 })
+  const card = await screen.findByRole('region', { name: 'From your bank' })
   expect(within(card).getByText('From your bank · p.41 of Lecture 6')).toBeVisible()
   expect(within(card).getByRole('heading', { name: 'MSE' })).toBeVisible()
   expect(within(card).getByText('MSE = SSE / (n - p)')).toBeVisible()
