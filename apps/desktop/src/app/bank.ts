@@ -132,20 +132,21 @@ export function bankBodyKey(text: string): string {
 
 const bodyKey = bankBodyKey
 
-// A formula entry may keep the caption and symbol notes Add to bank stores after its formula.
-// Anything that judges the formula itself reads only its first $$…$$ block, or its first
-// paragraph when it has no display math, never that surrounding prose.
+// A formula entry may keep the caption and symbol notes Add to bank stores after its formula:
+// one leading $$…$$ block followed by prose. Only that shape is narrowed to its formula. A body
+// with a second display block, or with no leading display block, is read whole, so two
+// systems that share a first equation stay two facts.
 export function formulaText(body: string): string {
   const trimmed = body.trim()
   if (!trimmed) return ''
-  const display = /\$\$([\s\S]*?)\$\$/.exec(trimmed)
-  if (display) return display[1]!.trim()
-  return (trimmed.split(/\r?\n\s*\r?\n/)[0] ?? trimmed).trim()
+  const display = /^\$\$([\s\S]*?)\$\$/.exec(trimmed)
+  if (!display || trimmed.slice(display[0].length).includes('$$')) return trimmed
+  return display[1]!.trim()
 }
 
 // Canonical keys for dedupe: the whole body, plus a formula's own portion on its own. Both
 // sides compare the same set, so a bare formula meets a captioned entry either way round.
-export function bankBodyKeys(body: string, kind: BankKind = 'formula'): string[] {
+export function bankBodyKeys(body: string, kind: BankKind): string[] {
   const keys = new Set<string>()
   const whole = bodyKey(body)
   if (whole) keys.add(whole)
@@ -162,12 +163,12 @@ export function bankBodyKeys(body: string, kind: BankKind = 'formula'): string[]
 // it would merge formulas that have nothing to do with each other.
 export function findBankDuplicate(
   entries: BankEntry[],
-  fields: { title: string; body: string; titleAuthored: boolean; baseBody?: string; kind?: BankKind },
+  fields: { title: string; body: string; titleAuthored: boolean; baseBody?: string; kind: BankKind },
 ): BankEntry | undefined {
   // Add to bank stores a formula's caption and part lines in its body. The bare formula
   // still names the same fact, so an older entry kept as just the LaTeX meets it, and a
   // new bare card meets an older captioned entry too.
-  const kind = fields.kind ?? 'formula'
+  const kind = fields.kind
   const bodies = new Set(
     [fields.body, fields.baseBody].flatMap((body) => (body ? bankBodyKeys(body, kind) : [])),
   )

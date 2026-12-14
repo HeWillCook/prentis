@@ -198,11 +198,11 @@ test('a title dedupes on the same word-collapsing key search uses', () => {
 test('a card block matches an entry by its body, whatever delimiters or spacing it carries', () => {
   const stored = entry({ id: 'e1', title: 'Earlier wording', body: 'a  =  b + c' })
   expect(
-    findBankDuplicate([stored], { title: 'Another name', body: '$$a = b + c$$', titleAuthored: true }),
+    findBankDuplicate([stored], { title: 'Another name', body: '$$a = b + c$$', titleAuthored: true, kind: 'formula' }),
   ).toBe(stored)
   // The operator is part of the fact, so a different one is a different entry.
   expect(
-    findBankDuplicate([stored], { title: 'Another name', body: '$$a = b - c$$', titleAuthored: true }),
+    findBankDuplicate([stored], { title: 'Another name', body: '$$a = b - c$$', titleAuthored: true, kind: 'formula' }),
   ).toBeUndefined()
 })
 
@@ -217,6 +217,7 @@ test('a bare formula meets a captioned entry whichever direction it arrives', ()
       body: '$$a = b + c$$',
       baseBody: '$$a = b + c$$',
       titleAuthored: false,
+      kind: 'formula',
     }),
   ).toBe(captioned)
   // Existing bare entry, incoming captioned formula block.
@@ -226,6 +227,7 @@ test('a bare formula meets a captioned entry whichever direction it arrives', ()
       body: captionedBody,
       baseBody: '$$a = b + c$$',
       titleAuthored: false,
+      kind: 'formula',
     }),
   ).toBe(bare)
 })
@@ -256,15 +258,15 @@ test('a teacher proposal dedupes a captioned formula against a bare one either w
 test('a default title never makes two blocks the same entry', () => {
   const stored = entry({ id: 'e1', title: 'Oscillator · Formula', body: 'a = b + c' })
   expect(
-    findBankDuplicate([stored], { title: 'Oscillator · Formula', body: 'a = b - c', titleAuthored: false }),
+    findBankDuplicate([stored], { title: 'Oscillator · Formula', body: 'a = b - c', titleAuthored: false, kind: 'formula' }),
   ).toBeUndefined()
 })
 
 test('an authored title meets the same name spelled with spaces', () => {
   const stored = entry({ id: 'e1', title: 'MSE', body: 'y = 1' })
-  expect(findBankDuplicate([stored], { title: 'M S E', body: 'z = 2', titleAuthored: true })).toBe(stored)
+  expect(findBankDuplicate([stored], { title: 'M S E', body: 'z = 2', titleAuthored: true, kind: 'formula' })).toBe(stored)
   // An unwritten title is not a name, so it does not match either.
-  expect(findBankDuplicate([stored], { title: 'M S E', body: 'z = 2', titleAuthored: false })).toBeUndefined()
+  expect(findBankDuplicate([stored], { title: 'M S E', body: 'z = 2', titleAuthored: false, kind: 'formula' })).toBeUndefined()
 })
 
 test('a candidate the schema refuses is skipped, not stored', () => {

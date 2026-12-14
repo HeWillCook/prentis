@@ -267,3 +267,21 @@ test('a legacy pin module carrying a learner note, chat or intro is not tucked a
   expect(migrated.bank!.find((b) => b.id === 'b-table')?.pinned).toBe(true)
   expect(subject.safeParse(migrated).success).toBe(true)
 })
+
+test('a subject with no legacy pin cards is returned as is, with no marker write', () => {
+  const bare = newSubject('s', 'Stats')
+  expect(migrateBankModules(bare)).toBe(bare)
+  const withBank: Subject = { ...bare, bank: [entry()] }
+  expect(migrateBankModules(withBank)).toBe(withBank)
+  const plain = addModule(
+    withBank,
+    createReferenceModule(
+      'notes',
+      { title: 'Notes', sections: [{ id: 's1', heading: 'Notes', body: "$$m y'' + c y' + k y = 0$$" }] },
+      10,
+      [],
+      'local',
+    ),
+  )
+  expect(migrateBankModules(plain)).toBe(plain)
+})

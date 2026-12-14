@@ -406,3 +406,18 @@ test('drilling a just-added entry does not stop Undo from removing it', () => {
   expect(added.saved?.refusal?.(drilled.data)).toBeUndefined()
   expect(added.saved!.undo!(drilled.data).bank ?? []).toEqual([])
 })
+
+test('a definition keeps a gloss that only shares its first line, because its whole body is the fact', () => {
+  const power = entry({
+    kind: 'definition',
+    title: 'Power',
+    body: 'Power\n\nThe probability of rejecting the null when it is false.',
+    symbols: [{ symbol: '1 - β', meaning: 'Power of the test' }],
+  })
+  expect(drillPrompt(power)!.symbols).toEqual([{ symbol: '1 - β', meaning: 'Power of the test' }])
+})
+
+test('a formula body with two display blocks is checked whole, not by its first equation', () => {
+  const system = entry({ title: 'System', body: '$$x + y = 1$$\n\n$$x - y = 3$$' })
+  expect(check(system, 'x + y = 1')).not.toBe('correct')
+})

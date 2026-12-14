@@ -35,16 +35,18 @@ export function drillPrompt(entry: BankEntry): DrillPrompt | undefined {
     ...(entry.appliesWhen ? { appliesWhen: entry.appliesWhen } : {}),
     // A gloss can restate the fact ("SSE/(n - p) is the residual sum of squares"), which
     // would hand the answer over before the learner has tried. Such a gloss is left out.
-    symbols: (entry.symbols ?? []).filter((symbol) => !restates(symbol.meaning, entry.body)),
+    symbols: (entry.symbols ?? []).filter((symbol) => !restates(symbol.meaning, entry)),
   }
 }
 
 // Does this text give the entry's fact away? Spacing and case are not what makes a fact
 // recognisable, so they are ignored here too. Only the formula portion is the fact: the
 // caption and part lines stored after it are prose, not the answer.
-function restates(text: string, body: string): boolean {
+function restates(text: string, entry: Pick<BankEntry, 'kind' | 'body'>): boolean {
   const flat = (value: string) => value.toLowerCase().replace(/[$]/g, '').replace(/\s+/g, '')
-  const fact = flat(formulaText(body))
+  // A definition or rule is its whole body; only a formula or constant has prose to set aside.
+  const isFormula = entry.kind === 'formula' || entry.kind === 'constant'
+  const fact = flat(isFormula ? formulaText(entry.body) : entry.body)
   return !!fact && flat(text).includes(fact)
 }
 

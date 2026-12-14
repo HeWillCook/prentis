@@ -319,7 +319,7 @@ const longBodyBank: BankEntry[] = bank.map((item, i) => {
   return { ...item, body: body.slice(0, 2000).trimEnd() }
 })
 
-test('the first query over 2,000 entries with 2,000-character bodies completes within a reasonable bound', () => {
+test('the first query over 2,000 entries with 2,000-character bodies completes within 120 ms', () => {
   expect(longBodyBank.every((item) => item.body.length >= 1900 && item.body.length <= 2000)).toBe(true)
   const ms = fastestCold(
     () => longBodyBank.map((item) => ({ ...item })),
@@ -329,7 +329,7 @@ test('the first query over 2,000 entries with 2,000-character bodies completes w
     },
   )
   console.info(`first cold searchBank (2,000 entries, 2,000-char bodies): ${ms.toFixed(2)} ms`)
-  expect(ms).toBeLessThanOrEqual(250)
+  expect(ms).toBeLessThanOrEqual(120)
 })
 
 // The review queue at capacity: forty Beat boards of checkpoints with fresh variants, the

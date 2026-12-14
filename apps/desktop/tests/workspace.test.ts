@@ -289,6 +289,7 @@ test('ensuring the Bank module returns the same object when nothing changed', ()
   const settled = ensureBankModule(created.data, 20, source)
   const again = ensureBankModule(settled.data, 30)
   expect(again.data).toBe(settled.data)
+  expect(settled.data).toBe(created.data)
   expect(again.moduleId).toBe(created.moduleId)
 })
 
