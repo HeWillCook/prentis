@@ -63,7 +63,7 @@ async function confirmAndLeave(user: ReturnType<typeof userEvent.setup>, name: s
   await user.click(await screen.findByRole('button', { name }))
   await user.click(screen.getByRole('button', { name: 'Artifacts' }))
   await user.click(screen.getByRole('button', { name: /^Bank/ }))
-  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  await user.click(await screen.findByRole('button', { name: 'Confirm' }))
   await waitFor(() => expect(screen.getByText('Bank entry confirmed. Undo is in History.')).toBeVisible())
   await user.click(screen.getByRole('button', { name: 'Subjects' }))
 }
@@ -91,7 +91,7 @@ test('leaving without saving names only what reached the disk', async () => {
   await user.click(await screen.findByRole('button', { name: 'Statistics' }))
   await user.click(screen.getByRole('button', { name: 'Artifacts' }))
   await user.click(screen.getByRole('button', { name: /^Bank/ }))
-  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  await user.click(await screen.findByRole('button', { name: 'Confirm' }))
   // The save failed, so leaving asks first; giving up the unsaved work must not report it.
   await user.click(screen.getByRole('button', { name: 'Subjects' }))
   await user.click(await screen.findByRole('button', { name: 'Leave without saving' }))
