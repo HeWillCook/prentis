@@ -1,0 +1,68 @@
+/* A module's own chat: a bubble in its bottom-right corner and a panel that opens above it. */
+.module-tile:not(.kind-document) .tile-body { padding-bottom: 68px; }
+.module-tile.role-detour .module-chat-bubble { bottom: 66px; }
+.module-tile.role-detour .module-chat { bottom: 118px; }
+.module-chat-bubble {
+  position: absolute; right: 14px; bottom: 14px; z-index: 6;
+  display: grid; place-items: center; width: 42px; height: 42px; padding: 0;
+  border-radius: 50%; border: 1px solid color-mix(in srgb, var(--mod-accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--mod-accent) 14%, var(--sheet)); color: var(--mod-accent);
+  box-shadow: 0 6px 18px -6px var(--shadow); cursor: pointer;
+  transition: transform .15s ease, background .15s ease;
+}
+.module-chat-bubble:hover { transform: translateY(-1px); background: color-mix(in srgb, var(--mod-accent) 24%, var(--sheet)); }
+.module-chat-bubble.open { background: var(--mod-accent); color: var(--sheet); }
+.module-chat-bubble svg { width: 20px; height: 20px; }
+.module-chat-bubble.busy svg { animation: module-chat-breathe 1.2s ease-in-out infinite; }
+.module-chat-count {
+  position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 9px; font: 600 .7rem/18px system-ui, sans-serif; text-align: center;
+  background: var(--mod-accent); color: var(--sheet);
+}
+@keyframes module-chat-breathe { 50% { opacity: .45; } }
+
+.module-chat {
+  position: absolute; right: 14px; bottom: 66px; z-index: 7;
+  display: flex; flex-direction: column;
+  width: min(440px, calc(100% - 28px)); max-height: min(70%, 620px);
+  border-radius: 14px; border: 1px solid color-mix(in srgb, var(--mod-accent) 35%, var(--line));
+  background: var(--sheet); box-shadow: 0 18px 48px -12px var(--shadow), 0 4px 12px var(--shadow);
+  animation: module-chat-in .16s ease-out;
+}
+@keyframes module-chat-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .module-chat, .module-chat-bubble.busy svg { animation: none; } }
+.module-chat-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 6px 16px; border-bottom: 1px solid var(--line); }
+.module-chat-head strong { font-size: .9rem; }
+.module-chat-head .icon svg { width: 16px; height: 16px; }
+.module-chat-log { flex: 1 1 auto; min-height: 80px; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.module-chat-empty { margin: 0; color: var(--muted); font-size: .9rem; }
+.module-chat-msg { max-width: 92%; display: flex; flex-direction: column; gap: 4px; }
+.module-chat-msg.from-learner { align-self: flex-end; align-items: flex-end; }
+.module-chat-msg.from-learner .module-chat-text { background: color-mix(in srgb, var(--mod-accent) 16%, var(--sheet)); border-radius: 12px 12px 4px 12px; }
+.module-chat-msg.from-teacher .module-chat-text { background: color-mix(in srgb, var(--ink) 5%, var(--sheet)); border-radius: 12px 12px 12px 4px; }
+.module-chat-text { padding: 8px 12px; font-size: .95rem; line-height: 1.5; overflow-wrap: anywhere; }
+.module-chat-text p { margin: 0 0 .5em; }
+.module-chat-text p:last-child { margin-bottom: 0; }
+.module-chat-about { color: var(--muted); font-size: .75rem; }
+.module-chat-dots { letter-spacing: 2px; color: var(--muted); animation: module-chat-breathe 1.2s ease-in-out infinite; }
+.module-chat-error { margin: 0; color: var(--clay); font-size: .88rem; }
+.module-chat-compose { border-top: 1px solid var(--line); padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
+.module-chat-chip {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  padding: 3px 4px 3px 10px; border-radius: 999px; font-size: .78rem;
+  background: color-mix(in srgb, var(--mod-accent) 12%, var(--sheet)); color: var(--secondary);
+}
+.module-chat-chip button { display: grid; place-items: center; padding: 2px; min-height: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.module-chat-chip svg { width: 12px; height: 12px; }
+.module-chat-row { display: flex; align-items: flex-end; gap: 6px; }
+.module-chat-row textarea {
+  flex: 1 1 auto; resize: none; max-height: 140px; field-sizing: content;
+  padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--canvas);
+}
+.module-chat-row textarea:focus { outline: none; border-color: var(--mod-accent); }
+.module-chat-change {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px; min-height: 0;
+  border: 0; background: none; color: var(--muted); font-size: .78rem; cursor: pointer;
+}
+.module-chat-change:not(:disabled):hover { color: var(--mod-accent); }
+.module-chat-change svg { width: 13px; height: 13px; }

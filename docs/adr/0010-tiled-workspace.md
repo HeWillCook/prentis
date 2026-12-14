@@ -28,7 +28,8 @@ Meanwhile, infinite 2D panning and zooming added spatial overhead without improv
 - **`reference`** modules render structured Markdown + LaTeX sections directly on the workspace for formulas, definitions, and summaries.
 - **`document`** modules render an actual registered subject file (including PDF pages and zoom) inside a tile, strictly limited to `subject.sources` and existing host file checks.
 - **Global composer replies** report brief status confirmations (or clarifying questions), never walls of teaching content.
-- **In-module questions** carry that module's isolated state. Replies anchor directly to the relevant step, section, block, or card inside that module (highlighted by the teacher sprite), or modify that module in place via `updateModule` with Undo.
+- **In-module chat (amended 2026-12-13).** Each module carries a corner chat bubble (`ModuleChat`) backed by a dedicated fast-model streaming lane (`preview_chat` / `teach_chat` / `cancel_chat`) that runs alongside main lesson turns without touching the desk. Learner messages store only what the learner typed (`about` carries any pointed part separately, and module content travels as background `focus`). Chat history persists on `module.chat` and copies into `savedArtifact.chat` when saved. **Change the module instead** escalates a rewrite request to the main teacher lane (`updateModule` with Undo). Older anchored notes remain readable and dismissible.
+- **Combined walkthrough + visual card (amended 2026-12-13).** A walkthrough paired with a visual tool or demonstration (`canvas`, `plot`, `ode`, `diagram`) embeds that visual as `companion` inside the single walkthrough card (leading with the explanation steps and syncing slider/spotlights in place) rather than opening two cramped tiles. Finishing a conceptual walkthrough closes the card (**Done**) instead of prompting for a practice problem.
 
 **Amendment (2026-12-13): the desk lays itself out.** Free drag, 8-way resize and snapping are removed. In study use, hand-placed cards left gaps when one closed and the controls competed with the work. The layout is now derived from the open cards on every change (`autoFitFrames`):
 
@@ -37,6 +38,8 @@ Meanwhile, infinite 2D panning and zooming added spatial overhead without improv
 - With no Beat, two cards split the desk in halves and three or more follow the same main-plus-column shape.
 - Closing or minimizing a card re-flows the rest so the space stays filled. Neighbours glide to their new slots, and a new card fades in and eases the last short way into its own slot rather than flying in from off-screen.
 - Learners keep minimize, close, maximize and restore. Stored frames from older subjects are tidied into this layout when shown.
+
+**Amendment (2026-12-13): single close lifecycle, no Shelf or intro banners.** Minimize and the floating bottom-right Shelf tray are removed so Close (recoverable in Notebook → History, with `⌘S` for explicit saving into `⌘O`) is the one way to put a card away and never crowds the per-module chat bubble. Overflow and Beat turnover close prior cards into History (preserving state) rather than tucking them to a tray. New cards omit dismissible `mod.intro` banners unless something spilled to History, and ordinary in-module replies append to `module.chat` rather than stacking dismissible `module.notes`.
 
 ## Consequences
 

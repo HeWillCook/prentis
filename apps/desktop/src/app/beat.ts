@@ -93,8 +93,8 @@ export function beatSummary(tool: Beat, bw: BeatWork): string {
 }
 
 const NOTE_MAX = 1200
-const STAGE_BLOCKS = 8
-const MAX_STAGES = 5
+const STAGE_BLOCKS = 10
+const MAX_STAGES = 8
 
 function notesFor(parts: string[][]): BeatBlock[] | undefined {
   const blocks: BeatBlock[] = []

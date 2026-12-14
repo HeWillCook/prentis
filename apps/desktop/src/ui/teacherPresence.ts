@@ -173,7 +173,7 @@ export function resolveTeacherLayout(
   }
 
   // Permanent Home perch: sits calmly immediately to the left of the floating composer pill,
-  // vertically aligned with it, clear of module windows and the bottom-right minimized tray.
+  // vertically aligned with it and clear of module windows.
   const composerW = Math.min(HOME_COMPOSER_MAX_W, Math.max(360, vw - 148))
   const composerLeft = Math.round((vw - composerW) / 2)
   const x = Math.max(16, composerLeft - SPRITE_SIZE - HOME_COMPOSER_GAP)

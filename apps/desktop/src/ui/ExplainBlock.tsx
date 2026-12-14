@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
-import { ArrowDown, Check, MessageSquare } from 'lucide-react'
+import { ArrowDown, Check, X } from 'lucide-react'
 import type { BeatBlock } from '../contracts'
 import { MathText } from './MathText'
+import { seededShuffle } from './shuffle'
 
 type Explain = Extract<BeatBlock, { kind: 'explain' }>
 
@@ -74,7 +75,7 @@ export function ExplainBlock({
                     <MathText>{step.ask.prompt}</MathText>
                   </p>
                   <div className="beat-explain-choices">
-                    {step.ask.choices.map((choice) => {
+                    {seededShuffle(step.ask.choices, i + step.ask.prompt).map((choice) => {
                       const picked = tapped === choice
                       const right = choice === step.ask!.answer
                       return (
@@ -90,6 +91,8 @@ export function ExplainBlock({
                           disabled={tapped !== undefined}
                           onClick={() => onTap(i, choice)}
                         >
+                          {tapped !== undefined && right && <Check aria-hidden="true" />}
+                          {picked && !right && <X aria-hidden="true" />}
                           <MathText>{choice}</MathText>
                         </button>
                       )
@@ -117,9 +120,6 @@ export function ExplainBlock({
             <Check aria-hidden="true" /> That’s the idea
           </span>
         )}
-        <button type="button" className="beat-mini-btn" onClick={() => ask(`About “${block.title ?? 'this explanation'}”, step ${last + 1}: `)}>
-          <MessageSquare aria-hidden="true" /> Ask
-        </button>
       </div>
     </div>
   )

@@ -125,7 +125,7 @@ test('advancing a step in one tile never closes or alters a reference tile besid
   expect(document.querySelector('.teacher-notice-card')).toBeNull()
 })
 
-test('a long opening message stays with its module and never shows on the teacher at Home', async () => {
+test('a long opening message stays in the module chat and never shows on the teacher at Home', async () => {
   const data = changeMain(newSubject('one', 'Diff Eq'), { entries: [localEntry(starter(true)[0])] })
   const long = 'Keep these beside the problem. '.repeat(50).trim()
   const { user, build } = open(data, {
@@ -139,17 +139,19 @@ test('a long opening message stays with its module and never shows on the teache
   await user.type(screen.getByLabelText('Ask the teacher'), 'Give me Laplace formulas{Enter}')
   await screen.findByText('Laplace transform formulas')
   await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
-  expect(document.querySelector('.module-intro-note')).toHaveTextContent(long.slice(0, 120))
+  // No dismissible intro banner at the top of the card; long opening notes live cleanly in the module's chat.
+  expect(document.querySelector('.module-intro-note')).toBeNull()
   expect(document.querySelector('.teacher-notice-card')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Chat about Laplace transform formulas' }))
+  expect(screen.getByText(long.slice(0, 120), { exact: false })).toBeVisible()
 
   await user.click(screen.getByRole('button', { name: 'Close Laplace transform formulas' }))
   expect(document.querySelector('.teacher-notice-card')).toBeNull()
   expect(screen.queryByText(long, { exact: false })).toBeNull()
 })
 
-test('an in-module answer glides to its own new note, after the turn ends, not to the opening message', async () => {
+test('an in-module answer lands directly in the module chat instead of piling up dismissible card notes', async () => {
   const data = changeMain(newSubject('one', 'Diff Eq'), { entries: [localEntry(starter(true)[0])] })
-  const glide = vi.spyOn(motion, 'glideToTarget').mockReturnValue(() => {})
   const { user, build, teach } = open(data, {
     text: 'Here are the formulas.',
     reference: {
@@ -163,19 +165,15 @@ test('an in-module answer glides to its own new note, after the turn ends, not t
   act(() => build.mock.calls[0]![1]!.onFinish!())
 
   teach.mockImplementationOnce(async () => JSON.stringify({ text: 'Check the sign of a.' }))
-  await user.click(screen.getByRole('button', { name: 'Ask about Laplace transform formulas' }))
-  await user.type(screen.getByLabelText('Question for Laplace transform formulas'), 'Why minus?{Enter}')
-  await screen.findByText('Check the sign of a.')
-  await waitFor(() => expect(glide).toHaveBeenCalledTimes(1))
-
-  const [target] = glide.mock.calls[0]!
-  expect(target.matches('[data-note-id]')).toBe(true)
-  expect(target).toHaveTextContent('Check the sign of a.')
-  expect(target.closest('.module-intro-note')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Chat about Laplace transform formulas' }))
+  await user.type(screen.getByLabelText('Question about Laplace transform formulas'), 'Why minus?{Enter}')
+  expect(await screen.findByText('Check the sign of a.')).toBeVisible()
+  expect(document.querySelector('[data-note-id]')).toBeNull()
+  expect(document.querySelector('.module-intro-note')).toBeNull()
   expect(document.querySelector('.teacher-presence')?.getAttribute('data-teacher-phase')).not.toBe('thinking')
 })
 
-test('two new modules in one reply both settle in, and the opening message is already on its module', async () => {
+test('two new modules in one reply both settle in without adding dismissible intro banners', async () => {
   const data = changeMain(newSubject('one', 'Science'), { entries: [localEntry(starter(true)[0])] })
   const { user, build, cancelBuild } = open(data, {
     text: 'Here is the table and a sketch.',
@@ -186,10 +184,8 @@ test('two new modules in one reply both settle in, and the opening message is al
   await user.type(screen.getByLabelText('Ask the teacher'), 'Show me shadows{Enter}')
   await waitFor(() => expect(build).toHaveBeenCalledTimes(2))
   expect(cancelBuild).not.toHaveBeenCalled()
-  const withNote = build.mock.calls.filter(([card]) => card.querySelector('.module-intro-note'))
-  expect(withNote).toHaveLength(1)
-  expect(withNote[0]![0]).toHaveTextContent('Shadow table')
-  expect(withNote[0]![0].querySelector('.module-intro-note')).toHaveTextContent('Here is the table and a sketch.')
+  expect(document.querySelector('.module-intro-note')).toBeNull()
+  expect(document.querySelector('.teacher-notice-card')).toBeNull()
 })
 
 test('a note that lands with a new module stays put while the pull-in plays: no cancel, no retype', async () => {
@@ -211,8 +207,8 @@ test('a note that lands with a new module stays put while the pull-in plays: no 
       reference: { title: 'Inverse transforms', sections: [{ id: 's1', heading: 'Pairs', body: '1/s to 1' }] },
     }),
   )
-  await user.click(screen.getByRole('button', { name: 'Ask about Laplace transform formulas' }))
-  await user.type(screen.getByLabelText('Question for Laplace transform formulas'), 'And back?{Enter}')
+  await user.click(screen.getByRole('button', { name: 'Chat about Laplace transform formulas' }))
+  await user.type(screen.getByLabelText('Question about Laplace transform formulas'), 'And back?{Enter}')
   await waitFor(() => expect(build).toHaveBeenCalledTimes(2))
   expect(cancelBuild).not.toHaveBeenCalled()
   expect(await screen.findByText('Compare with this table.')).toBeVisible()

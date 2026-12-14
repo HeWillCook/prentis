@@ -14,7 +14,7 @@
 .drawing-sheet { container-type: inline-size; background: var(--graph, none), var(--canvas); padding: 14px; margin-block: 16px; border-block: 1px solid var(--line); }
 
 .plate { width: 100%; position: relative; }
-.illustration .plate { max-width: 540px; color: var(--accent); }
+.illustration .plate { max-width: 640px; color: var(--accent); }
 .plate > svg { display: block; width: 100%; height: auto; stroke-width: 1; }
 .plate .guides { stroke: var(--accent); opacity: .45; }
 .plate .sketch * { fill: none; stroke: var(--accent); stroke-width: 1; }

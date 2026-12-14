@@ -199,12 +199,12 @@
  & .whiteboard .question-form:has(details[open]){border-radius:12px}
  & .whiteboard .question-form:has(details[open]) .ask-star{display:none}
  & .whiteboard .math-tool>.board-content>.board-instruction>.math-entry textarea{field-sizing:content;max-height:24vh}
- & .canvas-view .illustration{position:relative}
- & .canvas-view .drawing-controls{justify-self:end;position:absolute;top:0;right:0}
- & .canvas-view .redraw{font-size:.8rem;background:var(--nav);box-shadow:none;min-height:24px;padding:3px 7px}
- & .canvas-view .sketch .plate{max-width:480px}
- & .canvas-view .sketch .drawing-controls{top:-8px}
- & .sketch .parts{margin-bottom:3px}
+ & .canvas-view .illustration{position:relative;gap:6px}
+ & .canvas-view .drawing-controls{justify-self:end}
+ & .canvas-view .redraw{font-size:.78rem;background:var(--nav);box-shadow:none;min-height:24px;padding:3px 8px}
+ & .canvas-view .sketch .plate{max-width:640px}
+ & .sketch .parts{margin:4px 0 3px;display:flex;flex-wrap:wrap;gap:6px}
+ & .sketch .parts button{font-size:.82rem;padding:4px 10px;min-height:28px;border-radius:999px}
  & .canvas-view .parts{justify-content:center}
  & .canvas-view .sketch details{font-size:.8rem;text-align:center}
  & .canvas-block.teacher-point{position:relative}
@@ -747,25 +747,14 @@
   color:var(--ochre);cursor:pointer;text-decoration:underline;
 }
 
-.tile-ask-bar{
-  display:flex;align-items:center;gap:6px;flex:0 0 auto;
-  padding:7px 12px;
-  background:color-mix(in srgb,var(--mod-accent) 9%,var(--canvas));
-  border-bottom:1px solid color-mix(in srgb,var(--mod-accent) 26%,var(--line));
-}
-.tile-ask-bar input{
-  flex:1 1 auto;min-width:0;font-size:.86rem;padding:6px 10px;
-  border-radius:8px;border:1px solid color-mix(in srgb,var(--line) 90%,transparent);
-  background:var(--canvas);color:var(--ink);
-}
-.tile-ask-bar input:focus{outline:none;border-color:var(--mod-accent)}
-
 /* Single-bordered inner body: remove any duplicate box/padding from MathBench inside a module card */
 .tile-body{
   flex:1 1 0;min-height:0;overflow:auto;padding:16px 20px 24px;
   display:flex;flex-direction:column;gap:12px;border-radius:0 0 14px 14px;
 }
 .tile-body.has-busy-dock{padding-bottom:68px}
+.walkthrough-with-companion{display:flex;flex-direction:column;gap:14px}
+.walkthrough-companion{padding-top:12px;border-top:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
 :root[data-theme] .guide-workspace .whiteboard .tile-body fieldset{
   margin:0;padding:0;max-width:none;border:0;background:none;
 }
@@ -882,67 +871,6 @@
 .roaming-alert{margin:0;color:var(--clay);font-weight:500}
 .roaming-status-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .workspace-status-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-
-/* Bottom-right Minimized Corner Tray */
-.minimized-tray{
-  position:absolute;right:16px;bottom:14px;z-index:19;
-  max-width:min(360px,calc(100% - 32px));
-  display:flex;flex-direction:column;gap:6px;
-  padding:8px 10px;border-radius:14px;
-  background:color-mix(in srgb,var(--canvas) 90%,transparent);
-  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  border:1px solid color-mix(in srgb,var(--ochre) 42%,var(--line));
-  box-shadow:0 12px 32px rgba(0,0,0,.32),inset 0 1px 0 color-mix(in srgb,var(--ochre) 18%,transparent);
-}
-.minimized-tray-label{
-  display:inline-flex;align-items:center;gap:6px;
-  font-size:.72rem;font-weight:650;letter-spacing:.03em;text-transform:uppercase;
-  color:var(--muted);padding:0 2px;
-}
-.minimized-dot{
-  width:8px;height:8px;border-radius:999px;background:#fbbf24;
-  box-shadow:0 0 8px color-mix(in srgb,#fbbf24 70%,transparent);
-}
-.minimized-tray-items{
-  display:flex;flex-wrap:wrap;gap:6px;max-height:132px;overflow-y:auto;
-}
-.minimized-chip{
-  --mod-accent:var(--accent);
-  display:inline-flex;align-items:center;gap:2px;max-width:210px;
-  border-radius:999px;
-  background:color-mix(in srgb,var(--mod-accent) 14%,var(--nav));
-  border:1px solid color-mix(in srgb,var(--mod-accent) 44%,var(--line));
-  transition:transform .12s ease,border-color .14s ease,background .14s ease;
-}
-.minimized-chip.kind-activity{--mod-accent:var(--accent)}
-.minimized-chip.kind-reference{--mod-accent:var(--mint)}
-.minimized-chip.kind-walkthrough{--mod-accent:var(--violet)}
-.minimized-chip.kind-document{--mod-accent:var(--clay)}
-.minimized-chip:hover{
-  transform:translateY(-1px);
-  background:color-mix(in srgb,var(--mod-accent) 22%,var(--nav));
-  border-color:var(--mod-accent);
-}
-.minimized-chip-restore{
-  display:inline-flex;align-items:center;gap:6px;min-width:0;
-  padding:4px 6px 4px 9px;min-height:26px;border:0;background:transparent;box-shadow:none;
-  color:var(--ink);font-size:.78rem;font-weight:560;cursor:pointer;
-}
-.minimized-chip-icon{display:inline-flex;color:var(--mod-accent);flex:none}
-.minimized-chip-icon svg{width:13px;height:13px}
-.minimized-chip-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px}
-.minimized-chip-close{
-  display:inline-flex;align-items:center;justify-content:center;
-  width:20px;height:20px;min-width:20px;min-height:20px;padding:0;margin-right:3px;
-  border:0;border-radius:999px;background:transparent;box-shadow:none;
-  color:var(--muted);opacity:.65;cursor:pointer;
-}
-.minimized-chip-close:hover{opacity:1;color:var(--clay);background:color-mix(in srgb,var(--clay) 16%,transparent)}
-.minimized-chip-close svg{width:11px;height:11px}
-
-@media (max-width: 1180px){
-  .minimized-tray{bottom:76px;right:14px}
-}
 
 /* Reference / formula sheet module with rich emerald-teal color accents */
 .reference-view{display:flex;flex-direction:column;gap:12px}

@@ -61,7 +61,8 @@ test('quick open lists uploads, saved items and cards on the desk, without dupli
   ])
   expect(items.filter((i) => i.label.startsWith('Logistic growth'))).toHaveLength(1)
   expect(items.find((i) => i.label.startsWith('Logistic growth'))?.kind).toBe('saved')
-  expect(items.find((i) => i.label === 'Chain rule')).toMatchObject({ kind: 'desk', detail: expect.stringContaining('Minimized') })
+  // Minimized/closed unsaved cards stay out of quick open; they live in History.
+  expect(items.find((i) => i.label === 'Chain rule')).toBeUndefined()
 })
 
 test('closed cards stay out of quick open; they live in History', () => {

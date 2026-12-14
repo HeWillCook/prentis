@@ -20,7 +20,7 @@ import {
   reachBeatStage,
 } from '../src/app'
 import { shareFocus } from '../src/agent'
-import { activity, blankWork, subject, workspaceModule, type Subject } from '../src/contracts'
+import { activity, beat, beatWork, blankWork, subject, workspaceModule, type Subject } from '../src/contracts'
 import { checkBeatCheckpoint, localCheck, answerKeys, findSpoiler } from '../src/teaching-tools'
 
 const sampleDiffEqBeat = {
@@ -264,7 +264,7 @@ describe('composable beats, symbolic checking, and workspace roles', () => {
     })
     data = addModule(data, beat2)
 
-    expect(data.workspace!.modules.find((m) => m.id === 'beat-1')?.minimized).toBe(true)
+    expect(data.workspace!.modules.find((m) => m.id === 'beat-1')?.open).toBe(false)
     expect(data.workspace!.modules.find((m) => m.id === 'detour-2')?.open).toBe(false)
     expect(data.workspace!.modules.find((m) => m.id === 'ref-keep')?.open).toBe(true)
     expect(data.workspace!.modules.find((m) => m.id === 'ref-keep')?.minimized).toBeUndefined()
@@ -757,5 +757,41 @@ describe('composable beats, symbolic checking, and workspace roles', () => {
     const keyedMod = keyedTurn.data.workspace!.modules.find((m) => m.id === 'b-vis')!
     expect(keyedMod.kind === 'activity' && keyedMod.work.beat?.completed?.['2:0']).toBeUndefined()
     expect(keyedTurn.data.evidence ?? []).toHaveLength(0)
+  })
+
+  it('supports deep 8-stage Beats with up to 6 practice variants per checkpoint', () => {
+    const deep = beat.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Linear Regression Complete Module',
+      archetype: 'synthesis',
+      stages: Array.from({ length: 8 }, (_, i) => ({
+        id: `s${i + 1}`,
+        label: `Stage ${i + 1}`,
+        blocks: [
+          {
+            kind: 'explain',
+            steps: [{ say: `Plain-language intuition for part ${i + 1}.` }],
+          },
+          ...(i === 7
+            ? [
+                {
+                  kind: 'checkpoint' as const,
+                  prompt: 'Compute predicted y for x = 2.',
+                  answerExpr: '5',
+                  why: '2*2 + 1 = 5.',
+                  variants: Array.from({ length: 6 }, (_, v) => ({
+                    prompt: `Compute y for x = ${v + 3}.`,
+                    answerExpr: String(2 * (v + 3) + 1),
+                    why: 'Plug into 2x + 1.',
+                  })),
+                },
+              ]
+            : []),
+        ],
+      })),
+    })
+    expect(deep.stages).toHaveLength(8)
+    expect(beatWork.parse({ stage: 7, reached: 7 }).stage).toBe(7)
   })
 })

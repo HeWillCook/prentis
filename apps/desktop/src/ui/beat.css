@@ -736,8 +736,11 @@
   cursor: pointer;
 }
 .beat-explain-choice:disabled { cursor: default; }
-.beat-explain-choice.right { border-color: var(--mint); box-shadow: 0 0 0 1px var(--mint); }
-.beat-explain-choice.wrong { border-color: var(--clay); }
+.beat-explain-choice { display: inline-flex; align-items: center; gap: 6px; }
+.beat-explain-choice svg { width: 14px; height: 14px; flex: none; }
+.beat-explain-choice:disabled { opacity: .6; }
+.beat-explain-choice.right { border-color: var(--mint); box-shadow: 0 0 0 1px var(--mint); color: var(--mint); opacity: 1; }
+.beat-explain-choice.wrong { border-color: var(--clay); color: var(--clay); opacity: 1; text-decoration: line-through; }
 .beat-explain-why { margin: 8px 0 0; font-size: 0.92rem; }
 .beat-explain-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
 .beat-explain-next {

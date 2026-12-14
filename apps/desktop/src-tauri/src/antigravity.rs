@@ -37,7 +37,7 @@ fn lesson_instructions(library: bool, continuing: bool) -> String {
     let policy = match (library, continuing) {
         (false, _) => "Do not call external tools, read files or browse. Only approved excerpts or visible work are provided.",
         (true, false) => include_str!("library.txt"),
-        (true, true) => "Check Library/Index.md and consult relevant current files as needed, but skip this for a small change to a module already on screen. Only group uploads when organizeUploads is true. Write Out/Next.json and repeat the JSON as your final response. No commands, browsing or external tools.",
+        (true, true) => "Check Library/Index.md and consult relevant current files as needed, but skip this for a small change to a module already on screen. Only group uploads when organizeUploads is true. Write Out/Next.json, then reply with only the word Saved (the JSON only if the write failed). No commands, browsing or external tools.",
     };
     include_str!("lesson.txt").replace("{file_policy}", policy)
 }
@@ -96,6 +96,15 @@ mod tests {
         assert!(!is_fast_check(&hint));
         assert_eq!(effective_model(&json!({}), "gemini-4-neon-medium"), "gemini-4-neon-medium");
         assert_eq!(turn_instructions(&json!({}), true, false), lesson_instructions(true, false));
+    }
+    #[test]
+    fn module_chat_answers_in_plain_text_without_files() {
+        let chat = include_str!("chat.txt");
+        assert!(chat.contains("no JSON"));
+        assert!(chat.contains("Do not call tools, read or write files"));
+        assert!(chat.contains("Never give away the answer"));
+        assert!(!chat.contains("Out/Next.json"));
+        assert_eq!(fast_model_for("gemini-4-neon-medium"), FAST_MODEL);
     }
     #[test]
     fn teaching_actions_are_available_on_every_turn() {
@@ -427,6 +436,45 @@ impl Harness {
         self.staged = Some(library.clone());
         Ok(())
     }
+    /// A quick question in a module's chat: the fast model, no files, plain text streamed back.
+    pub fn chat_with(
+        &mut self,
+        approved: &str,
+        model: &str,
+        cancel: &AtomicBool,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<String> {
+        if !matches!(
+            model,
+            "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium"
+        ) {
+            return Err(UNSUPPORTED);
+        }
+        let mut payload: Value = serde_json::from_str(approved).map_err(|_| FAILED)?;
+        if self.process.is_some() {
+            payload.as_object_mut().ok_or(FAILED)?.remove("recent");
+        }
+        let message = json!({"event":"user","message":{"content":format!("{}{payload}", include_str!("chat.txt"))}});
+        if self.process.is_none() {
+            self.process = Some(Conversation::start(self.command()?.args([
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--disable-slash-commands",
+                "--settings",
+                SETTINGS,
+                "--model",
+                fast_model_for(model),
+                "--print-timeout",
+                "60s",
+            ]))?);
+        }
+        self.process
+            .as_mut()
+            .ok_or(FAILED)?
+            .turn_streaming(message, cancel, 65, &mut |_| (), on_text)
+    }
     #[cfg(test)]
     pub fn ask(&mut self, approved: &str, model: &str, cancel: &AtomicBool) -> Result<String> {
         self.ask_with(approved, model, cancel, &mut |_| ())
@@ -535,6 +583,26 @@ fn login_state(status: Result<Vec<u8>>, took: Duration, cancel: &AtomicBool) -> 
         Err(_) if took >= Duration::from_secs(12) => Err(FAILED),
         _ => Ok(None),
     }
+}
+
+pub fn bin_stamp(bin: &Path) -> Option<(std::time::SystemTime, u64)> {
+    let meta = fs::metadata(bin).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+pub fn open_verified(
+    dir: &Path,
+    source: &str,
+    expected_bin: &Path,
+    expected_stamp: (std::time::SystemTime, u64),
+    account: [u8; 32],
+) -> Option<Harness> {
+    let mut harness = Harness::open(dir, source).ok()?;
+    if harness.bin != expected_bin || bin_stamp(&harness.bin) != Some(expected_stamp) {
+        return None;
+    }
+    harness.account = account;
+    Some(harness)
 }
 
 pub fn ready(dir: &Path, source: &str, cancel: &AtomicBool) -> Result<Harness> {

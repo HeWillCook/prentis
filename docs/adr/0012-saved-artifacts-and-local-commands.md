@@ -20,7 +20,7 @@ Since [ADR 11](0011-composable-beats-and-symbolic-checking.md), each teacher tur
 
 | Cost | Meaning | Commands |
 | --- | --- | --- |
-| `local` | Changes the desk or the saved list; sends nothing to the teacher and records no evidence | `/open` ⌘O, `/save` ⌘S, `/rename`, `/notebook`, `/minimize`, `/close`, `/back`, `/help` ⌘K |
+| `local` | Changes the desk or the saved list; sends nothing to the teacher and records no evidence | `/open` ⌘O, `/save` ⌘S, `/rename`, `/notebook`, `/close`, `/back`, `/help` ⌘K |
 | `teacher` | Sends exactly the same request as the matching Beat button | `/next`, `/similar` |
 | `compose` | Only puts text in the message box | `/topic` |
 

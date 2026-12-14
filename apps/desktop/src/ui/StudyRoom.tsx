@@ -14,6 +14,7 @@ import { CommandPalette, SaveDialog } from './CommandPalette'
 import { FileViewer } from './FileViewer'
 import { MethodGuide } from './MethodGuide'
 import { ModuleTile } from './ModuleTile'
+import { ChatBubble, ModuleChat } from './ModuleChat'
 import { Notebook } from './Notebook'
 import { ReferenceView } from './ReferenceView'
 import { TeacherStatus } from './TeacherStatus'
@@ -54,13 +55,12 @@ import {
   type Checkpoint,
   ensureWorkspace,
   openModule,
-  minimizeModule,
-  restoreModule,
   closeModule,
   deleteModule,
   focusModule,
   updateModuleWork,
   updateModulePart,
+  updateModuleCompanionWork,
   updateModuleDocument,
   dismissModuleIntro,
   revealModuleIntroSpoiler,
@@ -71,6 +71,11 @@ import {
   addModule,
   describeModuleFocus,
   canShareModule,
+  addChatMessage,
+  chatAbout,
+  chatFocus,
+  holdBackText,
+  revealChatSpoiler,
   beatSummary,
   isBeatComplete,
   isPracticeCopy,
@@ -201,6 +206,16 @@ export function StudyRoom({
   const [pulse, setPulse] = useState<PulseTarget>()
   const [askOpenId, setAskOpenId] = useState<string | null>(null)
   const [askDrafts, setAskDrafts] = useState<Record<string, string>>({})
+  // Module chats: what each question is about, the answer streaming in, and the one chat answering.
+  const [chatAbouts, setChatAbouts] = useState<Record<string, string | undefined>>({})
+  const [chatStream, setChatStream] = useState<Record<string, string>>({})
+  const [chatBusyId, setChatBusyId] = useState<string | null>(null)
+  const [chatErrors, setChatErrors] = useState<Record<string, string>>({})
+  const chatBubbles = useRef<Map<string, HTMLButtonElement | null>>(new Map())
+  const openChat = (moduleId: string, prefix?: string) => {
+    setAskOpenId(moduleId)
+    if (prefix !== undefined) setChatAbouts((a) => ({ ...a, [moduleId]: chatAbout(prefix) }))
+  }
   const [busyModuleId, setBusyModuleId] = useState<string | null>(null)
   const [tileUndo, setTileUndo] = useState<Record<string, { label: string; undo: () => void }>>({})
   const [arrivalNote, announceArrival] = useState('')
@@ -446,7 +461,6 @@ export function StudyRoom({
       case 'rename':
         if (!card) return needsCard
         return savedFor(journal.data, card) ? undefined : 'Save this card first (⌘S).'
-      case 'minimize':
       case 'close':
         return card ? undefined : needsCard
       case 'back':
@@ -568,10 +582,6 @@ export function StudyRoom({
       }
       case 'notebook':
         showBook(true)
-        return
-      case 'minimize':
-        if (maximizedId === card!.id) setMaximizedId(undefined)
-        edit(minimizeModule(journal.data, card!.id))
         return
       case 'close':
         if (maximizedId === card!.id) setMaximizedId(undefined)
@@ -795,6 +805,16 @@ export function StudyRoom({
         turn.workspaceResult?.anchored?.moduleId,
       ].filter((m): m is string => !!m)
       showTiles(tilesShown)
+      // When a reply lands inside a module's chat (e.g. Hint or an in-module question without a
+      // separate inline pointer note), open that module's chat so the learner sees it immediately.
+      // Never steal focus during a Guided exercise step check (MathBench shows its feedback inline).
+      if (turn.workspaceResult?.anchored && checkpoint?.location !== 'exercise') {
+        const aMod = ensureWorkspace(turn.data).modules.find((m) => m.id === turn.workspaceResult!.anchored!.moduleId)
+        const hasInlineNote = aMod?.notes.some((n) => n.id === turn.workspaceResult!.anchored!.noteId)
+        if (aMod && !hasInlineNote && aMod.chat?.length) {
+          setAskOpenId(aMod.id)
+        }
+      }
       const spawned = reply.plan ? [] : (turn.workspaceResult?.spawned ?? [])
       if (spawned.length) {
         setTileArrivals((waiting) => [...waiting.filter((k) => !spawned.includes(k)), ...spawned])
@@ -911,7 +931,7 @@ export function StudyRoom({
   useEffect(() => {
     if (!busy || !visible) return
     const interrupt = (e: KeyboardEvent) => {
-      const inAskBar = e.target instanceof Element && !!e.target.closest('.tile-ask-bar')
+      const inAskBar = e.target instanceof Element && !!e.target.closest('.module-chat')
       if (e.key === 'Escape' && !e.defaultPrevented && !inAskBar && !e.isComposing && !document.querySelector('dialog[open]')) {
         e.preventDefault()
         stop()
@@ -938,6 +958,74 @@ export function StudyRoom({
   })
   if (!visible) return null
   const provider = providerName(model)
+  // A quick question in one module's chat: the fast lane, beside any lesson turn, never touching the desk.
+  async function sendChat(moduleId: string, text: string) {
+    if (chatBusyId || !port.chat || !port.previewChat) return
+    const about = chatAbouts[moduleId]
+    const before = ensureWorkspace(journal.data).modules.find((m) => m.id === moduleId)
+    if (!before) return
+    edit(addChatMessage(journal.data, moduleId, { from: 'learner', text, ...(about ? { about } : {}), at: Date.now() }))
+    setAskDrafts((d) => ({ ...d, [moduleId]: '' }))
+    setChatAbouts((a) => ({ ...a, [moduleId]: undefined }))
+    setChatErrors((e) => ({ ...e, [moduleId]: '' }))
+    setChatStream((c) => ({ ...c, [moduleId]: '' }))
+    setChatBusyId(moduleId)
+    try {
+      const revision = await flush()
+      if (!revision) throw 'Your question could not be saved. Try again.'
+      const live = journal.data
+      const mod = ensureWorkspace(live).modules.find((m) => m.id === moduleId) ?? before
+      // An unshareable module is named only: its content never leaves the app.
+      const base = canShareModule(live, mod, refs)
+        ? describeModuleFocus(mod, live)
+        : { moduleId: mod.id, moduleKind: mod.kind, title: mod.title }
+      const { since: _since, ...context } = lessonContext(live, sessionStart, refs, undefined, moduleId)
+      const share: Share = {
+        id: data.id,
+        revision,
+        install,
+        model,
+        refs,
+        ...context,
+        previous: false,
+        catalog: false,
+        proposal: false,
+        check: text,
+        focus: chatFocus(base, before, about),
+        brief: learnerBrief(live, profile, Date.now(), localDay(), 'check'),
+      }
+      const board =
+        mod.kind === 'activity'
+          ? { tool: mod.tool, work: mod.work }
+          : mod.kind === 'walkthrough' && mod.companion
+            ? { tool: mod.companion, work: mod.companionWork ?? blankWork }
+            : (() => {
+                const act = ensureWorkspace(live).modules.find((m) => m.open && m.kind === 'activity')
+                return act?.kind === 'activity' ? { tool: act.tool, work: act.work } : undefined
+              })()
+      const approved = await port.previewChat(share)
+      const raw = await port.chat(share, approved, (soFar) =>
+        setChatStream((c) => ({ ...c, [moduleId]: holdBackText(soFar, board, true).text })),
+      )
+      const held = holdBackText(raw.trim(), board)
+      edit(
+        addChatMessage(journal.data, moduleId, {
+          from: 'teacher',
+          text: held.text.slice(0, 8000),
+          ...(held.spoiler ? { spoiler: held.spoiler.slice(0, 8000) } : {}),
+          at: Date.now(),
+        }),
+      )
+    } catch (problem) {
+      if (problem !== 'Stopped.' && problem !== 'Cancelled') {
+        setChatErrors((e) => ({ ...e, [moduleId]: typeof problem === 'string' ? problem : 'The answer didn’t arrive. Try again.' }))
+      }
+    } finally {
+      setChatBusyId(null)
+      setChatStream((c) => ({ ...c, [moduleId]: '' }))
+    }
+  }
+
   const scope = JSON.stringify([data.id, thread.id, install, model, data.sources.map((s) => s.id), refs])
   const previousBoard=thread.entries.findLastIndex((e,i)=>i<thread.current&&(!!e.tool||!!e.walkthrough)&&!e.continuation&&(!e.topicId||e.topicId===entry.topicId))
   const onBoard=(e:Entry)=>e.boardAt===thread.current&&(e.sentWork||!e.position||e.position.index===entry.work.index)
@@ -1319,9 +1407,9 @@ export function StudyRoom({
             {port.folder.warning(data.id) ? ' · Check sync' : ''}
           </button>
         )}
-        {busy && currentRequest.current && (
+        {busy && currentRequest.current && (page !== 'Learn' || (narrow && !showChat)) && (
           <button
-            className={page === 'Learn' && showChat ? 'compact-interrupt' : 'interrupt'}
+            className="interrupt"
             aria-label="Stop reply"
             onClick={stop}
           >
@@ -1353,20 +1441,14 @@ export function StudyRoom({
       <p className="arrival-announce" aria-live="polite">{changeNote}</p>
       <div className="workspace guide-workspace">
         <SubjectNav data={data} page={page} go={go} disabled={locked}>{page==="Learn"&&showBench&&(                <div className="board-tools">
-                  {!narrow&&<button className="history-switch" aria-label="Hide workbench" title="View lesson conversation" onClick={()=>changePane(false)}><PanelRight/>History</button>}
+                  {!narrow&&<button className="history-switch" aria-label="Hide workbench" title="View lesson chat log" onClick={()=>changePane(false)}><PanelRight/>Chat log</button>}
                   {narrow&&<button aria-label="Open workbench" onClick={()=>changePane(true)}>Focus board</button>}
-                  {previousBoard>=0&&!thread.returnTo&&<button className="previous-board" disabled={locked} title="Return to previous activity" onClick={()=>{update({current:previousBoard});showActivity()}}>
-                   <ArrowLeft/><MathText>{thread.entries[previousBoard]!.tool?.title??thread.entries[previousBoard]!.walkthrough?.title??''}</MathText>
-                  </button>}
-                  {entry.tool&&<PracticeMode />}
-                  <span role="status" className="help-notice">
-                    {active ? 'Teacher explanation available. ' + active.help.action.label : ''}
-                  </span>
+                  {ws.modules.some((m) => m.open && !m.minimized && m.kind === 'activity' && m.tool.kind !== 'beat') && <PracticeMode />}
                   {narrow && (
                     <button
                       className="icon"
                       ref={view.backToChat}
-                      title="History" aria-label="Back to chat"
+                      title="Chat log" aria-label="Back to chat"
                       onClick={() => changePane(false)}
                     >
                       <PanelRight />
@@ -1497,8 +1579,6 @@ export function StudyRoom({
               teacherSince={busySince}
               teacherBubble={teacherBubble}
               teacherAutoOpenKey={[showGlobalStatusText ? (ws.status ?? '') : '', error, offer?.text ?? '', unavailable].join('|')}
-              onRestore={(id) => edit(restoreModule(journal.data, id))}
-              onCloseMinimized={(id) => edit(closeModule(journal.data, id))}
               emptyState={
                 <div className="desk-empty">
                   <h1><MathText>{data.name}</MathText></h1>
@@ -1538,7 +1618,6 @@ export function StudyRoom({
                 const askInsideModule = (q: string) => {
                   if (askBlocked) return
                   setAskDrafts((d) => ({ ...d, [mod.id]: '' }))
-                  setAskOpenId(null)
                   void submit('check', { location: 'walkthrough', focus: moduleFocus(), check: q }, undefined, undefined, mod.id)
                 }
 
@@ -1549,13 +1628,7 @@ export function StudyRoom({
                       sections={mod.sections}
                       notes={mod.notes}
                       highlightedTarget={pulse?.moduleId === mod.id ? pulse.target : undefined}
-                      onAskSection={(num, heading) => {
-                        setAskOpenId(mod.id)
-                        setAskDrafts((d) => ({
-                          ...d,
-                          [mod.id]: (heading ? `About "${heading}": ` : `About section ${num}: `),
-                        }))
-                      }}
+                      onAskSection={(num, heading) => openChat(mod.id, heading ? `About "${heading}": ` : `About section ${num}: `)}
                       onDismissNote={(noteId) => edit(dismissModuleNote(journal.data, mod.id, noteId))}
                       onRevealSpoiler={(noteId) => edit(revealModuleNoteSpoiler(journal.data, mod.id, noteId))}
                     />
@@ -1601,73 +1674,114 @@ export function StudyRoom({
                         return { part: mod.part, step: found === undefined ? undefined : found + 1 }
                       })()
                     : undefined
+                  const walkTopic = (() => {
+                    const tid = mod.topicId ?? entry.topicId
+                    if (!tid || !data.journey) return undefined
+                    const idx = data.journey.steps.findIndex((s) => s.id === tid)
+                    if (idx < 0) return undefined
+                    const step = data.journey.steps[idx]!
+                    return data.journey.steps.length > 1
+                      ? 'Path ' + (idx + 1) + ' of ' + data.journey.steps.length + ' · ' + step.topic
+                      : step.topic
+                  })()
                   body = (
-                    <MethodGuide
-                      method={synthEntry}
-                      retry={false}
-                      busy={busy || !!otherTeacher || full}
-                      shareable={shareable}
-                      provider={provider}
-                      hasExercise={false}
-                      held={modHeld}
-                      showHeld={(part) => {
-                        const live = journal.data
-                        const liveWs = ensureWorkspace(live)
-                        const liveMod = liveWs.modules.find((m) => m.id === mod.id)
-                        if (!liveMod || liveMod.kind !== 'walkthrough') return
-                        const step = liveMod.walkthrough.steps[part]
-                        if (!step) return
-                        const nextSteps = liveMod.walkthrough.steps.map((s, k) =>
-                          k === part ? { how: s.how, why: s.why, ...(s.at !== undefined ? { at: s.at } : {}), ...(s.target !== undefined ? { target: s.target } : {}), ...(s.mark !== undefined ? { mark: s.mark } : {}) } : s,
-                        )
-                        let updated: Subject = {
-                          ...live,
-                          workspace: {
-                            ...liveWs,
-                            modules: liveWs.modules.map((m) =>
-                              m.id === mod.id && m.kind === 'walkthrough'
-                                ? { ...m, walkthrough: { ...m.walkthrough, steps: nextSteps } }
-                                : m,
-                            ),
-                          },
-                        }
-                        const act = liveWs.modules.find((m) => m.open && m.kind === 'activity')
-                        const boardIdx = act?.entryIndex ?? mainThread(live).current
-                        const board = mainThread(live).entries[boardIdx]
-                        const idx = spoiledStep(step.how + '\n' + step.why, board) ?? board?.work.index
-                        updated = revealAt(updated, boardIdx, idx)
-                        edit(updated)
-                      }}
-                      ask={(q) => {
-                        if (q === anotherWay || q.startsWith('I follow this walkthrough.')) {
-                          ask(q)
-                        } else {
-                          setAskOpenId(mod.id)
-                          setAskDrafts((d) => ({ ...d, [mod.id]: q }))
-                        }
-                      }}
-                      request={() => {}}
-                      update={(part, closed) => {
-                        if (closed) {
+                    <div className={mod.companion ? 'walkthrough-with-companion' : undefined}>
+                      <MethodGuide
+                        method={synthEntry}
+                        retry={false}
+                        busy={busy || !!otherTeacher || full}
+                        shareable={shareable}
+                        provider={provider}
+                        hasExercise={false}
+                        held={modHeld}
+                        showHeld={(part) => {
+                          const live = journal.data
+                          const liveWs = ensureWorkspace(live)
+                          const liveMod = liveWs.modules.find((m) => m.id === mod.id)
+                          if (!liveMod || liveMod.kind !== 'walkthrough') return
+                          const step = liveMod.walkthrough.steps[part]
+                          if (!step) return
+                          const nextSteps = liveMod.walkthrough.steps.map((s, k) =>
+                            k === part ? { how: s.how, why: s.why, ...(s.at !== undefined ? { at: s.at } : {}), ...(s.target !== undefined ? { target: s.target } : {}), ...(s.mark !== undefined ? { mark: s.mark } : {}) } : s,
+                          )
+                          let updated: Subject = {
+                            ...live,
+                            workspace: {
+                              ...liveWs,
+                              modules: liveWs.modules.map((m) =>
+                                m.id === mod.id && m.kind === 'walkthrough'
+                                  ? { ...m, walkthrough: { ...m.walkthrough, steps: nextSteps } }
+                                  : m,
+                              ),
+                            },
+                          }
+                          const act = liveWs.modules.find((m) => m.open && m.kind === 'activity')
+                          const boardIdx = act?.entryIndex ?? mainThread(live).current
+                          const board = mainThread(live).entries[boardIdx]
+                          const idx = spoiledStep(step.how + '\n' + step.why, board) ?? board?.work.index
+                          updated = revealAt(updated, boardIdx, idx)
+                          edit(updated)
+                        }}
+                        ask={(q) => {
+                          if (q === anotherWay) {
+                            ask(q)
+                          } else {
+                            openChat(mod.id, q)
+                          }
+                        }}
+                        request={() => {}}
+                        close={() => {
+                          if (maximizedId === mod.id) setMaximizedId(undefined)
                           edit(closeModule(journal.data, mod.id))
-                        } else {
-                          let next = updateModulePart(journal.data, mod.id, part)
-                          const step = mod.walkthrough.steps[Math.min(part, mod.walkthrough.steps.length - 1)]
-                          if (step?.at !== undefined && mod.entryIndex !== undefined) {
-                            const companion = ensureWorkspace(next).modules.find(
-                              (m) => m.open && m.kind === 'activity' && m.entryIndex === mod.entryIndex && m.tool.kind === 'canvas',
-                            )
-                            if (companion?.kind === 'activity' && companion.tool.kind === 'canvas') {
-                              const { min, max } = companion.tool.control
-                              if (step.at >= min && step.at <= max) {
-                                next = updateModuleWork(next, companion.id, { ...companion.work, value: step.at })
+                        }}
+                        update={(part, closed) => {
+                          if (closed) {
+                            edit(closeModule(journal.data, mod.id))
+                          } else {
+                            let next = updateModulePart(journal.data, mod.id, part)
+                            const step = mod.walkthrough.steps[Math.min(part, mod.walkthrough.steps.length - 1)]
+                            if (step?.at !== undefined && mod.entryIndex !== undefined) {
+                              const companion = ensureWorkspace(next).modules.find(
+                                (m) => m.open && m.kind === 'activity' && m.entryIndex === mod.entryIndex && m.tool.kind === 'canvas',
+                              )
+                              if (companion?.kind === 'activity' && companion.tool.kind === 'canvas') {
+                                const { min, max } = companion.tool.control
+                                if (step.at >= min && step.at <= max) {
+                                  next = updateModuleWork(next, companion.id, { ...companion.work, value: step.at })
+                                }
                               }
                             }
+                            edit(next)
                           }
-                          edit(next)
-                        }
-                      }}
-                    />
+                        }}
+                      />
+                      {mod.companion && (
+                        <div className="walkthrough-companion">
+                          <fieldset disabled={locked}>
+                            <PrivateCopy value={!shareable}>
+                              <MathBench
+                                spatial
+                                separateWalkthrough
+                                hideTitle
+                                identity={data.id + ':' + mod.id + ':companion'}
+                                walking
+                                hideStops={mod.companion.kind === 'canvas' && mod.walkthrough.steps.some((s) => s.at !== undefined)}
+                                topic={walkTopic}
+                                tool={mod.companion}
+                                work={mod.companionWork ?? blankWork}
+                                point={activeStep?.target}
+                                mark={activeStep?.mark}
+                                change={(patch) => {
+                                  const nextWork = { ...(mod.companionWork ?? blankWork), ...patch }
+                                  edit(updateModuleCompanionWork(journal.data, mod.id, nextWork))
+                                }}
+                                ask={(q) => openChat(mod.id, q)}
+                              />
+                            </PrivateCopy>
+                          </fieldset>
+                        </div>
+                      )}
+                    </div>
                   )
                 } else if (mod.kind === 'activity' && mod.tool.kind === 'beat') {
                   const latestPoint = [...mod.notes]
@@ -1732,10 +1846,7 @@ export function StudyRoom({
                             }
                             edit(changed)
                           }}
-                          ask={(q) => {
-                            setAskOpenId(mod.id)
-                            setAskDrafts((d) => ({ ...d, [mod.id]: q }))
-                          }}
+                          ask={(q) => openChat(mod.id, q)}
                           onPinReference={(title, sections) => {
                             const pinned = pinBlockAsReference(
                               journal.data,
@@ -1953,10 +2064,7 @@ export function StudyRoom({
                               : undefined
                           }
                           nextExercise={nextExercise}
-                          ask={(q) => {
-                            setAskOpenId(mod.id)
-                            setAskDrafts((d) => ({ ...d, [mod.id]: q }))
-                          }}
+                          ask={(q) => openChat(mod.id, q)}
                           diagramVisit={diagramVisit}
                           point={(latestPoint?.target as string | number | undefined) ?? syncedStep?.target}
                           mark={latestPoint?.mark ?? syncedStep?.mark}
@@ -1974,21 +2082,78 @@ export function StudyRoom({
                     freeMode={freeMode}
                     busy={modBusy}
                     locked={locked}
-                    askDisabled={askBlocked}
                     undoChip={tileUndo[mod.id]}
                     body={body}
                     sectionTargetedNoteIds={sectionTargetedNoteIds}
-                    askDraft={askDrafts[mod.id] ?? ''}
-                    askOpen={askOpenId === mod.id}
-                    onToggleAsk={() => setAskOpenId((curr) => (curr === mod.id ? null : mod.id))}
-                    onAskDraftChange={(val) => setAskDrafts((d) => ({ ...d, [mod.id]: val }))}
-                    onAskSubmit={askInsideModule}
+                    chatBubble={
+                      <ChatBubble
+                        buttonRef={(el) => {
+                          if (el) chatBubbles.current.set(mod.id, el)
+                          else chatBubbles.current.delete(mod.id)
+                        }}
+                        count={mod.chat?.length ?? 0}
+                        open={askOpenId === mod.id}
+                        busy={chatBusyId === mod.id}
+                        title={mod.title}
+                        onToggle={() => setAskOpenId((curr) => (curr === mod.id ? null : mod.id))}
+                      />
+                    }
+                    chatPanel={
+                      askOpenId === mod.id && (
+                        <ModuleChat
+                          title={mod.title}
+                          messages={mod.chat ?? []}
+                          streaming={chatStream[mod.id]}
+                          busy={chatBusyId === mod.id}
+                          error={chatErrors[mod.id]}
+                          about={chatAbouts[mod.id]}
+                          draft={askDrafts[mod.id] ?? ''}
+                          disabled={
+                            locked
+                              ? 'Unavailable right now'
+                              : chatBusyId && chatBusyId !== mod.id
+                                ? 'Another chat is answering…'
+                                : !port.chat && askBlocked
+                                  ? 'Wait for the current reply…'
+                                  : undefined
+                          }
+                          canChange={!askBlocked}
+                          onDraft={(val) => setAskDrafts((d) => ({ ...d, [mod.id]: val }))}
+                          onClearAbout={() => setChatAbouts((a) => ({ ...a, [mod.id]: undefined }))}
+                          onSend={(text) => (port.chat ? void sendChat(mod.id, text) : askInsideModule(text))}
+                          onChange={(text) => {
+                            const about = chatAbouts[mod.id]
+                            setChatAbouts((a) => ({ ...a, [mod.id]: undefined }))
+                            askInsideModule(about ? `About ${about}: ${text}` : text)
+                          }}
+                          onStop={() => void port.cancelChat?.()}
+                          onReveal={(index) => {
+                            const live = journal.data
+                            const msg = mod.chat?.[index]
+                            let next = revealChatSpoiler(live, mod.id, index)
+                            if (msg?.spoiler) {
+                              const act =
+                                mod.kind === 'activity'
+                                  ? mod
+                                  : ensureWorkspace(live).modules.find((m) => m.open && m.kind === 'activity')
+                              if (act?.kind === 'activity') {
+                                const boardIdx = act.entryIndex ?? mainThread(live).current
+                                const board = mainThread(live).entries[boardIdx]
+                                const idx = spoiledStep(msg.spoiler, board) ?? act.work.index
+                                next = revealAt(next, boardIdx, idx)
+                              }
+                            }
+                            edit(next)
+                          }}
+                          onClose={() => {
+                            setAskOpenId(null)
+                            chatBubbles.current.get(mod.id)?.focus({ preventScroll: true })
+                          }}
+                        />
+                      )
+                    }
                     onFocus={() => {
                       if (ws.focused !== mod.id) edit(focusModule(journal.data, mod.id))
-                    }}
-                    onMinimize={() => {
-                      if (maximizedId === mod.id) setMaximizedId(undefined)
-                      edit(minimizeModule(journal.data, mod.id))
                     }}
                     onClose={() => {
                       if (maximizedId === mod.id) setMaximizedId(undefined)
@@ -2025,7 +2190,7 @@ export function StudyRoom({
                       mod.role === 'detour'
                         ? () => {
                             edit(keepDetourOnDesk(journal.data, mod.id))
-                            say('Kept example on desk. Press ⌘S to save it for later.')
+                            nameCard({ moduleId: mod.id, suggested: suggestSavedName(journal.data, mod, localDay()) })
                           }
                         : undefined
                     }
@@ -2056,7 +2221,7 @@ export function StudyRoom({
                 full={full}
                 canStart={canStart}
                 otherTeacher={otherTeacher}
-                hasAnswer={hasAnswer}
+                hasAnswer={hasAnswer && ws.modules.some((m) => m.open && !m.minimized && m.kind === 'activity' && m.tool.kind !== 'beat')}
                 included={included}
                 entryInput={entry.work.input}
                 includeWork={includeWork}
@@ -2098,7 +2263,7 @@ export function StudyRoom({
                   full={full}
                     canStart={canStart}
                   otherTeacher={otherTeacher}
-                  hasAnswer={hasAnswer}
+                  hasAnswer={hasAnswer && ws.modules.some((m) => m.open && !m.minimized && m.kind === 'activity' && m.tool.kind !== 'beat')}
                   included={included}
                   entryInput={entry.work.input}
                   includeWork={includeWork}

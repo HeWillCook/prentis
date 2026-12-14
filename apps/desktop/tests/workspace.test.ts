@@ -192,9 +192,11 @@ test('parseLesson accepts reference, document, updateModule, and anchor; finishT
   const t1 = finishTurn(base, base, refReply, globalShare, clk(100))
   expect(t1.workspaceResult?.spawned).toHaveLength(2)
   expect(openIds(t1.data)).toHaveLength(3)
-  // The reply is left on the first new module as its opening message, not on the teacher at Home.
-  const spawnedIntro = t1.data.workspace!.modules.find((m) => m.id === t1.workspaceResult!.spawned[0])?.intro
-  expect(spawnedIntro?.text).toBe('Placed the Laplace table and opened your formula PDF.')
+  // A normal short confirmation does not stamp a dismissible intro banner on the new card or Home,
+  // and keeps the reply safely in the first new card's chat so nothing is lost.
+  const spawnedMod = t1.data.workspace!.modules.find((m) => m.id === t1.workspaceResult!.spawned[0])
+  expect(spawnedMod?.intro).toBeUndefined()
+  expect(spawnedMod?.chat?.at(-1)?.text).toBe('Placed the Laplace table and opened your formula PDF.')
   expect(t1.data.workspace!.status).toBeUndefined()
 
   // 2. Module-scoped question anchors its reply inside that module and updates it in place without changing global status
@@ -337,15 +339,15 @@ test('closing or minimizing any card re-flows the rest so the desk never has gap
   expect(frameOf(plain, 'm2').w).toBeGreaterThan(0.6)
 })
 
-test('a fourth help card tucks the oldest one onto the shelf instead of shrinking everything', () => {
+test('a fourth help card closes the oldest one into History instead of shrinking everything', () => {
   let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
   for (const [i, id] of ['r1', 'r2', 'r3', 'r4'].entries())
     data = addModule(data, createReferenceModule(id, { ...laplaceSheet, title: 'Sheet ' + id }, 2 + i))
   expect(openIds(data)).toEqual(['beat', 'r2', 'r3', 'r4'])
-  expect(data.workspace!.modules.find((m) => m.id === 'r1')!.minimized).toBe(true)
+  expect(data.workspace!.modules.find((m) => m.id === 'r1')!.open).toBe(false)
 
-  // Bringing the tucked card back tucks the next-oldest, never the one just asked for.
-  data = restoreModule(data, 'r1')
+  // Bringing the closed card back closes the next-oldest, never the one just asked for.
+  data = openModule(data, 'r1')
   expect(openIds(data).sort()).toEqual(['beat', 'r1', 'r3', 'r4'])
-  expect(data.workspace!.modules.find((m) => m.id === 'r2')!.minimized).toBe(true)
+  expect(data.workspace!.modules.find((m) => m.id === 'r2')!.open).toBe(false)
 })

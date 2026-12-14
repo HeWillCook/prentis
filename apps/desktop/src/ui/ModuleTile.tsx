@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-} from 'react'
+import type { ReactNode } from 'react'
 import {
   BookOpen,
   Bookmark,
@@ -12,12 +6,8 @@ import {
   Compass,
   File,
   FileText,
-  LayoutGrid,
   Maximize2,
-  MessageSquare,
   Minimize2,
-  PanelBottomClose,
-  Send,
   Sparkles,
   X,
 } from 'lucide-react'
@@ -38,17 +28,12 @@ export function ModuleTile({
   freeMode: _freeMode,
   busy,
   locked,
-  askDisabled,
   undoChip,
   body,
   sectionTargetedNoteIds,
-  askDraft,
-  askOpen,
-  onToggleAsk,
-  onAskDraftChange,
-  onAskSubmit,
+  chatPanel,
+  chatBubble,
   onFocus,
-  onMinimize,
   onClose,
   onToggleMaximize,
   onDismissIntro,
@@ -66,17 +51,13 @@ export function ModuleTile({
   freeMode: boolean
   busy: boolean
   locked: boolean
-  askDisabled: boolean
   undoChip?: { label: string; undo: () => void }
   body: ReactNode
   sectionTargetedNoteIds?: Set<string>
-  askDraft: string
-  askOpen: boolean
-  onToggleAsk: () => void
-  onAskDraftChange: (value: string) => void
-  onAskSubmit: (question: string) => void
+  // The module's own chat: the panel while open, and the bubble in its corner.
+  chatPanel?: ReactNode
+  chatBubble?: ReactNode
   onFocus: () => void
-  onMinimize: () => void
   onClose: () => void
   onToggleMaximize: () => void
   onDismissIntro?: () => void
@@ -88,23 +69,10 @@ export function ModuleTile({
   detourSaved?: boolean
   tileRef?: (el: HTMLElement | null) => void
 }) {
-  const askInputRef = useRef<HTMLInputElement>(null)
-  const askTriggerRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    if (askOpen) askInputRef.current?.focus()
-  }, [askOpen])
-
   const notes: ModuleNote[] = mod.notes.filter(
     (n) => !n.dismissed && (!sectionTargetedNoteIds || !sectionTargetedNoteIds.has(n.id)),
   )
   const showIntro = !!mod.intro && !mod.intro.dismissed && !!mod.intro.text.trim()
-
-  const submitAsk = () => {
-    const q = askDraft.trim()
-    if (!q || locked || askDisabled) return
-    onAskSubmit(q)
-  }
 
   return (
     <article
@@ -151,27 +119,7 @@ export function ModuleTile({
               </button>
             </span>
           )}
-          <button
-            type="button"
-            ref={askTriggerRef}
-            className={askOpen ? 'tile-ctrl ctrl-ask active' : 'tile-ctrl ctrl-ask'}
-            aria-label={'Ask about ' + mod.title}
-            aria-expanded={askOpen}
-            title="Ask or modify this module"
-            onClick={onToggleAsk}
-          >
-            <MessageSquare aria-hidden="true" />
-          </button>
           <span className="tile-actions-divider" aria-hidden="true" />
-          <button
-            type="button"
-            className="tile-ctrl ctrl-tuck"
-            aria-label={'Minimize ' + mod.title}
-            title="Tuck to corner tray"
-            onClick={onMinimize}
-          >
-            <PanelBottomClose aria-hidden="true" />
-          </button>
           <button
             type="button"
             className="tile-ctrl ctrl-expand"
@@ -192,40 +140,6 @@ export function ModuleTile({
           </button>
         </div>
       </header>
-
-      {askOpen && (
-        <div className="tile-ask-bar">
-          <input
-            ref={askInputRef}
-            type="text"
-            value={askDraft}
-            maxLength={4000}
-            disabled={locked || askDisabled}
-            aria-label={'Question for ' + mod.title}
-            placeholder="Ask about or update this module…"
-            onChange={(e) => onAskDraftChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                submitAsk()
-              } else if (e.key === 'Escape') {
-                e.preventDefault()
-                onToggleAsk()
-                askTriggerRef.current?.focus()
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="icon primary"
-            aria-label="Send module question"
-            disabled={locked || askDisabled || !askDraft.trim()}
-            onClick={submitAsk}
-          >
-            <Send />
-          </button>
-        </div>
-      )}
 
       <div className={'tile-body' + (busy ? ' has-busy-dock' : '')}>
         {showIntro && mod.intro && (
@@ -301,6 +215,8 @@ export function ModuleTile({
         )}
         {body}
       </div>
+      {chatPanel}
+      {chatBubble}
 
       {mod.role === 'detour' && (
         <div className="tile-detour-footer">
@@ -312,13 +228,13 @@ export function ModuleTile({
               onClick={onSaveDetour}
             >
               {detourSaved ? <Check aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
-              {detourSaved ? 'Pinned on desk' : 'Keep on desk'}
+              {detourSaved ? 'Saved' : 'Save'}
             </button>
           ) : (
             <span />
           )}
           <button type="button" className="primary" disabled={locked} onClick={onClose}>
-            Done — back to work
+            Done
           </button>
         </div>
       )}

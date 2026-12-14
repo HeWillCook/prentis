@@ -7,6 +7,7 @@ import { Illustration } from './Illustration'
 import { MathText } from './MathText'
 
 const fmt = (n?: number) => (n === undefined ? 'undefined' : String(+n.toPrecision(6)))
+const tickFmt = (n?: number) => (n === undefined ? '' : String(+n.toPrecision(4)))
 type Block = Canvas['blocks'][number]
 type Drawing = { identity: string; value: number }
 
@@ -28,6 +29,7 @@ function Pulse({ identity, value, area, control }: Drawing & { area: number; con
           identity={identity}
           label={'Pulse of width ' + fmt(value) + ' and height ' + fmt(height) + '. Area ' + fmt(area)}
           viewBox="0 0 500 226"
+          hideRedraw
         >
           <path d="M34 176H466M250 18V181" stroke="var(--guide)" fill="none" />
           <g data-wash="">
@@ -113,21 +115,21 @@ function Curve({ identity, value, block }: Drawing & { block: Extract<Block, { k
           </span>
         </div>
       )}
-      <Illustration identity={identity} label={readout} viewBox="0 0 500 210">
+      <Illustration identity={identity} label={readout} viewBox="0 0 500 210" hideRedraw>
         <path d="M60 22V172H470" stroke="var(--guide)" fill="none" />
         {xmin < 0 && xmax > 0 && <path d={`M${px(0)} 22V172`} stroke="var(--guide)" />}
         {ymin < 0 && ymax > 0 && <path d={`M60 ${py(0)}H470`} stroke="var(--guide)" />}
         <text x="54" y="28" textAnchor="end">
-          {fmt(ymax)}
+          {tickFmt(ymax)}
         </text>
         <text x="54" y="172" textAnchor="end">
-          {fmt(ymin)}
+          {tickFmt(ymin)}
         </text>
         <text x="60" y="194">
-          {fmt(xmin)}
+          {tickFmt(xmin)}
         </text>
         <text x="470" y="194" textAnchor="end">
-          {fmt(xmax)}
+          {tickFmt(xmax)}
         </text>
         <text x="265" y="194" textAnchor="middle">
           x
@@ -297,13 +299,21 @@ function Field({ identity, value, block }: Drawing & { block: Extract<Block, { k
             })
           // Label the upper arm, nudged off the line, away from the curves along it.
           const s = v[1] > 1e-9 || (Math.abs(v[1]) <= 1e-9 && v[0] > 0) ? 1 : -1
-          const ux = s * v[0], uy = -s * v[1]
-          const [nx, ny] = -ux <= 0 ? [uy, -ux] : [-uy, ux]
-          const lx = Math.min(left + W - 30, Math.max(left + 30, px(s * end[0] * 0.72) + nx * 14))
-          const ly = Math.min(top + H - 6, Math.max(top + 14, py(s * end[1] * 0.72) + ny * 14 + 4))
+          const placeOnArm = (dirSign: 1 | -1) => {
+            const ux = dirSign * v[0], uy = -dirSign * v[1]
+            const [nx, ny] = -ux <= 0 ? [uy, -ux] : [-uy, ux]
+            return {
+              lx: Math.min(left + W - 30, Math.max(left + 30, px(dirSign * end[0] * 0.72) + nx * 14)),
+              ly: Math.min(top + H - 6, Math.max(top + 14, py(dirSign * end[1] * 0.72) + ny * 14 + 4)),
+            }
+          }
+          const primary = placeOnArm(s)
+          const alt = placeOnArm((s === 1 ? -1 : 1) as 1 | -1)
           const label = 'λ = ' + minus(lambda)
           return {
             label,
+            primary,
+            alt,
             line: (
               <g key={label} data-eigenline-path="">
                 <path d={line(pts)} fill="none" stroke="var(--clay)" strokeWidth="2" strokeDasharray="7 5" />
@@ -311,14 +321,23 @@ function Field({ identity, value, block }: Drawing & { block: Extract<Block, { k
                 {timeArrow(arm(-1), 0.5, 'b', 'var(--clay)')}
               </g>
             ),
-            text: (
-              <text key={label} data-eigenline="" x={lx} y={ly} textAnchor="middle" className="eigen-label">
-                {label}
-              </text>
-            ),
           }
         })
       : []
+  // Keep two close eigenvector labels from colliding by flipping the second to its opposite arm.
+  const eigenLabels = eigenLines.map((e, idx) => {
+    const pos =
+      idx > 0 &&
+      Math.abs(e.primary.lx - eigenLines[0]!.primary.lx) < 66 &&
+      Math.abs(e.primary.ly - eigenLines[0]!.primary.ly) < 18
+        ? e.alt
+        : e.primary
+    return (
+      <text key={e.label} data-eigenline="" x={pos.lx} y={pos.ly} textAnchor="middle" className="eigen-label">
+        {e.label}
+      </text>
+    )
+  })
 
   const slopes = []
   for (let ix = 0; ix < 13; ix++) {
@@ -349,7 +368,7 @@ function Field({ identity, value, block }: Drawing & { block: Extract<Block, { k
         <span>det = {fmt(portrait.det)}</span>
       </div>
       <div className="drawing-sheet math-graph phase-portrait">
-        <Illustration identity={identity} label={block.label + ' · ' + summary.join(' · ')} viewBox="0 0 380 360">
+        <Illustration identity={identity} label={block.label + ' · ' + summary.join(' · ')} viewBox="0 0 380 360" hideRedraw>
           <defs>
             <clipPath id={slopeId}>
               <rect x={left} y={top} width={W} height={H} />
@@ -369,7 +388,7 @@ function Field({ identity, value, block }: Drawing & { block: Extract<Block, { k
             ))}
             {eigenLines.map((e) => e.line)}
           </g>
-          {eigenLines.map((e) => e.text)}
+          {eigenLabels}
           <g data-wash="">
             {chosen && (
               <g data-trajectory="" data-chosen="">

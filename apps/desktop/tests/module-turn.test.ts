@@ -227,11 +227,13 @@ test('a park asked from a tile with no step of its own still parks the board', (
   expect((out.data.evidence ?? []).map((e) => e.result)).toEqual(['parked'])
 })
 
-test('an anchor naming nothing on the module is stored without a target', () => {
+test('an anchor naming nothing on the module is stored in the module chat without a target', () => {
   const data = desk()
   const bad = applyWorkspaceTurn(data, reply('See here.', { anchor: { moduleId: 'ref-1', target: 'cutoff', mark: 2 } }), share(data), clock())
-  expect(mod(bad.data, 'ref-1').notes[0]).not.toHaveProperty('target')
-  expect(mod(bad.data, 'ref-1').notes[0]).not.toHaveProperty('mark')
+  expect(mod(bad.data, 'ref-1').notes).toHaveLength(0)
+  expect(mod(bad.data, 'ref-1').chat?.at(-1)?.text).toBe('See here.')
+  expect(bad.anchored?.target).toBeUndefined()
+  expect(bad.anchored?.mark).toBeUndefined()
   const good = applyWorkspaceTurn(data, reply('See here.', { anchor: { moduleId: 'ref-1', target: 's2' } }), share(data), clock())
   expect(mod(good.data, 'ref-1').notes[0]?.target).toBe('s2')
 })
@@ -369,17 +371,17 @@ test('a new Beat carries its own explanation: a walkthrough and a sheet sent wit
 
 test('a Beat with no room for another stage takes the walkthrough at the top of its first stage', () => {
   const data = desk()
-  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(5), walkthrough: why }), share(data), clock())
+  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(8), walkthrough: why }), share(data), clock())
   expect(out.data.workspace!.modules.some((m) => m.kind === 'walkthrough')).toBe(false)
   const tile = mod(out.data, out.workspaceResult!.spawned[0]!)
   if (tile.kind !== 'activity' || tile.tool.kind !== 'beat') throw new Error('expected a Beat tile')
-  expect(tile.tool.stages).toHaveLength(5)
+  expect(tile.tool.stages).toHaveLength(8)
   expect(tile.tool.stages[0]!.blocks.map((b) => b.kind)).toEqual(['explain', 'formula'])
 })
 
 test('a walkthrough that cannot fit waits in History, and the Beat says where it went', () => {
   const data = desk()
-  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(5, 8), walkthrough: why }), share(data), clock())
+  const out = finishTurn(data, data, reply('Start here.', { tool: beatOf(8, 10), walkthrough: why }), share(data), clock())
   const walk = out.data.workspace!.modules.find((m) => m.kind === 'walkthrough')!
   expect(walk.open).toBe(false)
   expect(out.workspaceResult!.spawned).toHaveLength(1)

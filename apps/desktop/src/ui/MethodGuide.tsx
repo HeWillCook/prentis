@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpen, MessageCircleQuestion, RotateCcw } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, MessageCircleQuestion, RotateCcw } from 'lucide-react'
 import type { Entry } from '../contracts'
 import { MathText } from './MathText'
 
@@ -14,9 +14,11 @@ type Props={
  update:(part:number,closed:boolean)=>void
  held?:{part:number;step?:number}
  showHeld?:(part:number)=>void
+ // On a desk card, the last part closes the card: finishing an explanation is not a request for practice.
+ close?:()=>void
 }
 
-export function MethodGuide({method,retry,busy,shareable,provider,hasExercise=true,ask,request,update,held,showHeld}:Props){
+export function MethodGuide({method,retry,busy,shareable,provider,hasExercise=true,ask,request,update,held,showHeld,close}:Props){
  const steps=method?.walkthrough?.steps
  const index=Math.min(method?.methodPart??0,(steps?.length??1)-1)
  const part=steps?.[index]
@@ -51,7 +53,7 @@ export function MethodGuide({method,retry,busy,shareable,provider,hasExercise=tr
   <div className="method-actions">
    {index>0&&<button type="button" onClick={()=>update(index-1,false)}><ArrowLeft/>Previous part</button>}
    {index+1<steps.length?<button type="button" className="primary" onClick={()=>update(index+1,false)}>Next part<ArrowRight/></button>:
-    !hasExercise&&ask?<button type="button" className="primary" onClick={()=>ask('I follow this walkthrough. Give me one practice problem to try on this topic.')}>Ready to try one<ArrowRight/></button>:
+    !hasExercise&&close?<button type="button" className="primary" onClick={close}><Check/>Done</button>:
     index>0&&<button type="button" onClick={()=>update(0,false)}><RotateCcw/>Start over</button>}
    {ask&&<button type="button" className="suggestion" onClick={()=>ask('About “'+method.walkthrough!.title+'” (part '+(index+1)+'): ')}>
     <MessageCircleQuestion/>Ask about this part

@@ -142,7 +142,18 @@ export function Notebook({
   const [view, setView] = useState<View>(saved.length || noted.length ? 'saved' : 'history')
   const q = query.trim().toLowerCase()
   const matches = (...parts: Array<string | undefined>) => parts.join(' ').toLowerCase().includes(q)
-  const visible = (view === 'saved' ? noted : pages).filter((p) =>
+  const allModules = data.workspace ? ensureWorkspace(data).modules : []
+  // Avoid duplicating cards that are already open on the desk in the legacy History list.
+  const openEntryIndexes = new Set(
+    allModules
+      .filter((m) => m.open && !m.minimized)
+      .map((m) => m.entryIndex)
+      .filter((i): i is number => i !== undefined),
+  )
+  const historyPages = allModules.length
+    ? pages.filter((p) => !(data.threads[p.ti]?.id === data.active && openEntryIndexes.has(p.index)))
+    : pages
+  const visible = (view === 'saved' ? noted : historyPages).filter((p) =>
     matches(p.topic, p.title, p.body, p.annotation, p.tool?.title),
   )
   const groups: Array<{ topic: string; items: Page[] }> = []
@@ -159,8 +170,8 @@ export function Notebook({
     .filter(({ item, detail }) => matches(item.name, detail))
   const modules =
     view === 'history' && data.workspace
-      ? ensureWorkspace(data)
-          .modules.slice()
+      ? allModules
+          .slice()
           .reverse()
           .filter((m) => matches(m.title, m.kind))
       : []
@@ -223,7 +234,7 @@ export function Notebook({
                     </strong>
                     <small>
                       {mod.kind === 'activity' ? mod.tool.kind : mod.kind} ·{' '}
-                      {mod.open ? (mod.minimized ? 'Minimized' : 'Open on desk') : 'Closed'}
+                      {mod.open && !mod.minimized ? 'Open on desk' : 'Closed'}
                       {keep ? ' · Saved' : ''}
                     </small>
                   </div>
@@ -236,7 +247,7 @@ export function Notebook({
                         close()
                       }}
                     >
-                      {mod.open ? (mod.minimized ? 'Restore' : 'Focus') : 'Open'} <ArrowUpRight />
+                      {mod.open && !mod.minimized ? 'Focus' : 'Open'} <ArrowUpRight />
                     </button>
                     {onSaveModule && !keep && mod.kind !== 'document' && (
                       <button

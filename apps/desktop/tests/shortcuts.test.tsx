@@ -128,20 +128,22 @@ test('slash commands run locally, and an unknown one is never sent', async () =>
   expect(teach).not.toHaveBeenCalled()
 })
 
-test('an @mention opens the card and points the next question at it', async () => {
+test('an @mention opens the saved card and points the next question at it', async () => {
   const { user, teach } = enter(desk())
   await user.click(await screen.findByRole('button', { name: 'Calculus' }))
-  await user.click(await screen.findByRole('button', { name: 'Minimize Trig identities' }))
+  // Save the sheet first, then close it so @mention brings it back cleanly.
+  await user.keyboard('{Meta>}s{/Meta}')
+  await user.click(await screen.findByRole('button', { name: /^Save$/ }))
+  await user.click(await screen.findByRole('button', { name: 'Close Trig identities' }))
   const box = await screen.findByLabelText('Ask the teacher')
   await user.type(box, 'Why does @tri')
   expect(screen.getByRole('option', { name: /Trig identities/ })).toBeVisible()
   await user.keyboard('{Enter}')
-  expect(box).toHaveValue('Why does @Trig identities ')
   await user.type(box, 'hold?{Enter}')
   await waitFor(() => expect(teach).toHaveBeenCalledTimes(1))
   const share = teach.mock.calls[0]![0]
-  expect(share.focus).toContain('"moduleId":"sheet"')
-  expect(await screen.findByRole('button', { name: 'Close Trig identities' })).toBeVisible()
+  expect(share.focus).toContain('"title":"Trig identities')
+  expect(await screen.findByRole('button', { name: /Close Trig identities/ })).toBeVisible()
 })
 
 test('after a mention, Enter sends the message instead of picking the name again', async () => {
@@ -184,7 +186,6 @@ test('a command typed during a reply runs locally and never steers or stops it',
   const box = await screen.findByLabelText('Ask the teacher')
   await user.type(box, 'Why?{Enter}')
   await waitFor(() => expect(teach).toHaveBeenCalledTimes(1))
-  await user.click(screen.getByRole('button', { name: 'Minimize Trig identities' }))
   await user.type(box, '/open trig{Enter}')
   expect(await screen.findByRole('button', { name: 'Close Trig identities' })).toBeVisible()
   await user.keyboard('{Meta>}o{/Meta}')

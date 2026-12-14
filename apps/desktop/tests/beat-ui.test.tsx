@@ -262,18 +262,19 @@ describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
     expect(stage2Matches[1]!.help.hint).toBe(0)
     expect(stage2Matches[1]!.task).not.toBe(stage2Matches[0]!.task)
 
-    // Now test Point-to-Ask -> Sidecar Detour pull-in -> Done — back to work!
+    // Now test Point-to-Ask -> Sidecar Detour pull-in -> Done!
     const beatTile = screen.getByRole('article', { name: 'Damped Harmonic Oscillators' })
     const askBtns = within(beatTile).getAllByRole('button', { name: /Ask about/i })
     await user.click(askBtns[0]!)
-    const inlineAsk = screen.getByLabelText('Question for Damped Harmonic Oscillators')
+    const inlineAsk = screen.getByLabelText('Question about Damped Harmonic Oscillators')
+    expect(inlineAsk).toHaveValue('')
     await user.type(inlineAsk, 'Why do repeated roots need a t factor?')
-    await user.click(screen.getByRole('button', { name: 'Send module question' }))
+    await user.click(screen.getByRole('button', { name: 'Send question' }))
 
     expect(teach).toHaveBeenCalledTimes(1)
     const detourTile = await screen.findByRole('article', { name: 'Mini repeated root' })
     expect(within(detourTile).getByText(/From Stage 3/i)).toBeInTheDocument()
-    expect(within(detourTile).getByRole('button', { name: /Done — back to work/i })).toBeInTheDocument()
+    expect(within(detourTile).getByRole('button', { name: /^Done$/i })).toBeInTheDocument()
 
     // Interacting inside the detour must keep the saved Subject schema-valid (never corrupting entry.work)
     const detourInput = within(detourTile).getByLabelText(/Your reasoning/i)
@@ -282,7 +283,7 @@ describe('BeatView and Sidecar Detour UX inside StudyRoom', () => {
     expect(subject.safeParse(lastSaved).success).toBe(true)
 
     // Close the detour -> Beat stays intact with its completed state
-    await user.click(within(detourTile).getByRole('button', { name: /Done — back to work/i }))
+    await user.click(within(detourTile).getByRole('button', { name: /^Done$/i }))
     expect(screen.queryByRole('article', { name: 'Mini repeated root' })).not.toBeInTheDocument()
     expect(screen.getByRole('article', { name: 'Damped Harmonic Oscillators' })).toBeInTheDocument()
 

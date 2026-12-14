@@ -1,6 +1,7 @@
 import { workMatchesTool, type AnchorTarget, type ModuleNote, type Share, type Subject, type TeacherReply } from '../contracts'
 import { changeMain, mainThread } from './guidance'
 import type { Clock, SavedChange } from './memory'
+import { addChatMessage } from './moduleChat'
 import {
   addModule,
   addModuleNote,
@@ -9,6 +10,7 @@ import {
   createReferenceModule,
   createWalkthroughModule,
   ensureWorkspace,
+  isVisualCompanion,
   moduleTargets,
   openDocumentSource,
   openModule,
@@ -97,9 +99,24 @@ export function applyWorkspaceTurn(
     }
   }
 
+  // When a walkthrough arrives alongside a visual tool or demonstration (not a Beat), keep them
+  // together inside one card so the graphic gets full room instead of splitting the desk in two.
+  const pairDemoWithWalk =
+    !!reply.walkthrough &&
+    !('open' in beside) &&
+    reply.explanation?.kind === 'demonstrate' &&
+    isVisualCompanion(reply.explanation.tool)
+  const pairToolWithWalk =
+    !!reply.walkthrough &&
+    !pairDemoWithWalk &&
+    !('open' in beside) &&
+    toolSpawns &&
+    !!reply.tool &&
+    isVisualCompanion(reply.tool)
+
   // 4. Interactive activity tile (added alongside existing tiles, never closing them).
   // A checkpoint may give feedback, a walkthrough, or an example, never spawn a replacement tool.
-  if (toolSpawns && reply.tool) {
+  if (toolSpawns && reply.tool && !pairToolWithWalk) {
     const id = `act-${landed}-${clock.now}`
     const role = reply.tool.kind === 'beat' ? ('primary' as const) : undefined
     next = addModule(
@@ -109,11 +126,32 @@ export function applyWorkspaceTurn(
     spawned.push(id)
   }
 
-  // 5. Walkthrough tile (independent of step navigation on other tiles).
+  // 5. Walkthrough tile (independent of step navigation on other tiles; holds paired visual if any).
   if (reply.walkthrough) {
     const id = `walk-${landed}-${clock.now}`
+    let extra: Parameters<typeof createWalkthroughModule>[7]
+    if (pairDemoWithWalk && reply.explanation?.kind === 'demonstrate') {
+      const wsBefore = ensureWorkspace(next)
+      const originMod =
+        (targetModuleId ? wsBefore.modules.find((m) => m.id === targetModuleId) : undefined) ??
+        wsBefore.modules.find((m) => m.open && !m.minimized && (m.role === 'primary' || (m.kind === 'activity' && m.tool.kind === 'beat')))
+      const rawOriginLabel =
+        originMod?.kind === 'activity' && originMod.tool.kind === 'beat'
+          ? `From Stage ${(originMod.work.beat?.stage ?? 0) + 1}`
+          : originMod
+            ? `From ${originMod.title}`
+            : 'Temporary example'
+      extra = {
+        companion: reply.explanation.tool,
+        role: 'detour',
+        ...(originMod ? { originModuleId: originMod.id } : {}),
+        originLabel: rawOriginLabel.slice(0, 280),
+      }
+    } else if (pairToolWithWalk && reply.tool) {
+      extra = { companion: reply.tool }
+    }
     next = addModule(next, {
-      ...createWalkthroughModule(id, reply.walkthrough, clock.now, share.refs, 'agent', topicId, landed),
+      ...createWalkthroughModule(id, reply.walkthrough, clock.now, share.refs, 'agent', topicId, landed, extra),
       ...beside,
     })
     spawned.push(id)
@@ -121,7 +159,7 @@ export function applyWorkspaceTurn(
   }
 
   // 6. Visual demonstration or comparison tile (independent of step navigation on other tiles).
-  if (reply.explanation?.kind === 'demonstrate') {
+  if (reply.explanation?.kind === 'demonstrate' && !pairDemoWithWalk) {
     const id = `demo-${landed}-${clock.now}`
     const tool = reply.explanation.tool
     const title = reply.explanation.label || tool.title
@@ -249,35 +287,60 @@ export function applyWorkspaceTurn(
       const target = asked !== undefined && moduleTargets(anchorModule).includes(asked) ? asked : undefined
       const mark = target !== undefined ? (reply.anchor?.mark ?? point?.mark) : undefined
       const label = reply.anchor?.label ?? (reply.explanation?.kind === 'point' ? reply.explanation.label : undefined)
-      const note: ModuleNote = {
-        id: noteId,
-        ...(question ? { question } : {}),
-        text: reply.text,
-        ...(reply.spoiler ? { spoiler: reply.spoiler } : {}),
-        ...(target !== undefined ? { target } : {}),
-        ...(mark !== undefined ? { mark } : {}),
-        ...(label ? { label } : {}),
-        ...(reply.move ? { move: reply.move } : {}),
-        ...(parkId ? { parkId } : {}),
-        createdAt: clock.now,
+      // Explicit pointers and parked-step notices still attach an inline card note; ordinary
+      // in-module replies live cleanly in the module's chat so the board never accumulates clutter.
+      const keepInlineNote = !!point || !!parkId || target !== undefined
+      if (keepInlineNote) {
+        const note: ModuleNote = {
+          id: noteId,
+          ...(question ? { question } : {}),
+          text: reply.text,
+          ...(reply.spoiler ? { spoiler: reply.spoiler } : {}),
+          ...(target !== undefined ? { target } : {}),
+          ...(mark !== undefined ? { mark } : {}),
+          ...(label ? { label } : {}),
+          ...(reply.move ? { move: reply.move } : {}),
+          ...(parkId ? { parkId } : {}),
+          createdAt: clock.now,
+        }
+        next = addModuleNote(next, anchorModuleId, note)
+      } else {
+        const cleanText = reply.text.trim()
+        if (question && anchorModule.chat?.at(-1)?.text !== question) {
+          next = addChatMessage(next, anchorModuleId, { from: 'learner', text: question.slice(0, 8000), at: clock.now })
+        }
+        if (cleanText) {
+          next = addChatMessage(next, anchorModuleId, {
+            from: 'teacher',
+            text: cleanText.slice(0, 8000),
+            ...(reply.spoiler ? { spoiler: reply.spoiler.slice(0, 8000) } : {}),
+            at: clock.now,
+          })
+        }
       }
-      next = addModuleNote(next, anchorModuleId, note)
       anchored = { moduleId: anchorModuleId, noteId, ...(target !== undefined ? { target } : {}), ...(mark !== undefined ? { mark } : {}) }
     }
   }
-  // 7b. When the teacher spawns a new module, attach its message directly inside that module
-  // so replies live as part of the module rather than floating on top of other cards.
-  // Anything sent with a new Beat that waits in History is named on the Beat, so it is never lost.
+  // 7b. New cards stand on their own without a dismissible intro banner at the top.
+  // Keep any non-empty opening reply (and any held-back spoiler) in the module's chat so nothing
+  // is silently dropped, and show an intro banner only if something spilled to History.
   const waitingTitles = waiting
     .map((id) => ensureWorkspace(next).modules.find((m) => m.id === id)?.title)
     .filter((t): t is string => !!t)
-  const pointer = waitingTitles.length ? ` “${waitingTitles.join('”, “')}” came with this and is waiting in History.` : ''
-  const introText = (reply.text.trim() + pointer).trim()
-  const introduced = arrived.length > 0 && !anchorModuleId && !!introText
-  if (introduced) {
+  const pointer = waitingTitles.length ? `“${waitingTitles.join('”, “')}” came with this and is waiting in History.` : ''
+  const trimmedReply = reply.text.trim()
+  const introduced = arrived.length > 0 && !anchorModuleId
+  if (introduced && pointer) {
     next = setModuleIntro(next, arrived[0]!, {
-      text: introText.slice(0, 4000),
-      ...(reply.spoiler ? { spoiler: reply.spoiler.slice(0, 4000) } : {}),
+      text: pointer.slice(0, 4000),
+    })
+  }
+  if (introduced && trimmedReply) {
+    next = addChatMessage(next, arrived[0]!, {
+      from: 'teacher',
+      text: trimmedReply.slice(0, 8000),
+      ...(reply.spoiler ? { spoiler: reply.spoiler.slice(0, 8000) } : {}),
+      at: clock.now,
     })
   }
   if (!targetModuleId) {

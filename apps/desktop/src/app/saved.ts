@@ -76,7 +76,8 @@ export function savedFor(data: Subject, mod: WorkspaceModule) {
 
 function definition(mod: WorkspaceModule) {
   if (mod.kind === 'activity') return { kind: 'activity' as const, tool: mod.tool }
-  if (mod.kind === 'walkthrough') return { kind: 'walkthrough' as const, walkthrough: mod.walkthrough }
+  if (mod.kind === 'walkthrough')
+    return { kind: 'walkthrough' as const, walkthrough: mod.walkthrough, ...(mod.companion ? { companion: mod.companion } : {}) }
   if (mod.kind === 'reference') return { kind: 'reference' as const, sections: mod.sections }
   return undefined
 }
@@ -107,6 +108,7 @@ export function saveModule(data: Subject, moduleId: string, now: number, name?: 
     refs: mod.refs,
     ...(mod.library ? { library: true } : {}),
     ...(mod.sourceIds?.length ? { sourceIds: mod.sourceIds } : {}),
+    ...(mod.chat?.length ? { chat: mod.chat } : {}),
     ...def,
   } as SavedArtifact
   return { status: 'saved', data: { ...data, saved: [...list, item] }, item }
@@ -142,12 +144,22 @@ export function openSaved(data: Subject, savedId: string, now: number): { data: 
     item.kind === 'activity'
       ? createActivityModule(moduleId, item.tool, now, item.refs, item.origin, item.topicId)
       : item.kind === 'walkthrough'
-        ? createWalkthroughModule(moduleId, item.walkthrough, now, item.refs, item.origin, item.topicId)
+        ? createWalkthroughModule(
+            moduleId,
+            item.walkthrough,
+            now,
+            item.refs,
+            item.origin,
+            item.topicId,
+            undefined,
+            item.companion ? { companion: item.companion } : undefined,
+          )
         : createReferenceModule(moduleId, { title: item.name, sections: item.sections }, now, item.refs, item.origin, item.topicId)
   const mod: WorkspaceModule = {
     ...base,
     title: item.name,
     savedId,
+    ...(item.chat?.length ? { chat: item.chat } : {}),
     ...(item.library ? { library: true } : {}),
     ...(item.sourceIds?.length ? { sourceIds: item.sourceIds } : {}),
   }

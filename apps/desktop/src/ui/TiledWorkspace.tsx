@@ -10,7 +10,6 @@ import { Sparkles, X } from 'lucide-react'
 import { autoFitFrames } from '../app'
 import type { ModuleFrame, WorkspaceModule } from '../contracts'
 import { assemble, glideToTarget } from './assembly'
-import { moduleKindIcon } from './ModuleTile'
 import {
   INITIAL_TEACHER_PRESENCE,
   reduceTeacherPresence,
@@ -49,8 +48,6 @@ export function TiledWorkspace({
   teacherSince,
   teacherBubble,
   teacherAutoOpenKey,
-  onRestore,
-  onCloseMinimized,
   emptyState,
   renderTile,
 }: {
@@ -66,8 +63,6 @@ export function TiledWorkspace({
   teacherSince?: number
   teacherBubble?: ReactNode
   teacherAutoOpenKey?: string
-  onRestore: (moduleId: string) => void
-  onCloseMinimized: (moduleId: string) => void
   emptyState: ReactNode
   renderTile: (
     mod: WorkspaceModule,
@@ -109,7 +104,6 @@ export function TiledWorkspace({
 
   // The desk lays itself out from what is open, so subjects saved with hand-placed frames tidy up too.
   const visibleModules = autoFitFrames(modules).filter((m) => m.open && !m.minimized)
-  const minimizedModules = modules.filter((m) => m.open && m.minimized)
   const visibleIdsKey = visibleModules.map((m) => m.id).join(',')
   const freeMode = size.w >= 900
   const moduleMap = new Map(visibleModules.map((m) => [m.id, m]))
@@ -328,40 +322,6 @@ export function TiledWorkspace({
     </div>
   )
 
-  const minimizedTray = minimizedModules.length > 0 && (
-    <aside className="minimized-tray" aria-label="Minimized modules">
-      <span className="minimized-tray-label" aria-hidden="true">
-        <span className="minimized-dot" />
-        Shelf ({minimizedModules.length})
-      </span>
-      <div className="minimized-tray-items">
-        {minimizedModules.map((mod) => (
-          <div key={mod.id} className={'minimized-chip kind-' + mod.kind}>
-            <button
-              type="button"
-              className="minimized-chip-restore"
-              title={'Restore ' + mod.title}
-              aria-label={'Restore ' + mod.title}
-              onClick={() => onRestore(mod.id)}
-            >
-              <span className="minimized-chip-icon">{moduleKindIcon(mod)}</span>
-              <span className="minimized-chip-title">{mod.title}</span>
-            </button>
-            <button
-              type="button"
-              className="minimized-chip-close"
-              aria-label={'Close minimized ' + mod.title}
-              title="Close (kept in History)"
-              onClick={() => onCloseMinimized(mod.id)}
-            >
-              <X aria-hidden="true" />
-            </button>
-          </div>
-        ))}
-      </div>
-    </aside>
-  )
-
   const maximizedMod = maximizedId ? moduleMap.get(maximizedId) : undefined
 
   return (
@@ -413,7 +373,6 @@ export function TiledWorkspace({
       )}
 
       {teacherPresence}
-      {minimizedTray}
     </div>
   )
 }

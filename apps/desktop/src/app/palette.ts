@@ -12,7 +12,6 @@ export type CommandId =
   | 'save'
   | 'rename'
   | 'notebook'
-  | 'minimize'
   | 'close'
   | 'back'
   | 'next'
@@ -25,7 +24,6 @@ export const commands: readonly Command[] = [
   { id: 'save', slash: 'save', title: 'Save the focused card', keys: '⌘S', uses: 'local', arg: 'name' },
   { id: 'rename', slash: 'rename', title: 'Rename the focused saved card', uses: 'local', arg: 'new name' },
   { id: 'notebook', slash: 'notebook', title: 'Open the Notebook', uses: 'local' },
-  { id: 'minimize', slash: 'minimize', title: 'Minimize the focused card', uses: 'local' },
   { id: 'close', slash: 'close', title: 'Close the focused card', uses: 'local' },
   { id: 'back', slash: 'back', title: 'Return to my work', uses: 'local' },
   { id: 'next', slash: 'next', title: 'Next beat', uses: 'teacher' },
@@ -76,37 +74,36 @@ export type QuickItem = {
 // saved items and uploads. Closed cards stay in History. Each thing appears once.
 export function quickItems(data: Subject): QuickItem[] {
   const modules = data.workspace ? ensureWorkspace(data).modules : []
-  const onDesk = (m: (typeof modules)[number]) => (m.minimized ? 'Minimized' : 'On desk')
   const topics = new Map((data.journey?.steps ?? []).map((s) => [s.id, s.topic] as const))
   const savedFrom = new Set(savedItems(data).map((i) => i.from))
   const desk: QuickItem[] = modules
-    .filter((m) => m.open && m.kind !== 'document' && !m.savedId && !savedFrom.has(m.id))
+    .filter((m) => m.open && !m.minimized && m.kind !== 'document' && !m.savedId && !savedFrom.has(m.id))
     .reverse()
-    .map((m) => ({ key: 'm:' + m.id, kind: 'desk', label: m.title, detail: kindLabel(m) + ' · ' + onDesk(m), moduleId: m.id }))
+    .map((m) => ({ key: 'm:' + m.id, kind: 'desk', label: m.title, detail: kindLabel(m) + ' · On desk', moduleId: m.id }))
   const saved: QuickItem[] = savedItems(data)
     .slice()
     .reverse()
     .map((i) => {
       // A saved card that is still on the desk (the original or a reopened copy) is focused, not copied again.
-      const copy = modules.find((m) => m.open && (m.savedId === i.id || m.id === i.from))
+      const copy = modules.find((m) => m.open && !m.minimized && (m.savedId === i.id || m.id === i.from))
       const topic = i.topicId && topics.get(i.topicId)
       const kind = kindLabel({ kind: i.kind, ...(i.kind === 'activity' ? { tool: i.tool } : {}) })
       return {
         key: 's:' + i.id,
         kind: 'saved',
         label: i.name,
-        detail: ['Saved ' + kind, topic, copy && onDesk(copy)].filter(Boolean).join(' · '),
+        detail: ['Saved ' + kind, topic, copy && 'On desk'].filter(Boolean).join(' · '),
         savedId: i.id,
         ...(copy ? { moduleId: copy.id } : {}),
       }
     })
   const uploads: QuickItem[] = data.sources.map((s) => {
-    const card = modules.find((m) => m.kind === 'document' && m.sourceId === s.id && m.open)
+    const card = modules.find((m) => m.kind === 'document' && m.sourceId === s.id && m.open && !m.minimized)
     return {
       key: 'u:' + s.id,
       kind: 'upload',
       label: s.name,
-      detail: ['Upload', card && (card.kind === 'document' ? 'page ' + card.page + ' · ' : '') + onDesk(card)]
+      detail: ['Upload', card && (card.kind === 'document' ? 'page ' + card.page + ' · On desk' : 'On desk')]
         .filter(Boolean)
         .join(' · '),
       sourceId: s.id,

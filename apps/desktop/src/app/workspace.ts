@@ -118,7 +118,7 @@ export function autoFitFrames(modules: WorkspaceModule[]): WorkspaceModule[] {
 }
 
 // Keeps the side column readable: when a card arrives or comes back, the oldest other side card
-// goes to the Shelf. The card just asked for is never the one tucked away.
+// closes into History (keeping its state). The card just asked for is never the one closed.
 function tuckOverflow(modules: WorkspaceModule[], keepId: string): WorkspaceModule[] {
   const visible = visibleOf(modules)
   const main = mainCard(visible)
@@ -126,11 +126,28 @@ function tuckOverflow(modules: WorkspaceModule[], keepId: string): WorkspaceModu
   const extra = sides.length - MAX_SIDE_CARDS
   if (extra <= 0) return modules
   const tuck = new Set(sides.filter((m) => m.id !== keepId).slice(0, extra).map((m) => m.id))
-  return modules.map((m) => (tuck.has(m.id) ? { ...m, minimized: true } : m))
+  return modules.map((m) => {
+    if (!tuck.has(m.id)) return m
+    const { minimized: _min, ...rest } = m
+    return { ...rest, open: false }
+  })
 }
 
 export function legacyModuleId(entryIndex: number, suffix: 'tool' | 'help' | 'walk' | 'note' = 'tool') {
   return `legacy-${entryIndex}-${suffix}`
+}
+
+export function isVisualCompanion(tool: Activity): boolean {
+  return tool.kind === 'canvas' || tool.kind === 'plot' || tool.kind === 'ode' || tool.kind === 'diagram'
+}
+
+function initialCompanionWork(tool: Activity, wt: Walkthrough, seed?: Work): Work {
+  const base = seed && workMatchesTool(tool, seed) ? seed : blankWork
+  const step0 = wt.steps[0]
+  if (tool.kind === 'canvas' && step0?.at !== undefined && step0.at >= tool.control.min && step0.at <= tool.control.max) {
+    return { ...base, value: step0.at }
+  }
+  return base
 }
 
 // Lazily derive a tiled workspace from an existing subject that has no workspace yet.
@@ -145,7 +162,14 @@ export function ensureWorkspace(data: Subject): Workspace {
 
   // Include all historical tools/walkthroughs/insights as closed modules except the active desk items.
   thread.entries.forEach((entry, index) => {
-    if (entry.tool) {
+    const hasOpenWalk = !!entry.walkthrough && !entry.methodClosed
+    const demoTool =
+      entry.help?.action.kind === 'demonstrate' && isVisualCompanion(entry.help.action.tool)
+        ? entry.help.action.tool
+        : undefined
+    const pairedDemo = hasOpenWalk && !!demoTool
+    const pairedTool = hasOpenWalk && !pairedDemo && !!entry.tool && isVisualCompanion(entry.tool)
+    if (entry.tool && !pairedTool) {
       const open = index === thread.current
       const mod: WorkspaceModule = {
         id: legacyModuleId(index, 'tool'),
@@ -165,9 +189,22 @@ export function ensureWorkspace(data: Subject): Workspace {
       }
       modules.push(mod)
     }
-    if (entry.walkthrough && !entry.methodClosed) {
+    if (hasOpenWalk && entry.walkthrough) {
       const activeMethod = activeWalkthrough(thread)
-      const open = activeMethod === entry
+      const activeDemo = activeExplanation(thread)
+      const open = activeMethod === entry || (pairedDemo && activeDemo?.entry === entry) || (pairedTool && index === thread.current)
+      const companion = pairedDemo ? demoTool : pairedTool ? entry.tool : undefined
+      const part = entry.methodPart ?? 0
+      const companionWork = companion
+        ? (() => {
+            const base = workMatchesTool(companion, entry.work) ? entry.work : blankWork
+            const step = entry.walkthrough!.steps[Math.min(part, entry.walkthrough!.steps.length - 1)]
+            if (companion.kind === 'canvas' && step?.at !== undefined && step.at >= companion.control.min && step.at <= companion.control.max) {
+              return { ...base, value: step.at }
+            }
+            return base
+          })()
+        : undefined
       const mod: WorkspaceModule = {
         id: legacyModuleId(index, 'walk'),
         kind: 'walkthrough',
@@ -180,13 +217,14 @@ export function ensureWorkspace(data: Subject): Workspace {
         ...(entry.library ? { library: true } : {}),
         ...(entry.sourceIds ? { sourceIds: entry.sourceIds } : {}),
         walkthrough: entry.walkthrough,
-        part: entry.methodPart ?? 0,
+        part,
+        ...(companion ? { companion, companionWork } : {}),
         notes: [],
         entryIndex: index,
       }
       modules.push(mod)
     }
-    if (entry.help && entry.help.action.kind === 'demonstrate') {
+    if (entry.help && entry.help.action.kind === 'demonstrate' && !pairedDemo) {
       const current = activeExplanation(thread)
       const open = current?.entry === entry
       const mod: WorkspaceModule = {
@@ -256,7 +294,7 @@ export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspac
 }
 
 export function hasLearnerState(m: WorkspaceModule) {
-  if (m.notes.length) return true
+  if (m.notes.length || m.chat?.length) return true
   if (m.kind === 'activity') return JSON.stringify(m.work) !== JSON.stringify(blankWork)
   return m.kind === 'walkthrough' && m.part > 0
 }
@@ -282,7 +320,8 @@ export function addModule(data: Subject, mod: WorkspaceModule): Subject {
       if (priorPrimaryIds.size > 0) {
         modules = modules.map((m) => {
           if (priorPrimaryIds.has(m.id)) {
-            return { ...m, minimized: true }
+            const { minimized: _min, ...rest } = m
+            return { ...rest, open: false }
           }
           if (m.open && m.role === 'detour' && m.originModuleId && priorPrimaryIds.has(m.originModuleId)) {
             const { minimized: _min, ...rest } = m
@@ -412,9 +451,30 @@ export function updateModuleWork(data: Subject, moduleId: string, work: Work): S
 export function updateModulePart(data: Subject, moduleId: string, part: number): Subject {
   return withWorkspace(data, (ws) => ({
     ...ws,
+    modules: ws.modules.map((m) => {
+      if (m.id !== moduleId || m.kind !== 'walkthrough') return m
+      const nextPart = Math.max(0, Math.min(part, m.walkthrough.steps.length - 1))
+      const step = m.walkthrough.steps[nextPart]
+      let companionWork = m.companionWork
+      if (
+        m.companion?.kind === 'canvas' &&
+        step?.at !== undefined &&
+        step.at >= m.companion.control.min &&
+        step.at <= m.companion.control.max
+      ) {
+        companionWork = { ...(companionWork ?? blankWork), value: step.at }
+      }
+      return { ...m, part: nextPart, ...(companionWork ? { companionWork } : {}) }
+    }),
+  }))
+}
+
+export function updateModuleCompanionWork(data: Subject, moduleId: string, nextWork: Work): Subject {
+  return withWorkspace(data, (ws) => ({
+    ...ws,
     modules: ws.modules.map((m) =>
-      m.id === moduleId && m.kind === 'walkthrough'
-        ? { ...m, part: Math.max(0, Math.min(part, m.walkthrough.steps.length - 1)) }
+      m.id === moduleId && m.kind === 'walkthrough' && m.companion && workMatchesTool(m.companion, nextWork)
+        ? { ...m, companionWork: nextWork }
         : m,
     ),
   }))
@@ -839,18 +899,31 @@ export function createWalkthroughModule(
   origin: 'local' | 'agent' | 'folder' = 'agent',
   topicId?: string,
   entryIndex?: number,
+  extra?: {
+    role?: 'primary' | 'detour' | 'saved-detour'
+    originModuleId?: string
+    originLabel?: string
+    companion?: Activity
+    companionWork?: Work
+  },
 ): WorkspaceModule {
+  const companion = extra?.companion
+  const companionWork = companion ? initialCompanionWork(companion, wt, extra?.companionWork) : undefined
   return {
     id,
     kind: 'walkthrough',
     open: true,
     title: wt.title,
+    ...(extra?.role ? { role: extra.role } : {}),
+    ...(extra?.originModuleId ? { originModuleId: extra.originModuleId } : {}),
+    ...(extra?.originLabel ? { originLabel: extra.originLabel } : {}),
     ...(topicId ? { topicId } : {}),
     createdAt: now,
     origin,
     refs,
     walkthrough: wt,
     part: 0,
+    ...(companion ? { companion, companionWork } : {}),
     notes: [],
     ...(entryIndex !== undefined ? { entryIndex } : {}),
   }
@@ -867,7 +940,11 @@ export function moduleTargets(mod: WorkspaceModule): AnchorTarget[] {
     return out
   }
   if (mod.kind === 'walkthrough') {
-    return mod.walkthrough.steps.map((_, i) => i + 1)
+    const stepTargets = mod.walkthrough.steps.map((_, i) => i + 1)
+    if (!mod.companion) return stepTargets
+    const seen = new Set<AnchorTarget>(stepTargets)
+    for (const t of targets({ tool: mod.companion, work: mod.companionWork ?? blankWork }).keys()) seen.add(t)
+    return [...seen]
   }
   return [mod.page]
 }
@@ -929,18 +1006,29 @@ export function describeModuleFocus(mod: WorkspaceModule, data: Subject): Record
   if (mod.kind === 'walkthrough') {
     const part = Math.min(mod.part, mod.walkthrough.steps.length - 1)
     const step = mod.walkthrough.steps[part]!
+    const companionFocus = mod.companion
+      ? shareFocus(mod.companion, mod.companionWork ?? blankWork, focusChecks)
+      : undefined
     return {
       moduleId: mod.id,
       moduleKind: 'walkthrough',
       view: 'walkthrough',
       part: part + 1,
-      walkthrough: {
-        title: mod.walkthrough.title,
-        part: part + 1,
-        total: mod.walkthrough.steps.length,
-        how: step.how,
-        why: step.why,
-      },
+      walkthrough: step.held
+        ? {
+            title: mod.walkthrough.title,
+            part: part + 1,
+            total: mod.walkthrough.steps.length,
+            held: true,
+          }
+        : {
+            title: mod.walkthrough.title,
+            part: part + 1,
+            total: mod.walkthrough.steps.length,
+            how: step.how,
+            why: step.why,
+          },
+      ...(companionFocus ? { companion: companionFocus } : {}),
       targets: moduleTargets(mod),
     }
   }

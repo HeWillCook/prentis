@@ -59,6 +59,18 @@ impl Conversation {
         seconds: u64,
         on_phase: &mut dyn FnMut(&'static str),
     ) -> Result<String> {
+        self.turn_streaming(message, cancel, seconds, on_phase, &mut |_| ())
+    }
+
+    /// Like `turn`, also passing each piece of the reply text as it arrives.
+    pub fn turn_streaming(
+        &mut self,
+        message: Value,
+        cancel: &AtomicBool,
+        seconds: u64,
+        on_phase: &mut dyn FnMut(&'static str),
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<String> {
         if cancel.load(Ordering::SeqCst) || !self.idle() {
             return Err(FAILED);
         }
@@ -87,6 +99,12 @@ impl Conversation {
             let event: Value = serde_json::from_slice(&line).map_err(|_| FAILED)?;
             bytes.extend_from_slice(&line);
             timing(&event, start, &mut first_text);
+            let step = &event["step_update"];
+            if step["step_type"] == "agent_response" {
+                if let Some(delta) = step["text_delta"].as_str() {
+                    on_text(delta);
+                }
+            }
             if let Some(phase) = phases.next(&event) {
                 on_phase(phase.label());
             }

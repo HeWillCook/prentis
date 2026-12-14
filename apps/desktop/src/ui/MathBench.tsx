@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useId, type ReactNode } from 'react'
 import { ArrowRight, ChevronLeft, GripHorizontal, Pencil, RotateCcw, Sparkles } from 'lucide-react'
 import { MathText } from './MathText'
+import { seededShuffle } from './shuffle'
 export { MathText } from './MathText'
 import { MathEntry, formatMath } from './MathEntry'
 import { BeatView } from './BeatView'
@@ -581,8 +582,8 @@ export function MathBench({
       {!hideExercise&&(item || quiz) && (
         <>
           {quiz?.choices ? (
-            quiz.choices.map((choice, i) => (
-              <label className="math-option" key={i}>
+            seededShuffle(quiz.choices, quiz.title).map((choice, i) => (
+              <label className="math-option" key={`${i}:${choice}`}>
                 <input
                   type="radio"
                   name={group}

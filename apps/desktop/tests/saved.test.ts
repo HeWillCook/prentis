@@ -204,3 +204,39 @@ test('help asked from a saved practice copy never lands on the lesson board', ()
   expect(turn.data.pendingHelp).toEqual(data.pendingHelp)
   expect(turn.data.evidence ?? []).toEqual(data.evidence ?? [])
 })
+
+test('saving and reopening a walkthrough with a companion visual preserves the companion', () => {
+  const companion = activity.parse({
+    kind: 'canvas',
+    version: 1,
+    title: 'Residual slope',
+    control: { label: 'Slope m', min: 0, max: 2, start: 1, step: 0.5 },
+    blocks: [{ kind: 'curve', label: 'Line', x: [0, 2], y: [0, 4], formula: ['t', 'x', '*'], probe: true }],
+  })
+  const wt = { title: 'Linear regression intuition', steps: [{ how: 'Start at slope 1.', why: 'Compare residuals.', at: 1 }] }
+  let data = newSubject('stats', 'Statistics')
+  data = addModule(data, {
+    id: 'w1',
+    kind: 'walkthrough',
+    open: true,
+    title: wt.title,
+    createdAt: 1,
+    origin: 'agent',
+    refs: [],
+    walkthrough: wt,
+    part: 0,
+    companion,
+    companionWork: { ...blankWork, value: 1 },
+    notes: [],
+  })
+  const saved = saveModule(data, 'w1', 2, 'Regression walkthrough')
+  expect(saved.status).toBe('saved')
+  data = closeModule(saved.data, 'w1')
+  const reopened = openSaved(data, saved.data.saved![0]!.id, 3)!
+  const mod = ensureWorkspace(reopened.data).modules.find((m) => m.id === reopened.moduleId)!
+  expect(mod.kind).toBe('walkthrough')
+  if (mod.kind === 'walkthrough') {
+    expect(mod.companion).toEqual(companion)
+    expect(mod.companionWork?.value).toBe(1)
+  }
+})
