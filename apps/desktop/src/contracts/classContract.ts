@@ -54,5 +54,14 @@ export const classContract = z.strictObject({
   updatedAt: z.int().nonnegative().optional(),
 })
 export type ClassContract = z.infer<typeof classContract>
-// The teacher's copy: the same fields, without the bookkeeping timestamp.
-export type TeacherClassContract = Omit<ClassContract, 'updatedAt'>
+// The teacher's copy: exactly the fields a turn can carry, without the bookkeeping
+// timestamp. Listed one by one so the type cannot promise a field the app never sends.
+export type TeacherClassContract = {
+  notation?: ClassContract['notation']
+  constants?: ClassContract['constants']
+  rounding?: ClassContract['rounding']
+  methods?: ClassContract['methods']
+  avoid?: ClassContract['avoid']
+  essay?: ClassContract['essay']
+  exam?: ClassContract['exam']
+}

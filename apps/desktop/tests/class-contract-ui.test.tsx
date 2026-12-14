@@ -47,3 +47,23 @@ test('the disclosure keeps its old words when there is no contract', () => {
   const small = screen.getByText(/Each message includes/)
   expect(small).not.toHaveTextContent(/class contract/)
 })
+
+test('the disclosure names what is actually sent, and says when some was left out', () => {
+  setup({
+    constants: Array.from({ length: 24 }, (_, i) => ({ name: 'c' + i, value: '9.8', unit: 'm/s²' })),
+    avoid: Array.from({ length: 12 }, (_, i) => 'avoid '.repeat(9) + i),
+  })
+  const small = screen.getByText(/Each message includes/)
+  expect(small).toHaveTextContent(
+    'and your class contract: c0 = 9.8 m/s², c1 = 9.8 m/s², c2 = 9.8 m/s² (some of it was left out to fit)',
+  )
+  // Under pressure the avoid list was dropped, so the disclosure never claims it travels.
+  expect(small).not.toHaveTextContent(/Avoids/)
+})
+
+test('the disclosure says nothing was left out when the whole contract fits', () => {
+  setup({ notation: [{ ours: 'μ(x)', means: 'chemical potential' }], rounding: { sigFigs: 3 } })
+  const small = screen.getByText(/Each message includes/)
+  expect(small).toHaveTextContent('and your class contract: Notation μ(x); 3 significant figures')
+  expect(small).not.toHaveTextContent(/left out/)
+})

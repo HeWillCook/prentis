@@ -22,6 +22,15 @@ function bytes(value: unknown) {
   return new TextEncoder().encode(JSON.stringify(value)).length
 }
 
+// A conventional six-item class, sized so each drop step below is the one that
+// brings the copy back under the cap.
+const note = (i: number) => ({ ours: 'n' + i + 'x'.repeat(16), means: 'mean '.repeat(8) })
+const method = (i: number) => 'method '.repeat(8) + i
+const avoid = (i: number) => 'avoid '.repeat(9) + i
+const constant = (i: number) => ({ name: 'c' + i, value: '9.8', unit: 'm/s²' })
+const essay = { frame: 'IRAC '.repeat(12), citationStyle: 'APA 7th '.repeat(6) }
+const exam = { sheet: 'one side '.repeat(6), calculator: true, notes: 'no notes '.repeat(12) }
+
 test('old subjects without a class contract parse unchanged', () => {
   const old = newSubject('a', 'Diff Eq')
   expect('contract' in old).toBe(false)
@@ -79,6 +88,18 @@ test('a contract change is one saved change with undo', () => {
   expect(empty.saved!.undo!(empty.data).contract).toBeUndefined()
 })
 
+test('a contract change that changes nothing saves nothing', () => {
+  const before = {
+    ...newSubject('a', 'Physics'),
+    contract: { ...physics(), methods: ['Energy first', 'Check units'], updatedAt: 1234 },
+  }
+  const same = updateContract(before, { methods: ['Energy first', 'Check units'] }, clock, 'learner')
+  // Nothing moved, so there is no saved change and no timestamp bump.
+  expect(same.data).toBe(before)
+  expect(same.saved).toBeUndefined()
+  expect(same.reason).toBeUndefined()
+})
+
 test('a second contract change merges by its own name instead of repeating it', () => {
   const before = { ...newSubject('a', 'Physics'), contract: physics() }
   const { data } = updateContract(
@@ -114,6 +135,33 @@ test('a malformed contract patch changes nothing', () => {
   }
 })
 
+test('a 25th convention is refused whole instead of dropping the first', () => {
+  const full = Array.from({ length: 24 }, (_, i) => constant(i))
+  const before = { ...newSubject('a', 'Physics'), contract: { constants: full } }
+  const result = updateContract(before, { constants: [constant(24)] }, clock, 'learner')
+  // The whole patch is refused, so the oldest constant is still there.
+  expect(result.data).toBe(before)
+  expect(result.saved).toBeUndefined()
+  expect(result.reason).toBe('That class contract is full. Remove a convention before adding another.')
+  // Updating an existing item at the ceiling still works.
+  const updated = updateContract(before, { constants: [{ name: 'C3', value: '9.81' }] }, clock, 'learner')
+  expect(updated.data.contract?.constants).toHaveLength(24)
+  expect(updated.data.contract?.constants?.[3]).toEqual({ name: 'C3', value: '9.81', unit: 'm/s²' })
+})
+
+test('undo refuses when the live contract changed since', () => {
+  const before = { ...newSubject('a', 'Physics'), contract: physics() }
+  const first = updateContract(before, { methods: ['Energy first'] }, clock, 'learner')
+  expect(first.saved?.refusal?.(first.data)).toBeUndefined()
+  expect(first.saved?.undo?.(first.data).contract).toEqual(before.contract)
+  const later = updateContract(first.data, { methods: ['Units first'] }, { now: clock.now + 1 }, 'learner')
+  expect(first.saved?.refusal?.(later.data)).toBe(
+    'The class contract changed since. Check it and try again.',
+  )
+  // And Undo leaves the newer change alone rather than clobbering it.
+  expect(first.saved!.undo!(later.data).contract).toEqual(later.data.contract)
+})
+
 test('the teacher’s copy stays under 1,500 bytes at the extreme', () => {
   const contract = classContract.parse({
     notation: Array.from({ length: 24 }, (_, i) => ({
@@ -133,7 +181,7 @@ test('the teacher’s copy stays under 1,500 bytes at the extreme', () => {
     exam: { sheet: 'one side, handwritten', calculator: true, notes: 'no notes beyond the sheet' },
     updatedAt: 1,
   })
-  const sent = contractForTeacher(contract)
+  const { sent } = contractForTeacher(contract)
   expect(bytes(sent)).toBeLessThanOrEqual(1500)
   // Constants and rounding are the part a hint must never get wrong.
   expect(sent.constants).toHaveLength(24)
@@ -141,33 +189,94 @@ test('the teacher’s copy stays under 1,500 bytes at the extreme', () => {
 })
 
 test('the teacher’s copy drops the least important fields in order', () => {
-  // Sized so that dropping avoid alone brings it under the cap.
+  // 1. avoid alone.
   const roomy: ClassContract = {
-    constants: Array.from({ length: 6 }, (_, i) => ({ name: 'c' + i, value: '9.8', unit: 'm/s²' })),
-    notation: Array.from({ length: 12 }, (_, i) => ({ ours: 'n' + i + 'x'.repeat(16), means: 'mean '.repeat(8) })),
+    constants: Array.from({ length: 6 }, (_, i) => constant(i)),
+    notation: Array.from({ length: 12 }, (_, i) => note(i)),
     methods: Array.from({ length: 8 }, (_, i) => 'method ' + i),
     essay: { frame: 'IRAC' },
-    avoid: Array.from({ length: 12 }, (_, i) => 'avoid '.repeat(9) + i),
+    avoid: Array.from({ length: 12 }, (_, i) => avoid(i)),
   }
   const roomySent = contractForTeacher(roomy)
-  expect(bytes(roomySent)).toBeLessThanOrEqual(1500)
-  expect(roomySent.avoid).toBeUndefined()
-  expect(roomySent.methods).toHaveLength(8)
-  expect(roomySent.essay).toEqual({ frame: 'IRAC' })
-  expect(roomySent.notation).toHaveLength(12)
+  expect(bytes(roomySent.sent)).toBeLessThanOrEqual(1500)
+  expect(roomySent.omitted).toEqual(['avoid'])
+  expect(roomySent.sent.avoid).toBeUndefined()
+  expect(roomySent.sent.methods).toHaveLength(8)
+  expect(roomySent.sent.essay).toEqual({ frame: 'IRAC' })
+  expect(roomySent.sent.notation).toHaveLength(12)
 
-  // Now even without avoid it must cut methods beyond six.
+  // 2. Then methods beyond six, while essay stays.
   const heavier: ClassContract = {
     ...roomy,
     constants: roomy.constants!.slice(0, 2),
-    methods: Array.from({ length: 8 }, (_, i) => 'method '.repeat(8) + i),
+    methods: Array.from({ length: 8 }, (_, i) => method(i)),
   }
-  const sent = contractForTeacher(heavier)
+  const heavierSent = contractForTeacher(heavier)
+  expect(bytes(heavierSent.sent)).toBeLessThanOrEqual(1500)
+  expect(heavierSent.omitted).toEqual(['avoid', 'extra methods'])
+  expect(heavierSent.sent.methods).toHaveLength(6)
+  expect(heavierSent.sent.essay).toEqual({ frame: 'IRAC' })
+  expect(heavierSent.sent.notation).toHaveLength(12)
+
+  // 3. Then essay and exam together, while notation stays.
+  const withEssay: ClassContract = {
+    ...heavier,
+    essay,
+    exam,
+  }
+  const essaySent = contractForTeacher(withEssay)
+  expect(bytes(essaySent.sent)).toBeLessThanOrEqual(1500)
+  expect(essaySent.omitted).toEqual(['avoid', 'extra methods', 'essay', 'exam'])
+  expect(essaySent.sent.essay).toBeUndefined()
+  expect(essaySent.sent.exam).toBeUndefined()
+  expect(essaySent.sent.notation).toHaveLength(12)
+  expect(essaySent.sent.constants).toHaveLength(2)
+
+  // 4. Then notation beyond twelve, while constants stay.
+  const withNotation: ClassContract = {
+    ...withEssay,
+    constants: withEssay.constants!.slice(0, 2),
+    methods: Array.from({ length: 4 }, (_, i) => method(i)),
+    notation: Array.from({ length: 24 }, (_, i) => note(i)),
+  }
+  const notationSent = contractForTeacher(withNotation)
+  expect(bytes(notationSent.sent)).toBeLessThanOrEqual(1500)
+  expect(notationSent.omitted).toEqual(['avoid', 'essay', 'exam', 'extra notation'])
+  expect(notationSent.sent.notation).toHaveLength(12)
+  expect(notationSent.sent.notation![0]).toEqual(note(0))
+  expect(notationSent.sent.constants).toHaveLength(2)
+})
+
+test('the teacher’s copy trims constants from the end as a last resort', () => {
+  // 24 schema-legal constants whose names carry three-byte characters.
+  const constants = Array.from({ length: 24 }, (_, i) => ({
+    name: ('c' + i).padEnd(10, '常'),
+    value: '常'.repeat(3),
+    unit: 'm/s²',
+  }))
+  expect(bytes({ constants })).toBeGreaterThan(1500)
+  const { sent, omitted } = contractForTeacher({ constants })
   expect(bytes(sent)).toBeLessThanOrEqual(1500)
-  expect(sent.avoid).toBeUndefined()
-  expect(sent.methods).toHaveLength(6)
-  expect(sent.essay).toEqual({ frame: 'IRAC' })
-  expect(sent.notation).toHaveLength(12)
+  expect(omitted).toEqual(['some constants'])
+  expect(sent.constants!.length).toBeGreaterThan(0)
+  expect(sent.constants!.length).toBeLessThan(24)
+  // The earliest constants survive, untouched; only the end was trimmed.
+  expect(sent.constants).toEqual(constants.slice(0, sent.constants!.length))
+})
+
+test('a contract with no conventions sends nothing', () => {
+  const { sent, omitted } = contractForTeacher({ updatedAt: 1 })
+  expect(sent).toEqual({})
+  expect(omitted).toEqual([])
+})
+
+test('the teacher receives the exam rules and drops them with the essay', () => {
+  const contract: ClassContract = {
+    exam: { sheet: 'one side, handwritten', calculator: true },
+  }
+  const { sent, omitted } = contractForTeacher(contract)
+  expect(sent.exam).toEqual({ sheet: 'one side, handwritten', calculator: true })
+  expect(omitted).toEqual([])
 })
 
 test('the disclosure sentence names the class’s own conventions', () => {
@@ -179,14 +288,33 @@ test('the disclosure sentence names the class’s own conventions', () => {
   expect(contractSummary(undefined)).toBe('')
 })
 
+test('the disclosure sentence is bounded by code point, not UTF-16 unit', () => {
+  // Astral characters are two UTF-16 units each, so counting units would cut
+  // the list short and could split a character in half.
+  const wide = '𝔸'.repeat(60)
+  const summary = contractSummary({ methods: [wide, wide], avoid: [wide, wide] })
+  expect([...summary].length).toBe(240)
+  expect(summary.endsWith('…')).toBe(true)
+})
+
 test('the teacher turn carries the contract beside the brief, and nothing when absent', () => {
   const plain = newSubject('a', 'Physics')
   expect(lessonContext(plain, 1)).not.toHaveProperty('classContract')
   const withContract = { ...plain, contract: physics() }
   const share = lessonContext(withContract, 1)
-  expect(share.classContract).toEqual(contractForTeacher(physics()))
+  expect(share.classContract).toEqual({
+    constants: [{ name: 'g', value: '9.8', unit: 'm/s²' }],
+    rounding: { sigFigs: 3 },
+    notation: [{ ours: 'μ(x)', means: 'chemical potential', textbook: 'the book writes φ' }],
+  })
+  expect(JSON.stringify(share.classContract)).toBe(
+    '{"constants":[{"name":"g","value":"9.8","unit":"m/s²"}],"rounding":{"sigFigs":3},"notation":[{"ours":"μ(x)","means":"chemical potential","textbook":"the book writes φ"}]}',
+  )
   expect(bytes(share.classContract)).toBeLessThanOrEqual(1500)
-  // A 4,000-byte brief and the contract are separate fields; the contract is not
-  // squeezed into the brief.
-  expect(JSON.stringify(share.classContract)).not.toContain('brief')
+})
+
+test('a contract with only a timestamp sends no field at all', () => {
+  const stamped = { ...newSubject('a', 'Physics'), contract: { updatedAt: 1 } }
+  const share = lessonContext(stamped, 1)
+  expect(share).not.toHaveProperty('classContract')
 })

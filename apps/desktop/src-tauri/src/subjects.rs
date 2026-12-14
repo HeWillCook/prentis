@@ -110,13 +110,21 @@ mod tests {
         assert!(preview(&db, &wrong).is_err());
         wrong["classContract"] = json!([{"name":"g","value":"9.8"}]);
         assert!(preview(&db, &wrong).is_err());
-        let exact = format!("{{\"methods\":[\"{}\"]}}", "x".repeat(1484));
-        assert_eq!(exact.len(), 1500);
+        let exact = format!("{{\"methods\":[\"{}\"]}}", "x".repeat(MAX_CONTRACT_BYTES - 16));
+        assert_eq!(exact.len(), MAX_CONTRACT_BYTES);
         wrong["classContract"] = serde_json::from_str(&exact).unwrap();
         assert!(preview(&db, &wrong).is_ok());
         let mut oversized = share.clone();
-        oversized["classContract"] = json!({"methods":["x".repeat(1485)]});
+        oversized["classContract"] = json!({"methods":["x".repeat(MAX_CONTRACT_BYTES - 15)]});
         assert!(preview(&db, &oversized).is_err());
+        // Twenty-four legal constants in three-byte characters are already over the
+        // ceiling, so a payload with many conventions is refused rather than trimmed.
+        let crowded = json!({"constants": (0..24).map(|i|
+            json!({"name": format!("{}{}", i, "常".repeat(8)), "value": "9.8", "unit": "m/s²"})).collect::<Vec<_>>()});
+        assert!(serde_json::to_string(&crowded).unwrap().len() > MAX_CONTRACT_BYTES);
+        let mut many = share.clone();
+        many["classContract"] = crowded;
+        assert!(preview(&db, &many).is_err());
     }
 }
 
@@ -149,6 +157,9 @@ fn active(data: &Value) -> Result<&Value> {
 const MAX_SOURCES: usize = 2000;
 const MAX_PASSAGES: usize = 100_000;
 const MAX_BYTES: usize = 128_000_000;
+// The class contract travels as its own small field. The app applies the same
+// ceiling before sending; the host repeats it so a bad payload can never leave.
+const MAX_CONTRACT_BYTES: usize = 1500;
 
 fn passage_bytes(page: &Value) -> Result<usize> {
     Ok(string(&page["label"], 300)?.len() + string(&page["text"], 6000)?.len())
@@ -604,7 +615,7 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
         if serde_json::to_string(class_contract)
             .map_err(|_| INVALID)?
             .len()
-            > 1500
+            > MAX_CONTRACT_BYTES
         {
             return Err(INVALID);
         }
