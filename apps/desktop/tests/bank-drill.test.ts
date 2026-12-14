@@ -268,7 +268,7 @@ test('the session stops at the requested count and randomises ties with the inje
 test('recording an outcome keeps the last drill on the entry and changes nothing else', () => {
   const before = withBank([entry()])
   const result = recordDrillOutcome(before, 'e1', 'wrong', clock(9_000))
-  expect(result.data.bank?.[0]?.drill).toEqual({ at: 9_000, outcome: 'wrong' })
+  expect(result.data.bank?.[0]?.drill).toEqual({ at: 9_000, outcome: 'wrong', step: 0 })
   expect(result.data.bank?.[0]?.status).toBe('confirmed')
   expect(result.data.bank?.[0]?.updatedAt).toBe(1)
   // A drill is not evidence, and it never moves the path.
@@ -276,6 +276,25 @@ test('recording an outcome keeps the last drill on the entry and changes nothing
   expect(result.data.journey).toBe(before.journey)
   expect(result.saved?.kind).toBe('drill')
   expect(result.saved?.undo).toBeUndefined()
+})
+
+test('a clean drill climbs the bank ladder, a miss resets it, and self-marking holds it', () => {
+  let data = withBank([entry()])
+  data = recordDrillOutcome(data, 'e1', 'correct', clock(1_000)).data
+  expect(data.bank?.[0]?.drill).toEqual({ at: 1_000, outcome: 'correct', step: 1 })
+  data = recordDrillOutcome(data, 'e1', 'correct', clock(2_000)).data
+  expect(data.bank?.[0]?.drill).toMatchObject({ outcome: 'correct', step: 2 })
+  // The learner's own mark is not a clean right, so it neither climbs nor resets.
+  data = recordDrillOutcome(data, 'e1', 'self-wrong', clock(3_000)).data
+  expect(data.bank?.[0]?.drill).toMatchObject({ outcome: 'self-wrong', step: 2 })
+  data = recordDrillOutcome(data, 'e1', 'self-correct', clock(4_000)).data
+  expect(data.bank?.[0]?.drill).toMatchObject({ outcome: 'self-correct', step: 2 })
+  // A miss returns to the first rung.
+  data = recordDrillOutcome(data, 'e1', 'wrong', clock(5_000)).data
+  expect(data.bank?.[0]?.drill).toMatchObject({ outcome: 'wrong', step: 0 })
+  // The top rung holds rather than growing past the ladder.
+  const top = withBank([entry({ drill: { at: 1, outcome: 'correct', step: 4 } })])
+  expect(recordDrillOutcome(top, 'e1', 'correct', clock()).data.bank?.[0]?.drill).toMatchObject({ step: 4 })
 })
 
 test('a drill record is a tiny optional field: old data parses unchanged', () => {
@@ -286,6 +305,7 @@ test('a drill record is a tiny optional field: old data parses unchanged', () =>
   const drilled = { ...old, drill: { at: 10, outcome: 'self-wrong' as const } }
   expect(bankEntry.parse(drilled)).toEqual(drilled)
   expect(bankEntry.safeParse({ ...old, drill: { at: 10, outcome: 'guessed' } }).success).toBe(false)
+  expect(bankEntry.safeParse({ ...old, drill: { at: 10, outcome: 'correct', step: 5 } }).success).toBe(false)
 })
 
 test('the session chip says how many entries were drilled and promises no Undo', () => {
@@ -335,7 +355,7 @@ test('drilling an entry does not stop Undo from taking back its confirmation', (
   const before = withBank([entry({ status: 'unverified' })])
   const confirmed = confirmBankEntry(before, 'e1', clock(2_000))
   const drilled = recordDrillOutcome(confirmed.data, 'e1', 'correct', clock(3_000))
-  expect(drilled.data.bank?.[0]?.drill).toEqual({ at: 3_000, outcome: 'correct' })
+  expect(drilled.data.bank?.[0]?.drill).toEqual({ at: 3_000, outcome: 'correct', step: 1 })
   expect(confirmed.saved?.refusal?.(drilled.data)).toBeUndefined()
   const undone = confirmed.saved!.undo!(drilled.data)
   expect(undone.bank?.[0]?.status).toBe('unverified')

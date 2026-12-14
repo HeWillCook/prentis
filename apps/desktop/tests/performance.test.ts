@@ -362,13 +362,16 @@ const reviewData: Subject = {
   evidence: reviewEvidence,
 }
 
+// The learner's own day for a stored time; these fixtures are written in UTC.
+const localDayOf = (at: number) => new Date(at).toISOString().slice(0, 10)
+
 test('the review queue derives in 30 ms or less at capacity', () => {
   expect(subject.safeParse(reviewData).success).toBe(true)
-  const review = dueReview(reviewData, now, day(records))
+  const review = dueReview(reviewData, now, day(records), localDayOf)
   expect(review.items.length).toBeLessThanOrEqual(review.ceiling)
-  const ms = fastest(() => dueReview(reviewData, now, day(records)))
+  const ms = fastest(() => dueReview(reviewData, now, day(records), localDayOf))
   console.info(
-    `dueReview: ${ms.toFixed(1)} ms (${review.items.length} of ${review.dueCount} due, ${reviewTasks.length} checkpoint tasks, 2,000 bank entries)`,
+    `dueReview: ${ms.toFixed(1)} ms (${review.dueToday} of ${review.backlog} due, ${reviewTasks.length} checkpoint tasks, 2,000 bank entries)`,
   )
   expect(ms).toBeLessThanOrEqual(30)
 })

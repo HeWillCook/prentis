@@ -7,31 +7,44 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const board = z.int().min(0).max(499)
 const step = z.int().min(0).max(30)
 
-export const evidenceRecord = z.strictObject({
-  id,
-  thread: id,
-  at: z.int().nonnegative(),
-  day,
-  topicId: id.optional(),
-  board,
-  step,
-  task: z.string().regex(/^[0-9a-f]{16}$/),
-  result: z.enum(['match', 'mismatch', 'continue', 'retry', 'revealed', 'parked']),
-  keyed: z.boolean(),
-  help: z.strictObject({
-    hint: z.int().min(0).max(3),
-    walkthrough: z.boolean(),
-    visual: z.boolean(),
-    revealed: z.boolean(),
-    // A bank entry read during the attempt. Absent in records made before it existed;
-    // absent means no reference was consulted.
-    reference: z.boolean().optional(),
-  }),
-  // The retention claim, not another help flag: a clean key match on a fresh variant at
-  // least seven days after the last success on the same item. Absent means an ordinary
-  // attempt; a recall prompt with no fresh variant can never set it.
-  retention: z.boolean().optional(),
-})
+export const evidenceRecord = z
+  .strictObject({
+    id,
+    thread: id,
+    at: z.int().nonnegative(),
+    day,
+    topicId: id.optional(),
+    board,
+    step,
+    task: z.string().regex(/^[0-9a-f]{16}$/),
+    result: z.enum(['match', 'mismatch', 'continue', 'retry', 'revealed', 'parked']),
+    keyed: z.boolean(),
+    help: z.strictObject({
+      hint: z.int().min(0).max(3),
+      walkthrough: z.boolean(),
+      visual: z.boolean(),
+      revealed: z.boolean(),
+      // A bank entry read during the attempt. Absent in records made before it existed;
+      // absent means no reference was consulted.
+      reference: z.boolean().optional(),
+    }),
+    // The retention claim, not another help flag: a clean key match on a fresh variant at
+    // least seven days after the last success on the same item. Absent means an ordinary
+    // attempt; a recall prompt with no fresh variant can never set it.
+    retention: z.boolean().optional(),
+  })
+  // Retention and help are mutually exclusive: an attempt that saw a hint, walkthrough,
+  // visual, reference or the answer is never a clean match, so the flag cannot ride on one.
+  .refine(
+    (record) =>
+      record.retention !== true ||
+      (record.help.hint === 0 &&
+        !record.help.walkthrough &&
+        !record.help.visual &&
+        !record.help.reference &&
+        !record.help.revealed),
+    { message: 'retention implies no help', path: ['retention'] },
+  )
 export type EvidenceRecord = z.infer<typeof evidenceRecord>
 
 // A learner's claim that a teacher-written key is wrong. While it is open the

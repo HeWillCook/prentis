@@ -53,9 +53,17 @@ export type BankSource = z.infer<typeof bankSource>
 export const drillOutcome = z.enum(['correct', 'wrong', 'self-correct', 'self-wrong'])
 export type DrillOutcome = z.infer<typeof drillOutcome>
 
+// The highest rung a bank drill can reach. It names the review ladder's last index, so the
+// contract's bound and the scheduler's step agree.
+export const maxDrillStep = 4
+
 export const bankDrill = z.strictObject({
   at: z.int().nonnegative(),
   outcome: drillOutcome,
+  // The rung the last drill reached. A clean right climbs one, a miss returns to zero, and
+  // a self-marked answer holds. Absent on drills recorded before the review queue, which
+  // read as rung 0.
+  step: z.int().min(0).max(maxDrillStep).optional(),
 })
 export type BankDrill = z.infer<typeof bankDrill>
 

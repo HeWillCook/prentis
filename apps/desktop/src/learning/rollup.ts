@@ -11,7 +11,10 @@ import type { StepLevel, TopicProgress } from './steps'
 // `at` the earlier list wins, as the stable sort in stepProgress does.
 
 const retentionDelay = 86_400_000
-const version = 1
+// Version 2 carries `retained` on a topic and its independent pairs: a rollup written
+// before the retention claim cannot say whether the newest success was one, so it is
+// recomputed rather than read as false.
+const version = 2
 
 // The topic a record belongs to. stepProgress groups by `topicId ?? ''`.
 export type RollupTopic = { task: string; day: string; at: number; retained?: boolean }
@@ -33,7 +36,7 @@ export type TopicRollup = {
   reviewed: RollupReview[]
 }
 export type EvidenceRollup = {
-  version: 1
+  version: 2
   through?: number
   // Earliest reveal per task, across topics: a seen answer never counts as independent.
   revealed: Record<string, number>

@@ -223,7 +223,11 @@ test('a drilled entry is written through the room, announced once, and leaves ev
   await user.type(screen.getByLabelText('Your answer'), 'SSE / (n - p)')
   await user.keyboard('{Enter}')
   await waitFor(() =>
-    expect(saved.mock.calls.at(-1)?.[0].bank?.[0]?.drill).toEqual({ at: expect.any(Number), outcome: 'correct' }),
+    expect(saved.mock.calls.at(-1)?.[0].bank?.[0]?.drill).toEqual({
+      at: expect.any(Number),
+      outcome: 'correct',
+      step: 1,
+    }),
   )
   await user.keyboard('{Escape}')
   expect(screen.getByText('Drilled 1 entry')).toBeVisible()

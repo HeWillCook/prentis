@@ -13,6 +13,7 @@ import {
   recordReviewResult,
   reviewCandidates,
   type Clock,
+  type ReviewAttempt,
 } from '../src/app'
 import { deriveRollupProgress, rollupEvidence, stepProgress } from '../src/learning'
 import {
@@ -30,6 +31,9 @@ const none = { hint: 0, walkthrough: false, visual: false, revealed: false }
 const today = '2026-12-20'
 const now = Date.UTC(2026, 11, 20, 12)
 const dayAt = (daysAgo: number) => new Date(now - daysAgo * dayMs).toISOString().slice(0, 10)
+// The learner's local day for a stored time. These fixtures are built in UTC, so this is
+// the identity the clock wrote; the timezone itself is covered in learning/review.test.ts.
+const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10)
 
 const tool: Beat = beat.parse({
   kind: 'beat',
@@ -96,40 +100,45 @@ function clock(at = now, day = today): Clock {
 }
 
 const done = { hint: 0, walkthrough: false, visual: false, revealed: false }
+const cleanAttempt: ReviewAttempt = { kind: 'checkpoint', result: 'match', keyed: true, help: { ...done } }
 
 test('an attempted checkpoint is a fresh item at its next variant', () => {
   const data = withBeat()
   expect(subject.safeParse(data).success).toBe(true)
-  const review = dueReview(data, now, today)
+  const review = dueReview(data, now, today, dayOf)
   expect(review.ceiling).toBe(12)
-  expect(review.dueCount).toBe(1)
+  expect(review.dueToday).toBe(1)
+  expect(review.backlog).toBe(1)
   expect(review.estimateMinutes).toBe(1)
   expect(review.items[0]).toMatchObject({
     kind: 'fresh',
     variant: 1,
-    title: 'Find the residual for x = 2.',
+    // The served prompt, so the Practice card can render it without decoding the Beat.
+    title: 'Find the residual for x = 3.',
     ref: { kind: 'checkpoint', thread: 'first', board: 1, block: '0:1' },
   })
 })
 
-test('a checkpoint with no variant left is a recall prompt', () => {
-  const used = withBeat({ stage: 0, variantIndex: { '0:1': 2 } })
-  expect(dueReview(used, now, today).items[0]).toMatchObject({ kind: 'recall' })
-  expect(dueReview(used, now, today).items[0]?.variant).toBeUndefined()
-  // One variant still unused is still fresh.
-  const one = withBeat({ stage: 0, variantIndex: { '0:1': 1 } })
-  expect(dueReview(one, now, today).items[0]).toMatchObject({ kind: 'fresh', variant: 2 })
+test('a checkpoint with no variant left is a recall prompt on the block’s own prompt', () => {
+  const used = withBeat({ stage: 0 }, [
+    record(),
+    record({ id: 'v1', task: firstVariantTask }),
+    record({ id: 'v2', task: secondVariantTask }),
+  ])
+  expect(dueReview(used, now, today, dayOf).items[0]).toMatchObject({
+    kind: 'recall',
+    title: 'Find the residual for x = 2.',
+  })
+  expect(dueReview(used, now, today, dayOf).items[0]?.variant).toBeUndefined()
+  // One variant still unused is still fresh, even though the Beat's index says none were.
+  const one = withBeat({ stage: 0 }, [record(), record({ id: 'v1', task: firstVariantTask })])
+  expect(dueReview(one, now, today, dayOf).items[0]).toMatchObject({ kind: 'fresh', variant: 2 })
 })
 
 test('a clean fresh variant a week later records retention, and levels agree', () => {
   const data = withBeat()
-  const item = dueReview(data, now, today).items[0]!
-  const result = recordReviewResult(
-    data,
-    item,
-    { kind: 'checkpoint', result: 'match', keyed: true, help: { ...done } },
-    clock(),
-  )
+  const item = dueReview(data, now, today, dayOf).items[0]!
+  const result = recordReviewResult(data, item, cleanAttempt, clock())
   const written = result.data.evidence!.at(-1)!
   expect(written).toMatchObject({ task: firstVariantTask, result: 'match', retention: true, topicId: 'original-0' })
   expect(pathLevels(result.data, now).get('original-0')).toBe('retained')
@@ -147,7 +156,7 @@ test('a clean fresh variant a week later records retention, and levels agree', (
   const later = recordReviewResult(
     result.data,
     { ...item, variant: 2 },
-    { kind: 'checkpoint', result: 'match', keyed: true, help: { ...done } },
+    cleanAttempt,
     clock(now + 2 * dayMs, dayAt(-2)),
   )
   expect(later.data.evidence!.at(-1)!.retention).toBeUndefined()
@@ -157,12 +166,7 @@ test('a clean fresh variant a week later records retention, and levels agree', (
 test('retention is never earned early, with help, or on a seen answer', () => {
   const work = { stage: 0 } as BeatWork
   const clean = (data: Subject) =>
-    recordReviewResult(data, dueReview(data, now, today).items[0]!, {
-      kind: 'checkpoint',
-      result: 'match',
-      keyed: true,
-      help: { ...done },
-    }, clock())
+    recordReviewResult(data, dueReview(data, now, today, dayOf).items[0]!, cleanAttempt, clock())
   // Three days after the last success: not a week yet.
   const early = withBeat(work, [record({ at: now - 3 * dayMs, day: dayAt(3) })])
   expect(clean(early).data.evidence!.at(-1)!.retention).toBeUndefined()
@@ -170,16 +174,18 @@ test('retention is never earned early, with help, or on a seen answer', () => {
   const withReference = withBeat()
   const looked = recordReviewResult(
     withReference,
-    dueReview(withReference, now, today).items[0]!,
+    dueReview(withReference, now, today, dayOf).items[0]!,
     { kind: 'checkpoint', result: 'match', keyed: true, help: { ...done, reference: true } },
     clock(),
   )
   expect(looked.data.evidence!.at(-1)!.retention).toBeUndefined()
   expect(looked.data.evidence!.at(-1)!.help.reference).toBe(true)
-  // A seen answer is never independent, so it can never be retention either.
+  // A seen answer is never independent, so it can never be retention either. Every variant
+  // is used, so the item is a recall on the prompt the learner saw.
   const seen = withBeat(work, [
-    record(),
-    record({ id: 'seen', at: now - dayMs, day: dayAt(1), task: firstVariantTask, result: 'revealed', help: { ...none, revealed: true } }),
+    record({ at: now - 9 * dayMs, day: dayAt(9), result: 'revealed', help: { ...none, revealed: true } }),
+    record({ id: 'v1', task: firstVariantTask }),
+    record({ id: 'v2', task: secondVariantTask }),
   ])
   const recalled = clean(seen).data.evidence!.at(-1)!
   expect(recalled.retention).toBeUndefined()
@@ -187,22 +193,63 @@ test('retention is never earned early, with help, or on a seen answer', () => {
 })
 
 test('a recall prompt can never write retention', () => {
-  const data = withBeat({ stage: 0, variantIndex: { '0:1': 2 } })
-  const item = dueReview(data, now, today).items[0]!
+  const data = withBeat({ stage: 0 }, [
+    record(),
+    record({ id: 'v1', task: firstVariantTask }),
+    record({ id: 'v2', task: secondVariantTask }),
+  ])
+  const item = dueReview(data, now, today, dayOf).items[0]!
   expect(item.kind).toBe('recall')
-  const result = recordReviewResult(
-    data,
-    item,
-    { kind: 'checkpoint', result: 'match', keyed: true, help: { ...done } },
-    clock(),
-  )
+  const result = recordReviewResult(data, item, cleanAttempt, clock())
   expect(result.data.evidence!.at(-1)).toMatchObject({ task: baseTask, result: 'match' })
   expect(result.data.evidence!.at(-1)!.retention).toBeUndefined()
 })
 
+test('retention is decided on the merged help, so pending help blocks it', () => {
+  // The Beat's own pending hint covers this board, and recordBeatEvidence merges it into
+  // the record after this module has checked the attempt.
+  const data: Subject = {
+    ...withBeat(),
+    pendingHelp: { thread: 'first', board: 1, step: 0, hint: 2, walkthrough: false, visual: false },
+  }
+  expect(subject.safeParse(data).success).toBe(true)
+  const item = dueReview(data, now, today, dayOf).items[0]!
+  expect(item).toMatchObject({ kind: 'fresh', variant: 1 })
+  const result = recordReviewResult(data, item, cleanAttempt, clock())
+  const written = result.data.evidence!.at(-1)!
+  expect(written.retention).toBeUndefined()
+  expect(written.help.hint).toBe(2)
+  // The pure invariant is in the contract too: retention never rides with help.
+  expect(subject.safeParse({ ...data, evidence: [record({ retention: true, help: { ...none, hint: 1 } })] }).success).toBe(false)
+  expect(subject.safeParse({ ...data, evidence: [record({ retention: true })] }).success).toBe(true)
+})
+
+test('each review cycle consumes its variant, and a recall never retains', () => {
+  const first = withBeat()
+  const item1 = dueReview(first, now, today, dayOf).items[0]!
+  expect(item1).toMatchObject({ kind: 'fresh', variant: 1, title: 'Find the residual for x = 3.' })
+  const afterFirst = recordReviewResult(first, item1, cleanAttempt, clock()).data
+  // Three days on, variant 1 is used, so the next cycle serves variant 2. Too soon for
+  // retention: the last success was three days ago.
+  const day2 = dayAt(-3)
+  const at2 = now + 3 * dayMs
+  const item2 = dueReview(afterFirst, at2, day2, dayOf).items[0]!
+  expect(item2).toMatchObject({ kind: 'fresh', variant: 2, title: 'Find the residual for x = 4.' })
+  const afterSecond = recordReviewResult(afterFirst, item2, cleanAttempt, clock(at2, day2)).data
+  expect(afterSecond.evidence!.at(-1)!.retention).toBeUndefined()
+  // Every variant is used: the item is a recall on the original prompt, and never retains.
+  const day3 = dayAt(-10)
+  const at3 = now + 10 * dayMs
+  const item3 = dueReview(afterSecond, at3, day3, dayOf).items[0]!
+  expect(item3).toMatchObject({ kind: 'recall', title: 'Find the residual for x = 2.' })
+  expect(item3.variant).toBeUndefined()
+  const afterThird = recordReviewResult(afterSecond, item3, cleanAttempt, clock(at3, day3)).data
+  expect(afterThird.evidence!.at(-1)!.retention).toBeUndefined()
+})
+
 test('Later writes no evidence and does not move the ladder', () => {
-  const data = withBeat({ stage: 0, variantIndex: { '0:1': 1 } })
-  const item = dueReview(data, now, today).items[0]!
+  const data = withBeat()
+  const item = dueReview(data, now, today, dayOf).items[0]!
   const deferred = deferReview(data, item.id, '2026-12-22', clock())
   expect(deferred.reason).toBeUndefined()
   expect(deferred.saved).toMatchObject({ kind: 'review', label: 'Review set aside until 2026-12-22' })
@@ -210,31 +257,80 @@ test('Later writes no evidence and does not move the ladder', () => {
   expect(deferred.saved?.undo).toBeUndefined()
   expect(deferred.data.evidence).toBe(data.evidence)
   expect(deferred.data.review).toEqual({ deferred: [{ item: item.id, until: '2026-12-22' }] })
-  expect(dueReview(deferred.data, now, today).items).toEqual([])
-  const back = dueReview(deferred.data, Date.UTC(2026, 11, 22, 12), '2026-12-22').items[0]!
+  expect(dueReview(deferred.data, now, today, dayOf).items).toEqual([])
+  const back = dueReview(deferred.data, Date.UTC(2026, 11, 22, 12), '2026-12-22', dayOf).items[0]!
   expect(back).toMatchObject({ step: 0, lastSuccess: dayAt(8), due: '2026-12-22', overdue: 0 })
   // A day before today is not a deferral; it would silently hide the item.
   expect(deferReview(data, item.id, '2026-12-19', clock()).reason).toBe('Later needs a day from today onwards.')
 })
 
+test('Later refuses an item that is not in the queue and prunes stale deferrals', () => {
+  const data = withBeat()
+  const item = dueReview(data, now, today, dayOf).items[0]!
+  const stranger = 'checkpoint:first:1:9:9'
+  expect(deferReview(data, stranger, '2026-12-22', clock()).reason).toBe(
+    'That item is no longer in the review queue.',
+  )
+  const stale: Subject = {
+    ...data,
+    review: {
+      deferred: [
+        // Its day has passed.
+        { item: item.id, until: '2026-12-19' },
+        // Its item is gone.
+        { item: stranger, until: '2026-12-22' },
+      ],
+    },
+  }
+  expect(subject.safeParse(stale).success).toBe(true)
+  const result = deferReview(stale, item.id, '2026-12-23', clock())
+  expect(result.data.review).toEqual({ deferred: [{ item: item.id, until: '2026-12-23' }] })
+})
+
+test('a parked step leaves the queue until its return day', () => {
+  const park = { id: 'p1', thread: 'first', board: 1, step: 0, reason: 'Later', returnBy: '2026-12-21' }
+  const data: Subject = { ...withBeat(), parked: [park] }
+  expect(subject.safeParse(data).success).toBe(true)
+  expect(dueReview(data, now, today, dayOf).items).toEqual([])
+  // On the return day the step is back, where its schedule left it.
+  expect(dueReview(data, now, '2026-12-21', dayOf).items).toHaveLength(1)
+  // A park on another step does not hide this one.
+  const other: Subject = { ...data, parked: [{ ...park, step: 1 }] }
+  expect(dueReview(other, now, today, dayOf).items).toHaveLength(1)
+})
+
+test('a stale item whose variant is gone is refused, never recorded on the original prompt', () => {
+  const data = withBeat()
+  const item = dueReview(data, now, today, dayOf).items[0]!
+  const missing = recordReviewResult(data, { ...item, variant: 9 }, cleanAttempt, clock())
+  expect(missing.reason).toBe('That item’s fresh variant is no longer there, so nothing was recorded.')
+  expect(missing.data.evidence).toBe(data.evidence)
+  // A variant already answered is no longer fresh: the item needs the next one, not a
+  // second write on the same prompt.
+  const once = recordReviewResult(data, item, cleanAttempt, clock()).data
+  const again = recordReviewResult(once, item, cleanAttempt, clock(now + dayMs, dayAt(-1)))
+  expect(again.reason).toBe('That fresh variant has already been answered, so this item needs a new one.')
+  expect(again.data.evidence).toBe(once.evidence)
+})
+
 test('a disputed key freezes the item out of the queue and off the path', () => {
   const data = withBeat()
-  const item = dueReview(data, now, today).items[0]!
-  const result = recordReviewResult(
-    data,
-    item,
-    { kind: 'checkpoint', result: 'match', keyed: true, help: { ...done } },
-    clock(),
-  )
+  const item = dueReview(data, now, today, dayOf).items[0]!
+  const result = recordReviewResult(data, item, cleanAttempt, clock())
   expect(pathLevels(result.data, now).get('original-0')).toBe('retained')
   const frozen = openKeyDispute(result.data, firstVariantTask, 'I think the key is wrong.', clock())
   // The frozen retention record stops counting; the earlier independent success still does.
   expect(pathLevels(frozen.data, now).get('original-0')).toBe('independent')
   expect(JSON.parse(learnerBrief(frozen.data, undefined, now, today, 'lesson')).retention).toBeUndefined()
-  expect(dueReview(frozen.data, now, today).items[0]).toMatchObject({ step: 0, lastSuccess: dayAt(8) })
+  expect(dueReview(frozen.data, now, today, dayOf).items[0]).toMatchObject({
+    kind: 'fresh',
+    variant: 2,
+    step: 0,
+    lastSuccess: dayAt(8),
+  })
   // Freezing every task an item was attempted under takes it out of the queue entirely.
   const all = openKeyDispute(frozen.data, baseTask, 'This key is wrong too.', clock())
-  expect(dueReview(all.data, now, today).items).toEqual([])
+  expect(dueReview(all.data, now, today, dayOf).items).toEqual([])
   expect(pathLevels(all.data, now).get('original-0')).toBe('not checked')
 })
 
@@ -250,19 +346,24 @@ test('a bank entry is a recall item and records only its drill', () => {
         source: { kind: 'learner', label: 'My notes' },
         status: 'confirmed',
         by: 'learner',
-        createdAt: 0,
-        updatedAt: 0,
+        createdAt: now - 10 * dayMs,
+        updatedAt: now - 10 * dayMs,
       },
     ],
   }
-  const item = dueReview(data, now, today).items[0]!
-  expect(item).toMatchObject({ kind: 'recall', ref: { kind: 'bank', entry: 'b1' }, due: today, overdue: 0 })
+  const item = dueReview(data, now, today, dayOf).items[0]!
+  expect(item).toMatchObject({ kind: 'recall', ref: { kind: 'bank', entry: 'b1' }, due: dayAt(9), overdue: 9 })
   const result = recordReviewResult(data, item, { kind: 'bank', outcome: 'correct' }, clock())
-  expect(result.data.bank?.[0]?.drill).toEqual({ at: now, outcome: 'correct' })
+  // A clean right climbs the bank's own ladder, so it is not due again tomorrow.
+  expect(result.data.bank?.[0]?.drill).toEqual({ at: now, outcome: 'correct', step: 1 })
   expect(result.data.evidence).toEqual([])
   expect(result.saved).toMatchObject({ kind: 'drill', label: 'Drilled 1 entry' })
   expect(result.saved?.undo).toBeUndefined()
-  expect(dueReview(result.data, now + dayMs, dayAt(-1)).items[0]).toMatchObject({ due: dayAt(-1), overdue: 0 })
+  expect(dueReview(result.data, now + dayMs, dayAt(-1), dayOf).items).toEqual([])
+  expect(dueReview(result.data, now + 3 * dayMs, dayAt(-3), dayOf).items[0]).toMatchObject({
+    due: dayAt(-3),
+    overdue: 0,
+  })
 })
 
 test('candidates name where each item lives, without touching the app layer', () => {
@@ -270,8 +371,13 @@ test('candidates name where each item lives, without touching the app layer', ()
   const candidates = reviewCandidates(data)
   expect(candidates).toHaveLength(1)
   expect(candidates[0]?.tasks).toEqual([baseTask, firstVariantTask, secondVariantTask])
-  expect(candidates[0]?.used).toBe(0)
+  expect(candidates[0]?.prompts).toEqual([
+    'Find the residual for x = 2.',
+    'Find the residual for x = 3.',
+    'Find the residual for x = 4.',
+  ])
   expect(candidates[0]?.variants).toBe(2)
+  expect(candidates[0]?.stage).toBe(0)
 })
 
 test('old subjects parse unchanged and the new field is bounded', () => {

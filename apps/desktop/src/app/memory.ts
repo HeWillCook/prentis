@@ -214,6 +214,18 @@ export function recordBeatEvidence(
   // (hint, walkthrough, visual) still covers every block of the Beat, as before.
   const pendingReference = !!pending?.reference && (!pending.block || pending.block === opts.block)
   const topicId = opts.topicId ?? boardOf(data, at)?.topicId
+  const help: EvidenceRecord['help'] = {
+    hint: Math.min(3, Math.max(0, opts.help.hint, pending?.hint ?? 0)),
+    walkthrough: opts.help.walkthrough || !!pending?.walkthrough,
+    visual: opts.help.visual || !!pending?.visual,
+    // Absent, rather than false, when no entry was read: older records keep their shape.
+    ...(opts.help.reference || pendingReference ? { reference: true } : {}),
+    revealed: seen || opts.help.revealed || opts.result === 'revealed',
+  }
+  // Retention is decided on the final help, after pending help is merged: a hint or a
+  // lookup the learner used on this attempt is still help, whatever the caller thought it
+  // saw. A record therefore never carries retention and any help at once.
+  const retained = !!opts.retention && helpKinds(help) === 0 && !help.revealed
   const record: EvidenceRecord = {
     id: clock.id(),
     thread: at.thread,
@@ -225,17 +237,11 @@ export function recordBeatEvidence(
     task,
     result: opts.result,
     keyed: opts.keyed,
-    help: {
-      hint: Math.min(3, Math.max(0, opts.help.hint, pending?.hint ?? 0)),
-      walkthrough: opts.help.walkthrough || !!pending?.walkthrough,
-      visual: opts.help.visual || !!pending?.visual,
-      // Absent, rather than false, when no entry was read: older records keep their shape.
-      ...(opts.help.reference || pendingReference ? { reference: true } : {}),
-      revealed: seen || opts.help.revealed || opts.result === 'revealed',
-    },
+    help,
     // Only a caller that served a fresh variant and found the item's last success a week
-    // old sets this. A recall prompt has no fresh variant, so it never can.
-    ...(opts.retention ? { retention: true } : {}),
+    // old sets this, and only when the merged help leaves it clean. A recall prompt has no
+    // fresh variant, so it never can.
+    ...(retained ? { retention: true } : {}),
   }
   const solved = opts.result === 'match' || opts.result === 'continue'
   // A scoped reference is spent by the attempt it belongs to; other teacher help on the

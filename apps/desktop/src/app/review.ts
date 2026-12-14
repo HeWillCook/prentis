@@ -19,6 +19,7 @@ import {
 import { recordDrillOutcome } from './bank'
 import { drillableEntries } from './bankDrill'
 import { beatBlockKey, beatTaskKey } from './beat'
+import { daysBetween } from './brief'
 import type { SavedChange } from './change'
 import { evidenceTaskId, recordBeatEvidence, type Clock } from './memory'
 
@@ -30,10 +31,12 @@ import { evidenceTaskId, recordBeatEvidence, type Clock } from './memory'
 export type { ReviewCandidate, ReviewItem, ReviewPlan } from '../learning'
 
 // A day's queue. The estimate is deliberately rough — about 40 seconds an item — and is
-// shown as an estimate, never as a measurement of this learner.
+// shown as an estimate, never as a measurement of this learner. `dueToday` is what the
+// ceiling serves now; `backlog` is everything due, including the overdue items held back.
 export type DueReview = {
   items: ReviewItem[]
-  dueCount: number
+  dueToday: number
+  backlog: number
   estimateMinutes: number
   ceiling: number
 }
@@ -68,10 +71,12 @@ export function reviewCandidates(data: Subject): ReviewCandidate[] {
       ref: { kind: 'bank', entry: entry.id },
       title: entry.title,
       ...(entry.topic ? { topic: entry.topic } : {}),
+      prompts: [entry.title],
       tasks: [],
-      used: 0,
       variants: 0,
-      ...(entry.drill ? { drill: { at: entry.drill.at, outcome: entry.drill.outcome } } : {}),
+      // The day the entry was confirmed decides when a never-drilled entry first comes back.
+      confirmedAt: entry.updatedAt,
+      ...(entry.drill ? { drill: entry.drill } : {}),
     })
   }
   return candidates
@@ -88,14 +93,16 @@ function checkpointCandidate(
   module?: string,
 ): ReviewCandidate {
   const key = beatBlockKey(stage, blockIdx)
+  const prompts = promptsOf(block)
   return {
     id: `checkpoint:${thread}:${board}:${key}`,
     ref: { kind: 'checkpoint', thread, board, block: key, ...(module ? { module } : {}) },
     title: block.prompt,
     ...(entry.topicId ? { topic: entry.topicId } : {}),
-    tasks: promptsOf(block).map((prompt) => evidenceTaskId(beatTaskKey(tool, stage, blockIdx, prompt))),
-    used: entry.work.beat?.variantIndex?.[key] ?? 0,
+    prompts,
+    tasks: prompts.map((prompt) => evidenceTaskId(beatTaskKey(tool, stage, blockIdx, prompt))),
     variants: block.variants?.length ?? 0,
+    stage,
   }
 }
 
@@ -126,27 +133,55 @@ function moduleFor(
 
 // What is due today. Effective evidence only: a disputed key freezes its item out of the
 // queue exactly as it freezes the item out of the path. The ceiling decides how many are
-// served; the rest are re-spread over the next days, oldest first, so a backlog drains
-// rather than arriving at once.
-export function dueReview(data: Subject, now: number, day: string, ceiling = reviewCeiling): DueReview {
+// served; the rest stay counted in the backlog, oldest first, instead of disappearing.
+// `dayOf` is the learner's own calendar day for a stored time, matching `day`.
+export function dueReview(
+  data: Subject,
+  now: number,
+  day: string,
+  dayOf: (at: number) => string,
+  ceiling = reviewCeiling,
+): DueReview {
+  const candidates = reviewCandidates(data).filter((candidate) => !pausedStep(candidate, data, day))
   const plan = planReview(
-    reviewCandidates(data),
+    candidates,
     effectiveEvidence(data.evidence ?? [], data.keyDisputes),
     data.review,
     day,
     now,
+    dayOf,
     ceiling,
+    // Usage reads every stored attempt: a disputed prompt is still one the learner saw,
+    // even though it no longer counts toward the schedule.
+    data.evidence ?? [],
   )
   return {
     items: plan.items,
-    dueCount: plan.items.length,
+    dueToday: plan.items.length,
+    backlog: plan.backlog,
     estimateMinutes: Math.ceil((plan.items.length * reviewItemSeconds) / 60),
     ceiling: plan.ceiling,
   }
 }
 
+// A parked step is a pause, not a failure: its items leave the queue until the return day
+// without moving a rung. A park names the board and the stage it paused.
+function pausedStep(candidate: ReviewCandidate, data: Subject, today: string) {
+  if (candidate.ref.kind !== 'checkpoint') return false
+  const { thread, board } = candidate.ref
+  return (data.parked ?? []).some(
+    (park) =>
+      park.thread === thread &&
+      park.board === board &&
+      (candidate.stage === undefined || park.step === candidate.stage) &&
+      (!park.topicId || !candidate.topic || park.topicId === candidate.topic) &&
+      daysBetween(today, park.returnBy) > 0,
+  )
+}
+
 // Later puts one item off until the day it names. It is not a judgment: no evidence is
-// written and the ladder does not move, so the item comes back where it left off.
+// written and the ladder does not move, so the item comes back where it left off. Only an
+// item still in the queue can be put off, and older deferrals are pruned before the cap.
 export function deferReview(
   data: Subject,
   itemId: string,
@@ -155,11 +190,16 @@ export function deferReview(
 ): { data: Subject; saved?: SavedChange; reason?: string } {
   const item = itemId.trim()
   if (!item) return { data, reason: 'There is nothing to put off.' }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(untilDay) || untilDay < clock.day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(untilDay) || daysBetween(clock.day, untilDay) < 0) {
     return { data, reason: 'Later needs a day from today onwards.' }
   }
+  const candidates = new Set(reviewCandidates(data).map((candidate) => candidate.id))
+  if (!candidates.has(item)) return { data, reason: 'That item is no longer in the review queue.' }
+  // Drop a deferral whose item has gone, or whose day has already passed, before the cap.
   const deferred = [
-    ...(data.review?.deferred ?? []).filter((entry) => entry.item !== item),
+    ...(data.review?.deferred ?? []).filter(
+      (entry) => entry.item !== item && candidates.has(entry.item) && daysBetween(clock.day, entry.until) >= 0,
+    ),
     { item, until: untilDay },
   ].slice(-maxDeferrals)
   return {
@@ -205,24 +245,41 @@ export function recordReviewResult(
   if (!found) return { data, reason: 'That review item is no longer on the board.' }
   const { tool, entry, at, block, stage, blockIdx } = found
   // The served prompt: the fresh variant's when there is one, the block's own otherwise.
-  const prompt = item.variant ? (block.variants?.[item.variant - 1]?.prompt ?? block.prompt) : block.prompt
+  // A variant that has gone since the card was planned is refused, never replaced by the
+  // original prompt the learner already saw.
+  let prompt = block.prompt
+  if (item.variant !== undefined) {
+    const variant = block.variants?.[item.variant - 1]
+    if (!variant) {
+      return { data, reason: 'That item’s fresh variant is no longer there, so nothing was recorded.' }
+    }
+    prompt = variant.prompt
+  }
   const taskKey = beatTaskKey(tool, stage, blockIdx, prompt)
   const task = evidenceTaskId(taskKey)
   const evidence = effectiveEvidence(data.evidence ?? [], data.keyDisputes)
+  // A prompt already tried is spent even if a dispute froze that record: the learner saw it.
+  const already = (data.evidence ?? []).some(
+    (record) => record.task === task && record.result !== 'parked',
+  )
+  if (item.variant !== undefined && already) {
+    return { data, reason: 'That fresh variant has already been answered, so this item needs a new one.' }
+  }
   const seen = evidence.some(
     (record) => record.task === task && (record.result === 'revealed' || record.help.revealed),
   )
   const candidate = checkpointCandidate(tool, entry, item.ref.thread, item.ref.board, stage, blockIdx, block)
   // Retention needs a fresh variant — the original prompt the learner saw is not one — a
   // clean key match, an answer they have not seen, and a week since the item's last success.
+  // recordBeatEvidence merges pending help and withholds the flag if the final record is
+  // helped, so a record can never carry retention and any help at once.
   const retention =
-    !!item.variant &&
     attempt.result === 'match' &&
     attempt.keyed &&
     helpKinds(attempt.help) === 0 &&
     !attempt.help.revealed &&
     !seen &&
-    earnsRetention(candidate, evidence, clock.now)
+    earnsRetention(candidate, evidence, clock.now, item.variant)
   return {
     data: recordBeatEvidence(
       data,

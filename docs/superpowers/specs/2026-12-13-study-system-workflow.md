@@ -302,7 +302,7 @@ The Beat stays the centrepiece. What changes is what a Beat leaves behind:
 - **Load:**
   - A daily ceiling ("12 due · ~8 min") replaces streaks.
   - A *Later* button defers an item without penalty.
-  - Overdue items are re-spread, not piled up (the Anki "review hell" trap).
+  - Overdue items stay counted in an honest backlog and are served a ceiling at a time, not hidden or piled into one day (the Anki "review hell" trap).
   - An optional two-button mode (CO15).
 - **Local:** all of it. The scheduler starts as a fixed ladder built on `suggestReview`'s 1-day and 3-day logic, extended to 7, 16 and 35 days. FSRS fitting comes later.
 - **Teacher:** none, unless the learner asks from a card chat.
