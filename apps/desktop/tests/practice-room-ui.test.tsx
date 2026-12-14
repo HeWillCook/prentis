@@ -54,7 +54,11 @@ const journey = {
 }
 
 // Due is derived from the room's real clock, so this fixture is written against it.
-function reviewSubject({ evidence: withEvidence = true, bank: withBank = true } = {}): Subject {
+function reviewSubject({
+  evidence: withEvidence = true,
+  bank: withBank = true,
+  bankDue = false,
+} = {}): Subject {
   const now = Date.now()
   const board = changeMain({ ...newSubject('stats', 'Stats'), topics: ['Linear models'], journey }, {
     entries: [localEntry(), { ...localEntry(tool), topicId: 'linear', work: { ...blankWork, beat: { stage: 0 } } }],
@@ -89,8 +93,10 @@ function reviewSubject({ evidence: withEvidence = true, bank: withBank = true } 
         source: { kind: 'learner', label: 'My notes' },
         status: 'confirmed',
         by: 'learner',
-        createdAt: now,
-        updatedAt: now,
+        createdAt: now - 10 * dayMs,
+        // A kept entry never drilled is due the day after confirmation. `bankDue` writes the
+        // confirmation ten days back so the bank item is waiting alongside the Beat's.
+        updatedAt: bankDue ? now - 10 * dayMs : now,
       },
     ] : [],
   }
@@ -159,18 +165,68 @@ test('/review opens the card on today’s items, and ⌘K in the answer field re
   await user.keyboard('{Enter}')
   expect(await screen.findByText(/1 done · 1 right · 1 with reference/)).toBeVisible()
   const card = screen.getByRole('region', { name: 'Review' })
+  // One landmark: the shell is a slot, not a second labelled region around the card.
+  expect(screen.queryByRole('region', { name: 'Practice' })).not.toBeInTheDocument()
   await user.click(within(card).getAllByRole('button', { name: 'Close' }).at(-1)!)
   await waitFor(() => expect(screen.queryByRole('heading', { name: 'Review' })).not.toBeInTheDocument())
   expect(teach).not.toHaveBeenCalled()
 })
 
-test('/review with nothing due says so calmly and opens nothing', async () => {
+test('a lookup still open when the learner leaves the card does not mark the next visit', async () => {
+  const { user, saved } = enter(reviewSubject())
+  await user.click(await screen.findByRole('button', { name: 'Stats' }))
+  const box = await screen.findByLabelText('Ask the teacher')
+  await user.type(box, '/review{Enter}')
+
+  const field = await screen.findByLabelText('Final answer')
+  await user.type(field, '2')
+  await user.keyboard('{Meta>}k{/Meta}')
+  const palette = await screen.findByRole('dialog', { name: 'Look up in your bank' })
+  await user.type(within(palette).getByRole('combobox'), 'mse')
+  await user.keyboard('{Enter}')
+  expect(await screen.findByRole('complementary', { name: /Bank · MSE/ })).toBeVisible()
+
+  // Walking away with the entry open drops it with the card.
+  await user.click(screen.getByRole('button', { name: 'Progress' }))
+  await user.click(screen.getByRole('button', { name: 'Learn' }))
+  expect(await screen.findByLabelText('Final answer')).toBeInTheDocument()
+  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+
+  await user.type(screen.getByLabelText('Final answer'), '2{Enter}')
+  await waitFor(() => {
+    const written = saved().evidence?.at(-1)
+    expect(written?.task).toBe(firstVariantTask)
+    expect(written?.result).toBe('match')
+    // Nobody read anything on this attempt, so it is not a reference and it can retain.
+    expect(written?.help.reference).toBeUndefined()
+    expect(written?.retention).toBe(true)
+  })
+})
+
+test('a bank item answered in review leaves the drill chip the desk drill leaves', async () => {
+  const { user, saved } = enter(reviewSubject({ bankDue: true }))
+  await user.click(await screen.findByRole('button', { name: 'Stats' }))
+  const box = await screen.findByLabelText('Ask the teacher')
+  await user.type(box, '/review{Enter}')
+  expect(await screen.findByText('Item 1 of 2')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Later' }))
+  expect(await screen.findByText('Item 2 of 2')).toBeVisible()
+  await user.type(screen.getByLabelText('Your answer'), 'MSE = SSE / (n - p){Enter}')
+  expect(await screen.findByText('Correct')).toBeVisible()
+  // The drill's saved change is not dropped: it leaves the same chip in History.
+  expect(await screen.findByText('Drilled 1 entry')).toBeVisible()
+  await waitFor(() => expect(saved().bank?.[0]?.drill).toMatchObject({ outcome: 'correct', step: 1 }))
+})
+
+test('/review with nothing due opens the card, says so once, and puts Close first', async () => {
   const { user } = enter(reviewSubject({ evidence: false, bank: false }))
   await user.click(await screen.findByRole('button', { name: 'Stats' }))
   const box = await screen.findByLabelText('Ask the teacher')
   await user.type(box, '/review{Enter}')
   expect(await screen.findByText('Nothing due today.')).toBeVisible()
-  expect(screen.queryByRole('heading', { name: 'Review' })).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Review' })).toBeVisible()
+  expect(screen.getAllByRole('button', { name: 'Close' }).at(-1)).toHaveFocus()
 })
 
 test('the card is its own lazy chunk, never part of the room’s first load', () => {

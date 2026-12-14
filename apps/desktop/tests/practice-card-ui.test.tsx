@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { useState } from 'react'
@@ -12,6 +12,7 @@ import {
   localEntry,
   newSubject,
   recordReviewResult,
+  slipLedgerOf,
   type ReviewAttempt,
 } from '../src/app'
 import { beat, blankWork, subject, type Beat, type BeatWork, type EvidenceRecord, type Subject } from '../src/contracts'
@@ -123,6 +124,30 @@ const sign: Beat = beat.parse({
 })
 const signTask = evidenceTaskId(beatTaskKey(sign, 0, 0, 'Differentiate x^2.'))
 
+// A prompt with no local key: the checker abstains, so review must show that plainly and
+// let the learner mark the answer, as a drill does.
+const openEnded: Beat = beat.parse({
+  kind: 'beat',
+  version: 1,
+  title: 'Residuals',
+  archetype: 'synthesis',
+  stages: [
+    {
+      id: 'solve',
+      label: 'Solve on paper',
+      blocks: [
+        {
+          kind: 'checkpoint',
+          id: 'o1',
+          prompt: 'Explain what a residual means.',
+          why: 'Observed minus fitted.',
+        },
+      ],
+    },
+  ],
+})
+const openTask = evidenceTaskId(beatTaskKey(openEnded, 0, 0, 'Explain what a residual means.'))
+
 const entry = {
   id: 'b1',
   kind: 'formula' as const,
@@ -141,7 +166,7 @@ function clock() {
 
 // A small host that applies each attempt exactly as the room does: through app/review, into
 // the subject, with the same days the card was given.
-function open(initial: Subject, props: { lookup?: PracticeActions['lookup'] } = {}) {
+function open(initial: Subject, props: { lookup?: PracticeActions['lookup']; deferReason?: string } = {}) {
   const recorded: ReviewAttempt[] = []
   const deferred: string[] = []
   const closed = vi.fn()
@@ -160,11 +185,10 @@ function open(initial: Subject, props: { lookup?: PracticeActions['lookup'] } = 
           if (result.reason) return { reason: result.reason }
           live = result.data
           setData(live)
-          return attempt.kind === 'checkpoint' && !!result.data.evidence?.at(-1)?.retention
-            ? { retention: true }
-            : {}
+          return result.retention ? { retention: true } : {}
         }}
         defer={(item) => {
+          if (props.deferReason) return { reason: props.deferReason }
           deferred.push(item.id)
           const result = deferReview(live, item.id, addDays(today, 1), clock())
           if (result.reason) return { reason: result.reason }
@@ -181,6 +205,19 @@ function open(initial: Subject, props: { lookup?: PracticeActions['lookup'] } = 
   const view = render(<View lookup={props.lookup} />)
   const rerender = (lookup?: PracticeActions['lookup']) => view.rerender(<View lookup={lookup} />)
   return { recorded, deferred, closed, live: () => live, rerender }
+}
+
+// Two checkpoints due on the same day: one to set aside, one still to answer.
+function bothDue(): Subject {
+  const first = withBeat({ stage: 0 }, [record()])
+  const both = changeMain(first, {
+    entries: [...first.threads[0]!.entries, { ...localEntry(second), topicId: 'original-0' }],
+    current: 2,
+  })
+  return {
+    ...both,
+    evidence: [...(first.evidence ?? []), record({ id: 'cp2', board: 2, task: slopeTask })],
+  }
 }
 
 test('a fresh item serves its variant, records evidence, and notes retention quietly', async () => {
@@ -258,26 +295,50 @@ test('a definition is marked by the learner, and their own mark never climbs the
   expect(calls.live().bank?.[0]?.drill).toMatchObject({ outcome: 'self-wrong', step: 0 })
 })
 
-test('a named slip is shown on a miss, and the attempt is still ordinary evidence', async () => {
+test('a named slip is shown on a miss, recorded raw, and appears in the ledger', async () => {
   const user = userEvent.setup()
   const calls = open(withTool(sign, { stage: 0 }, [record({ task: signTask })]))
   await user.type(screen.getByLabelText('Final answer'), '-2*x{Enter}')
   expect(await screen.findByText(/Sign flipped/)).toBeVisible()
   expect(screen.getByText(/check your overall sign/i)).toBeVisible()
-  expect(calls.live().evidence!.at(-1)).toMatchObject({ task: signTask, result: 'mismatch' })
+  expect(calls.recorded).toEqual([
+    { kind: 'checkpoint', result: 'mismatch', keyed: true, help: { ...none }, slip: 'sign' },
+  ])
+  expect(calls.live().evidence!.at(-1)).toMatchObject({ task: signTask, result: 'mismatch', slip: 'sign' })
+  // The ledger reads the same record the card wrote.
+  expect(slipLedgerOf(calls.live()).totals).toEqual([expect.objectContaining({ slip: 'sign', count: 1 })])
+})
+
+test('an unreadable answer on a keyed prompt is shown, not silently dropped', async () => {
+  const user = userEvent.setup()
+  const calls = open(withBeat())
+  await user.type(screen.getByLabelText('Final answer'), 'the residual is 1{Enter}')
+  expect(await screen.findByText(/can’t check that form here/)).toBeVisible()
+  expect(screen.getByText(/mark it yourself/)).toBeVisible()
+  // Nothing was read, so nothing is written and the item stays where it is.
+  expect(calls.recorded).toEqual([])
+  expect(screen.getByText('Item 1 of 1')).toBeVisible()
+})
+
+test('a prompt with no local key says so, and the learner marks it without losing the field', async () => {
+  const user = userEvent.setup()
+  const calls = open(withTool(openEnded, { stage: 0 }, [record({ task: openTask })]))
+  const field = screen.getByLabelText('Final answer')
+  await user.type(field, 'observed minus fitted{Enter}')
+  expect(await screen.findByText(/no local key/)).toBeVisible()
+  expect(calls.recorded).toEqual([])
+  // Enter must not land on "I had it": the field keeps the focus, as it does in a drill.
+  expect(field).toHaveFocus()
+  await user.click(screen.getByRole('button', { name: 'I had it' }))
+  expect(await screen.findByText(/Marked as yours/)).toBeVisible()
+  expect(calls.recorded).toEqual([{ kind: 'checkpoint', result: 'continue', keyed: false, help: { ...none } }])
+  // A self-marked answer is an unkeyed success: it holds, and it can never certify.
+  expect(calls.live().evidence!.at(-1)).toMatchObject({ task: openTask, result: 'continue', keyed: false })
 })
 
 test('Later writes no evidence and moves to the next item', async () => {
   const user = userEvent.setup()
-  const first = withBeat({ stage: 0 }, [record()])
-  const both = changeMain(first, {
-    entries: [...first.threads[0]!.entries, { ...localEntry(second), topicId: 'original-0' }],
-    current: 2,
-  })
-  const data: Subject = {
-    ...both,
-    evidence: [...(first.evidence ?? []), record({ id: 'cp2', board: 2, task: slopeTask })],
-  }
+  const data = bothDue()
   const due = dueReview(data, now, today, dayOf)
   expect(due.items).toHaveLength(2)
   const calls = open(data)
@@ -286,8 +347,21 @@ test('Later writes no evidence and moves to the next item', async () => {
   await user.click(screen.getByRole('button', { name: 'Later' }))
   expect(await screen.findByText('Item 2 of 2')).toBeVisible()
   expect(calls.deferred).toEqual([due.items[0]!.id])
+  // A set-aside item is not done: the rail keeps it open and quiet, apart from the rest.
+  const rail = document.querySelectorAll('.practice-rail li')
+  expect(rail[0]).toHaveAttribute('data-state', 'later')
+  expect(rail[1]).toHaveAttribute('data-state', 'now')
   // Nothing was answered, so nothing was written; the queue itself moved the item.
   expect(calls.live().evidence).toHaveLength(2)
+})
+
+test('a refused Later says why and keeps the item', async () => {
+  const user = userEvent.setup()
+  const calls = open(withBeat(), { deferReason: 'That item is no longer in the review queue.' })
+  await user.click(screen.getByRole('button', { name: 'Later' }))
+  expect(await screen.findByText('That item is no longer in the review queue.')).toBeVisible()
+  expect(screen.getByText('Item 1 of 1')).toBeVisible()
+  expect(calls.deferred).toEqual([])
 })
 
 test('Enter checks, Enter moves on, and Escape closes with the work already saved', async () => {
@@ -312,8 +386,34 @@ test('Done names what happened and the next day anything comes back', async () =
   await screen.findByText('Matches the key.')
   await user.keyboard('{Enter}')
   // Monday plus the ladder's next rung is Thursday. The line counts what happened, once.
-  expect(await screen.findByText('1 done · 1 right · next review Thu')).toBeVisible()
+  const line = await screen.findByText('1 done · 1 right · next review Thu')
+  expect(line).toBeVisible()
+  // Done is announced once: the progress line stops speaking when the summary does.
+  const card = line.closest('section')!
+  expect(within(card).getAllByRole('status')).toHaveLength(1)
   expect(calls.live().evidence).toHaveLength(2)
+})
+
+test('two fast clicks on Check settle one result instead of skipping it', async () => {
+  const user = userEvent.setup()
+  const calls = open(withBeat())
+  await user.type(screen.getByLabelText('Final answer'), '2')
+  await user.dblClick(screen.getByRole('button', { name: 'Check' }))
+  // A browser sends the second click of a double-click to whatever now sits under the
+  // pointer, which is Next. That click must not skip the result.
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }), { detail: 2 })
+  expect(await screen.findByText('Matches the key.')).toBeVisible()
+  expect(screen.queryByText('Done')).not.toBeInTheDocument()
+  expect(calls.recorded).toHaveLength(1)
+  expect(calls.live().evidence).toHaveLength(2)
+})
+
+test('two fast clicks on Later set aside one item, never two', async () => {
+  const user = userEvent.setup()
+  const calls = open(bothDue())
+  await user.dblClick(screen.getByRole('button', { name: 'Later' }))
+  expect(await screen.findByText('Item 2 of 2')).toBeVisible()
+  expect(calls.deferred).toHaveLength(1)
 })
 
 test('a bank entry read beside the answer is reference help for that attempt only', async () => {
@@ -333,10 +433,48 @@ test('a bank entry read beside the answer is reference help for that attempt onl
   expect(await screen.findByText(/1 done · 1 right · 1 with reference/)).toBeVisible()
 })
 
-test('an empty queue says so calmly instead of opening a blank card', () => {
+test('a free bank entry is not reference help and does not block retention', async () => {
+  const user = userEvent.setup()
+  const calls = open(withBeat())
+  await user.type(screen.getByLabelText('Final answer'), '2')
+  calls.rerender({ entry, countsAsHelp: false })
+  await screen.findByRole('complementary', { name: /Bank · MSE/ })
+  calls.rerender(undefined)
+  await user.click(screen.getByLabelText('Final answer'))
+  await user.keyboard('{Enter}')
+  await screen.findByText('Matches the key.')
+  expect(calls.recorded[0]).toEqual({ kind: 'checkpoint', result: 'match', keyed: true, help: { ...none } })
+  // The exam's parity sheet is free: the attempt is as clean as if nothing was read.
+  expect(calls.live().evidence!.at(-1)!.help.reference).toBeUndefined()
+  expect(calls.live().evidence!.at(-1)!.retention).toBe(true)
+  expect(screen.getByText('Independent again after 7 days')).toBeVisible()
+})
+
+test('a bank answer read from the bank holds its rung, counts as reference, never right', async () => {
+  const user = userEvent.setup()
+  const drilled = { ...entry, drill: { at: now - 10 * dayMs, outcome: 'correct' as const, step: 1 } }
+  const calls = open({ ...withBeat({ stage: 0 }, []), bank: [drilled] })
+  const field = screen.getByLabelText('Your answer')
+  await user.type(field, 'MSE = SSE / (n - p)')
+  calls.rerender({ entry: drilled, countsAsHelp: true })
+  await screen.findByRole('complementary', { name: /Bank · MSE/ })
+  calls.rerender(undefined)
+  await user.click(field)
+  await user.keyboard('{Enter}')
+  expect(await screen.findByText(/with the entry open/)).toBeVisible()
+  // Not a clean right: the drill records the learner's own hold and the rung does not climb.
+  expect(calls.recorded).toEqual([{ kind: 'bank', outcome: 'self-correct' }])
+  expect(calls.live().bank?.[0]?.drill).toMatchObject({ outcome: 'self-correct', step: 1 })
+  await user.keyboard('{Enter}')
+  expect(await screen.findByText(/1 done · 0 right · 1 with reference/)).toBeVisible()
+})
+
+test('with nothing due the card says so once and Close holds the focus', () => {
   open(withBeat({ stage: 0 }, []))
   expect(screen.getByText('Nothing due today.')).toBeVisible()
-  expect(screen.getByText('Nothing due')).toBeVisible()
+  // One message, not a second "Nothing due" in the header.
+  expect(screen.queryByText('Nothing due')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: 'Close' }).at(-1)).toHaveFocus()
 })
 
 test('a backlog the ceiling held back is counted honestly at the end', async () => {

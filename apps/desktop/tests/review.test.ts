@@ -141,6 +141,8 @@ test('a clean fresh variant a week later records retention, and levels agree', (
   const result = recordReviewResult(data, item, cleanAttempt, clock())
   const written = result.data.evidence!.at(-1)!
   expect(written).toMatchObject({ task: firstVariantTask, result: 'match', retention: true, topicId: 'original-0' })
+  // The card reads the flag from the result, not from the subject's last record.
+  expect(result.retention).toBe(true)
   expect(pathLevels(result.data, now).get('original-0')).toBe('retained')
   expect(stepProgress(result.data.evidence!, now).get('original-0')).toMatchObject({
     level: 'independent',
@@ -151,16 +153,20 @@ test('a clean fresh variant a week later records retention, and levels agree', (
   expect(deriveRollupProgress(rollup, [], now).get('original-0')?.retained).toBe(true)
   // The brief carries the count, not a list, and derives it from the same evidence.
   expect(JSON.parse(learnerBrief(result.data, undefined, now, today, 'lesson')).retention).toBe(1)
-  // A later ordinary clean success returns the label to plain independence; two days after
-  // the last one it is too soon to be retention.
+  // A later ordinary clean success returns the label to plain independence; three days after
+  // the last one it is too soon to be retention. The queue serves the next fresh variant
+  // with its own prompt, which the card records as served.
+  const item2 = dueReview(result.data, now + 3 * dayMs, dayAt(-3), dayOf).items[0]!
+  expect(item2).toMatchObject({ variant: 2, title: 'Find the residual for x = 4.' })
   const later = recordReviewResult(
     result.data,
-    { ...item, variant: 2 },
+    item2,
     cleanAttempt,
-    clock(now + 2 * dayMs, dayAt(-2)),
+    clock(now + 3 * dayMs, dayAt(-3)),
   )
   expect(later.data.evidence!.at(-1)!.retention).toBeUndefined()
-  expect(pathLevels(later.data, now + 2 * dayMs).get('original-0')).toBe('independent')
+  expect(later.retention).toBe(false)
+  expect(pathLevels(later.data, now + 3 * dayMs).get('original-0')).toBe('independent')
 })
 
 test('retention is never earned early, with help, or on a seen answer', () => {
@@ -328,6 +334,21 @@ test('a stale item whose variant is gone is refused, never recorded on the origi
   const again = recordReviewResult(once, item, cleanAttempt, clock(now + dayMs, dayAt(-1)))
   expect(again.reason).toBe('That fresh variant has already been answered, so this item needs a new one.')
   expect(again.data.evidence).toBe(once.evidence)
+})
+
+test('a stale card whose prompt no longer matches the board is refused, never re-recorded', () => {
+  const used = withBeat({ stage: 0 }, [
+    record(),
+    record({ id: 'v1', task: firstVariantTask }),
+    record({ id: 'v2', task: secondVariantTask }),
+  ])
+  const item = dueReview(used, now, today, dayOf).items[0]!
+  expect(item).toMatchObject({ kind: 'recall', title: 'Find the residual for x = 2.' })
+  // The block changed after the card was planned: the learner's answer belongs to the old
+  // prompt, so recording it under the new one would credit a question they never saw.
+  const stale = recordReviewResult(used, { ...item, title: 'Find the residual for x = 9.' }, cleanAttempt, clock())
+  expect(stale.reason).toBe('That item’s prompt has changed on the board, so nothing was recorded.')
+  expect(stale.data.evidence).toBe(used.evidence)
 })
 
 test('a disputed key freezes the item out of the queue and off the path', () => {

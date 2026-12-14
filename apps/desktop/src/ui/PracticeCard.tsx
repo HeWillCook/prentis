@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import type { BankEntry, DrillOutcome, Subject } from '../contracts'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import type { BankEntry, DrillOutcome, SlipClass, Subject } from '../contracts'
 import {
   drillPrompt,
   dueReview,
@@ -13,6 +13,7 @@ import { checkBeatCheckpoint, slipLabel, type LocalCheckResult } from '../teachi
 import { BankLookup } from './BankLookup'
 import { MathEntry } from './MathEntry'
 import { MathText } from './MathText'
+import { weekday } from './clock'
 import './practice.css'
 
 // The Practice card: today's review queue, one item at a time. Every item is checked locally
@@ -39,8 +40,9 @@ type Phase = 'asking' | 'result' | 'summary'
 type Reply = {
   tone: 'right' | 'close' | 'wrong'
   text: string
-  /** The named slip, when the checker was confident about the mistake. */
-  slip?: string
+  /** The named slip, when the checker was confident about the mistake: the raw class, so
+   *  the attempt can record it and the line can name it. */
+  slip?: SlipClass
   note?: string
 }
 
@@ -51,11 +53,6 @@ const statusCopy: Record<Recall, string> = {
   unchecked: 'Did you have it?',
 }
 
-// A day name, never a clock time: the review queue works in the learner's own days.
-function weekday(day: string) {
-  return new Date(day + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short' })
-}
-
 // What the local checker said, in the words the learner reads. A match is quiet; a miss
 // carries the checker's own message and, when it is confident, the named slip.
 function checkedReply(result: LocalCheckResult): Reply {
@@ -63,7 +60,7 @@ function checkedReply(result: LocalCheckResult): Reply {
   return {
     tone: result.kind === 'sign' || result.kind === 'factor' || result.kind === 'constant_c' ? 'close' : 'wrong',
     text: result.message,
-    ...(result.slip ? { slip: slipLabel(result.slip) } : {}),
+    ...(result.slip ? { slip: result.slip } : {}),
   }
 }
 
@@ -90,6 +87,11 @@ export function PracticeCard({
   const [fact, setFact] = useState<string>()
   const [retained, setRetained] = useState(false)
   const [counts, setCounts] = useState({ done: 0, right: 0, reference: 0 })
+  // The checker abstained on this item: the message stays in the asking phase and the
+  // learner marks the answer themselves.
+  const [abstained, setAbstained] = useState(false)
+  // Items put off with Later. The rail shows them as set aside, never as finished.
+  const [setAside, setSetAside] = useState<readonly string[]>([])
   const field = useRef<HTMLTextAreaElement>(null)
   const inputField = useRef<HTMLInputElement>(null)
   const checkButton = useRef<HTMLButtonElement>(null)
@@ -107,24 +109,27 @@ export function PracticeCard({
   useEffect(() => {
     readReference.current = false
     settled.current = false
+    setAbstained(false)
   }, [item])
 
   // The answer field has focus on each item, so typing and Enter work without a click. An
-  // item with no field (a definition said aloud) puts that focus on Check instead.
+  // item with no field (a definition said aloud) puts that focus on Check instead; the
+  // result and the empty card put it on the one button that continues.
   useEffect(() => {
-    ;(field.current ?? inputField.current ?? checkButton.current)?.focus()
-  }, [index, item])
+    if (phase !== 'asking') {
+      primary.current?.focus()
+      return
+    }
+    const target = field.current ?? inputField.current ?? checkButton.current ?? primary.current
+    target?.focus()
+  }, [index, item, phase])
 
-  // Reading a confirmed entry during an attempt is reference help (ADR 8). The palette
-  // closes before it, so this is the one moment the card learns a lookup was read.
+  // Reading a confirmed entry during an attempt is reference help (ADR 8), but only when
+  // that entry counts as help: the exam's parity sheet is free, exactly as in a Beat. The
+  // palette closes before it, so this is the one moment the card learns a lookup was read.
   useEffect(() => {
-    if (lookup) readReference.current = true
+    if (lookup) readReference.current = readReference.current || lookup.countsAsHelp
   }, [lookup])
-
-  // The result line is announced, and the one button that continues holds the next Enter.
-  useEffect(() => {
-    if (phase !== 'asking') primary.current?.focus()
-  }, [phase])
 
   function help() {
     return {
@@ -136,12 +141,27 @@ export function PracticeCard({
     }
   }
 
-  function counted(result: 'up' | 'down', helped: boolean) {
+  function counted(right: boolean, helped: boolean) {
     setCounts((current) => ({
       done: current.done + 1,
-      right: current.right + (result === 'up' ? 1 : 0),
+      right: current.right + (right ? 1 : 0),
       reference: current.reference + (helped ? 1 : 0),
     }))
+  }
+
+  // The second click of a double-click lands on whatever button replaced the first one:
+  // only the first click of a pair acts.
+  function firstClick(event: MouseEvent<HTMLButtonElement>, run: () => void) {
+    if (event.detail > 1) return
+    run()
+  }
+
+  function settledReply(written: { reason?: string; retention?: boolean }, line: Reply) {
+    settled.current = true
+    setAbstained(false)
+    setRetained(!!written.retention)
+    setReply(line)
+    setPhase('result')
   }
 
   function checkCheckpoint(current: ReviewItem) {
@@ -153,13 +173,14 @@ export function PracticeCard({
     }
     const result = checkBeatCheckpoint(found.block, answer, found.variant)
     // An answer the local engine cannot read is not an attempt: nothing is written, and the
-    // field stays open so the learner can say it another way.
+    // field stays open so the learner can say it another way or mark it themselves.
     if (!result) {
+      setAbstained(true)
       setReply({
         tone: 'wrong',
         text: found.keyed
-          ? 'Could not read that expression locally. Try another form of the same answer.'
-          : 'This one has no local key, so review cannot check it. Later brings it back another day.',
+          ? 'I can’t check that form here. Try a number or expression, or mark it yourself.'
+          : 'This one has no local key, so review cannot check it. Mark it yourself.',
       })
       return
     }
@@ -167,36 +188,52 @@ export function PracticeCard({
     const written = record(current, {
       kind: 'checkpoint',
       result: result.matches ? 'match' : 'mismatch',
-      keyed: true,
+      keyed: found.keyed,
+      help: help(),
+      ...(result.slip ? { slip: result.slip } : {}),
+    })
+    if (written.reason) {
+      settledReply({}, { tone: 'wrong', text: written.reason })
+      return
+    }
+    settledReply(written, checkedReply(result))
+    counted(result.matches, helped)
+  }
+
+  // An answer the local checker cannot judge is the learner's own call, as it is in a drill
+  // and on the Beat. It is never a clean match, so it can never climb a rung or certify.
+  function selfMarkCheckpoint(had: boolean) {
+    if (!item || item.ref.kind !== 'checkpoint' || settled.current) return
+    const helped = readReference.current
+    const written = record(item, {
+      kind: 'checkpoint',
+      result: had ? 'continue' : 'mismatch',
+      keyed: false,
       help: help(),
     })
     if (written.reason) {
-      settled.current = true
-      setReply({ tone: 'wrong', text: written.reason })
-      setPhase('result')
+      settledReply({}, { tone: 'wrong', text: written.reason })
       return
     }
-    settled.current = true
-    setRetained(!!written.retention)
-    setReply(checkedReply(result))
-    setPhase('result')
-    counted(result.matches ? 'up' : 'down', helped)
+    settledReply(
+      written,
+      had
+        ? { tone: 'right', text: 'Marked as yours. Your own mark never certifies it as independent.' }
+        : { tone: 'wrong', text: 'Marked as not this time.' },
+    )
+    counted(false, helped)
   }
 
-  function finishBank(outcome: DrillOutcome, line: Reply, note?: string) {
+  function finishBank(outcome: DrillOutcome, line: Reply, note?: string, helped = false) {
     if (!item || !entry || settled.current) return
     const written = record(item, { kind: 'bank', outcome })
     if (written.reason) {
-      settled.current = true
-      setReply({ tone: 'wrong', text: written.reason })
-      setPhase('result')
+      settledReply({}, { tone: 'wrong', text: written.reason })
       return
     }
-    settled.current = true
     setFact(entry.body)
-    setReply({ ...line, ...(note ? { note } : {}) })
-    setPhase('result')
-    counted(outcome === 'correct' || outcome === 'self-correct' ? 'up' : 'down', false)
+    settledReply({}, { ...line, ...(note ? { note } : {}) })
+    counted((outcome === 'correct' || outcome === 'self-correct') && !helped, helped)
   }
 
   function checkBank() {
@@ -213,9 +250,19 @@ export function PracticeCard({
       setPhase('result')
       return
     }
-    if (result.outcome === 'correct') finishBank('correct', { tone: 'right', text: statusCopy.correct }, result.note)
-    else if (result.outcome === 'close') finishBank('wrong', { tone: 'close', text: statusCopy.close }, result.note)
-    else finishBank('wrong', { tone: 'wrong', text: statusCopy.wrong })
+    // A lookup on this attempt was help: the answer is right, but it is not a clean right,
+    // so it holds the rung and the session counts it under "with reference".
+    if (result.outcome === 'correct' && readReference.current) {
+      finishBank(
+        'self-correct',
+        { tone: 'right', text: 'Correct, with the entry open. The rung holds.' },
+        result.note,
+        true,
+      )
+    } else if (result.outcome === 'correct') finishBank('correct', { tone: 'right', text: statusCopy.correct }, result.note)
+    else if (result.outcome === 'close')
+      finishBank('wrong', { tone: 'close', text: statusCopy.close }, result.note, readReference.current)
+    else finishBank('wrong', { tone: 'wrong', text: statusCopy.wrong }, undefined, readReference.current)
   }
 
   function check() {
@@ -241,25 +288,28 @@ export function PracticeCard({
 
   // Later is not a judgment: the queue moves when the item returns, never what it counts for.
   function later() {
-    if (!item) return
+    if (!item || settled.current) return
     const written = defer(item)
     if (written.reason) {
       setReply({ tone: 'wrong', text: written.reason })
       return
     }
+    setSetAside((current) => [...current, item.id])
     next()
   }
 
   function selfMark(had: boolean) {
-    finishBank(had ? 'self-correct' : 'self-wrong', {
-      tone: had ? 'right' : 'wrong',
-      text: had ? statusCopy.correct : statusCopy.wrong,
-    })
+    finishBank(
+      had ? 'self-correct' : 'self-wrong',
+      { tone: had ? 'right' : 'wrong', text: had ? statusCopy.correct : statusCopy.wrong },
+      undefined,
+      readReference.current,
+    )
   }
 
   // Showing the answer is the learner marking themselves: they did not recall it.
   function reveal() {
-    finishBank('self-wrong', { tone: 'wrong', text: 'Shown, so it counts as a miss.' })
+    finishBank('self-wrong', { tone: 'wrong', text: 'Shown, so it counts as a miss.' }, undefined, readReference.current)
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
@@ -302,12 +352,14 @@ export function PracticeCard({
       <header className="practice-head">
         <div>
           <h2>Review</h2>
-          <p className="practice-progress" role="status">
+          {/* One live region at a time: the summary line announces Done, so the progress
+              line stops speaking there. */}
+          <p className="practice-progress" role={phase === 'summary' ? undefined : 'status'}>
             {phase === 'summary'
               ? 'Done'
               : session.length
                 ? `Item ${index + 1} of ${session.length}`
-                : 'Nothing due'}
+                : ''}
           </p>
         </div>
         <button className="outline" onClick={close}>
@@ -318,7 +370,15 @@ export function PracticeCard({
         {session.map((entry, at) => (
           <li
             key={entry.id}
-            data-state={phase === 'summary' || at < index ? 'done' : at === index ? 'now' : 'next'}
+            data-state={
+              setAside.includes(entry.id)
+                ? 'later'
+                : phase === 'summary' || at < index
+                  ? 'done'
+                  : at === index
+                    ? 'now'
+                    : 'next'
+            }
           />
         ))}
         <li data-state={phase === 'summary' ? 'now' : 'next'} className="practice-rail-done" />
@@ -339,6 +399,7 @@ export function PracticeCard({
           </button>
         </div>
       ) : !item ? (
+        // /review opens even with nothing due, so the card says it once and Close holds the key.
         <div className="practice-summary">
           <p role="status">Nothing due today.</p>
           <button className="primary" ref={primary} onClick={close}>
@@ -400,19 +461,24 @@ export function PracticeCard({
               ) : bank ? (
                 <p className="practice-note">Say it out loud or write it down, then check.</p>
               ) : null}
+              {reply && (
+                <p className={'practice-line ' + reply.tone} role="status" aria-live="polite">
+                  {reply.text}
+                </p>
+              )}
               <div className="practice-actions">
                 <button
                   className="primary"
                   ref={checkButton}
-                  onClick={check}
+                  onClick={(event) => firstClick(event, check)}
                   disabled={!bank || (bank.kind !== 'definition' && bank.kind !== 'rule' && !answer.trim())}
                 >
                   Check
                 </button>
-                <button onClick={later} disabled={!item}>
+                <button onClick={(event) => firstClick(event, later)} disabled={!item}>
                   Later
                 </button>
-                {bank && <button onClick={reveal}>Show it</button>}
+                {bank && <button onClick={(event) => firstClick(event, reveal)}>Show it</button>}
               </div>
             </>
           ) : (
@@ -430,14 +496,14 @@ export function PracticeCard({
               )}
               {!settled.current && bank ? (
                 <div className="practice-actions">
-                  <button className="primary" ref={primary} onClick={() => selfMark(true)}>
+                  <button className="primary" ref={primary} onClick={(event) => firstClick(event, () => selfMark(true))}>
                     I had it
                   </button>
-                  <button onClick={() => selfMark(false)}>I didn’t</button>
+                  <button onClick={(event) => firstClick(event, () => selfMark(false))}>I didn’t</button>
                 </div>
               ) : (
                 <div className="practice-actions">
-                  <button className="primary" ref={primary} onClick={next}>
+                  <button className="primary" ref={primary} onClick={(event) => firstClick(event, next)}>
                     Next
                   </button>
                 </div>
@@ -464,24 +530,35 @@ export function PracticeCard({
                 value={answer}
                 set={setAnswer}
               />
+              {reply && (
+                <p className={'practice-line ' + reply.tone} role="status" aria-live="polite">
+                  <MathText>{reply.text}</MathText>
+                </p>
+              )}
+              {abstained && (
+                <div className="practice-actions">
+                  <button onClick={(event) => firstClick(event, () => selfMarkCheckpoint(true))}>I had it</button>
+                  <button onClick={(event) => firstClick(event, () => selfMarkCheckpoint(false))}>I didn’t</button>
+                </div>
+              )}
               <div className="practice-actions">
-                <button className="primary" onClick={check} disabled={!answer.trim()}>
+                <button className="primary" onClick={(event) => firstClick(event, check)} disabled={!answer.trim()}>
                   Check
                 </button>
-                <button onClick={later}>Later</button>
+                <button onClick={(event) => firstClick(event, later)}>Later</button>
               </div>
             </>
           ) : (
             <div className="practice-result">
               {reply && (
                 <p className={'practice-line ' + reply.tone} role="status" aria-live="polite">
-                  {reply.slip && <span className="practice-slip">{reply.slip} · </span>}
+                  {reply.slip && <span className="practice-slip">{slipLabel(reply.slip)} · </span>}
                   <MathText>{reply.text}</MathText>
                 </p>
               )}
               {retained && <p className="practice-retained">Independent again after 7 days</p>}
               <div className="practice-actions">
-                <button className="primary" ref={primary} onClick={next}>
+                <button className="primary" ref={primary} onClick={(event) => firstClick(event, next)}>
                   Next
                 </button>
               </div>

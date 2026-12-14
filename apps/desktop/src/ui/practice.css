@@ -34,6 +34,8 @@
   background: var(--nav);
 }
 .practice-rail li[data-state='done'] { background: var(--mint); border-color: var(--mint); }
+/* A set-aside item is not finished: quiet and open, never the done colour. */
+.practice-rail li[data-state='later'] { background: transparent; border-style: dashed; }
 .practice-rail li[data-state='now'] { border-color: var(--accent); background: var(--canvas); }
 .practice-rail-done { flex: 0 0 34px; }
 

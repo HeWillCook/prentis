@@ -119,7 +119,6 @@ import {
   findBankDuplicate,
   saveSheet,
   addDays,
-  dueReview,
   recordReviewResult,
   deferReview,
   type ReviewAttempt,
@@ -287,6 +286,11 @@ export function StudyRoom({
     countsAsHelp: boolean
     at?: { top: number; left: number }
   }>()
+  // The lookup belongs to the card's open attempt. Leaving the card by any route drops it,
+  // so the next visit never marks its first item with a reference nobody read.
+  useEffect(() => {
+    if (!practiceOpen || page !== 'Learn') setPracticeLookup(undefined)
+  }, [practiceOpen, page])
   const [palette, showPalette] = useState<PaletteScope>()
   // The words after /f, so the bank opens already searching.
   const [paletteQuery, setPaletteQuery] = useState('')
@@ -581,13 +585,13 @@ export function StudyRoom({
   }
   // One served attempt goes through the same evidence path as its own card. A refused attempt
   // writes nothing; a written one is not a saved change, so it pushes no chip of its own.
+  // A bank drill is the exception: it leaves the same "Drilled" chip the desk drill does.
   function recordPractice(item: ServedReviewItem, attempt: ReviewAttempt): { reason?: string; retention?: boolean } {
     const result = recordReviewResult(journal.data, item, attempt, localClock())
     if (result.reason) return { reason: result.reason }
     edit(result.data)
-    return attempt.kind === 'checkpoint' && !!result.data.evidence?.at(-1)?.retention
-      ? { retention: true }
-      : {}
+    if (result.saved) pushChip({ label: result.saved.label })
+    return result.retention ? { retention: true } : {}
   }
   // Later writes no evidence and moves no rung. One History chip records it and offers no Undo.
   function deferPractice(item: ServedReviewItem): { reason?: string } {
@@ -957,12 +961,6 @@ export function StudyRoom({
         return commandsFor(data).some((command) => command.id === 'sheet')
           ? undefined
           : 'That command belongs to a pack that is off for this subject. Turn it on in Settings (⌘,).'
-      case 'review': {
-        // The card is always listed, so the command is never a mystery; with nothing due it
-        // says so calmly instead of opening an empty queue.
-        const due = dueReview(journal.data, localClock().now, localDay(), (at) => localDay(new Date(at)))
-        return due.dueToday ? undefined : 'Nothing due today.'
-      }
       default:
         return undefined
     }
@@ -2129,8 +2127,9 @@ export function StudyRoom({
         ) : practiceOpen ? (
           // The card is a focused panel in the desk's own region rather than a workspace tile:
           // a real desk slot would mean a new module kind, and review is one task from start
-          // to done, not a card the learner keeps and arranges.
-          <section className="practice-shell" aria-label="Practice">
+          // to done, not a card the learner keeps and arranges. The card itself is the one
+          // labelled Review landmark; the shell is only its slot.
+          <div className="practice-shell">
             <Suspense fallback={<p className="practice-loading" role="status">Opening review…</p>}>
               <PracticeCard
                 data={data}
@@ -2147,7 +2146,7 @@ export function StudyRoom({
                 closeLookup={closePracticeLookup}
               />
             </Suspense>
-          </section>
+          </div>
         ) : showDesk ? (
           <section ref={view.panes} className="guide-panes panes whiteboard desk-shell">
             {thread.returnTo && (

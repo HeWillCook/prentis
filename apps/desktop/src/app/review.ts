@@ -3,6 +3,7 @@ import type {
   CheckpointBlock,
   DrillOutcome,
   EvidenceRecord,
+  SlipClass,
   Subject,
   WorkspaceModule,
 } from '../contracts'
@@ -222,6 +223,8 @@ export type ReviewAttempt =
       result: EvidenceRecord['result']
       keyed: boolean
       help: EvidenceRecord['help']
+      /** The named mistake the local checker was confident about. */
+      slip?: SlipClass
     }
   | { kind: 'bank'; outcome: DrillOutcome }
 
@@ -233,7 +236,7 @@ export function recordReviewResult(
   item: ReviewItem,
   attempt: ReviewAttempt,
   clock: Clock,
-): { data: Subject; saved?: SavedChange; reason?: string } {
+): { data: Subject; saved?: SavedChange; reason?: string; retention?: boolean } {
   if (item.ref.kind === 'bank') {
     if (attempt.kind !== 'bank') {
       return { data, reason: 'That review item is a bank entry, so it needs a drill outcome.' }
@@ -241,6 +244,7 @@ export function recordReviewResult(
     const result = recordDrillOutcome(data, item.ref.entry, attempt.outcome, clock)
     return {
       data: result.data,
+      retention: false,
       ...(result.saved ? { saved: result.saved } : {}),
       ...(result.reason ? { reason: result.reason } : {}),
     }
@@ -261,6 +265,11 @@ export function recordReviewResult(
       return { data, reason: 'That item’s fresh variant is no longer there, so nothing was recorded.' }
     }
     prompt = variant.prompt
+  }
+  // A card planned against an older board is refused rather than recorded under a different
+  // prompt: the learner would answer the old question and the app would credit a new one.
+  if (prompt !== item.title) {
+    return { data, reason: 'That item’s prompt has changed on the board, so nothing was recorded.' }
   }
   const taskKey = beatTaskKey(tool, stage, blockIdx, prompt)
   const task = evidenceTaskId(taskKey)
@@ -287,24 +296,26 @@ export function recordReviewResult(
     !attempt.help.revealed &&
     !seen &&
     earnsRetention(candidate, evidence, clock.now, item.variant)
-  return {
-    data: recordBeatEvidence(
-      data,
-      at,
-      {
-        taskKey,
-        result: attempt.result,
-        keyed: attempt.keyed,
-        help: attempt.help,
-        // A review never completes the Beat or moves the path on its own.
-        beatComplete: false,
-        ...(entry.topicId ? { topicId: entry.topicId } : {}),
-        block: item.ref.block,
-        ...(retention ? { retention: true } : {}),
-      },
-      clock,
-    ),
-  }
+  // The flag as written, after pending help was merged in: the card's quiet note reads this
+  // rather than guessing from the previous record.
+  const next = recordBeatEvidence(
+    data,
+    at,
+    {
+      taskKey,
+      result: attempt.result,
+      keyed: attempt.keyed,
+      help: attempt.help,
+      // A review never completes the Beat or moves the path on its own.
+      beatComplete: false,
+      ...(entry.topicId ? { topicId: entry.topicId } : {}),
+      block: item.ref.block,
+      ...(attempt.slip ? { slip: attempt.slip } : {}),
+      ...(retention ? { retention: true } : {}),
+    },
+    clock,
+  )
+  return { data: next, retention: !!next.evidence?.at(-1)?.retention }
 }
 
 // `recordBeatEvidence` lives in memory.ts; this module only passes it a retention flag,

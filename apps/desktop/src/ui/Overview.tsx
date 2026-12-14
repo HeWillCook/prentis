@@ -19,7 +19,7 @@ import {
 } from '../app'
 import type { Overview as OverviewData, SlipClass, Subject } from '../contracts'
 import { MathText } from './MathText'
-import { localClock, localDay } from './clock'
+import { localClock, localDay, weekday } from './clock'
 
 // The ledger the app derives from evidence. Named from the app function so this module
 // reads it without depending on the learning layer.
@@ -47,10 +47,6 @@ type Props = {
   draftOffer?: DraftOffer
   // The Practice card, opened from the due line. Without it the line is not shown at all.
   openReview?: () => void
-}
-
-function weekday(day: string) {
-  return new Date(day + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short' })
 }
 
 function countdown(date: string, today: string) {
