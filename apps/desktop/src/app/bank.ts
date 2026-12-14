@@ -91,7 +91,7 @@ export function normalize(text: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     // LaTeX accents name the same symbol as the combining accent: \bar{x}, \bar x → x.
-    .replace(/\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/g, '$1')
+    .replace(/\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/gi, '$1')
     .replace(/[α-ω]/g, (letter) => ` ${greek[letter] ?? letter} `)
     .replace(/\\[a-zA-Z]+/g, (command) => ` ${command.slice(1)} `)
     .replace(/[_^{}$\\|~]/g, ' ')
@@ -138,12 +138,16 @@ const bodyKey = bankBodyKey
 // it would merge formulas that have nothing to do with each other.
 export function findBankDuplicate(
   entries: BankEntry[],
-  fields: { title: string; body: string; titleAuthored: boolean },
+  fields: { title: string; body: string; titleAuthored: boolean; baseBody?: string },
 ): BankEntry | undefined {
-  const body = bodyKey(fields.body)
+  // Add to bank now stores a formula's caption and part lines in its body. The bare
+  // formula still names the same fact, so an older entry kept as just the LaTeX meets it.
+  const bodies = [fields.body, fields.baseBody]
+    .map((body) => (body ? bodyKey(body) : ''))
+    .filter(Boolean)
   const title = fields.titleAuthored && fields.title.trim() ? titleKey(fields.title) : ''
   return entries.find((entry) => {
-    if (body && bodyKey(entry.body) === body) return true
+    if (bodies.length && bodies.includes(bodyKey(entry.body))) return true
     return !!title && titleKey(entry.title) === title
   })
 }
@@ -222,7 +226,7 @@ function matches(target: Field, word: string): boolean {
 
 function queryWords(query: string): string[] {
   const accentless = query.replace(
-    /\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/g,
+    /\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/gi,
     '$1',
   )
   const parts = accentless

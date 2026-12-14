@@ -311,6 +311,27 @@ test('a cold search over 2,000 realistic entries costs 25 ms or less', () => {
   expect(ms).toBeLessThanOrEqual(25)
 })
 
+// The first query in the Bank module after a cold start, on a full bank of long prose bodies.
+// The word only appears in the body, so every entry's body has to be indexed and searched.
+const longBodyBank: BankEntry[] = bank.map((item, i) => {
+  let body = ''
+  while (body.length < 2000) body += phrase(i)
+  return { ...item, body: body.slice(0, 2000).trimEnd() }
+})
+
+test('the first query over 2,000 entries with 2,000-character bodies completes within a reasonable bound', () => {
+  expect(longBodyBank.every((item) => item.body.length >= 1900 && item.body.length <= 2000)).toBe(true)
+  const ms = fastestCold(
+    () => longBodyBank.map((item) => ({ ...item })),
+    (entries) => {
+      const hits = searchBank(entries, 'residual')
+      expect(hits.length).toBeGreaterThan(0)
+    },
+  )
+  console.info(`first cold searchBank (2,000 entries, 2,000-char bodies): ${ms.toFixed(2)} ms`)
+  expect(ms).toBeLessThanOrEqual(120)
+})
+
 // The review queue at capacity: forty Beat boards of checkpoints with fresh variants, the
 // 4,000-record evidence cap spread across them, and the full 2,000-entry bank. Every entry
 // is invented, as above.

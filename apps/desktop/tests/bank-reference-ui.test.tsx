@@ -355,7 +355,6 @@ test('/f mse opens the Bank module already searching, without contacting the tea
   expect(search).toHaveFocus()
   const module = search.closest('[data-tile-id]') as HTMLElement
   expect(within(module).getByRole('article', { name: 'MSE' })).toBeVisible()
-  expect(within(module).getByText('MSE = SSE / (n - p)')).toBeVisible()
   expect(teach).not.toHaveBeenCalled()
   expect(preview).not.toHaveBeenCalled()
 
@@ -391,21 +390,135 @@ test('opening /f from ⌘K keeps the answer field', async () => {
   expect(data?.evidence?.at(-1)?.help.reference).toBe(true)
 })
 
-test('/f opens the Bank module while a checkpoint is open and records the reference for that block', async () => {
+function expandEntry(module: HTMLElement, name: string) {
+  const article = within(module).getByRole('article', { name })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(toggle).toBeTruthy()
+  return toggle
+}
+
+test('/f with no read records nothing even while a checkpoint is open', async () => {
   const user = userEvent.setup()
   const { flush, teach, preview } = room(subjectWithBeat())
   await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
   const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
   expect(search).toHaveValue('mse')
   const module = search.closest('[data-tile-id]') as HTMLElement
-  expect(within(module).getByRole('article', { name: 'MSE' })).toBeVisible()
+  const article = within(module).getByRole('article', { name: 'MSE' })
+  expect(article).toBeVisible()
+  expect(article.querySelector('button.bank-module-toggle')!).toHaveAttribute('aria-expanded', 'false')
   expect(teach).not.toHaveBeenCalled()
   expect(preview).not.toHaveBeenCalled()
 
   const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+  expect(data?.evidence).toBeUndefined()
+})
+
+test('/f then expanding a confirmed entry records reference help once for that block', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const toggle = expandEntry(module, 'MSE')
+  await user.click(toggle)
+  expect(within(module).getByText('MSE = SSE / (n - p)')).toBeVisible()
+
+  let data = await flush()
   expect(data?.pendingHelp?.reference).toBe(true)
   expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+  expect(data?.pendingHelp?.thread).toBe(data?.active)
+  expect(data?.pendingHelp?.board).toBe(0)
   expect(data?.evidence).toBeUndefined()
+
+  // Reading it again in the same block is still that one reference, never a second kind of help.
+  await user.click(toggle)
+  await user.click(toggle)
+  data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+})
+
+test('a second lookup in the same Beat is still recorded after the Bank module took focus', async () => {
+  const user = userEvent.setup()
+  const second: BankEntry = bankEntry.parse({
+    ...confirmed,
+    id: 'b-residual',
+    title: 'Residual',
+    body: 'residual = observed - fitted',
+  })
+  const { flush } = room(subjectWithBeat(mseBeat, [confirmed, second]))
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveFocus()
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  // Bank module now has focus, not the Beat; expanding a confirmed entry still belongs
+  // to the Beat's open checkpoint.
+  await user.click(expandEntry(module, 'MSE'))
+  let data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+
+  await user.clear(search)
+  await user.type(search, 'residual')
+  await waitFor(() => expect(within(module).getByRole('article', { name: 'Residual' })).toBeVisible())
+  await user.click(expandEntry(module, 'Residual'))
+  data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+})
+
+test('searching without expanding records nothing', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f *{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  await user.type(search, 'mse')
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  await waitFor(() => expect(within(module).getByRole('article', { name: 'MSE' })).toBeVisible())
+  expect(within(module).getByRole('article', { name: 'MSE' }).querySelector('button.bank-module-toggle')!).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+})
+
+test('expanding an unconfirmed entry records nothing', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f *{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  await waitFor(() => expect(within(module).getByRole('article', { name: 'MSE rule of thumb' })).toBeVisible())
+  await user.click(expandEntry(module, 'MSE rule of thumb'))
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+  expect(data?.evidence).toBeUndefined()
+})
+
+test('an unconfirmed entry is not presented as a lookup answer during an attempt', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f rule{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  expect(within(module).queryByRole('article', { name: 'MSE rule of thumb' })).not.toBeInTheDocument()
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+})
+
+test('an entry on the exam parity sheet does not record reference help when expanded', async () => {
+  const user = userEvent.setup()
+  const base = subjectWithBeat()
+  const { flush } = room({ ...base, sheet: { entryIds: ['b-mse'], updatedAt: 1 } })
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  await user.click(expandEntry(module, 'MSE'))
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
 })
 
 test('/f clears on Escape and closes on the next, and a later ⌘K opens with an empty box', async () => {

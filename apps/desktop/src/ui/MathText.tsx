@@ -54,7 +54,14 @@ function inlineTokens(list: Token[], formulas: ReactNode[], depth = 0): ReactNod
       case 'space':
         return null
       case 'br':
-        return <br key={i} />
+        // Keep the newline as a text node beside the break so copy and text queries see
+        // whitespace between the two lines, while the visual line still breaks.
+        return (
+          <Fragment key={i}>
+            {'\n'}
+            <br />
+          </Fragment>
+        )
       case 'strong':
         return <strong key={i}>{children()}</strong>
       case 'em':
@@ -183,7 +190,7 @@ export const MathText = memo(function MathText({ children }: { children: string 
   if (!/[\\$*`~#|[\]<>]|\n|^[-+]\s|^\d+\.\s/.test(children)) return <span className="math-copy">{children}</span>
   try {
     const { source, formulas } = formulasOf(children)
-    return <span className="math-copy">{inlineTokens(marked.lexer(source, { gfm: true }), formulas)}</span>
+    return <span className="math-copy">{inlineTokens(marked.lexer(source, { gfm: true, breaks: true }), formulas)}</span>
   } catch {
     return <span className="math-copy">{children}</span>
   }
@@ -202,7 +209,7 @@ export const MarkdownText = memo(function MarkdownText({
     const { source, formulas } = formulasOf(children)
     return (
       <div className={className ? `math-copy markdown-body ${className}` : 'math-copy markdown-body'}>
-        {blockTokens(marked.lexer(source, { gfm: true }), formulas)}
+        {blockTokens(marked.lexer(source, { gfm: true, breaks: true }), formulas)}
       </div>
     )
   } catch {

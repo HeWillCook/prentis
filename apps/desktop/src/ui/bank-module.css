@@ -56,3 +56,6 @@
 .bank-module-empty h2 { font-size: .98rem; color: var(--ink); margin: 0; }
 .bank-module-empty p { font-size: .88rem; max-width: 52ch; margin: 0; }
 .bank-module code, .bank-module pre { max-width: 100%; }
+.bank-module-confirm { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; }
+.bank-module-confirm h2 { margin: 0; font-size: .86rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.bank-module-confirm-note { margin: 0; font-size: .8rem; color: var(--muted); }

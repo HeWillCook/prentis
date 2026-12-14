@@ -78,8 +78,10 @@ export type BeatDisputeResolution = { taskKey: string; outcome: 'key-stands' }
 export type BeatBankBlock = {
   kind: 'formula' | 'table'
   title: string
-  /** LaTeX for a formula, markdown table text for a table, as stored in the block. */
+  /** The block's full stored body: LaTeX/caption/part lines for a formula, table markdown for a table. */
   body: string
+  /** The formula's bare LaTeX, so an older bank entry kept as just the formula still matches. */
+  baseBody?: string
   /** False for the default "<tool> · Formula" title, which no block uniquely owns. */
   titleAuthored: boolean
   symbols?: { symbol: string; meaning: string }[]
@@ -1111,10 +1113,18 @@ export function BeatView({
     if (block.kind === 'formula') {
       const readoutVal = block.readout ? calculate(block.readout.formula, sliderValue) : undefined
       const formulaTitle = block.title ?? tool.title + ' · Formula'
+      // The bank entry keeps everything the old pinned reference card showed: the formula,
+      // its caption and its part lines.
+      const formulaBody = [
+        `$$${block.latex}$$`,
+        ...(block.caption ? [block.caption] : []),
+        ...(block.parts?.map((p) => `- **$${p.symbol}$ (${p.label})**: ${p.role}${p.note ? ' — ' + p.note : ''}`) ?? []),
+      ].join('\n\n')
       const candidate: BeatBankBlock = {
         kind: 'formula',
         title: formulaTitle.trim().slice(0, 120),
-        body: `$$${block.latex}$$`,
+        body: formulaBody,
+        baseBody: `$$${block.latex}$$`,
         titleAuthored: !!block.title?.trim(),
         ...(block.parts?.length
           ? {
@@ -1130,11 +1140,7 @@ export function BeatView({
             {
               id: 's1',
               heading: block.title ?? 'Key Formula',
-              body: [
-                `$$${block.latex}$$`,
-                ...(block.caption ? [block.caption] : []),
-                ...(block.parts?.map((p) => `- **$${p.symbol}$ (${p.label})**: ${p.role}${p.note ? ' — ' + p.note : ''}`) ?? []),
-              ].join('\n\n'),
+              body: formulaBody,
             },
           ],
         },

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Search } from 'lucide-react'
 import type { BankEntry } from '../contracts'
-import { searchBank } from '../app'
+import { normalize, searchBank } from '../app'
 import { MarkdownText, MathText } from './MathText'
 import './bank-module.css'
 
@@ -16,46 +16,73 @@ export type BankModuleHighlight = {
   nonce: number
 }
 
-function foldedText(text: string) {
+type Folded = { folded: string; start: number[]; end: number[] }
+
+// The same normalization `searchBank` uses for stored text, with each normalized character
+// mapped back to its span in the original text so highlights land on Greek letters, LaTeX
+// commands and accented symbols alike.
+function foldedText(text: string): Folded {
   let folded = ''
-  const map: number[] = []
-  let at = 0
-  for (const ch of text) {
-    const start = at
-    at += ch.length
-    const plain = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-    for (const c of plain) {
-      folded += c
-      map.push(start)
+  const start: number[] = []
+  const end: number[] = []
+  const emit = (out: string, from: number, to: number) => {
+    for (const ch of out) {
+      folded += ch
+      start.push(from)
+      end.push(to)
     }
   }
-  return { folded, map }
+  const accent = /\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/gi
+  let i = 0
+  while (i < text.length) {
+    accent.lastIndex = i
+    const accented = accent.exec(text)
+    if (accented && accented.index === i) {
+      emit(normalize(accented[0]), i, i + accented[0].length)
+      i += accented[0].length
+      continue
+    }
+    if (text[i] === '\\') {
+      const command = /^\\[a-zA-Z]+/.exec(text.slice(i))
+      if (command) {
+        emit(' ' + normalize(command[0]) + ' ', i, i + command[0].length)
+        i += command[0].length
+        continue
+      }
+    }
+    const code = text.codePointAt(i)!
+    const char = String.fromCodePoint(code)
+    const plain = char.normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    if (/[α-ω]/.test(plain)) {
+      emit(' ' + normalize(char) + ' ', i, i + char.length)
+    } else if (/^[a-z0-9]+$/.test(plain)) {
+      emit(plain, i, i + char.length)
+    } else {
+      emit(' ', i, i + char.length)
+    }
+    i += char.length
+  }
+  return { folded, start, end }
 }
 
 function highlightTerms(query: string): string[] {
-  const cleaned = query
-    .replace(/\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/g, '$1')
-    .replace(/\\[a-zA-Z]+/g, ' ')
-    .replace(/[_^{}$\\|~]/g, ' ')
-  return cleaned
-    .split(/[\s,.;:!?()]+/)
-    .map((part) => part.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())
-    .filter(Boolean)
+  return normalize(query).split(/\s+/).filter(Boolean)
 }
 
 function HighlightedText({ text, terms }: { text: string; terms: string[] }): ReactNode {
   if (!terms.length) return text
-  const { folded, map } = foldedText(text)
+  const { folded, start, end } = foldedText(text)
   const ranges: [number, number][] = []
   for (const term of terms) {
     let from = 0
     while (term && from <= folded.length) {
       const found = folded.indexOf(term, from)
       if (found < 0) break
-      const start = map[found] ?? 0
+      const first = start[found] ?? 0
       const endIndex = found + term.length
-      const end = endIndex < map.length ? map[endIndex]! : text.length
-      ranges.push([start, Math.max(start + 1, end)])
+      const last = endIndex - 1
+      const finish = last >= 0 && last < end.length ? end[last]! : text.length
+      ranges.push([first, Math.max(first + 1, finish)])
       from = found + term.length
     }
   }
@@ -69,10 +96,10 @@ function HighlightedText({ text, terms }: { text: string; terms: string[] }): Re
   }
   const out: ReactNode[] = []
   let cursor = 0
-  merged.forEach(([start, end], i) => {
-    if (start > cursor) out.push(text.slice(cursor, start))
-    out.push(<mark key={i}>{text.slice(start, end)}</mark>)
-    cursor = end
+  merged.forEach(([rangeStart, rangeEnd], i) => {
+    if (rangeStart > cursor) out.push(text.slice(cursor, rangeStart))
+    out.push(<mark key={i}>{text.slice(rangeStart, rangeEnd)}</mark>)
+    cursor = rangeEnd
   })
   if (cursor < text.length) out.push(text.slice(cursor))
   return out
@@ -85,14 +112,15 @@ function snippetOf(entry: BankEntry, terms: string[]): string {
     entry.appliesWhen ?? '',
     entry.topic ?? '',
     entry.mistake ?? '',
+    entry.source.label,
   ]
     .map((text) => text.replace(/\s+/g, ' ').trim())
     .filter(Boolean)
   const findHit = (text: string) => {
-    const { folded, map } = foldedText(text)
+    const { folded, start } = foldedText(text)
     for (const term of terms) {
       const found = term ? folded.indexOf(term) : -1
-      if (found >= 0) return map[found] ?? 0
+      if (found >= 0) return start[found] ?? 0
     }
     return -1
   }
@@ -100,9 +128,9 @@ function snippetOf(entry: BankEntry, terms: string[]): string {
   if (!terms.length || text.length <= 220) return text.slice(0, 240)
   const hit = findHit(text)
   if (hit < 0) return text.slice(0, 220) + (text.length > 220 ? '…' : '')
-  const start = Math.max(0, hit - 70)
-  const end = Math.min(text.length, hit + 160)
-  return (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '')
+  const from = Math.max(0, hit - 70)
+  const to = Math.min(text.length, hit + 160)
+  return (from > 0 ? '…' : '') + text.slice(from, to) + (to < text.length ? '…' : '')
 }
 
 export function BankModule({
@@ -110,49 +138,67 @@ export function BankModule({
   request,
   highlight,
   onClose,
+  onEntryRead,
+  lookupOnly,
 }: {
   entries: readonly BankEntry[]
   request?: BankModuleRequest
   highlight?: BankModuleHighlight
   onClose: () => void
+  /** Called when the learner actually expands a confirmed entry: that is reading a reference. */
+  onEntryRead?: (entry: BankEntry) => void
+  /** During an open attempt the bank's search answers lookups from confirmed entries only. */
+  lookupOnly?: boolean
 }) {
   const [query, setQuery] = useState(request?.query ?? '')
+  const [appliedQuery, setAppliedQuery] = useState(request?.query ?? '')
   const [active, setActive] = useState(0)
-  const [expanded, setExpanded] = useState<Set<string>>(() => {
-    if (!request?.query.trim()) return new Set()
-    const first = searchBank([...entries], request.query)[0]?.entry
-    return first ? new Set([first.id]) : new Set()
-  })
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [flash, setFlash] = useState<string>()
   const input = useRef<HTMLInputElement>(null)
   const items = useRef(new Map<string, HTMLElement>())
   const lastRequest = useRef<number | undefined>(undefined)
   const lastHighlight = useRef<number | undefined>(undefined)
 
-  const terms = useMemo(() => highlightTerms(query), [query])
-  const matches = useMemo(() => searchBank([...entries], query), [entries, query])
+  // Typing waits a moment before searching a full bank; /f and highlighting apply at once.
+  useEffect(() => {
+    if (query === appliedQuery) return
+    const timer = window.setTimeout(() => setAppliedQuery(query), 120)
+    return () => window.clearTimeout(timer)
+  }, [query, appliedQuery])
+
+  function commitQuery(next: string) {
+    setQuery(next)
+    setAppliedQuery(next)
+    setActive(0)
+  }
+
+  const terms = useMemo(() => highlightTerms(appliedQuery), [appliedQuery])
+  const searching = terms.length > 0
+  const confirmedEntries = useMemo(() => entries.filter((entry) => entry.status === 'confirmed'), [entries])
+  const unconfirmedEntries = useMemo(() => entries.filter((entry) => entry.status !== 'confirmed'), [entries])
   const ordered = useMemo(() => {
-    if (query.trim()) return matches.map((match) => match.entry)
-    return [...entries].sort(
-      (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.createdAt - a.createdAt,
-    )
-  }, [entries, matches, query])
+    if (searching) {
+      const confirmed = searchBank(confirmedEntries, appliedQuery).map((match) => match.entry)
+      if (lookupOnly) return confirmed
+      const unconfirmed = searchBank(unconfirmedEntries, appliedQuery).map((match) => match.entry)
+      return [...confirmed, ...unconfirmed]
+    }
+    const byPinThenTime = (list: readonly BankEntry[]) =>
+      [...list].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.createdAt - a.createdAt)
+    return [...byPinThenTime(confirmedEntries), ...byPinThenTime(unconfirmedEntries)]
+  }, [appliedQuery, confirmedEntries, lookupOnly, searching, unconfirmedEntries])
   // Keep the module responsive on a full 2,000-entry bank: show the first 200 and say so.
   const shown = ordered.slice(0, 200)
+  const confirmedShown = shown.filter((entry) => entry.status === 'confirmed')
+  const unconfirmedShown = shown.filter((entry) => entry.status !== 'confirmed')
 
   useEffect(() => {
     if (!request || lastRequest.current === request.nonce) return
     lastRequest.current = request.nonce
-    setQuery(request.query)
-    setActive(0)
-    if (request.query.trim()) {
-      const first = searchBank([...entries], request.query)[0]?.entry
-      if (first) {
-        setExpanded((prev) => (prev.has(first.id) ? prev : new Set(prev).add(first.id)))
-      }
-    }
+    commitQuery(request.query)
     if (request.focus !== false) input.current?.focus({ preventScroll: true })
-  }, [request, entries])
+  }, [request])
 
   useEffect(() => {
     if (active < shown.length) return
@@ -163,6 +209,7 @@ export function BankModule({
     if (!highlight || lastHighlight.current === highlight.nonce) return
     lastHighlight.current = highlight.nonce
     const id = highlight.entryId
+    commitQuery('')
     setExpanded((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
     setFlash(id)
     const timer = window.setTimeout(() => {
@@ -183,13 +230,15 @@ export function BankModule({
     if (current) items.current.get(current.id)?.scrollIntoView?.({ block: 'nearest' })
   }, [active])
 
-  function toggle(id: string) {
+  function toggle(entry: BankEntry) {
+    const opening = !expanded.has(entry.id)
     setExpanded((prev) => {
       const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
+      if (next.has(entry.id)) next.delete(entry.id)
+      else next.add(entry.id)
       return next
     })
+    if (opening && entry.status === 'confirmed') onEntryRead?.(entry)
   }
 
   function keyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
@@ -207,22 +256,18 @@ export function BankModule({
       event.preventDefault()
       const current = shown[active]
       if (!current) return
-      setExpanded((prev) => (prev.has(current.id) ? prev : new Set(prev).add(current.id)))
+      toggle(current)
       return
     }
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
-      if (query) {
-        setQuery('')
-        setActive(0)
-      } else {
-        onClose()
-      }
+      if (query) commitQuery('')
+      else onClose()
     }
   }
 
-  const status = query.trim()
+  const status = searching
     ? ordered.length
       ? `${ordered.length} ${ordered.length === 1 ? 'match' : 'matches'} of ${entries.length}` +
         (ordered.length > shown.length ? ` · showing ${shown.length}` : '')
@@ -236,13 +281,90 @@ export function BankModule({
     if (event.key !== 'Escape' || event.defaultPrevented || event.target === input.current) return
     event.preventDefault()
     event.stopPropagation()
-    if (query) {
-      setQuery('')
-      setActive(0)
-    } else {
-      onClose()
-    }
+    if (query) commitQuery('')
+    else onClose()
   }
+
+  const renderEntry = (entry: BankEntry, index: number) => {
+    const open = expanded.has(entry.id)
+    const titleId = 'bank-module-title-' + entry.id
+    const bodyId = 'bank-module-body-' + entry.id
+    const titleIsMath = /[$\\]/.test(entry.title)
+    return (
+      <article
+        key={entry.id}
+        id={'bank-module-entry-' + entry.id}
+        ref={(node) => {
+          if (node) items.current.set(entry.id, node)
+          else items.current.delete(entry.id)
+        }}
+        data-bank-entry-id={entry.id}
+        aria-labelledby={titleId}
+        className={
+          'bank-module-entry' +
+          (index === active ? ' is-active' : '') +
+          (flash === entry.id ? ' is-flash' : '')
+        }
+      >
+        <header>
+          <h3 id={titleId}>
+            <button
+              type="button"
+              className="bank-module-toggle"
+              aria-expanded={open}
+              aria-controls={bodyId}
+              onClick={() => toggle(entry)}
+            >
+              {titleIsMath ? <MathText>{entry.title}</MathText> : <HighlightedText text={entry.title} terms={terms} />}
+            </button>
+          </h3>
+          <div className="bank-module-badges">
+            {entry.pinned && <span className="bank-module-pinned">Pinned</span>}
+            <span className="bank-status" data-status={entry.status}>
+              {entry.status === 'confirmed' ? 'Confirmed' : 'Not yet confirmed'}
+            </span>
+          </div>
+        </header>
+        {searching && (
+          <p className="bank-module-snippet">
+            <HighlightedText text={snippetOf(entry, terms)} terms={terms} />
+          </p>
+        )}
+        {open && (
+          <div id={bodyId} className="bank-module-body">
+            <MarkdownText>{entry.body}</MarkdownText>
+            {!!entry.symbols?.length && (
+              <ul className="bank-symbols">
+                {entry.symbols.map((symbol, i) => (
+                  <li key={i}>
+                    <MathText>{symbol.symbol}</MathText> — <MathText>{symbol.meaning}</MathText>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {entry.appliesWhen && (
+              <p className="bank-note">
+                <strong>Applies when</strong> <MathText>{entry.appliesWhen}</MathText>
+              </p>
+            )}
+            {entry.mistake && (
+              <p className="bank-note bank-mistake">
+                <strong>Mistake I made</strong> <MathText>{entry.mistake}</MathText>
+              </p>
+            )}
+            {entry.topic && (
+              <p className="bank-note">
+                <strong>Topic</strong> <MathText>{entry.topic}</MathText>
+              </p>
+            )}
+            <small className="bank-module-source">{entry.source.label}</small>
+          </div>
+        )}
+      </article>
+    )
+  }
+
+  const activeId = shown[active] ? 'bank-module-entry-' + shown[active]!.id : undefined
 
   return (
     <section className="bank-module" aria-label="Bank entries" onKeyDown={escapeOutsideInput}>
@@ -257,7 +379,7 @@ export function BankModule({
             value={query}
             maxLength={300}
             autoComplete="off"
-            aria-activedescendant={shown[active] ? 'bank-module-entry-' + shown[active]!.id : undefined}
+            aria-activedescendant={activeId}
             onChange={(event) => {
               setQuery(event.target.value)
               setActive(0)
@@ -270,8 +392,7 @@ export function BankModule({
             type="button"
             className="outline"
             onClick={() => {
-              setQuery('')
-              setActive(0)
+              commitQuery('')
               input.current?.focus()
             }}
           >
@@ -287,14 +408,13 @@ export function BankModule({
         </div>
       ) : !ordered.length ? (
         <div className="bank-module-empty">
-          <h2>No entries match “{query.trim()}”</h2>
+          <h2>No entries match “{appliedQuery.trim()}”</h2>
           <p>Try fewer words, a different spelling, or a symbol from the body. Nothing was sent to the teacher.</p>
           <button
             type="button"
             className="outline"
             onClick={() => {
-              setQuery('')
-              setActive(0)
+              commitQuery('')
               input.current?.focus()
             }}
           >
@@ -302,86 +422,24 @@ export function BankModule({
           </button>
         </div>
       ) : (
-        <div className="bank-module-list">
-          {shown.map((entry, index) => {
-            const open = expanded.has(entry.id)
-            const titleId = 'bank-module-title-' + entry.id
-            const bodyId = 'bank-module-body-' + entry.id
-            const titleIsMath = /[$\\]/.test(entry.title)
-            return (
-              <article
-                key={entry.id}
-                id={'bank-module-entry-' + entry.id}
-                ref={(node) => {
-                  if (node) items.current.set(entry.id, node)
-                  else items.current.delete(entry.id)
-                }}
-                data-bank-entry-id={entry.id}
-                aria-labelledby={titleId}
-                className={
-                  'bank-module-entry' +
-                  (index === active ? ' is-active' : '') +
-                  (flash === entry.id ? ' is-flash' : '')
-                }
-              >
-                <header>
-                  <h3 id={titleId}>
-                    <button
-                      type="button"
-                      className="bank-module-toggle"
-                      aria-expanded={open}
-                      aria-controls={bodyId}
-                      onClick={() => toggle(entry.id)}
-                    >
-                      {titleIsMath ? <MathText>{entry.title}</MathText> : <HighlightedText text={entry.title} terms={terms} />}
-                    </button>
-                  </h3>
-                  <div className="bank-module-badges">
-                    {entry.pinned && <span className="bank-module-pinned">Pinned</span>}
-                    <span className="bank-status" data-status={entry.status}>
-                      {entry.status === 'confirmed' ? 'Confirmed' : 'Not yet confirmed'}
-                    </span>
-                  </div>
-                </header>
-                {query.trim() && (
-                  <p className="bank-module-snippet">
-                    <HighlightedText text={snippetOf(entry, terms)} terms={terms} />
-                  </p>
-                )}
-                {open && (
-                  <div id={bodyId} className="bank-module-body">
-                    <MarkdownText>{entry.body}</MarkdownText>
-                    {!!entry.symbols?.length && (
-                      <ul className="bank-symbols">
-                        {entry.symbols.map((symbol, i) => (
-                          <li key={i}>
-                            <MathText>{symbol.symbol}</MathText> — <MathText>{symbol.meaning}</MathText>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {entry.appliesWhen && (
-                      <p className="bank-note">
-                        <strong>Applies when</strong> <MathText>{entry.appliesWhen}</MathText>
-                      </p>
-                    )}
-                    {entry.mistake && (
-                      <p className="bank-note bank-mistake">
-                        <strong>Mistake I made</strong> <MathText>{entry.mistake}</MathText>
-                      </p>
-                    )}
-                    {entry.topic && (
-                      <p className="bank-note">
-                        <strong>Topic</strong> <MathText>{entry.topic}</MathText>
-                      </p>
-                    )}
-                    <small className="bank-module-source">{entry.source.label}</small>
-                  </div>
-                )}
-              </article>
-            )
-          })}
-        </div>
+        <>
+          {!!confirmedShown.length && (
+            <div className="bank-module-list">
+              {confirmedShown.map((entry) => renderEntry(entry, shown.indexOf(entry)))}
+            </div>
+          )}
+          {!!unconfirmedShown.length && (
+            <section className="bank-module-confirm" aria-label="To confirm">
+              <h2>To confirm</h2>
+              <p className="bank-module-confirm-note">
+                Proposed or added entries waiting for you to check them. They are never used to check your answers.
+              </p>
+              <div className="bank-module-list">
+                {unconfirmedShown.map((entry) => renderEntry(entry, shown.indexOf(entry)))}
+              </div>
+            </section>
+          )}
+        </>
       )}
     </section>
   )

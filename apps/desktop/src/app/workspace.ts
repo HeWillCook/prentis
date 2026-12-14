@@ -289,6 +289,7 @@ export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspac
       modules,
       ...(focused ? { focused } : {}),
       ...(next.status ? { status: next.status.slice(0, 1000) } : {}),
+      ...(next.bankFold ? { bankFold: next.bankFold } : {}),
     },
   }
 }
@@ -858,6 +859,21 @@ function bankModuleId(modules: WorkspaceModule[]): string {
 
 // Add to bank shows its entry in the subject's one Bank module. Existing modules open,
 // restore from the shelf and come to the front; otherwise one is created.
+// Carries a source module's provenance onto the one Bank module, whether that module is
+// being created or was already on the desk. Identity is preserved when nothing changes.
+function sourceMetadata(source: WorkspaceModule | undefined) {
+  if (!source) return undefined
+  const refs = [...new Map(source.refs.map((r) => [JSON.stringify(r), r])).values()].slice(0, 8)
+  const sourceIds = source.sourceIds?.slice(0, 2000)
+  if (!refs.length && !source.library && !sourceIds?.length && !source.topicId) return undefined
+  return {
+    refs,
+    ...(source.library ? { library: true } : {}),
+    ...(sourceIds?.length ? { sourceIds } : {}),
+    ...(source.topicId ? { topicId: source.topicId } : {}),
+  }
+}
+
 export function ensureBankModule(
   data: Subject,
   now: number,
@@ -866,25 +882,26 @@ export function ensureBankModule(
 ): { data: Subject; moduleId: string } {
   const ws = ensureWorkspace(data)
   const existing = ws.modules.find(isBankModule)
+  const meta = sourceMetadata(source)
   if (existing) {
     let next = data
     if (open && (!existing.open || existing.minimized)) next = openModule(next, existing.id)
     else if (open) next = focusModule(next, existing.id)
-    else return { data, moduleId: existing.id }
-    if (source?.library || source?.sourceIds?.length) {
+    if (meta) {
       next = withWorkspace(next, (w) => ({
         ...w,
-        modules: w.modules.map((m) =>
-          m.id === existing.id
-            ? {
-                ...m,
-                ...(source.library ? { library: true } : {}),
-                ...(source.sourceIds?.length
-                  ? { sourceIds: [...new Set([...(m.sourceIds ?? []), ...source.sourceIds])].slice(0, 2000) }
-                  : {}),
-              }
-            : m,
-        ),
+        modules: w.modules.map((m) => {
+          if (m.id !== existing.id || m.kind !== 'reference') return m
+          const uniqueRefs = [...new Map([...m.refs, ...meta.refs].map((r) => [JSON.stringify(r), r])).values()].slice(0, 8)
+          const uniqueSources = [...new Set([...(m.sourceIds ?? []), ...(meta.sourceIds ?? [])])].slice(0, 2000)
+          return {
+            ...m,
+            ...(meta.library ? { library: true } : {}),
+            ...(uniqueSources.length ? { sourceIds: uniqueSources } : {}),
+            ...(uniqueRefs.length ? { refs: uniqueRefs } : {}),
+            ...(!m.topicId && meta.topicId ? { topicId: meta.topicId } : {}),
+          }
+        }),
       }))
     }
     return { data: next, moduleId: existing.id }
@@ -895,21 +912,23 @@ export function ensureBankModule(
     kind: 'reference',
     open,
     title: BANK_MODULE_TITLE,
-    ...(source?.topicId ? { topicId: source.topicId } : {}),
+    ...(meta?.topicId ? { topicId: meta.topicId } : {}),
     createdAt: now,
     origin: 'local',
-    refs: source?.refs ?? [],
+    refs: meta?.refs ?? [],
     sections: [{ id: 's1', body: 'Formulas, tables, definitions and rules you keep with Add to bank.' }],
     notes: [],
     bankModule: true,
-    ...(source?.library ? { library: true } : {}),
-    ...(source?.sourceIds?.length ? { sourceIds: source.sourceIds } : {}),
+    ...(meta?.library ? { library: true } : {}),
+    ...(meta?.sourceIds?.length ? { sourceIds: meta.sourceIds } : {}),
   }
   return { data: addModule(data, base), moduleId: id }
 }
 
-// Kept as the app-level name earlier Add to bank callers used. Pinning now means opening
-// the one Bank module rather than stacking another reference card on the desk.
+// Compatibility shim for the Add to bank call sites that used to stack a new reference card
+// per block. `pinBlockAsReference` no longer creates a pin-* reference card; it only ensures
+// and opens the subject's one Bank module (carrying the source module's provenance) and
+// ignores the old title/sections arguments. New code should call ensureBankModule directly.
 export function pinBlockAsReference(
   data: Subject,
   sourceModuleId: string,

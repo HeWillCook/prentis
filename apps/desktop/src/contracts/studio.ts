@@ -466,6 +466,9 @@ export const workspace = z
     layout: z.unknown().optional(),
     focused: id.optional(),
     status: z.string().max(1000).optional(),
+    // Set once the one-time legacy pin-card migration has run, so it never re-evaluates
+    // and tucks a card a learner added later. Absent on older or fresh subjects.
+    bankFold: z.literal(1).optional(),
   })
   .refine((w) => new Set(w.modules.map((m) => m.id)).size === w.modules.length)
 export type Workspace = z.infer<typeof workspace>
