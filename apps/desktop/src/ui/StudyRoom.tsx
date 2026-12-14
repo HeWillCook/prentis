@@ -93,6 +93,7 @@ import {
   quickItems,
   searchWithPage,
   findMentions,
+  setPacks,
   type Command,
   type CommandId,
   type QuickItem,
@@ -117,10 +118,12 @@ import {
   type Subject,
   type LearnerProfile,
   emptyProfile,
+  type PackId,
 } from '../contracts'
 import { answerKeys, findSpoiler } from '../teaching-tools'
 import { localClock, localDay } from './clock'
 import { ProfileView } from './ProfileView'
+import { SubjectSettings } from './SubjectSettings'
 import { Modal } from './StudySetup'
 import { ExplanationView, anotherWay } from './Explanation'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
@@ -198,6 +201,7 @@ export function StudyRoom({
   const view = useWorkbenchView({ inLesson: visible && page === 'Learn', guided: !!entry.tool })
   const { narrow, setDrawing, reveal } = view
   const [book,showBook]=useState(false)
+  const [subjectSettings,showSubjectSettings]=useState(false)
   const [palette, showPalette] = useState<'all' | 'open'>()
   const [naming, nameCard] = useState<{ moduleId: string; savedId?: string; suggested: string }>()
   const [history,showHistory]=useState(false)
@@ -255,6 +259,19 @@ export function StudyRoom({
     const open = journal.data.keyDisputes?.some((d) => d.id === disputeId && !d.resolution)
     if (!open) return
     saveKeyDispute(thread.current, resolveKeyDispute(journal.data, disputeId, 'key-stands', 'learner', localClock()))
+  }
+  // Choosing packs is a learner act with a saved change and Undo in History, like parking.
+  function savePacks(packs: PackId[] | undefined) {
+    const result = setPacks(journal.data, packs, localClock())
+    const change = result.saved
+    if (!change) return
+    const undo = change.undo
+    edit(result.data)
+    const item = { label: change.label, ...(undo ? { undo: () => edit(undo(journal.data)) } : {}) }
+    setChips((prev) => ({
+      entry: thread.current,
+      items: [...(prev?.entry === thread.current ? prev.items : []), item],
+    }))
   }
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   const active = activeExplanation(thread)
@@ -616,6 +633,9 @@ export function StudyRoom({
       case 'notebook':
         showBook(true)
         return
+      case 'settings':
+        showSubjectSettings(true)
+        return
       case 'close':
         if (maximizedId === card!.id) setMaximizedId(undefined)
         edit(closeModule(journal.data, card!.id))
@@ -973,17 +993,18 @@ export function StudyRoom({
     window.addEventListener('keydown', interrupt)
     return () => window.removeEventListener('keydown', interrupt)
   }, [busy, stage, visible, narrow, showChat])
-  // ⌘K commands, ⌘O open, ⌘S save. Local only: none of these sends anything to the teacher.
+  // ⌘K commands, ⌘O open, ⌘S save, ⌘, settings. Local only: none of these sends anything to the teacher.
   useEffect(() => {
     if (!visible) return
     const keys = (e: KeyboardEvent) => {
       const mac = /Mac|iPhone|iPad/.test(navigator.platform)
       if (!(e.metaKey || (!mac && e.ctrlKey)) || e.altKey || e.shiftKey || e.isComposing) return
       const key = e.key.toLowerCase()
-      if (key !== 'k' && key !== 'o' && key !== 's') return
+      if (key !== 'k' && key !== 'o' && key !== 's' && key !== ',') return
       e.preventDefault()
       if (document.querySelector('dialog[open]')) return
-      if (key === 's') saveFocused()
+      if (key === ',') showSubjectSettings(true)
+      else if (key === 's') saveFocused()
       else showPalette(key === 'k' ? 'all' : 'open')
     }
     window.addEventListener('keydown', keys)
@@ -2385,6 +2406,9 @@ export function StudyRoom({
         )}
       </div>
       {profileView && <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />}
+      {subjectSettings && (
+        <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} />
+      )}
       {palette && (
         <CommandPalette
           data={data}

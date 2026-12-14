@@ -1,0 +1,48 @@
+/* The one Settings surface. Sections stack; later agents add theirs below Packs. */
+.study-modal.subject-settings {
+  width: min(560px, calc(100vw - 32px));
+  margin-top: 10vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.subject-settings section { display: flex; flex-direction: column; gap: 8px; }
+.subject-settings h3 { margin: 0; font-size: 1.05rem; }
+.subject-settings p { margin: 0; }
+.subject-settings .settings-state { font-weight: 600; }
+.subject-settings .settings-choose { align-self: flex-start; }
+.subject-settings .settings-packs {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 12px 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 4px 16px;
+}
+.subject-settings .settings-packs legend { padding: 0 4px; color: var(--muted); font-size: 0.8rem; }
+.subject-settings .settings-pack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+.subject-settings .settings-pack input { width: 16px; height: 16px; flex: none; }
+.subject-settings .settings-pack input:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.subject-settings .settings-pack:has(input:focus-visible) {
+  outline: 2px solid var(--mint);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+.subject-settings .settings-note { min-height: 1.2em; color: var(--muted); font-size: 0.82rem; }
+.subject-settings .settings-warning {
+  border-radius: 4px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.subject-settings .study-line { justify-content: flex-end; gap: 8px; }
