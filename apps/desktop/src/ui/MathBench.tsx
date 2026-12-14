@@ -9,6 +9,7 @@ import { CanvasView,CanvasGuide } from './CanvasView'
 import { useCheckpoint } from './Practice'
 import { checkpoint, navigateWork, plotValues, trajectory } from '../app'
 import { Illustration } from './Illustration'
+import { HaloText } from './HaloText'
 import { SequenceFigure } from './ArtifactFigures'
 import { blankWork, type Activity, type Work } from '../contracts'
 
@@ -141,9 +142,9 @@ function Plotter({ tool, work, change, identity, point }: FigureProps<Plot>) {
           )}
           <path d="M40 180H460" stroke="var(--muted)" />
           {[min, (min + max) / 2, max].map((v) => (
-            <text key={v} x={px(v)} y="202" textAnchor="middle">
+            <HaloText key={v} x={px(v)} y={202} textAnchor="middle" fill="var(--muted)">
               {fmt(v)}
-            </text>
+            </HaloText>
           ))}
         </Illustration>
       </div>
@@ -254,18 +255,18 @@ function SlopeField({ tool, work, change, identity, point }: FigureProps<Field>)
             <polyline points={path} stroke="var(--accent)" strokeWidth="3" fill="none" />
             <circle cx="65" cy={Y(y0)} r="6" stroke="var(--accent)" fill="var(--plot-point, var(--amber))" />
           </g>
-          <text x={56} y={Y(y0) + 4} textAnchor="end">
+          <HaloText x={56} y={Y(y0) + 4} textAnchor="end" fill="var(--muted)">
             {fmt(y0)}
-          </text>
-          <text x={56} y={Y(y1) + 4} textAnchor="end">
+          </HaloText>
+          <HaloText x={56} y={Y(y1) + 4} textAnchor="end" fill="var(--muted)">
             {Math.abs(Y(y1) - Y(y0)) > 18 ? fmt(y1) : ''}
-          </text>
-          <text x="64" y="209">
+          </HaloText>
+          <HaloText x={64} y={209} fill="var(--muted)">
             0
-          </text>
-          <text x="465" y="209" textAnchor="end">
+          </HaloText>
+          <HaloText x={465} y={209} textAnchor="end" fill="var(--muted)">
             t = {fmt(end)}
-          </text>
+          </HaloText>
         </Illustration>
       </div>
       <div className="math-fields">

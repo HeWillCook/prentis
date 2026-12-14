@@ -237,8 +237,12 @@
 .snapshot .drawing-sheet small,.snapshot .drawing-sheet details,.snapshot .canvas-values{display:none}
 .snapshot .canvas-block.value .canvas-values{display:flex}
 .snapshot .math-graph text{fill:var(--ink)}
+.snapshot .math-graph text.halo-text{fill:var(--ink)}
 .move-mark{cursor:grab;touch-action:none}
 .move-mark:active{cursor:grabbing}
+.move-mark:focus-visible{outline:none}
+.move-mark .move-ring{opacity:0}
+.move-mark:hover .move-ring,.move-mark:focus-visible .move-ring{opacity:.8}
 .canvas-guide .observation{display:flex;gap:9px;align-items:start;color:var(--ochre);font-size:1.07rem;line-height:1.5}
 .observation svg{flex:none;margin-top:4px}
 .study-board .canvas-block.teacher-point:has([data-pointed]){background:none;outline:none}
@@ -277,9 +281,7 @@
  }
  & .note-board .walkthrough{border-width:0 0 0 3px;border-radius:5px;box-shadow:none;background:var(--nav)}
  & .note-board>.guidance-line:first-child{margin-top:0}
- & .board-figure .drawing-sheet{background:none}
- & .board-figure .plate>svg text{stroke:var(--sheet);paint-order:stroke;stroke-width:3px}
- & .board-figure .sketch .plate>svg text{stroke-width:5px}
+ & .board-figure{--label-halo:var(--sheet)} & .board-figure .drawing-sheet{background:none}
  & .curve-compare-key{display:flex;flex-wrap:wrap;gap:8px 18px;margin-bottom:8px;font-size:.92rem;color:var(--ink)}
  & .curve-compare-key>span{display:inline-flex;align-items:center;gap:7px}
  & .curve-compare-key>span>i{display:inline-block;width:20px;height:0;border-top:3px solid var(--mint)}

@@ -3,6 +3,7 @@ import type { SavedHelp, Work } from '../contracts'
 import { useCheckpoint } from './Practice'
 import { comparisonCheckpoint } from '../app'
 import { Illustration } from './Illustration'
+import { HaloText } from './HaloText'
 import { comparison } from '../teaching-tools'
 import { MathBench, MathText, NumberField } from './MathBench'
 
@@ -63,12 +64,12 @@ function Comparison({
           <path d={`M${left} 22V157H460 M${(left + 460) / 2} 22V157`} stroke="var(--guide)" fill="none" />
           {!normal && (
             <>
-              <text x="74" y="25" textAnchor="end">
+              <HaloText x={74} y={25} textAnchor="end" fill="var(--muted)">
                 {+high.toPrecision(3)}
-              </text>
-              <text x="74" y="156" textAnchor="end">
+              </HaloText>
+              <HaloText x={74} y={156} textAnchor="end" fill="var(--muted)">
                 {+low.toPrecision(3)}
-              </text>
+              </HaloText>
             </>
           )}
           {series.map(({ points }, i) => (
@@ -83,18 +84,19 @@ function Comparison({
             </g>
           ))}
           {[min, (min + max) / 2, max].map((v, i) => (
-            <text
+            <HaloText
               key={i}
               x={left + (i * (460 - left)) / 2}
               y={177}
               textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}
+              fill="var(--muted)"
             >
               {fmt(v)}
-            </text>
+            </HaloText>
           ))}
-          <text x="250" y="199" textAnchor="middle">
+          <HaloText x={250} y={199} textAnchor="middle" fill="var(--muted)">
             {normal ? 'Sample mean' : 'Time'}
-          </text>
+          </HaloText>
         </Illustration>
       </div>
       <input

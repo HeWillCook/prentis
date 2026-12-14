@@ -228,6 +228,7 @@ function stageUsesSlider(stage: Beat['stages'][number]) {
       b.kind === 'bars' ||
       b.kind === 'value' ||
       b.kind === 'sketch' ||
+      b.kind === 'stats' ||
       (b.kind === 'formula' && !!b.readout) ||
       (b.kind === 'table' && b.rows.some((r) => !!r.activeWhen)),
   )
@@ -1113,6 +1114,7 @@ export function BeatView({
       block.kind === 'pulse' ||
       block.kind === 'bars' ||
       block.kind === 'value' ||
+      block.kind === 'stats' ||
       block.kind === 'note'
     ) {
       return (

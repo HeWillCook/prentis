@@ -195,6 +195,75 @@ function normalizeBlock(raw: unknown, control?: { min: number; max: number }): u
       ...(b.start !== undefined ? { start: b.start } : {}),
     }
   }
+  if (b.kind === 'stats') {
+    const obj = (v: unknown) =>
+      v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined
+    const text = (v: unknown, fallback: string) =>
+      typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : fallback
+    const color = (v: unknown) => (typeof v === 'string' ? colorAliases[v.toLowerCase().trim()] : undefined)
+    // A present non-array list stays as-is so validation rejects it instead of silently emptying it.
+    const list = (v: unknown, limit: number, map: (raw: unknown, i: number) => unknown) =>
+      v === undefined ? undefined : Array.isArray(v) ? v.slice(0, limit).map(map) : v
+    const curves = list(b.curves, 3, (raw, index) => {
+      const c = obj(raw)
+      if (!c) return raw
+      const tone = color(c.color)
+      return { label: text(c.label, 'Curve ' + (index + 1)), mean: c.mean, sd: c.sd, ...(tone ? { color: tone } : {}) }
+    })
+    const lines = list(b.lines, 4, (raw) => {
+      const l = obj(raw)
+      if (!l) return raw
+      const tone = color(l.color)
+      return { label: text(l.label, 'Reference'), at: l.at, ...(tone ? { color: tone } : {}) }
+    })
+    const shade = list(b.shade, 4, (raw) => {
+      const s = obj(raw)
+      if (!s) return raw
+      const tone = color(s.color)
+      return {
+        curve: s.curve,
+        from: s.from === undefined ? null : s.from,
+        to: s.to === undefined ? null : s.to,
+        label: text(s.label, 'Region'),
+        ...(tone ? { color: tone } : {}),
+      }
+    })
+    const intervals = list(b.intervals, 4, (raw) => {
+      const i = obj(raw)
+      if (!i) return raw
+      const tone = color(i.color)
+      return {
+        label: text(i.label, 'Interval'),
+        center: i.center,
+        half: i.half,
+        ...(tone ? { color: tone } : {}),
+      }
+    })
+    const readouts = list(b.readouts, 4, (raw) => {
+      const r = obj(raw)
+      if (!r) return raw
+      const tone = color(r.color)
+      return {
+        label: text(r.label, 'Readout'),
+        of: r.of,
+        ...(r.format !== undefined ? { format: r.format } : {}),
+        ...(tone ? { color: tone } : {}),
+      }
+    })
+    const rawX = obj(b.x)
+    const xLabel = rawX && typeof rawX.label === 'string' && rawX.label.trim() ? rawX.label.trim().slice(0, 120) : undefined
+    const x = rawX ? { min: rawX.min, max: rawX.max, ...(xLabel ? { label: xLabel } : {}) } : undefined
+    return {
+      kind: 'stats',
+      label: lbl ?? 'Figure',
+      ...(x !== undefined ? { x } : {}),
+      ...(curves !== undefined ? { curves } : {}),
+      ...(lines !== undefined ? { lines } : {}),
+      ...(shade !== undefined ? { shade } : {}),
+      ...(intervals !== undefined ? { intervals } : {}),
+      ...(readouts !== undefined ? { readouts } : {}),
+    }
+  }
   return raw
 }
 
@@ -310,7 +379,8 @@ function normalizeBeatBlock(
     b.kind === 'pulse' ||
     b.kind === 'curve' ||
     b.kind === 'bars' ||
-    b.kind === 'field'
+    b.kind === 'field' ||
+    b.kind === 'stats'
   ) {
     return normalizeBlock(raw, bounds)
   }

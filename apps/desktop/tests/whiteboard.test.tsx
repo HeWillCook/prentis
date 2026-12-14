@@ -178,7 +178,7 @@ test('canvas supports overlaid comparison curves, powers/logs, and curved/ring/t
  await user.click(await screen.findByRole('button',{name:'ODE'}))
  expect(screen.getByText(/Linear approximation x/)).toBeVisible()
  expect(screen.getByRole('img',{name:/Neighborhood around the critical point/})).toBeVisible()
- expect(screen.getByText('Local region')).toBeVisible()
+ expect(screen.getAllByText('Local region').find((node) => node.getAttribute('aria-hidden') !== 'true')).toBeVisible()
 })
 
 test('a conceptual question can open a standalone walkthrough, let the learner ask about any part, and share that exact part',async()=>{
@@ -290,7 +290,7 @@ test('2D vector field block renders trajectories and sketch nudges colliding lab
  render(<Shell mode="local" studio={port}/>)
  await user.click(await screen.findByRole('button',{name:'ODE'}))
  expect(screen.getByRole('img',{name:/Jacobian phase portrait/})).toBeVisible()
- const texts=[...document.querySelectorAll('.sketch svg text')]
+ const texts=[...document.querySelectorAll('.sketch svg text:not([aria-hidden="true"])')]
  expect(texts.length).toBe(2)
  const ys=texts.map(t=>Number(t.getAttribute('y')))
  expect(Math.abs(ys[0]!-ys[1]!)).toBeGreaterThanOrEqual(16)

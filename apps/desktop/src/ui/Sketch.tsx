@@ -1,6 +1,7 @@
-import { useId, useRef, type PointerEvent } from 'react'
+import { useId, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Canvas, Formula } from '../contracts'
 import { calculate } from '../teaching-tools'
+import { HaloText } from './HaloText'
 import { Illustration } from './Illustration'
 import { MathText } from './MathText'
 import { placeSketchLabels, type LabelRequest, type SketchBox } from './sketchLayout'
@@ -64,6 +65,17 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
     const distance = (q: Handle) => Math.hypot(p.x - start.x + dx - q.x, p.y - start.y + dy - q.y)
     const best = points.reduce((a, b) => (distance(a) <= distance(b) ? a : b))
     if (best.value !== value) change?.(best.value)
+  }
+  function nudge(event: KeyboardEvent<SVGGElement>) {
+    if (!change || count > 256) return
+    const step = event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : event.key === 'ArrowRight' || event.key === 'ArrowUp' ? 1 : 0
+    if (!step) return
+    event.preventDefault()
+    event.stopPropagation()
+    const index = Math.round((value - control.min) / control.step)
+    const next = Math.min(count, Math.max(0, index + step))
+    const nextValue = next === count ? control.max : +(control.min + next * control.step).toFixed(10)
+    if (nextValue !== value) change(nextValue)
   }
 
   let movable = false
@@ -185,8 +197,16 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
             <g
               key={i}
               className={handle ? 'move-mark' : undefined}
+              tabIndex={handle ? 0 : undefined}
+              role={handle ? 'slider' : undefined}
+              aria-label={handle ? (mark.label ?? 'Draggable part') + ' — drag, arrow keys, or use the slider' : undefined}
+              aria-valuemin={handle ? control.min : undefined}
+              aria-valuemax={handle ? control.max : undefined}
+              aria-valuenow={handle ? value : undefined}
+              aria-valuetext={handle ? (mark.label ?? 'Draggable part') + ' at ' + String(+value.toPrecision(4)) : undefined}
               onPointerDown={handle ? (e) => begin(e, mark, x, y) : undefined}
               onPointerMove={handle ? move : undefined}
+              onKeyDown={handle ? nudge : undefined}
               onLostPointerCapture={() => {
                 drag.current = undefined
               }}
@@ -206,7 +226,22 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                   fill="none"
                 />
               )}
-              {handle && <circle cx={x} cy={y} r="21" stroke="none" fillOpacity=".08" />}
+              {handle && (
+                <>
+                  <circle className="move-hit" cx={x} cy={y} r="21" fill="transparent" stroke="none" pointerEvents="all" />
+                  <circle
+                    className="move-ring"
+                    cx={x}
+                    cy={y}
+                    r="10"
+                    fill="none"
+                    stroke={color}
+                    strokeWidth="1.6"
+                    strokeDasharray="3 3"
+                    pointerEvents="none"
+                  />
+                </>
+              )}
               {mark.kind === 'dot' ? (
                 <circle cx={x} cy={y} r={a} fillOpacity=".75" />
               ) : mark.kind === 'ring' ? (
@@ -245,20 +280,17 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                     strokeDasharray="3 2"
                   />
                 )}
-                <text
+                <HaloText
                   x={pos.x}
                   y={pos.y}
                   fill={color}
-                  stroke="var(--canvas)"
-                  paintOrder="stroke"
-                  strokeWidth="4.5"
-                  strokeLinejoin="round"
+                  haloWidth={4.5}
                   textAnchor={pos.anchor}
-                  fontSize="12"
-                  fontWeight="550"
+                  fontSize={12}
+                  fontWeight={550}
                 >
                   {mark.label}
-                </text>
+                </HaloText>
               </g>
             )
           })}
@@ -266,7 +298,7 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
       </Illustration>
       <small>
         <MathText>{block.label}</MathText>
-        {movable ? ' · Drag a moving part or use the slider' : ''}
+        {movable ? ' · Drag a moving part, use the slider, or press arrow keys' : ''}
       </small>
     </div>
   )
