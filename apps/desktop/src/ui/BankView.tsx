@@ -152,8 +152,16 @@ export function BankView({
   const [notice, setNotice] = useState<{ id: string; message: string }>()
   const [drilling, setDrilling] = useState(false)
   const searchBox = useRef<HTMLInputElement>(null)
+  const drillButton = useRef<HTMLButtonElement>(null)
+  const wasDrilling = useRef(false)
   const headings = useRef(new Map<string, HTMLHeadingElement>())
   const order = useRef<string[]>([])
+  // Closing the drill goes back to where it started: focus returns to the button that
+  // opened it, not to the top of the page.
+  useEffect(() => {
+    if (wasDrilling.current && !drilling) drillButton.current?.focus()
+    wasDrilling.current = drilling
+  }, [drilling])
   const waiting = entries.filter((entry) => entry.status === 'unverified').length
   // The bank keeps its entries in the order they were added, so the last one is the newest.
   const newestFirst = entries
@@ -280,10 +288,22 @@ export function BankView({
         <button aria-pressed={unverifiedOnly} onClick={() => setUnverifiedOnly(!unverifiedOnly)}>
           Not yet confirmed
         </button>
-        <button className="outline bank-drill-open" disabled={!drillable} onClick={() => setDrilling(true)}>
+        <button
+          ref={drillButton}
+          className="outline bank-drill-open"
+          disabled={!drillable}
+          aria-describedby={!drillable && entries.length ? 'bank-drill-hint' : undefined}
+          title={!drillable && entries.length ? 'Confirm an entry to drill it.' : undefined}
+          onClick={() => setDrilling(true)}
+        >
           <Play /> Drill {drillable}
         </button>
       </div>
+      {!drillable && !!entries.length && (
+        <p className="bank-note" id="bank-drill-hint">
+          Confirm an entry to drill it.
+        </p>
+      )}
       {total > shown.length && (
         <p className="bank-more" role="status">
           Showing {shown.length} of {total}. Keep typing to narrow.

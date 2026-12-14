@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest'
 import {
-  checkRecall,
+  addBankEntry,
+  confirmBankEntry,
   drillPrompt,
   drilledChange,
   recordDrillOutcome,
-  recallNote,
+  recallResult,
   startDrill,
   type Clock,
 } from '../src/app'
@@ -12,6 +13,10 @@ import { bankEntry, type BankEntry, type Subject } from '../src/contracts'
 import { newSubject } from '../src/app'
 
 const clock = (now = 5_000): Clock => ({ now, day: '2026-12-14', id: () => 'made-up' })
+
+// The drill's whole judgement, read directly: one result, never a verdict split from its note.
+const check = (fact: BankEntry, answer: string) => recallResult(fact, answer).outcome
+const note = (fact: BankEntry, answer: string) => recallResult(fact, answer).note
 
 function entry(over: Partial<BankEntry> = {}): BankEntry {
   return {
@@ -64,6 +69,19 @@ test('each drillable kind gets its own ask, and never the body', () => {
   expect(JSON.stringify(rule)).not.toContain('f(g(x))')
 })
 
+// A symbol gloss can restate the fact it was meant to explain, which would put the answer
+// on the prompt. That gloss is not shown.
+test('a symbol whose meaning contains the fact is not shown in the prompt', () => {
+  const fact = entry({
+    body: 'MSE = SSE / (n - p)',
+    symbols: [
+      { symbol: 'n', meaning: 'sample size' },
+      { symbol: 'SSE', meaning: 'the sum of squares in MSE = SSE / (n - p)' },
+    ],
+  })
+  expect(drillPrompt(fact)!.symbols).toEqual([{ symbol: 'n', meaning: 'sample size' }])
+})
+
 test('a table is not drilled, because reading rows back is not recall', () => {
   expect(drillPrompt(entry({ kind: 'table', title: 't-table', body: '| df | t |' }))).toBeUndefined()
 })
@@ -72,40 +90,50 @@ test('a table is not drilled, because reading rows back is not recall', () => {
 
 test('an algebraically equivalent formula is correct', () => {
   const fact = entry({ body: '(x + 1)^2' })
-  expect(checkRecall(fact, 'x^2 + 2x + 1')).toBe('correct')
-  expect(recallNote(fact, 'x^2 + 2x + 1')).toBe('Same formula, written differently.')
-  expect(checkRecall(fact, '(x + 1)^2')).toBe('correct')
-  expect(recallNote(fact, '(x + 1)^2')).toBeUndefined()
+  expect(check(fact, 'x^2 + 2x + 1')).toBe('correct')
+  expect(note(fact, 'x^2 + 2x + 1')).toBe('Same formula, written differently.')
+  expect(check(fact, '(x + 1)^2')).toBe('correct')
+  expect(note(fact, '(x + 1)^2')).toBeUndefined()
 })
 
 test('e^x and exp(x) are the same formula, as far as the engine reads them', () => {
-  expect(checkRecall(entry({ body: 'e^{-2t}' }), 'exp(-2t)')).toBe('correct')
+  expect(check(entry({ body: 'e^{-2t}' }), 'exp(-2t)')).toBe('correct')
 })
 
 test('a formula recalled as just its right-hand side still matches the stored equation', () => {
-  expect(checkRecall(entry(), 'SSE / (n - p)')).toBe('correct')
+  expect(check(entry(), 'SSE / (n - p)')).toBe('correct')
+})
+
+// "4" is not "x^2 = 4": the equation is the kept fact, and an answer that drops its left
+// side is a different recall. Only a stored equation that names a quantity ("MSE") reads
+// as its own right-hand side.
+test('an answer is only the right-hand side when the stored left side names the fact', () => {
+  expect(check(entry({ body: 'x^2 = 4' }), '4')).toBe('unchecked')
+  expect(check(entry({ body: 'y^2 = x' }), 'x')).toBe('unchecked')
+  expect(check(entry({ body: 'MSE = SSE / (n - p)' }), 'SSE / (n - p)')).toBe('correct')
+  expect(check(entry({ body: 'mu = sum(x) / n' }), 'sum(x) / n')).toBe('correct')
 })
 
 test('a different formula is wrong, and a sign slip is close', () => {
   const fact = entry({ body: '(x + 1)^2' })
-  expect(checkRecall(fact, '(x + 1)^3')).toBe('wrong')
-  expect(recallNote(fact, '(x + 1)^3')).toBeUndefined()
-  expect(checkRecall(fact, '-(x + 1)^2')).toBe('close')
-  expect(recallNote(fact, '-(x + 1)^2')).toBe('Check the overall sign.')
+  expect(check(fact, '(x + 1)^3')).toBe('wrong')
+  expect(note(fact, '(x + 1)^3')).toBeUndefined()
+  expect(check(fact, '-(x + 1)^2')).toBe('close')
+  expect(note(fact, '-(x + 1)^2')).toBe('Check the overall sign.')
 })
 
 test('when the engine cannot parse either side the answer is unchecked, for the learner to mark', () => {
-  expect(checkRecall(entry({ body: 'MSE = SSE / (n - p' }), 'SSE/(n-p)')).toBe('unchecked')
-  expect(checkRecall(entry({ body: '(x + 1)^2' }), 'two x plus one, squared')).toBe('unchecked')
-  expect(checkRecall(entry({ body: '(x + 1)^2' }), '   ')).toBe('unchecked')
-  expect(checkRecall(entry({ kind: 'table', body: '| df | t |' }), 'anything')).toBe('unchecked')
+  expect(check(entry({ body: 'MSE = SSE / (n - p' }), 'SSE/(n-p)')).toBe('unchecked')
+  expect(check(entry({ body: '(x + 1)^2' }), 'two x plus one, squared')).toBe('unchecked')
+  expect(check(entry({ body: '(x + 1)^2' }), '   ')).toBe('unchecked')
+  expect(check(entry({ kind: 'table', body: '| df | t |' }), 'anything')).toBe('unchecked')
 })
 
 test('definitions and rules are always self-marked', () => {
-  expect(checkRecall(entry({ kind: 'definition', body: 'The chance of rejecting a false null.' }), 'anything')).toBe(
+  expect(check(entry({ kind: 'definition', body: 'The chance of rejecting a false null.' }), 'anything')).toBe(
     'unchecked',
   )
-  expect(checkRecall(entry({ kind: 'rule', body: 'If a series converges then its terms go to zero.' }), '')).toBe(
+  expect(check(entry({ kind: 'rule', body: 'If a series converges then its terms go to zero.' }), '')).toBe(
     'unchecked',
   )
 })
@@ -114,42 +142,77 @@ test('definitions and rules are always self-marked', () => {
 
 test('a constant compares numerically with the precision its stored value was written to', () => {
   const g = entry({ kind: 'constant', title: 'g', body: 'g = 9.8' })
-  expect(checkRecall(g, '9.8')).toBe('correct')
-  expect(checkRecall(g, '9.81')).toBe('correct')
-  expect(checkRecall(g, '12')).toBe('wrong')
+  expect(check(g, '9.8')).toBe('correct')
+  expect(check(g, '9.81')).toBe('correct')
+  expect(check(g, '12')).toBe('wrong')
 })
 
 test('a constant keeps its own significant figures', () => {
   const gas = entry({ kind: 'constant', title: 'R', body: 'R = 8.314' })
-  expect(checkRecall(gas, '8.314')).toBe('correct')
-  expect(checkRecall(gas, '8.3140')).toBe('correct')
+  expect(check(gas, '8.314')).toBe('correct')
+  expect(check(gas, '8.3140')).toBe('correct')
   // A tenth is a different value, not a rounding of 8.314.
-  expect(checkRecall(gas, '8.3')).toBe('close')
-  expect(checkRecall(gas, '7.9')).toBe('wrong')
+  expect(check(gas, '8.3')).toBe('close')
+  expect(check(gas, '7.9')).toBe('wrong')
 })
 
 test('a constant with scientific notation matches a plain number', () => {
   const boltzmann = entry({ kind: 'constant', title: 'Boltzmann', body: 'k_B = 1.38 \\times 10^{-23}' })
-  expect(checkRecall(boltzmann, '1.38e-23')).toBe('correct')
-  expect(checkRecall(boltzmann, '1.4e-23')).toBe('close')
-  expect(checkRecall(boltzmann, '1.38e23')).toBe('wrong')
+  expect(check(boltzmann, '1.38e-23')).toBe('correct')
+  expect(check(boltzmann, '1.4e-23')).toBe('close')
+  expect(check(boltzmann, '1.38e23')).toBe('wrong')
 })
 
-test('units are optional on a constant answer', () => {
+test('units are optional on a constant answer, but an unverifiable unit is no verdict', () => {
+  const g = entry({ kind: 'constant', title: 'g', body: 'g = 9.8 m/s^2' })
+  // Leaving the stored unit off is still the value.
+  expect(check(g, '9.81')).toBe('correct')
+  // The same unit is the same value.
+  expect(check(g, '9.81 m/s^2')).toBe('correct')
+  // A different unit is not checked: 9.81 N is a force, not g.
+  expect(check(g, '9.81 N')).toBe('unchecked')
+  expect(note(g, '9.81 N')).toBe('Checked without units.')
+  // Neither is a unit the stored entry never carried.
+  const bare = entry({ kind: 'constant', title: 'g', body: 'g = 9.8' })
+  expect(check(bare, '9.81 m/s^2')).toBe('unchecked')
+  expect(note(bare, '9.81 m/s^2')).toBe('Checked without units.')
+})
+
+// A number followed by more than a unit is not the stored value. Reading only the first
+// number called all of these g = 9.8.
+test('a value with an operator after the number is not a value', () => {
   const g = entry({ kind: 'constant', title: 'g', body: 'g = 9.8' })
-  expect(checkRecall(g, '9.81 m/s^2')).toBe('correct')
-  expect(checkRecall(g, '9.81 N')).toBe('correct')
+  expect(check(g, '9.8/2 m/s^2')).toBe('unchecked')
+  expect(check(g, '9.8 x 2')).toBe('unchecked')
+  expect(check(g, '9.8 + 1000 m')).toBe('unchecked')
+  expect(check(g, '9.81 m/s^2')).toBe('unchecked')
+  expect(check(g, '9.8')).toBe('correct')
+  expect(check(g, '9.8 m/s^2')).toBe('unchecked')
+  expect(check(entry({ kind: 'constant', title: 'g', body: 'g = 9.8 m/s^2' }), '9.8 m/s^2')).toBe('correct')
+})
+
+test('a number times a power of ten is read whole on both sides', () => {
+  const planck = entry({ kind: 'constant', title: 'Planck', body: 'h = 6.626 x 10^-34' })
+  expect(check(planck, '6.626e-34')).toBe('correct')
+  expect(check(planck, '6.626×10^{-34}')).toBe('correct')
+  expect(check(planck, '6.626 x 10^-34')).toBe('correct')
+  expect(check(planck, '6.626e-33')).toBe('wrong')
+  // Only the literal plus its unit may follow: a second factor is not the value.
+  expect(check(planck, '6.626 x 10^-34 x 2')).toBe('unchecked')
+  const light = entry({ kind: 'constant', title: 'c', body: 'c = 3 x 10^8' })
+  expect(check(light, '3e8')).toBe('correct')
+  expect(check(light, '3 x 10^8')).toBe('correct')
 })
 
 test('a constant stored as an expression still checks numerically', () => {
   const quarter = entry({ kind: 'constant', title: 'sin(pi/4)', body: '\\frac{\\pi}{4}' })
-  expect(checkRecall(quarter, '0.7854')).toBe('correct')
+  expect(check(quarter, '0.7854')).toBe('correct')
 })
 
 test('a constant written from constants and a power of ten checks as one value', () => {
   const vacuum = entry({ kind: 'constant', title: 'Vacuum permeability', body: '\\mu_0 = 4\\pi \\times 10^{-7}' })
-  expect(checkRecall(vacuum, '1.26e-6')).toBe('correct')
-  expect(checkRecall(vacuum, '1.26e6')).toBe('wrong')
+  expect(check(vacuum, '1.26e-6')).toBe('correct')
+  expect(check(vacuum, '1.26e6')).toBe('wrong')
 })
 
 // Sessions
@@ -239,4 +302,59 @@ test('recording against an entry that is gone refuses and saves nothing', () => 
   expect(result.data).toBe(before)
   expect(result.saved).toBeUndefined()
   expect(result.reason).toMatch(/no longer in the bank/)
+})
+
+// The drill's pool already leaves these out; the write refuses them too, because a chip
+// that says "Drilled 1 entry" must never stand for an unverified or tabular fact.
+test('recording a drill on an unconfirmed or tabular entry refuses and saves nothing', () => {
+  const unverified = withBank([entry({ status: 'unverified' })])
+  const unconfirmed = recordDrillOutcome(unverified, 'e1', 'correct', clock())
+  expect(unconfirmed.data).toBe(unverified)
+  expect(unconfirmed.saved).toBeUndefined()
+  expect(unconfirmed.reason).toMatch(/confirmed/)
+
+  const table = withBank([entry({ kind: 'table', title: 't-table', body: '| df | t |' })])
+  const skipped = recordDrillOutcome(table, 'e1', 'correct', clock())
+  expect(skipped.data).toBe(table)
+  expect(skipped.saved).toBeUndefined()
+  expect(skipped.reason).toMatch(/table/i)
+})
+
+test('a drill record that cannot be written says so, not that the entry is gone', () => {
+  const before = withBank([entry()])
+  const result = recordDrillOutcome(before, 'e1', 'correct', clock(-1))
+  expect(result.data).toBe(before)
+  expect(result.saved).toBeUndefined()
+  expect(result.reason).not.toMatch(/no longer in the bank/)
+  expect(result.reason).toMatch(/could not be recorded/)
+})
+
+// Undo belongs to the change that made the entry. Drilling it afterwards is not an edit
+// to the fact, so it must not turn Undo away.
+test('drilling an entry does not stop Undo from taking back its confirmation', () => {
+  const before = withBank([entry({ status: 'unverified' })])
+  const confirmed = confirmBankEntry(before, 'e1', clock(2_000))
+  const drilled = recordDrillOutcome(confirmed.data, 'e1', 'correct', clock(3_000))
+  expect(drilled.data.bank?.[0]?.drill).toEqual({ at: 3_000, outcome: 'correct' })
+  expect(confirmed.saved?.refusal?.(drilled.data)).toBeUndefined()
+  const undone = confirmed.saved!.undo!(drilled.data)
+  expect(undone.bank?.[0]?.status).toBe('unverified')
+})
+
+test('drilling a just-added entry does not stop Undo from removing it', () => {
+  const added = addBankEntry(
+    withBank([]),
+    {
+      kind: 'formula',
+      title: 'MSE',
+      body: 'MSE = SSE / (n - p)',
+      source: { kind: 'learner', label: 'Typed it in' },
+      by: 'learner',
+    },
+    clock(1_000),
+    true,
+  )
+  const drilled = recordDrillOutcome(added.data, 'made-up', 'correct', clock(2_000))
+  expect(added.saved?.refusal?.(drilled.data)).toBeUndefined()
+  expect(added.saved!.undo!(drilled.data).bank ?? []).toEqual([])
 })

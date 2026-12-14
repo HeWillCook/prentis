@@ -59,7 +59,23 @@ describe('the bank recall drill', () => {
     expect(screen.getByRole('button', { name: 'Drill 2' })).toBeEnabled()
     unmount()
     render(<BankView {...actions([entry({ status: 'unverified' })])} />)
-    expect(screen.getByRole('button', { name: 'Drill 0' })).toBeDisabled()
+    const empty = screen.getByRole('button', { name: 'Drill 0' })
+    expect(empty).toBeDisabled()
+    // A disabled button still has to say why, to a reader and to assistive technology.
+    expect(empty).toHaveAttribute('title', 'Confirm an entry to drill it.')
+    expect(empty).toHaveAttribute('aria-describedby', 'bank-drill-hint')
+    expect(screen.getByText('Confirm an entry to drill it.')).toHaveAttribute('id', 'bank-drill-hint')
+  })
+
+  test('the progress line is announced as items change', async () => {
+    const user = userEvent.setup()
+    const on = actions([
+      entry(),
+      entry({ id: 'e2', kind: 'definition', title: 'Power', body: 'The chance of rejecting a false null.' }),
+    ])
+    render(<BankView {...on} />)
+    await openDrill(user)
+    expect(screen.getByRole('status')).toHaveTextContent('Item 1 of 2')
   })
 
   test('hides the body until Check, accepts the right-hand side, and Enter takes the next item', async () => {
@@ -73,7 +89,7 @@ describe('the bank recall drill', () => {
 
     await user.type(screen.getByLabelText('Your answer'), 'SSE / (n - p)')
     await user.keyboard('{Enter}')
-    expect(screen.getByRole('status')).toHaveTextContent('Correct')
+    expect(screen.getByText('Correct')).toBeVisible()
     expect(screen.getByText('MSE = SSE / (n - p)')).toBeVisible()
     expect(screen.getByText('Same formula, written differently.')).toBeVisible()
     expect(on.drill).toHaveBeenCalledWith('e1', 'correct')
@@ -90,7 +106,7 @@ describe('the bank recall drill', () => {
     await openDrill(user)
     await user.type(screen.getByLabelText('Your answer'), '(x + 1)^3')
     await user.keyboard('{Enter}')
-    expect(screen.getByRole('status')).toHaveTextContent('Not this time')
+    expect(screen.getByText('Not this time')).toBeVisible()
     expect(screen.getByText('(x + 1)^2')).toBeVisible()
     expect(on.drill).toHaveBeenCalledWith('e1', 'wrong')
   })
@@ -102,7 +118,8 @@ describe('the bank recall drill', () => {
     await openDrill(user)
     await user.click(screen.getByRole('button', { name: 'Show it' }))
     expect(screen.getByText('MSE = SSE / (n - p)')).toBeVisible()
-    expect(on.drill).toHaveBeenCalledWith('e1', 'wrong')
+    // The learner marked themselves, so the outcome is the self-marked one.
+    expect(on.drill).toHaveBeenCalledWith('e1', 'self-wrong')
     await user.click(screen.getByRole('button', { name: 'Next' }))
     expect(screen.getByText('0 of 1 right. The 1 you missed comes first next time.')).toBeVisible()
   })
@@ -113,7 +130,7 @@ describe('the bank recall drill', () => {
     render(<BankView {...on} />)
     await openDrill(user)
     await user.click(screen.getByRole('button', { name: 'Check' }))
-    expect(screen.getByRole('status')).toHaveTextContent('Did you have it?')
+    expect(screen.getByText('Did you have it?')).toBeVisible()
     expect(screen.getByText('The chance of rejecting a false null.')).toBeVisible()
     expect(on.drill).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'I had it' }))
@@ -121,7 +138,7 @@ describe('the bank recall drill', () => {
     expect(screen.getByText('1 of 1 right.')).toBeVisible()
   })
 
-  test('Escape ends the session with a plain summary and returns to the bank', async () => {
+  test('Escape ends the session, returns to the bank, and puts focus back on Drill', async () => {
     const user = userEvent.setup()
     const on = actions([entry()])
     render(<BankView {...on} />)
@@ -133,6 +150,26 @@ describe('the bank recall drill', () => {
     expect(on.finishDrill).toHaveBeenCalledWith(1)
     await user.click(screen.getByRole('button', { name: 'Done' }))
     expect(screen.getByLabelText('Search the bank')).toBeVisible()
+    // The drill was a detour from the bank: closing it must not drop focus at the top.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Drill 1' })).toHaveFocus())
+  })
+
+  // A focused button owns its Enter. Without that, the key reached both the button and the
+  // drill's own Enter handler and skipped an item.
+  test('Enter on a focused button does not also advance the drill', async () => {
+    const user = userEvent.setup()
+    const on = actions([
+      entry({ id: 'e1', title: 'MSE' }),
+      entry({ id: 'e2', title: 'MSE again' }),
+    ])
+    render(<BankView {...on} />)
+    await openDrill(user)
+    await user.type(screen.getByLabelText('Your answer'), 'SSE / (n - p)')
+    await user.keyboard('{Enter}')
+    screen.getByRole('button', { name: 'Next' }).focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('status')).toHaveTextContent('Item 2 of 2')
+    expect(screen.queryByText(/of 2 right\./)).not.toBeInTheDocument()
   })
 })
 

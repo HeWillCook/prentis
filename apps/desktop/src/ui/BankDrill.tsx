@@ -84,7 +84,8 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
 
   function reveal() {
     if (!item) return
-    settle('wrong')
+    // Showing the answer is the learner marking themselves: they did not recall it.
+    settle('self-wrong')
     setOutcome('wrong')
     setNote(undefined)
     setPhase('result')
@@ -149,7 +150,7 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
       <header className="bank-drill-head">
         <div>
           <h2>Recall drill</h2>
-          <p className="bank-drill-progress">
+          <p className="bank-drill-progress" role="status">
             {phase === 'summary' ? 'Finished' : `Item ${index + 1} of ${session.length}`}
           </p>
         </div>

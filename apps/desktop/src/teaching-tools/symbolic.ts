@@ -871,7 +871,7 @@ function hasSumInsideProduct(node: Ast): boolean {
   return false
 }
 
-function splitTopLevel(input: string, sep: string): string[] {
+export function splitTopLevel(input: string, sep: string): string[] {
   const parts: string[] = []
   let depth = 0
   let cur = ''

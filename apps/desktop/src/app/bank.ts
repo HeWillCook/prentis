@@ -317,6 +317,14 @@ function candidateEntry(candidate: BankCandidate, clock: Clock, status: BankEntr
   }
 }
 
+// A drill leaves a last-drill hint on the entry, but it is not an edit to the fact: Undo
+// compares entries with that hint dropped, so confirming and then drilling still undoes.
+function withoutDrill(entry: BankEntry): BankEntry {
+  if (!entry.drill) return entry
+  const { drill: _drill, ...rest } = entry
+  return rest as BankEntry
+}
+
 // Undo an insertion. The field's absence is restored as undefined, never by omitting it,
 // because callers merge the result. An entry the learner has edited since is left alone.
 function undoAdd(added: BankEntry[], wasAbsent: boolean): Undo {
@@ -324,7 +332,7 @@ function undoAdd(added: BankEntry[], wasAbsent: boolean): Undo {
   const refusal = (data: Subject): BankRefusal | undefined =>
     (data.bank ?? []).some((entry) => {
       const mine = byId.get(entry.id)
-      return !!mine && !deepEqual(entry, mine)
+      return !!mine && !deepEqual(withoutDrill(entry), withoutDrill(mine))
     })
       ? changedRefusal
       : undefined
@@ -345,7 +353,7 @@ function undoChange(entryId: string, after: BankEntry, before: BankEntry): Undo 
   const refusal = (data: Subject): BankRefusal | undefined => {
     const live = (data.bank ?? []).find((entry) => entry.id === entryId)
     if (!live) return goneRefusal
-    return deepEqual(live, after) ? undefined : changedRefusal
+    return deepEqual(withoutDrill(live), withoutDrill(after)) ? undefined : changedRefusal
   }
   return {
     refusal,
@@ -557,6 +565,8 @@ export function removeBankEntry(data: Subject, entryId: string): BankResult {
 
 // A drill is a memory aid, not evidence: this records only the outcome and when, so the
 // next drill can put the misses first. The entry's fact, status and updatedAt stay put.
+// Only what the drill may show can be drilled: an unverified entry is untrusted data, and
+// a table is a lookup rather than something to recall.
 export function recordDrillOutcome(
   data: Subject,
   entryId: string,
@@ -566,8 +576,12 @@ export function recordDrillOutcome(
   const bank = data.bank ?? []
   const current = bank.find((entry) => entry.id === entryId)
   if (!current) return { data, reason: 'That entry is no longer in the bank.' }
+  if (current.status !== 'confirmed') {
+    return { data, reason: 'That entry is not confirmed yet, so it cannot be drilled.' }
+  }
+  if (current.kind === 'table') return { data, reason: 'A table is not a recall item, so it cannot be drilled.' }
   const parsed = bankEntrySchema.safeParse({ ...current, drill: { at: clock.now, outcome } })
-  if (!parsed.success) return { data, reason: 'That entry is no longer in the bank.' }
+  if (!parsed.success) return { data, reason: 'That drill could not be recorded on this entry.' }
   return {
     data: { ...data, bank: bank.map((entry) => (entry.id === entryId ? parsed.data : entry)) },
     saved: drilledChange(1),

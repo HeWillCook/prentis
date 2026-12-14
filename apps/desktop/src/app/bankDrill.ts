@@ -1,5 +1,5 @@
 import type { BankEntry, BankKind, BankSymbol } from '../contracts'
-import { checkSymbolic, parseMath } from '../teaching-tools'
+import { checkSymbolic, parseMath, splitTopLevel } from '../teaching-tools'
 
 // A recall drill asks the learner to produce a kept fact from memory. It is local and
 // fast: the symbolic engine judges formulas and constants, and everything it cannot
@@ -32,8 +32,18 @@ export function drillPrompt(entry: BankEntry): DrillPrompt | undefined {
     title: entry.title,
     ask,
     ...(entry.appliesWhen ? { appliesWhen: entry.appliesWhen } : {}),
-    symbols: entry.symbols ?? [],
+    // A gloss can restate the fact ("SSE/(n - p) is the residual sum of squares"), which
+    // would hand the answer over before the learner has tried. Such a gloss is left out.
+    symbols: (entry.symbols ?? []).filter((symbol) => !restates(symbol.meaning, entry.body)),
   }
+}
+
+// Does this text give the entry's fact away? Spacing and case are not what makes a fact
+// recognisable, so they are ignored here too.
+function restates(text: string, body: string): boolean {
+  const flat = (value: string) => value.toLowerCase().replace(/\s+/g, '')
+  const fact = flat(body)
+  return !!fact && flat(text).includes(fact)
 }
 
 // Only a confirmed, non-table entry may be drilled: an unverified entry is untrusted data,
@@ -97,6 +107,12 @@ export function recallResult(entry: BankEntry, answer: string): RecallResult {
   if (!stored) return { outcome: 'unchecked' }
   const given = constantValue(trimmed)
   if (!given) return { outcome: 'unchecked' }
+  // The local checker compares numbers, not dimensions. When the answer carries a unit the
+  // stored value does not, or a different one, a verdict would be a guess: 9.81 N is a
+  // force, not g. The learner marks that one.
+  if (given.unit && unitKey(given.unit) !== unitKey(stored.unit ?? '')) {
+    return { outcome: 'unchecked', note: 'Checked without units.' }
+  }
   const difference = Math.abs(stored.value - given.value)
   if (difference <= stored.tolerance) return { outcome: 'correct' }
   // A near miss is worth telling apart from a different value: the learner is close
@@ -106,40 +122,25 @@ export function recallResult(entry: BankEntry, answer: string): RecallResult {
   return { outcome: 'wrong' }
 }
 
-export function checkRecall(entry: BankEntry, answer: string): Recall {
-  return recallResult(entry, answer).outcome
+function unitKey(unit: string): string {
+  return unit.replace(/\s+/g, '').toLowerCase()
 }
 
-export function recallNote(entry: BankEntry, answer: string): string | undefined {
-  return recallResult(entry, answer).note
-}
+// A formula is checked as stored. The engine already reads a bare right-hand side against
+// a single-variable equation ("x = 4"), but it abstains when the left side is more than a
+// name. A right-hand-side answer is still the same recall only when the stored left side
+// names the fact ("MSE", "mu"): with "x^2 = 4" the equation is the fact, and "4" alone is
+// not it.
+const namedLeft = /^[A-Za-z][A-Za-z0-9_]{1,}$/
 
-// A formula is checked as stored. When the stored equation's left side is not a single
-// variable the engine can pair up (a name like "MSE"), a right-hand-side answer is still
-// the same recall, so the right side gets its own check before the engine abstains.
 function formulaCheck(answer: string, body: string) {
   const direct = checkSymbolic(answer, body)
   if (direct) return direct
   const sides = splitTopLevel(body, '=')
   if (sides.length !== 2) return undefined
-  const right = sides[1]!.trim()
+  if (!namedLeft.test(sides[0]!)) return undefined
+  const right = sides[1]!
   return right ? checkSymbolic(answer, right) : undefined
-}
-
-function splitTopLevel(input: string, separator: string): string[] {
-  const parts: string[] = []
-  let depth = 0
-  let current = ''
-  for (const character of input) {
-    if (character === '(' || character === '[' || character === '{') depth++
-    else if (character === ')' || character === ']' || character === '}') depth = Math.max(0, depth - 1)
-    if (character === separator && depth === 0) {
-      parts.push(current.trim())
-      current = ''
-    } else current += character
-  }
-  parts.push(current.trim())
-  return parts
 }
 
 // "Written differently" is about the text the learner typed, not the value: the engine
@@ -154,33 +155,54 @@ function sameText(left: string, right: string): boolean {
   return clean(left) === clean(right)
 }
 
-type Numeric = { value: number; tolerance: number }
+type Numeric = { value: number; tolerance: number; unit?: string }
 
 // The numeric part of a constant, written as a number with optional scientific notation
-// or as an expression like \pi/4. Units are ignored: "9.81 m/s^2" recalls "9.81". The
-// tolerance follows the stored value's own precision: half a unit in its last written
-// place, so 9.8 accepts 9.81 while 8.314 does not accept 8.3 as equal.
+// or as an expression like \pi/4, with an optional unit after it. The tolerance follows
+// the stored value's own precision: half a unit in its last written place, so 9.8 accepts
+// 9.81 while 8.314 does not accept 8.3 as equal.
 function constantValue(input: string): Numeric | undefined {
-  const sides = input.split('=')
+  const sides = splitTopLevel(input, '=')
   const side = (sides.length > 1 ? sides[sides.length - 1]! : input).trim()
   if (!side) return undefined
-  const raw = side.replace(/^\$+|\$+$/g, '').trim()
+  const raw = powerOfTen(side.replace(/^\$+|\$+$/g, '').trim())
+  const literal = literalValue(raw)
+  if (literal) return literal
+  // A side written as a number times a power of ten has to be read whole: reading only
+  // its mantissa would turn 6.626 x 10^-34 into 6.626 and call the answer right.
+  if (scientific(raw)) return undefined
   const ast = parseMath(raw)
-  if (ast) {
-    const value = evaluate(ast)
-    if (value !== undefined && Number.isFinite(value)) {
-      return written(raw, value) ?? { value, tolerance: Math.max(1e-12, Math.abs(value) * 0.005) }
-    }
-  }
-  // The parser found free names, so the rest of the text is a unit: take the leading value.
-  return leading(raw)
+  if (!ast) return undefined
+  const value = evaluate(ast)
+  if (value === undefined || !Number.isFinite(value)) return undefined
+  return { value, tolerance: Math.max(1e-12, Math.abs(value) * 0.005) }
 }
 
-// A bare numeric literal, or that literal times a power of ten. This is the one case with
-// visible significant figures to match.
-function written(raw: string, value: number): Numeric | undefined {
-  const match = fullLiteral(raw)
-  return match ? numeric(match[1]!, value) : undefined
+// "6.626 x 10^-34" and "6.626×10^{-34}" are how constants get printed; the number reader
+// below only knows a bare power, so both sides meet here first. The coefficient keeps its
+// own digits: a leading word boundary would miss "2.5 x 10", whose digit follows a digit.
+function powerOfTen(raw: string): string {
+  return raw
+    .replace(/10\^\{([+-]?\d+)\}/g, '10^($1)')
+    .replace(/(\d)\s*[xX×·]\s*10\b/g, '$1*10')
+}
+
+function scientific(raw: string): boolean {
+  return /\d(?:\.\d+)?\s*[eE][+-]?\d+|\d\s*\*\s*10\s*\^/.test(raw)
+}
+
+// A bare numeric literal, or that literal times a power of ten, plus an optional unit.
+function literalValue(raw: string): Numeric | undefined {
+  const text = plainText(raw)
+  const match = prefixLiteral(text)
+  if (!match) return undefined
+  const unit = unitAfter(text.slice(match[0].length))
+  if (unit === undefined) return undefined
+  const mantissa = match[1]!
+  const power = match[2] ? Number(match[2]) : 0
+  const value = Number(mantissa) * 10 ** power
+  if (!Number.isFinite(value)) return undefined
+  return { ...numeric(mantissa, value), ...(unit ? { unit } : {}) }
 }
 
 function numeric(mantissa: string, value: number): Numeric {
@@ -192,15 +214,19 @@ function numeric(mantissa: string, value: number): Numeric {
   return { value, tolerance: 0.5 * 10 ** (magnitude - significant + 1) }
 }
 
-// The number at the front of a value with units after it.
-function leading(raw: string): Numeric | undefined {
-  const match = prefixLiteral(raw)
-  if (!match) return undefined
-  const mantissa = match[1]!
-  const power = match[2] ? Number(match[2]) : 0
-  const value = Number(mantissa) * 10 ** power
-  if (!Number.isFinite(value)) return undefined
-  return numeric(mantissa, value)
+// After the number only a unit may follow: letters (with μ and °), a power of ten's own
+// digits, `/`, `·`, parentheses and rounding. A unit never starts with `*`, `x` or `/`, and
+// no operator may stand before another number, so "9.8/2 m/s^2", "9.8 x 2" and
+// "9.8 + 1000 m" are not the value 9.8: they are left for the learner to mark.
+function unitAfter(rest: string): string | undefined {
+  const text = rest.trim()
+  if (!text) return ''
+  if (!/^[A-Za-zμ°·(]/.test(text)) return undefined
+  if (!/^[A-Za-zμ°\d\s/^*().·²³]+$/.test(text)) return undefined
+  const bare = text.replace(/\^\(?\s*[+-]?\d+\s*\)?/g, '')
+  if (/\^/.test(bare)) return undefined
+  if (/[-+*/xX·]\s*\d/.test(bare)) return undefined
+  return text
 }
 
 function plainText(raw: string): string {
@@ -215,16 +241,10 @@ function plainText(raw: string): string {
     .trim()
 }
 
-function prefixLiteral(raw: string) {
+function prefixLiteral(text: string) {
   return /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*\*\s*10\s*\^\s*\(?\s*([+-]?\d+)\s*\)?)?/.exec(
-    plainText(raw),
+    text,
   )
-}
-
-function fullLiteral(raw: string) {
-  const text = plainText(raw)
-  const match = prefixLiteral(raw)
-  return match && match[0].length === text.length ? match : undefined
 }
 
 type Ast = NonNullable<ReturnType<typeof parseMath>>
