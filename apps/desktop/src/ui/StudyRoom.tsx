@@ -9,15 +9,10 @@ import {
   Square,
 } from 'lucide-react'
 import { BeatView, type BeatBankBlock, type BeatBankOutcome } from './BeatView'
-import { BankLookup } from './BankLookup'
 import { BankAnswer } from './BankAnswer'
 import { ComposerDock } from './ComposerDock'
-import { CommandPalette, SaveDialog } from './CommandPalette'
-import { FileViewer } from './FileViewer'
-import { MethodGuide } from './MethodGuide'
 import { ModuleTile } from './ModuleTile'
 import { ChatBubble, ModuleChat } from './ModuleChat'
-import { Notebook } from './Notebook'
 import { ReferenceView } from './ReferenceView'
 import { TeacherStatus } from './TeacherStatus'
 import { TiledWorkspace, type PulseTarget } from './TiledWorkspace'
@@ -151,16 +146,12 @@ import {
 import { answerKeys, findSpoiler } from '../teaching-tools'
 import { localClock, localDay } from './clock'
 import { isMac } from './platform'
-import { ProfileView } from './ProfileView'
-import { SubjectSettings } from './SubjectSettings'
 import type { ContractSaveOutcome } from './ContractSettings'
 import './access.css'
 import { Modal } from './StudySetup'
 import { ExplanationView, anotherWay } from './Explanation'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
 import { MathBench, MathText } from './MathBench'
-import { SubjectFolder } from './SubjectFolder'
-import { Sources } from './Sources'
 import { useSubject } from './useSubject'
 
 type Props = {
@@ -194,6 +185,39 @@ const hintAsk = (level: number) => 'Give me a level ' + level + ' hint (of 3) fo
 // The exam sheet is its own lazy chunk: the Bank, MathText and print styles are already
 // loaded, but a learner who never opens it never pays for its panel.
 const SheetPanel = lazy(() => import('./SheetPanel').then((module) => ({ default: module.SheetPanel })))
+
+// Surfaces a learner opens on purpose: settings, the bank's lookup card, the folder panel,
+// Notebook and the command palette. None is needed for the first paint, so each fetches its
+// own chunk on the keystroke or click that opens it. Contract and access settings ride with
+// subject settings, and SaveDialog shares the palette's chunk.
+const SubjectSettings = lazy(() => import('./SubjectSettings').then((module) => ({ default: module.SubjectSettings })))
+const BankLookup = lazy(() => import('./BankLookup').then((module) => ({ default: module.BankLookup })))
+const Sources = lazy(() => import('./Sources').then((module) => ({ default: module.Sources })))
+const Notebook = lazy(() => import('./Notebook').then((module) => ({ default: module.Notebook })))
+const CommandPalette = lazy(() => import('./CommandPalette').then((module) => ({ default: module.CommandPalette })))
+const SaveDialog = lazy(() => import('./CommandPalette').then((module) => ({ default: module.SaveDialog })))
+const ProfileView = lazy(() => import('./ProfileView').then((module) => ({ default: module.ProfileView })))
+const SubjectFolder = lazy(() => import('./SubjectFolder').then((module) => ({ default: module.SubjectFolder })))
+const FileViewer = lazy(() => import('./FileViewer').then((module) => ({ default: module.FileViewer })))
+const MethodGuide = lazy(() => import('./MethodGuide').then((module) => ({ default: module.MethodGuide })))
+
+// ⌘K and ⌘, should paint their first field in the frame of the keypress, not the one after a
+// chunk lands, so warm those chunks while the desk is idle. The network cost is on the idle
+// path; a learner who never presses the keys still pays nothing for the code itself.
+let warmed = false
+function warmOpenedSurfaces() {
+  if (warmed) return
+  warmed = true
+  const warm = () =>
+    void Promise.all([
+      import('./CommandPalette'),
+      import('./BankLookup'),
+      import('./SubjectSettings'),
+      import('./Notebook'),
+    ])
+  if ('requestIdleCallback' in window) window.requestIdleCallback(() => void warm())
+  else setTimeout(warm, 0)
+}
 
 // What a turn says for assistive technology: its labels in order, then where Undo lives,
 // but only when some change actually has an Undo to find.
@@ -1424,6 +1448,10 @@ export function StudyRoom({
     window.addEventListener('keydown', interrupt)
     return () => window.removeEventListener('keydown', interrupt)
   }, [busy, stage, visible, narrow, showChat])
+  // The desk is up: quietly fetch the chunks a keystroke opens with, while nothing is waiting.
+  useEffect(() => {
+    if (visible) warmOpenedSurfaces()
+  }, [visible])
   // ⌘K commands, ⌘O open, ⌘S save, ⌘, settings. Local only: none of these sends anything to the teacher.
   useEffect(() => {
     if (!visible) return
@@ -2203,15 +2231,17 @@ export function StudyRoom({
                 } else if (mod.kind === 'document') {
                   const source = data.sources.find((s) => s.id === mod.sourceId)
                   body = source ? (
-                    <FileViewer
-                      embedded
-                      subjectId={data.id}
-                      port={port}
-                      file={source}
-                      controlledPage={mod.page}
-                      controlledZoom={mod.zoom}
-                      onViewChange={(patch) => edit(updateModuleDocument(journal.data, mod.id, patch))}
-                    />
+                    <Suspense fallback={<p className="viewer-loading" role="status">Opening file…</p>}>
+                      <FileViewer
+                        embedded
+                        subjectId={data.id}
+                        port={port}
+                        file={source}
+                        controlledPage={mod.page}
+                        controlledZoom={mod.zoom}
+                        onViewChange={(patch) => edit(updateModuleDocument(journal.data, mod.id, patch))}
+                      />
+                    </Suspense>
                   ) : (
                     <p role="alert">This file is no longer registered in Subject folder.</p>
                   )
@@ -2925,23 +2955,33 @@ export function StudyRoom({
                     <h1><MathText>{note.title}</MathText></h1>
                     {focusIndex!==thread.current&&<MathText>{note.body}</MathText>}
                     {lessonLog}
-                    {method?.walkthrough&&<MethodGuide method={method} retry={false} busy={busy||!!otherTeacher||full}
+                    {method?.walkthrough&&<Suspense fallback={null}><MethodGuide method={method} retry={false} busy={busy||!!otherTeacher||full}
                       shareable={canShareEntry(data,entry,refs)} provider={provider} hasExercise={false} ask={ask}
-                      request={requestWalkthrough} update={showMethod} held={heldPart} showHeld={showHeldPart}/>}
+                      request={requestWalkthrough} update={showMethod} held={heldPart} showHeld={showHeldPart}/></Suspense>}
                   </>:<>
                     {lessonLog}
-                    <MethodGuide method={method} retry={false} busy={busy||!!otherTeacher||full}
-                      shareable={canShareEntry(data,entry,refs)} provider={provider} hasExercise={false} ask={ask}
-                      request={requestWalkthrough} update={showMethod} held={heldPart} showHeld={showHeldPart}/>
+                    <Suspense fallback={null}>
+                      <MethodGuide method={method} retry={false} busy={busy||!!otherTeacher||full}
+                        shareable={canShareEntry(data,entry,refs)} provider={provider} hasExercise={false} ask={ask}
+                        request={requestWalkthrough} update={showMethod} held={heldPart} showHeld={showHeldPart}/>
+                    </Suspense>
                   </>}
                 </section>
               </div>}
           </section>
         )}
       </div>
-      {profileView && <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />}
+      {/* A modal's fallback stays empty: the click that opened it already holds the layout,
+          so a status line would flash and shift the page instead of simply arriving next frame. */}
+      {profileView && (
+        <Suspense fallback={null}>
+          <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />
+        </Suspense>
+      )}
       {subjectSettings && (
-        <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} saveAccess={saveAccess} />
+        <Suspense fallback={null}>
+          <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} saveAccess={saveAccess} />
+        </Suspense>
       )}
       {sheetOpen && (
         <Suspense fallback={null}>
@@ -2949,45 +2989,51 @@ export function StudyRoom({
         </Suspense>
       )}
       {palette && (
-        <CommandPalette
-          data={data}
-          scope={palette}
-          initialQuery={paletteQuery}
-          unavailable={unavailableCommand}
-          close={() => {
-            setPaletteQuery('')
-            showPalette(undefined)
-          }}
-          run={(command) => runCommand(command, '', true)}
-          pick={pickQuick}
-          lookup={pickBankEntry}
-          everything={() => showPalette('all')}
-          mention={mentionItem}
-        />
+        <Suspense fallback={null}>
+          <CommandPalette
+            data={data}
+            scope={palette}
+            initialQuery={paletteQuery}
+            unavailable={unavailableCommand}
+            close={() => {
+              setPaletteQuery('')
+              showPalette(undefined)
+            }}
+            run={(command) => runCommand(command, '', true)}
+            pick={pickQuick}
+            lookup={pickBankEntry}
+            everything={() => showPalette('all')}
+            mention={mentionItem}
+          />
+        </Suspense>
       )}
       {lookup && (
-        <BankLookup
-          id={bankLookupId}
-          entry={lookup.entry}
-          countsAsHelp={lookup.countsAsHelp}
-          at={lookup.at}
-          close={closeLookup}
-        />
+        <Suspense fallback={null}>
+          <BankLookup
+            id={bankLookupId}
+            entry={lookup.entry}
+            countsAsHelp={lookup.countsAsHelp}
+            at={lookup.at}
+            close={closeLookup}
+          />
+        </Suspense>
       )}
       {naming && (
-        <SaveDialog
-          title={naming.savedId ? 'Rename saved item' : 'Save to Notebook'}
-          suggested={naming.suggested}
-          close={() => nameCard(undefined)}
-          save={(name) => {
-            if (naming.savedId) {
-              edit(renameSaved(journal.data, naming.savedId, name))
-              say('Renamed to “' + name.trim() + '”.')
-            } else finishSave(naming.moduleId, name)
-          }}
-        />
+        <Suspense fallback={null}>
+          <SaveDialog
+            title={naming.savedId ? 'Rename saved item' : 'Save to Notebook'}
+            suggested={naming.suggested}
+            close={() => nameCard(undefined)}
+            save={(name) => {
+              if (naming.savedId) {
+                edit(renameSaved(journal.data, naming.savedId, name))
+                say('Renamed to “' + name.trim() + '”.')
+              } else finishSave(naming.moduleId, name)
+            }}
+          />
+        </Suspense>
       )}
-      {book&&<Notebook data={data} busy={busy} close={()=>showBook(false)}
+      {book&&<Suspense fallback={null}><Notebook data={data} busy={busy} close={()=>showBook(false)}
        onOpenModule={(id)=>{edit(openModule(journal.data,id));go('Learn');showHistory(false)}}
        onDeleteModule={(id)=>{if(maximizedId===id)setMaximizedId(undefined);edit(deleteModule(journal.data,id))}}
        onOpenSaved={(id)=>{const opened=openSaved(journal.data,id,Date.now());if(!opened)return;edit(opened.data);showTiles([opened.moduleId]);go('Learn');showHistory(false)}}
@@ -3000,7 +3046,7 @@ export function StudyRoom({
         showBook(false)
         if(changed===journal.data){fail('This reference could not be reopened. Your board is unchanged.');return}
         edit(changed);go('Learn');showActivity()
-       }}/>}
+       }}/></Suspense>}
       {reviewHelp && (
         <Modal title="Earlier explanation" close={() => inspectHelp(undefined)}>
           <small>Practice copy · your current exercise stays open.</small>
@@ -3043,55 +3089,59 @@ export function StudyRoom({
         </PrivateCopy>
       )}
       {folderOpen && port.folder && (
-        <SubjectFolder
-          data={data}
-          folder={port.folder}
-          root={root}
-          setRoot={link}
-          flush={flush}
-          addFiles={register}
-          close={() => showFolder(false)}
-          apply={async (next) => {
-            if (journal.data !== data) throw 'The lesson changed. Refresh before applying edits.'
-            stop()
-            edit(next)
-            if (!(await flush())) throw 'Edits are open but unsaved. Close and retry save.'
-            showFolder(false)
-            go('Learn')
-          }}
-        />
+        <Suspense fallback={null}>
+          <SubjectFolder
+            data={data}
+            folder={port.folder}
+            root={root}
+            setRoot={link}
+            flush={flush}
+            addFiles={register}
+            close={() => showFolder(false)}
+            apply={async (next) => {
+              if (journal.data !== data) throw 'The lesson changed. Refresh before applying edits.'
+              stop()
+              edit(next)
+              if (!(await flush())) throw 'Edits are open but unsaved. Close and retry save.'
+              showFolder(false)
+              go('Learn')
+            }}
+          />
+        </Suspense>
       )}
       {source !== undefined && (
-        <Sources
-          port={port}
-          subjectId={data.id}
-          linked={!!root || library}
-          chooseFolder={async () => {
-            if (!port.folder || !(await flush())) throw Error()
-            const result = await port.folder.manage(data.id, 'link')
-            if (result) link(result.root)
-          }}
-          addFiles={register}
-          sources={data.sources}
-          save={(sources) => {
-            setUnavailable(0)
-            stop()
-            resetContext(thread.entries.length)
-            edit({ sources })
-          }}
-          refs={refs}
-          select={select}
-          initial={source ?? undefined}
-          viewFile={(file) => {
-            materials(undefined)
-            setViewingFile(file)
-            visit('Artifacts')
-          }}
-          close={() => {
-            materials(undefined)
-            if (page === 'Learn') focusDraft.current = true
-          }}
-        />
+        <Suspense fallback={null}>
+          <Sources
+            port={port}
+            subjectId={data.id}
+            linked={!!root || library}
+            chooseFolder={async () => {
+              if (!port.folder || !(await flush())) throw Error()
+              const result = await port.folder.manage(data.id, 'link')
+              if (result) link(result.root)
+            }}
+            addFiles={register}
+            sources={data.sources}
+            save={(sources) => {
+              setUnavailable(0)
+              stop()
+              resetContext(thread.entries.length)
+              edit({ sources })
+            }}
+            refs={refs}
+            select={select}
+            initial={source ?? undefined}
+            viewFile={(file) => {
+              materials(undefined)
+              setViewingFile(file)
+              visit('Artifacts')
+            }}
+            close={() => {
+              materials(undefined)
+              if (page === 'Learn') focusDraft.current = true
+            }}
+          />
+        </Suspense>
       )}
       {leaveUnsaved && (
         <Modal title="Couldn’t save recent changes" close={() => confirmLeave(false)}>

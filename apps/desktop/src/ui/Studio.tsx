@@ -1,16 +1,18 @@
 import { folderColor } from './folderColor'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, FolderOpen, Plus, Settings2 } from 'lucide-react'
 import { newSubject } from '../app'
 import { teacherModels, modelNames, type StudioPort, type StudyStore, type Subject } from '../contracts'
 import { Modal, Setup } from './StudySetup'
 import { StudyRoom } from './StudyRoom'
-import { ProfileView } from './ProfileView'
 import { usePreference } from './usePreference'
 import { DraftingPrint } from './DraftingPrint'
 import { DrawingSession } from './Illustration'
 import './studio.css'
 import './studio-drafting.css'
+
+// Editing the profile is a deliberate click; its form is fetched then, never with the desk.
+const ProfileView = lazy(() => import('./ProfileView').then((module) => ({ default: module.ProfileView })))
 
 function Create({
   create,
@@ -321,7 +323,11 @@ export function Studio({
           }
         />
       )}
-      {profile && <ProfileView port={port} close={() => showProfile(false)} />}
+      {profile && (
+        <Suspense fallback={null}>
+          <ProfileView port={port} close={() => showProfile(false)} />
+        </Suspense>
+      )}
     </DrawingSession>
   )
 }

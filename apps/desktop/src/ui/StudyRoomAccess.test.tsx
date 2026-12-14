@@ -160,7 +160,7 @@ test('saving accessibility changes this room and one Undo restores the absent ch
   const user = userEvent.setup()
   const port = room(newSubject('s1', 'Physics'))
   await user.keyboard('{Meta>},{/Meta}')
-  const dialog = screen.getByRole('dialog', { name: 'Subject settings' })
+  const dialog = await screen.findByRole('dialog', { name: 'Subject settings' })
   await user.click(within(dialog).getByRole('radio', { name: 'Larger' }))
   await user.click(within(dialog).getByRole('button', { name: 'Save accessibility' }))
   await waitFor(() => expect(port.save).toHaveBeenLastCalledWith(expect.objectContaining({ access: { textSize: 'larger' } }), expect.any(Number)))

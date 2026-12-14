@@ -61,7 +61,7 @@ test('use a teacher-built drawing and return from an earlier notebook page with 
  expect(document.querySelector('.math-entry .mfrac')).toBeTruthy()
  await user.type(screen.getByLabelText('Ask the teacher'),'keep this draft')
  await click('Notebook')
- const book=screen.getByRole('dialog',{name:'Notebook'})
+ const book=await screen.findByRole('dialog',{name:'Notebook'})
  expect(book).not.toHaveTextContent('keep this draft')
  await user.click(within(book).getAllByRole('button',{name:/Continue here/})[0]!)
  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('')
@@ -312,7 +312,7 @@ test('notebook keeps only what the learner saved or annotated, with everything e
  render(<Shell mode="local" studio={port}/>)
  await user.click(await screen.findByRole('button',{name:'ODE'}))
  await user.click(screen.getByRole('button',{name:'Notebook'}))
- const book=screen.getByRole('dialog',{name:'Notebook'})
+ const book=await screen.findByRole('dialog',{name:'Notebook'})
  // Nothing is saved yet, so History opens: every explanation and activity stays recoverable, grouped by topic.
  expect(within(book).getByRole('button',{name:'History'})).toHaveAttribute('aria-pressed','true')
  expect(within(book).getByRole('heading',{name:'Dirac delta'})).toBeVisible()

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
@@ -88,7 +88,7 @@ test('"Not now" stores a dismissal on the subject, with the attempt it had seen'
   expect(edited.slipDismissals).toEqual([{ slip: 'sign', until: 'new-slip', count: 3, last: { id: '12', at: 3 } }])
 })
 
-test('/errors opens the mistake ledger inside Progress', () => {
+test('/errors opens the mistake ledger inside Progress', async () => {
   render(
     <Overview
       data={withSlips(...repeated('sign', '1'))}
@@ -98,11 +98,12 @@ test('/errors opens the mistake ledger inside Progress', () => {
       focus={{ kind: 'ledger', nonce: 1 }}
     />,
   )
-  const ledger = screen.getByRole('region', { name: 'Mistake ledger' })
+  // The ledger is fetched on /errors, so its section arrives a tick after the command.
+  const ledger = await screen.findByRole('region', { name: 'Mistake ledger' })
   expect(within(ledger).getByText(/Sign flipped/)).toBeInTheDocument()
 })
 
-test('/watch brings the watch section into view; /errors scrolls the ledger instead', () => {
+test('/watch brings the watch section into view; /errors scrolls the ledger instead', async () => {
   const scroll = vi.fn()
   Element.prototype.scrollIntoView = scroll as unknown as typeof Element.prototype.scrollIntoView
   try {
@@ -129,7 +130,8 @@ test('/watch brings the watch section into view; /errors scrolls the ledger inst
         focus={{ kind: 'ledger', nonce: 1 }}
       />,
     )
-    expect(scroll).toHaveBeenCalledTimes(1)
+    // The ledger's chunk arrives after the command; it scrolls itself into view on mount.
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1))
     expect((scroll.mock.instances[0] as Element).getAttribute('aria-label')).toBe('Mistake ledger')
   } finally {
     Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
