@@ -3,6 +3,7 @@ import type { BankEntry, DrillOutcome } from '../contracts'
 import { drillPrompt, recallResult, startDrill, type Recall } from '../app'
 import { MathEntry } from './MathEntry'
 import { MathText } from './MathText'
+import { nestedDialogOwns } from './keys'
 import './bankDrill.css'
 
 // A recall drill: one kept fact at a time, answered from memory and checked locally.
@@ -116,6 +117,9 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    // The Symbols dialog opened from the answer field owns its keys. Without this, Enter
+    // would check the stale answer and Escape would end the drill behind the dialog.
+    if (nestedDialogOwns(event)) return
     if (event.key === 'Escape') {
       event.preventDefault()
       end()

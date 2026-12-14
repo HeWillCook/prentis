@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { newSubject } from '../src/app'
@@ -152,6 +152,39 @@ describe('the bank recall drill', () => {
     expect(screen.getByLabelText('Search the bank')).toBeVisible()
     // The drill was a detour from the bank: closing it must not drop focus at the top.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Drill 1' })).toHaveFocus())
+  })
+
+  test('Enter in the Symbols dialog inserts a symbol and never checks the stale answer', async () => {
+    const user = userEvent.setup()
+    const on = actions([entry()])
+    render(<BankView {...on} />)
+    await openDrill(user)
+    const field = screen.getByLabelText('Your answer')
+    await user.type(field, 'SSE')
+    await user.click(screen.getByRole('button', { name: 'Symbols' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Symbols and templates' })
+    await user.type(within(dialog).getByLabelText('Search symbols'), '{Enter}')
+    // Enter belonged to the symbol list, so the drill did not settle the stale "SSE".
+    expect(on.drill).not.toHaveBeenCalled()
+    expect(screen.getByRole('status')).toHaveTextContent('Item 1 of 1')
+    expect(field).not.toHaveValue('SSE')
+  })
+
+  test('Escape in the Symbols dialog closes only it and keeps the typed answer', async () => {
+    const user = userEvent.setup()
+    const on = actions([entry()])
+    render(<BankView {...on} />)
+    await openDrill(user)
+    const field = screen.getByLabelText('Your answer')
+    await user.type(field, 'SSE')
+    await user.click(screen.getByRole('button', { name: 'Symbols' }))
+    await screen.findByRole('dialog', { name: 'Symbols and templates' })
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Symbols and templates' })).not.toBeInTheDocument())
+    expect(screen.getByRole('region', { name: 'Bank drill' })).toBeVisible()
+    expect(field).toHaveValue('SSE')
+    expect(on.drill).not.toHaveBeenCalled()
+    expect(on.finishDrill).not.toHaveBeenCalled()
   })
 
   // A focused button owns its Enter. Without that, the key reached both the button and the

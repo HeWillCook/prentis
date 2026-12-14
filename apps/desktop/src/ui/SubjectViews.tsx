@@ -36,6 +36,7 @@ import { MathBench, MathText } from './MathBench'
 import { PathConnector } from './PathConnector'
 import { DraftingPrint } from './DraftingPrint'
 import { Modal } from './StudySetup'
+import { SurfaceBoundary } from './SurfaceBoundary'
 import { usePreference } from './usePreference'
 
 // A whole Artifacts section, the bank, arrives only when the learner opens its tab. Its
@@ -263,9 +264,11 @@ export function SubjectViews({
         )}
       </div>
       {section === 'Bank' && bank ? (
-        <Suspense fallback={<p className="viewer-loading" role="status">Opening bank…</p>}>
-          <BankView {...bank} />
-        </Suspense>
+        <SurfaceBoundary close={() => setSection('Created in Prentis')}>
+          <Suspense fallback={<p className="viewer-loading" role="status">Opening bank…</p>}>
+            <BankView {...bank} />
+          </Suspense>
+        </SurfaceBoundary>
       ) : (
         <>
           <input
@@ -345,19 +348,21 @@ export function SubjectViews({
   if (activeFile && (page === 'Artifacts' || detail)) {
     return (
       <section className="study-view course-view viewer-view" key={page + ':file:' + activeFile.id}>
-        <Suspense fallback={<p className="viewer-loading" role="status">Opening file…</p>}>
-          <FileViewer
-            subjectId={data.id}
-            port={port}
-            file={activeFile}
-            backLabel={detail ? detail.name : 'Artifacts'}
-            close={() => setActiveFile(undefined)}
-            ask={(q) => {
-              setActiveFile(undefined)
-              ask(q)
-            }}
-          />
-        </Suspense>
+        <SurfaceBoundary close={() => setActiveFile(undefined)}>
+          <Suspense fallback={<p className="viewer-loading" role="status">Opening file…</p>}>
+            <FileViewer
+              subjectId={data.id}
+              port={port}
+              file={activeFile}
+              backLabel={detail ? detail.name : 'Artifacts'}
+              close={() => setActiveFile(undefined)}
+              ask={(q) => {
+                setActiveFile(undefined)
+                ask(q)
+              }}
+            />
+          </Suspense>
+        </SurfaceBoundary>
         {onOpenDocument && (
           <div style={{ padding: '8px 16px' }}>
             <button
@@ -482,9 +487,11 @@ export function SubjectViews({
                 />
                 {/* /errors still lands on the ledger while a plan waits for its answer. */}
                 {focus?.kind === 'ledger' && (
-                  <Suspense fallback={null}>
-                    <MistakeLedger ledger={slipLedgerOf(data)} steps={steps} />
-                  </Suspense>
+                  <SurfaceBoundary close={() => go('Progress')}>
+                    <Suspense fallback={null}>
+                      <MistakeLedger ledger={slipLedgerOf(data)} steps={steps} />
+                    </Suspense>
+                  </SurfaceBoundary>
                 )}
               </>
             ) : (

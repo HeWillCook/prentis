@@ -1,0 +1,20 @@
+/* The calm stand-in for a panel that could not open. It sits where the panel would have, at
+   the room's own reading size, and never covers the work behind it. */
+.surface-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 46ch;
+  margin: auto;
+  padding: 18px clamp(14px, 4vw, 26px);
+  color: var(--muted);
+  font-size: calc(0.94rem * var(--access-type, 1));
+}
+.surface-fallback p {
+  margin: 0;
+}
+.surface-fallback button {
+  min-height: 38px;
+  padding-inline: 14px;
+}

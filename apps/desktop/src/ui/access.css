@@ -26,6 +26,11 @@
   :is(p, .md-paragraph:not(p *)) {
   max-width: 60ch;
 }
+/* The cards' own reading lines — Today's why-now and offer, Practice's prompt and "Applies
+   when" — keep the same measure. Buttons and answer fields are never wrapped by this rule. */
+.study-room[data-measure='narrow'] :is(.today-reason, .today-offer p, .practice-note, .bank-note) {
+  max-width: 60ch;
+}
 
 /* Line focus dims the reading paragraphs and brings a whole block forward when the pointer
    or the keyboard is inside it. It is styling only: paragraphs stay out of the tab order, so
@@ -39,6 +44,16 @@
 .study-room[data-line-focus='on']
   :is(.study-log article, .beat-explain-say, .beat-block):is(:hover, :focus-within)
   :where(p, .md-paragraph) {
+  opacity: 1;
+}
+/* The cards' reading lines follow the same focus: quiet until the pointer is on the line.
+   The drill's result note is feedback, not an "Applies when" line, so only its direct
+   reading lines join. */
+.study-room[data-line-focus='on'] :is(.today-reason, .today-offer p, .practice-note, .bank-drill-item > .bank-note) {
+  opacity: 0.45;
+  transition: opacity 0.15s ease;
+}
+.study-room[data-line-focus='on'] :is(.today-reason, .today-offer p, .practice-note, .bank-drill-item > .bank-note):hover {
   opacity: 1;
 }
 /* The question being answered and its feedback are read while working, so they keep full

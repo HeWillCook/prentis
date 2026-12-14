@@ -128,6 +128,14 @@ test('the stylesheets carry the gates and the type factor, with no Tab stops', (
   expect(read('theme.css')).toMatch(/\.learner p \{[^}]*calc\(\.94rem \* var\(--access-type, 1\)\)/)
   expect(read('theme.css')).toMatch(/select, textarea \{[^}]*calc\(\.92rem \* var\(--access-type, 1\)\)/)
   expect(read('studio-drafting.css')).toMatch(/\.study-log article p \{[^}]*calc\(1\.04rem \* var\(--access-type, 1\)\)/)
+  // Every size the newly lazy cards name grows with the room, not only the ones inside a
+  // teacher paragraph. The slip ledger's heading follows the same factor.
+  for (const name of ['today.css', 'practice.css']) {
+    const sizes = [...read(name).matchAll(/font(?:-size)?:\s*([^;]+);/g)].map((match) => match[1]!)
+    expect(sizes.length).toBeGreaterThan(0)
+    for (const size of sizes) expect(size).toContain('var(--access-type, 1)')
+  }
+  expect(read('course.css')).toMatch(/\.subject-overview \.overview-notes h2 \{[^}]*var\(--access-type, 1\)/)
   // Line focus is done in CSS alone: no rule makes a paragraph a Tab stop.
   expect(css).not.toMatch(/tabindex/i)
 })

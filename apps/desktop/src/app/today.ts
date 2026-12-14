@@ -67,9 +67,10 @@ export function today(
 }
 
 // Whether two readings of the same subject would rank the same day. Today reads the path,
-// the evidence, the parked steps, the queue, the overview, the bank and the boards; it never
-// reads the composer's draft, which every keystroke writes into the same journal. The room
-// checks this before ranking again, so typing a message cannot re-rank the whole day.
+// the evidence, the parked steps, the queue, the deadline, the overview, the bank and the
+// boards; it never reads the composer's draft, which every keystroke writes into the same
+// journal. The room checks this before ranking again, so typing a message cannot re-rank the
+// whole day.
 export function sameTodayInputs(left: Subject, right: Subject): boolean {
   return (
     left === right ||
@@ -80,6 +81,7 @@ export function sameTodayInputs(left: Subject, right: Subject): boolean {
       left.calibrating === right.calibrating &&
       left.parked === right.parked &&
       left.review === right.review &&
+      left.deadline === right.deadline &&
       left.overview === right.overview &&
       left.bank === right.bank &&
       left.workspace === right.workspace &&

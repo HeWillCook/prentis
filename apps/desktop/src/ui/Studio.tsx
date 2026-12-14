@@ -5,6 +5,7 @@ import { newSubject, type SessionSummary } from '../app'
 import { teacherModels, modelNames, type StudioPort, type StudyStore, type Subject } from '../contracts'
 import { Modal, Setup } from './StudySetup'
 import { StudyRoom } from './StudyRoom'
+import { SurfaceBoundary } from './SurfaceBoundary'
 import { usePreference } from './usePreference'
 import { DraftingPrint } from './DraftingPrint'
 import { DrawingSession } from './Illustration'
@@ -358,9 +359,11 @@ export function Studio({
         />
       )}
       {profile && (
-        <Suspense fallback={null}>
-          <ProfileView port={port} close={() => showProfile(false)} />
-        </Suspense>
+        <SurfaceBoundary close={() => showProfile(false)}>
+          <Suspense fallback={null}>
+            <ProfileView port={port} close={() => showProfile(false)} />
+          </Suspense>
+        </SurfaceBoundary>
       )}
     </DrawingSession>
   )

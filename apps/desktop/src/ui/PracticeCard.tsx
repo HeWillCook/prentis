@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import type { BankEntry, DrillOutcome, SlipClass, Subject } from '../contracts'
 import {
   drillPrompt,
@@ -14,6 +14,7 @@ import { BankLookup } from './BankLookup'
 import { MathEntry } from './MathEntry'
 import { MathText } from './MathText'
 import { weekday } from './clock'
+import { nestedDialogOwns } from './keys'
 import './practice.css'
 
 // The Practice card: today's review queue, one item at a time. Every item is checked locally
@@ -159,13 +160,9 @@ export function PracticeCard({
     setCounts((current) => ({ ...current, done: current.done + 1, selfMarked: current.selfMarked + 1 }))
   }
 
-  // The second click of a double-click lands on whatever button replaced the first one:
-  // only the first click of a pair acts.
-  function firstClick(event: MouseEvent<HTMLButtonElement>, run: () => void) {
-    if (event.detail > 1) return
-    run()
-  }
-
+  // The actions themselves are what makes a repeated click harmless: a settled attempt cannot
+  // record again, and the result phase cannot check again. So no click is dropped by its
+  // position in a double-click: a quick click on the button that just replaced one still acts.
   function settledReply(written: { reason?: string; retention?: boolean }, line: Reply) {
     settled.current = true
     setAbstained(false)
@@ -333,6 +330,9 @@ export function PracticeCard({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    // A dialog opened from this card owns its own keys: the Symbols search must not settle a
+    // stale answer, and its Escape closes the dialog, never the card with the typed answer.
+    if (nestedDialogOwns(event)) return
     // Reading beside the answer owns its own keys, so Enter never settles an attempt blind.
     if (lookup) return
     if (event.key === 'Escape') {
@@ -365,8 +365,10 @@ export function PracticeCard({
     `${counts.right} right`,
     ...(counts.reference > 0 ? [`${counts.reference} with reference`] : []),
     ...(counts.selfMarked > 0 ? [`${counts.selfMarked} self-marked`] : []),
-    ...(!waiting && after?.next ? [`next review ${weekday(after.next)}`] : []),
   ].join(' · ')
+  // The next review day is a time: its own hook keeps the dot inside the span, so clock off
+  // hides the whole phrase and never leaves a dangling separator.
+  const nextReview = !waiting && after?.next ? weekday(after.next) : undefined
 
   return (
     <section className="practice" aria-label="Review" onKeyDown={onKeyDown}>
@@ -409,6 +411,7 @@ export function PracticeCard({
         <div className="practice-summary">
           <p role="status" aria-live="polite">
             {summary}
+            {nextReview && <span data-time> · next review {nextReview}</span>}
           </p>
           {waiting > 0 && (
             <p className="practice-waiting">
@@ -428,7 +431,7 @@ export function PracticeCard({
           </button>
         </div>
       ) : item.ref.kind === 'bank' ? (
-        <article className="practice-item">
+        <article className="practice-item" key={item.id}>
           <p className="practice-label">Recall · from your bank</p>
           <h3>
             <MathText>{item.title}</MathText>
@@ -491,15 +494,15 @@ export function PracticeCard({
                 <button
                   className="primary"
                   ref={checkButton}
-                  onClick={(event) => firstClick(event, check)}
+                  onClick={check}
                   disabled={!bank || (bank.kind !== 'definition' && bank.kind !== 'rule' && !answer.trim())}
                 >
                   Check
                 </button>
-                <button onClick={(event) => firstClick(event, later)} disabled={!item}>
+                <button onClick={later} disabled={!item}>
                   Later
                 </button>
-                {bank && <button onClick={(event) => firstClick(event, reveal)}>Show it</button>}
+                {bank && <button onClick={reveal}>Show it</button>}
               </div>
             </>
           ) : (
@@ -517,14 +520,14 @@ export function PracticeCard({
               )}
               {!settled.current && bank ? (
                 <div className="practice-actions">
-                  <button className="primary" ref={primary} onClick={(event) => firstClick(event, () => selfMark(true))}>
+                  <button className="primary" ref={primary} onClick={() => selfMark(true)}>
                     I had it
                   </button>
-                  <button onClick={(event) => firstClick(event, () => selfMark(false))}>I didn’t</button>
+                  <button onClick={() => selfMark(false)}>I didn’t</button>
                 </div>
               ) : (
                 <div className="practice-actions">
-                  <button className="primary" ref={primary} onClick={(event) => firstClick(event, next)}>
+                  <button className="primary" ref={primary} onClick={next}>
                     Next
                   </button>
                 </div>
@@ -533,7 +536,7 @@ export function PracticeCard({
           )}
         </article>
       ) : (
-        <article className="practice-item">
+        <article className="practice-item" key={item.id}>
           {item.kind === 'recall' && <p className="practice-label">Recall · you’ve seen this one</p>}
           <h3>
             <MathText>{item.title}</MathText>
@@ -558,15 +561,15 @@ export function PracticeCard({
               )}
               {abstained && (
                 <div className="practice-actions">
-                  <button onClick={(event) => firstClick(event, () => selfMarkCheckpoint(true))}>I had it</button>
-                  <button onClick={(event) => firstClick(event, () => selfMarkCheckpoint(false))}>I didn’t</button>
+                  <button onClick={() => selfMarkCheckpoint(true)}>I had it</button>
+                  <button onClick={() => selfMarkCheckpoint(false)}>I didn’t</button>
                 </div>
               )}
               <div className="practice-actions">
-                <button className="primary" onClick={(event) => firstClick(event, check)} disabled={!answer.trim()}>
+                <button className="primary" onClick={check} disabled={!answer.trim()}>
                   Check
                 </button>
-                <button onClick={(event) => firstClick(event, later)}>Later</button>
+                <button onClick={later}>Later</button>
               </div>
             </>
           ) : (
@@ -579,7 +582,7 @@ export function PracticeCard({
               )}
               {retained && <p className="practice-retained">Independent again after 7 days</p>}
               <div className="practice-actions">
-                <button className="primary" ref={primary} onClick={(event) => firstClick(event, next)}>
+                <button className="primary" ref={primary} onClick={next}>
                   Next
                 </button>
               </div>

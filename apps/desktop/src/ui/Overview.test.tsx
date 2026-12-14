@@ -101,6 +101,11 @@ test('/errors opens the mistake ledger inside Progress', async () => {
   // The ledger is fetched on /errors, so its section arrives a tick after the command.
   const ledger = await screen.findByRole('region', { name: 'Mistake ledger' })
   expect(within(ledger).getByText(/Sign flipped/)).toBeInTheDocument()
+  // Each attempt's day carries the room's shared time hook, with the separator inside it, so
+  // clock off hides the day and leaves only "step 1" rather than a dangling dot.
+  const days = [...ledger.querySelectorAll('[data-time]')]
+  expect(days).toHaveLength(3)
+  for (const day of days) expect(day.textContent).toMatch(/^\w+ · $/)
 })
 
 test('/watch brings the watch section into view; /errors scrolls the ledger instead', async () => {
