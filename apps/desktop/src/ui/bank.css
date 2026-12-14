@@ -16,9 +16,11 @@
 .bank-tools input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 8px 0; min-height: 38px; }
 .bank-tools select { width: auto; flex: 0 1 160px; }
 .bank-tools > button {
-  min-height: 38px; padding-inline: 12px; border: 1px solid var(--border); background: var(--surface);
+  min-height: 36px; padding-inline: 12px; border: 1px solid var(--border); background: var(--surface);
 }
 .bank-tools > button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: var(--tint); }
+.bank-queue button { min-height: 36px; }
+.bank-more { margin: 0; font-size: .84rem; color: var(--muted); }
 .bank-group h2 { font-size: .93rem; font-weight: 620; color: var(--muted); letter-spacing: .01em; margin-bottom: 7px; }
 .bank-entries { display: flex; flex-direction: column; gap: 9px; }
 .bank-entry {
@@ -39,7 +41,7 @@
 .bank-warnings p { margin: 0; font-size: .84rem; color: var(--ochre); }
 .bank-entry footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px 12px; margin-top: 2px; }
 .bank-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.bank-actions button { min-height: 30px; padding: 3px 9px; font-size: .82rem; color: var(--muted); }
+.bank-actions button { min-height: 36px; padding: 5px 11px; font-size: .82rem; color: var(--muted); }
 .bank-actions button.primary { color: var(--on-action); }
 .bank-actions button svg { width: 14px; height: 14px; }
 .bank-form { display: flex; flex-direction: column; gap: 9px; }
@@ -54,7 +56,7 @@
 .bank-empty h2 { font-size: 1rem; color: var(--ink); }
 .bank-empty p { font-size: .9rem; max-width: 52ch; }
 .source-chip {
-  font-size: .78rem; min-height: 24px; padding: 1px 9px; border-radius: 999px;
+  font-size: .78rem; min-height: 36px; padding: 5px 11px; border-radius: 999px;
   border: 1px solid var(--line); color: var(--muted); background: transparent; font-weight: 500;
 }
 .source-chip.plain { display: inline-flex; align-items: center; }

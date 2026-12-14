@@ -312,7 +312,7 @@ export function StudyRoom({
     openUpload: (uploadId, page = 1) => {
       const source = journal.data.sources.find((s) => s.id === uploadId)
       if (!source) return
-      const opened = openDocumentSource(journal.data, source, Math.max(1, Math.min(2000, Math.round(page))), Date.now())
+      const opened = openDocumentSource(journal.data, source, page, Date.now())
       edit(opened.data)
       setTileArrivals((prev) => [...prev, opened.moduleId])
       showTiles([opened.moduleId])

@@ -10,6 +10,7 @@ import {
   removeBankEntry,
   searchBank,
   usableBankEntries,
+  verificationWarnings,
   type BankCandidate,
   type Clock,
   type SavedChange,
@@ -455,6 +456,15 @@ test('a malformed formula warns without blocking the save', () => {
     at(),
   )
   expect(kept.data.bank).toHaveLength(1)
+})
+
+test('only an unconfirmed entry carries verification warnings, cached on the entry', () => {
+  const broken = entry({ id: 'broken', status: 'unverified', body: 'MSE = SSE / (n - p' })
+  const kept = entry({ id: 'kept', status: 'confirmed', body: 'MSE = SSE / (n - p' })
+  expect(verificationWarnings(broken)).toHaveLength(1)
+  expect(verificationWarnings(broken)).toBe(verificationWarnings(broken))
+  expect(verificationWarnings(kept)).toEqual([])
+  expect(verificationWarnings(entry({ id: 'fine', status: 'unverified', body: 'MSE = SSE / (n - p)' }))).toEqual([])
 })
 
 test('a formula, constant or LaTeX equation that parses does not warn', () => {

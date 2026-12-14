@@ -154,6 +154,14 @@ test('document resolution strictly accepts only registered subject sources', () 
   const mod = zoomed.workspace!.modules.find((m) => m.id === moduleId)
   expect(mod?.kind === 'document' && mod.page === 3 && mod.zoom === 1.25).toBe(true)
   expect(subject.safeParse(zoomed).success).toBe(true)
+
+  // A page request is bounded whether the card is new or already on the desk.
+  const reopened = openDocumentSource(zoomed, data.sources[0]!, 9999, 60)
+  const reopenedMod = reopened.data.workspace!.modules.find((m) => m.id === reopened.moduleId)
+  expect(reopenedMod?.kind === 'document' && reopenedMod.page === 2000).toBe(true)
+  const first = openDocumentSource(data, data.sources[0]!, 0, 70)
+  const firstMod = first.data.workspace!.modules.find((m) => m.id === first.moduleId)
+  expect(firstMod?.kind === 'document' && firstMod.page === 1).toBe(true)
 })
 
 test('legacy subjects lazily migrate their active board into a valid tiled workspace', () => {

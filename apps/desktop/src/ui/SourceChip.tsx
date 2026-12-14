@@ -2,11 +2,12 @@ import type { BankSource } from '../contracts'
 
 // Where a fact came from, in the learner's own terms (CO4). An upload opens at its page
 // in the existing viewer; a Beat opens its module only while that module is still on the
-// desk. Learner and teacher sources are plain text: there is nothing to open.
+// desk. A Beat with no module was never a card here, so it is only named. Learner and
+// teacher sources are plain text: there is nothing to open.
 export type SourceChipProps = {
   source: BankSource
   moduleExists(id: string): boolean
-  uploadExists?(id: string): boolean
+  uploadExists(id: string): boolean
   openUpload(uploadId: string, page?: number): void
   openModule(moduleId: string): void
 }
@@ -14,15 +15,10 @@ export type SourceChipProps = {
 export function SourceChip({ source, moduleExists, uploadExists, openUpload, openModule }: SourceChipProps) {
   if (source.kind === 'upload') {
     const name = 'From ' + source.label + (source.page ? ' · p.' + source.page : '')
-    if (uploadExists && !uploadExists(source.uploadId))
+    if (!uploadExists(source.uploadId))
       return <span className="source-chip plain">{name} (no longer in your files)</span>
     return (
-      <button
-        type="button"
-        className="source-chip"
-        aria-label={'Open ' + source.label + (source.page ? ' at page ' + source.page : '')}
-        onClick={() => openUpload(source.uploadId, source.page)}
-      >
+      <button type="button" className="source-chip" aria-label={name + ', open'} onClick={() => openUpload(source.uploadId, source.page)}>
         {name}
       </button>
     )
@@ -30,14 +26,10 @@ export function SourceChip({ source, moduleExists, uploadExists, openUpload, ope
   if (source.kind === 'beat') {
     const name = 'From ' + source.label + ' · Beat'
     const moduleId = source.moduleId
-    if (moduleId && moduleExists(moduleId))
+    if (!moduleId) return <span className="source-chip plain">{name}</span>
+    if (moduleExists(moduleId))
       return (
-        <button
-          type="button"
-          className="source-chip"
-          aria-label={'Open the Beat ' + source.label}
-          onClick={() => openModule(moduleId)}
-        >
+        <button type="button" className="source-chip" aria-label={name + ', open'} onClick={() => openModule(moduleId)}>
           {name}
         </button>
       )

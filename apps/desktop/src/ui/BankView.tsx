@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Pencil, Search, Trash2 } from 'lucide-react'
 import type { BankEntry, BankKind, BankSymbol } from '../contracts'
-import { bankEntryWarnings, searchBank, type BankEdit } from '../app'
+import { searchBank, verificationWarnings, type BankEdit } from '../app'
 import { MathText } from './MathText'
 import { SourceChip } from './SourceChip'
 import './bank.css'
@@ -20,20 +20,21 @@ export type BankActions = {
   remove(entryId: string): string | undefined
 }
 
-const groups: readonly { kind: BankKind; label: string }[] = [
-  { kind: 'formula', label: 'Formulas' },
-  { kind: 'constant', label: 'Constants' },
-  { kind: 'table', label: 'Tables' },
-  { kind: 'definition', label: 'Definitions' },
-  { kind: 'rule', label: 'Rules' },
+const groups: readonly { kind: BankKind; label: string; one: string }[] = [
+  { kind: 'formula', label: 'Formulas', one: 'Formula' },
+  { kind: 'constant', label: 'Constants', one: 'Constant' },
+  { kind: 'table', label: 'Tables', one: 'Table' },
+  { kind: 'definition', label: 'Definitions', one: 'Definition' },
+  { kind: 'rule', label: 'Rules', one: 'Rule' },
 ]
 
-function kindName(kind: BankKind) {
-  return groups.find((group) => group.kind === kind)?.label ?? 'Entries'
-}
+// The list shows the newest 200 and says how many more are waiting behind the search.
+// Two hundred entry articles is already more than a learner reads in one pass.
+const bankPageSize = 200
 
 // The edit form keeps the symbols as the learner typed them: one "symbol: meaning" a line.
 type Draft = {
+  kind: BankKind
   title: string
   body: string
   symbols: string
@@ -42,8 +43,12 @@ type Draft = {
   topic: string
 }
 
+// 24 lines of a 60 character symbol, a separator and a 160 character meaning.
+const symbolsTextLimit = 24 * 228
+
 function draftOf(entry: BankEntry): Draft {
   return {
+    kind: entry.kind,
     title: entry.title,
     body: entry.body,
     symbols: (entry.symbols ?? []).map((symbol) => symbol.symbol + ' — ' + symbol.meaning).join('\n'),
@@ -54,33 +59,70 @@ function draftOf(entry: BankEntry): Draft {
 }
 
 // A line is "symbol — meaning". A colon or an equals sign also works, because that is how
-// learners write symbols down. Anything else is not a pair, so the form can say so.
+// learners write symbols down. The earliest marker on the line wins, so "a = b — c" reads
+// as `a` meaning `b — c` rather than a symbol called "a = b". Anything else is not a pair.
 function splitSymbol(line: string): { symbol: string; meaning: string } | undefined {
+  let best: RegExpExecArray | undefined
   for (const marker of [/ — /, / – /, /:\s/, /=/, /:/]) {
     const match = marker.exec(line)
-    if (match) {
-      return { symbol: line.slice(0, match.index).trim(), meaning: line.slice(match.index + match[0].length).trim() }
-    }
+    if (match && (!best || match.index < best.index)) best = match
   }
-  return undefined
+  if (!best) return undefined
+  return { symbol: line.slice(0, best.index).trim(), meaning: line.slice(best.index + best[0].length).trim() }
 }
 
-// null means a line was not a symbol and its meaning, so the form can say so instead of
-// saving half a glossary.
-function readSymbols(text: string): BankSymbol[] | null {
+// A problem is a sentence for the form, instead of saving half a glossary.
+type SymbolsRead = { symbols: BankSymbol[] } | { problem: string }
+
+const lineProblem = 'Each symbol line needs a symbol and a meaning, like μ(x): integrating factor.'
+
+function readSymbols(text: string): SymbolsRead {
   const lines = text
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
+  if (lines.length > 24) return { problem: 'Keep symbols to 24 lines at most, one symbol a line.' }
   const symbols: BankSymbol[] = []
   for (const line of lines) {
     const pair = splitSymbol(line)
-    if (!pair) return null
+    if (!pair) return { problem: lineProblem }
     const { symbol, meaning } = pair
-    if (!symbol || !meaning || symbol.length > 60 || meaning.length > 160) return null
+    if (!symbol || !meaning) return { problem: lineProblem }
+    if (symbol.length > 60) return { problem: 'A symbol is too long (60 characters at most).' }
+    if (meaning.length > 160) return { problem: 'A meaning is too long (160 characters at most).' }
     symbols.push({ symbol, meaning })
   }
-  return symbols
+  return { symbols }
+}
+
+function sameSymbols(left: BankSymbol[] | undefined, right: BankSymbol[] | undefined): boolean {
+  const a = left ?? []
+  const b = right ?? []
+  return a.length === b.length && a.every((symbol, i) => symbol.symbol === b[i]!.symbol && symbol.meaning === b[i]!.meaning)
+}
+
+// What Save would write, and whether the entry already says exactly that. An unchanged
+// save writes nothing, so it cannot quietly unconfirm a confirmed entry.
+type Edit = {
+  kind: BankKind
+  title: string
+  body: string
+  symbols: BankSymbol[] | null
+  appliesWhen: string | null
+  mistake: string | null
+  topic: string | null
+}
+
+function unchanged(entry: BankEntry, edit: Edit): boolean {
+  return (
+    entry.kind === edit.kind &&
+    entry.title === edit.title &&
+    entry.body === edit.body &&
+    sameSymbols(entry.symbols, edit.symbols ?? undefined) &&
+    (entry.appliesWhen ?? null) === edit.appliesWhen &&
+    (entry.mistake ?? null) === edit.mistake &&
+    (entry.topic ?? null) === edit.topic
+  )
 }
 
 export function BankView({ entries, moduleExists, uploadExists, openUpload, openModule, confirm, edit, remove }: BankActions) {
@@ -89,11 +131,34 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
   const [unverifiedOnly, setUnverifiedOnly] = useState(false)
   const [form, setForm] = useState<{ id: string; draft: Draft }>()
   const [notice, setNotice] = useState<{ id: string; message: string }>()
+  const searchBox = useRef<HTMLInputElement>(null)
+  const headings = useRef(new Map<string, HTMLHeadingElement>())
+  const order = useRef<string[]>([])
   const waiting = entries.filter((entry) => entry.status === 'unverified').length
-  const filtered = searchBank(entries, query, { unverifiedOnly })
-    .map((match) => match.entry)
-    .filter((entry) => !kind || entry.kind === kind)
+  // The bank keeps its entries in the order they were added, so the last one is the newest.
+  const newestFirst = entries
+    .map((entry, at) => ({ entry, at }))
+    .sort((a, b) => b.entry.createdAt - a.entry.createdAt || b.at - a.at)
+    .map(({ entry }) => entry)
+  const scoped = kind ? newestFirst.filter((entry) => entry.kind === kind) : newestFirst
+  const matches = searchBank(scoped, query, { unverifiedOnly, limit: bankPageSize })
+  // Only a full page needs the whole match list to count what it is holding back.
+  const total = matches.length < bankPageSize ? matches.length : searchBank(scoped, query, { unverifiedOnly }).length
+  const shown = matches.map((match) => match.entry)
   const editing = form && entries.some((entry) => entry.id === form.id) ? form : undefined
+  useEffect(() => {
+    order.current = shown.map((entry) => entry.id)
+  })
+  // After a change the learner's next move should be the next entry, not the body of the
+  // page. The heading is focused before the change is applied, so it survives the update.
+  function focusAfter(entryId: string) {
+    const ids = order.current
+    const at = ids.indexOf(entryId)
+    const next = at >= 0 ? ids[at + 1] : undefined
+    const heading = next ? headings.current.get(next) : undefined
+    if (heading) heading.focus()
+    else searchBox.current?.focus()
+  }
   function say(id: string, message: string | undefined) {
     setNotice(message ? { id, message } : undefined)
   }
@@ -105,25 +170,33 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
       say(entryId, 'Give the entry a title and its fact before saving.')
       return
     }
-    const symbols = readSymbols(draft.symbols)
-    if (symbols === null) {
-      say(entryId, 'Each symbol line needs a symbol and a meaning, like μ(x): integrating factor.')
+    const read = readSymbols(draft.symbols)
+    if ('problem' in read) {
+      say(entryId, read.problem)
       return
     }
-    const refusal = edit(entryId, {
+    const next: Edit = {
+      kind: draft.kind,
       title,
       body,
-      symbols: symbols.length ? symbols : null,
+      symbols: read.symbols.length ? read.symbols : null,
       appliesWhen: draft.appliesWhen.trim() || null,
       mistake: draft.mistake.trim() || null,
       topic: draft.topic.trim() || null,
-    })
+    }
+    const current = entries.find((entry) => entry.id === entryId)
+    if (current && unchanged(current, next)) {
+      say(entryId, 'Nothing changed.')
+      return
+    }
+    const refusal = edit(entryId, next)
     if (refusal) {
       say(entryId, refusal)
       return
     }
     setNotice(undefined)
     setForm(undefined)
+    focusAfter(entryId)
   }
   return (
     <section className="bank" aria-label="Bank">
@@ -132,18 +205,33 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
           <p>
             {waiting} {waiting === 1 ? 'entry' : 'entries'} waiting for you to confirm
           </p>
-          <button className="outline" disabled={unverifiedOnly} onClick={() => setUnverifiedOnly(true)}>
-            {unverifiedOnly ? 'Showing them' : 'Show them'}
+          <button
+            className="outline"
+            aria-pressed={unverifiedOnly}
+            onClick={() => {
+              if (unverifiedOnly) setUnverifiedOnly(false)
+              else {
+                // The queue is what it says: clear the search and kind so the count matches.
+                setQuery('')
+                setKind('')
+                setUnverifiedOnly(true)
+              }
+            }}
+          >
+            {unverifiedOnly ? 'Show all' : 'Show them'}
           </button>
         </div>
       )}
-      <p className="bank-rule">
-        <small>Unconfirmed entries are never used to check your answers.</small>
-      </p>
+      {!!waiting && (
+        <p className="bank-rule">
+          <small>Unconfirmed entries are never used to check your answers.</small>
+        </p>
+      )}
       <div className="bank-tools">
         <label>
           <Search />
           <input
+            ref={searchBox}
             type="search"
             aria-label="Search the bank"
             placeholder="Search the bank"
@@ -163,12 +251,17 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
           Not yet confirmed
         </button>
       </div>
+      {total > shown.length && (
+        <p className="bank-more" role="status">
+          Showing {shown.length} of {total}. Keep typing to narrow.
+        </p>
+      )}
       {!entries.length ? (
         <div className="bank-empty">
           <h2>Nothing in your bank yet</h2>
           <p>Add a formula from a Beat with Add to bank, or keep a definition your teacher proposes.</p>
         </div>
-      ) : !filtered.length ? (
+      ) : !shown.length ? (
         <div className="bank-empty">
           <h2>No matching entries</h2>
           {unverifiedOnly && !waiting ? (
@@ -188,7 +281,7 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
         </div>
       ) : (
         groups.map((group) => {
-          const items = filtered.filter((entry) => entry.kind === group.kind)
+          const items = shown.filter((entry) => entry.kind === group.kind)
           if (!items.length) return null
           return (
             <section key={group.kind} className="bank-group" aria-label={group.label}>
@@ -196,12 +289,27 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
               <div className="bank-entries">
                 {items.map((entry) => {
                   const draft = editing?.id === entry.id ? editing.draft : undefined
-                  const warnings = entry.status === 'unverified' ? bankEntryWarnings(entry) : []
+                  const warnings = verificationWarnings(entry)
                   const titleId = 'bank-entry-' + entry.id
                   return (
                     <article key={entry.id} className="bank-entry" aria-labelledby={titleId}>
                       {draft ? (
                         <form className="bank-form" onSubmit={(event) => save(event, entry.id, draft)}>
+                          <label>
+                            Kind
+                            <select
+                              value={draft.kind}
+                              onChange={(event) =>
+                                setForm({ id: entry.id, draft: { ...draft, kind: event.target.value as BankKind } })
+                              }
+                            >
+                              {groups.map((choice) => (
+                                <option key={choice.kind} value={choice.kind}>
+                                  {choice.one}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                           <label>
                             Title
                             <input
@@ -225,6 +333,7 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
                             Symbols, one per line as symbol — meaning
                             <textarea
                               rows={3}
+                              maxLength={symbolsTextLimit}
                               value={draft.symbols}
                               placeholder={'μ(x) — integrating factor'}
                               onChange={(event) => setForm({ id: entry.id, draft: { ...draft, symbols: event.target.value } })}
@@ -254,6 +363,9 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
                               onChange={(event) => setForm({ id: entry.id, draft: { ...draft, topic: event.target.value } })}
                             />
                           </label>
+                          {entry.status === 'confirmed' && (
+                            <p className="bank-note">Saving a change to the fact returns it to Not yet confirmed.</p>
+                          )}
                           {notice?.id === entry.id && <p role="alert">{notice.message}</p>}
                           <div className="bank-actions">
                             <button type="button" onClick={() => { setForm(undefined); setNotice(undefined) }}>
@@ -265,7 +377,16 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
                       ) : (
                         <>
                           <header>
-                            <h3 id={titleId}><MathText>{entry.title}</MathText></h3>
+                            <h3
+                              id={titleId}
+                              tabIndex={-1}
+                              ref={(node) => {
+                                if (node) headings.current.set(entry.id, node)
+                                else headings.current.delete(entry.id)
+                              }}
+                            >
+                              <MathText>{entry.title}</MathText>
+                            </h3>
                             <span className="bank-status" data-status={entry.status}>
                               {entry.status === 'confirmed' ? 'Confirmed' : 'Not yet confirmed'}
                             </span>
@@ -308,14 +429,27 @@ export function BankView({ entries, moduleExists, uploadExists, openUpload, open
                             />
                             <div className="bank-actions">
                               {entry.status === 'unverified' && (
-                                <button className="primary" onClick={() => say(entry.id, confirm(entry.id))}>
+                                <button
+                                  className="primary"
+                                  onClick={() => {
+                                    const refusal = confirm(entry.id)
+                                    say(entry.id, refusal)
+                                    if (!refusal) focusAfter(entry.id)
+                                  }}
+                                >
                                   Confirm
                                 </button>
                               )}
                               <button onClick={() => { setNotice(undefined); setForm({ id: entry.id, draft: draftOf(entry) }) }}>
                                 <Pencil />Edit
                               </button>
-                              <button onClick={() => say(entry.id, remove(entry.id))}>
+                              <button
+                                onClick={() => {
+                                  const refusal = remove(entry.id)
+                                  say(entry.id, refusal)
+                                  if (!refusal) focusAfter(entry.id)
+                                }}
+                              >
                                 <Trash2 />Remove
                               </button>
                             </div>
