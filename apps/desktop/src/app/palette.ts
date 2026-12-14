@@ -25,6 +25,7 @@ export type CommandId =
   | 'next'
   | 'similar'
   | 'topic'
+  | 'visual-check'
 export type Command = {
   id: CommandId
   slash: string
@@ -37,7 +38,7 @@ export type Command = {
   pack?: PackId
 }
 
-export const commands: readonly Command[] = [
+const baseCommands: readonly Command[] = [
   { id: 'open', slash: 'open', title: 'Open a file or saved item', keys: '⌘O', uses: 'local', arg: 'name' },
   { id: 'find', slash: 'f', title: 'Find in your bank', uses: 'local', arg: 'query' },
   { id: 'save', slash: 'save', title: 'Save the focused card', keys: '⌘S', uses: 'local', arg: 'name' },
@@ -56,6 +57,13 @@ export const commands: readonly Command[] = [
   { id: 'topic', slash: 'topic', title: 'Change topic', uses: 'compose' },
   { id: 'commands', slash: 'help', title: 'Show all commands and shortcuts', keys: '⌘K', uses: 'local' },
 ]
+
+// Developer-only command: absent from production builds along with the whole visual check tool.
+const devCommands: Command[] = []
+if (import.meta.env.DEV) {
+  devCommands.push({ id: 'visual-check', slash: 'visual-check', title: 'Refresh the visual check subject', uses: 'local' })
+}
+export const commands: readonly Command[] = [...baseCommands, ...devCommands]
 
 // The commands a list lets a subject see: core always, a pack's only when that pack is on.
 // One gate serves the palette, the composer and the room's refusal, so a command can never
@@ -81,7 +89,7 @@ export type Slash =
 export function parseSlash(text: string): Slash {
   if (!text.startsWith('/')) return { kind: 'none' }
   if (text.startsWith('//')) return { kind: 'escaped', text: text.slice(1) }
-  const match = /^\/([a-zA-Z]*)(\s+([\s\S]*))?$/.exec(text)
+  const match = /^\/([a-zA-Z-]*)(\s+([\s\S]*))?$/.exec(text)
   if (!match) return { kind: 'unknown', name: text.slice(1).split(/\s/)[0]! }
   const name = match[1]!.toLowerCase()
   const command = commands.find((c) => c.slash === name)

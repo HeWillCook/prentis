@@ -15,6 +15,18 @@ import './studio-drafting.css'
 // Editing the profile is a deliberate click; its form is fetched then, never with the desk.
 const ProfileView = lazy(() => import('./ProfileView').then((module) => ({ default: module.ProfileView })))
 
+// The dev-only visual check subject is kept out of onboarding decisions and listed last.
+// Loaded through a guarded dynamic import so production carries none of the harness.
+async function loadVisualCheckSubjectId(): Promise<string | undefined> {
+  if (!import.meta.env.DEV) return undefined
+  try {
+    const module = await import('./VisualCheck')
+    return module.VISUAL_CHECK_SUBJECT_ID
+  } catch {
+    return undefined
+  }
+}
+
 function Create({
   create,
   close,
@@ -95,6 +107,7 @@ export function Studio({
   const [setup, show] = useState(false)
   const [profile, showProfile] = useState(false)
   const [list, setList] = useState<{ id: string; name: string }[]>([])
+  const [devId, setDevId] = useState<string>()
   const [current, open] = useState<{ data: Subject; revision: number }>()
   const [working, setWorking] = useState<typeof current>()
   // What the last visit changed, said once on the Subjects screen. Session-only: it is never
@@ -134,8 +147,11 @@ export function Studio({
     const id = ++request.current
     fail('')
     try {
-      const rows = await port.list()
-      if (id === request.current) setList(rows)
+      const [rows, dev] = await Promise.all([port.list(), loadVisualCheckSubjectId()])
+      if (id === request.current) {
+        setList(rows)
+        setDevId(dev)
+      }
     } catch {
       fail('Couldn’t load saved subjects.')
     }
@@ -166,6 +182,10 @@ export function Studio({
       loading(false)
     }
   }
+  const subjects = devId ? list.filter((row) => row.id !== devId) : list
+  const devRow = devId ? list.find((row) => row.id === devId) : undefined
+  const rows = devRow ? [...subjects, devRow] : subjects
+  const hasSubjects = subjects.length > 0
   return (
     <DrawingSession>
       {closeFailed && store && (
@@ -210,13 +230,13 @@ export function Studio({
       )}
       {!current && (
         <main className="studio-home">
-          <div className={list.length ? 'shelf' : 'start-sheet'}>
-            {!list.length && (
+          <div className={hasSubjects ? 'shelf' : 'start-sheet'}>
+            {!hasSubjects && (
               <div className="folder-print">
                 <DraftingPrint />
               </div>
             )}
-            {!list.length && onboarding === 'new' ? (
+            {!hasSubjects && onboarding === 'new' ? (
               <>
                 <h1>Meet your teacher</h1>
                 <p>
@@ -237,9 +257,9 @@ export function Studio({
               </>
             ) : (
               <>
-                <h1>{list.length ? 'Your subjects' : 'What are you learning?'}</h1>
+                <h1>{hasSubjects ? 'Your subjects' : 'What are you learning?'}</h1>
                 <p>
-                  {list.length
+                  {hasSubjects
                     ? 'Pick up where you left off.'
                     : 'Give your subject a name. You and your teacher can work out the rest together.'}
                 </p>
@@ -270,7 +290,7 @@ export function Studio({
                   )}
                 </div>
                 <div className="subject-folders">
-                  {list.map((row) => (
+                  {rows.map((row) => (
                     <button
                       key={row.id}
                       aria-label={row.name}
@@ -282,7 +302,10 @@ export function Studio({
                       <span className="key">
                         <FolderOpen />
                       </span>
-                      <span className="folder-name">{row.name}</span>
+                      <span className="folder-name">
+                        {row.name}
+                        {row.id === devId && <small className="dev-tag">Dev</small>}
+                      </span>
                       {notice?.id === row.id ? (
                         <small role="status">{notice.status}</small>
                       ) : working?.data.id === row.id ? (
@@ -307,7 +330,7 @@ export function Studio({
                 </div>
               </>
             )}
-            {error && !list.length && onboarding === 'new' && (
+            {error && !hasSubjects && onboarding === 'new' && (
               <p role="alert">
                 {error} <button onClick={refresh}>Retry</button>
               </p>

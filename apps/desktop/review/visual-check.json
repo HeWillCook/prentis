@@ -1,0 +1,70 @@
+{
+  "version": "1",
+  "title": "Prentis visual check",
+  "sections": [
+    {
+      "id": "core",
+      "title": "Core blocks",
+      "pages": [
+        {
+          "id": "formula-add-to-bank",
+          "title": "Formula · Add to bank",
+          "check": "Check the **formula card** and its `Add to bank` button.\n\nWhat right looks like: the equation renders cleanly, hovering or focusing a named symbol shows its role, and `Add to bank` pins a reference card on the desk.",
+          "blocks": [
+            {
+              "kind": "formula",
+              "id": "decay-formula",
+              "title": "Exponential decay",
+              "latex": "y(t) = y_0 e^{-kt}",
+              "caption": "A starting amount decaying at rate $k > 0$.",
+              "parts": [
+                {
+                  "symbol": "y_0",
+                  "label": "Initial amount",
+                  "role": "The value at $t = 0$.",
+                  "color": "mint"
+                },
+                {
+                  "symbol": "k",
+                  "label": "Decay rate",
+                  "role": "Larger $k$ means faster decay.",
+                  "color": "gold",
+                  "note": "Units are inverse time."
+                },
+                {
+                  "symbol": "t",
+                  "label": "Time",
+                  "role": "Elapsed time since the start.",
+                  "color": "violet"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "table-reference",
+          "title": "Table · Add to bank",
+          "check": "Check the **table block** and `Add to bank`.\n\nWhat right looks like: columns align, inline math renders, and `Add to bank` also works from this block.",
+          "blocks": [
+            {
+              "kind": "table",
+              "id": "exponential-table",
+              "title": "Exponential families",
+              "columns": ["Model", "Formula", "Signal"],
+              "rows": [
+                { "cells": ["Decay", "$y_0 e^{-kt}$", "Falls toward zero"] },
+                { "cells": ["Growth", "$y_0 e^{kt}$", "Rises away from zero"] }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "open-review",
+          "title": "Open · /review",
+          "check": "Check that **Open it** behaves exactly as `⌘K` → *Start today’s review* would.",
+          "open": { "command": "review" }
+        }
+      ]
+    }
+  ]
+}

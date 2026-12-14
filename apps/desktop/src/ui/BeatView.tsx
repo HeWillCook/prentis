@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
@@ -17,6 +17,7 @@ import {
 import type {
   Beat,
   BeatBlock,
+  BeatStage,
   BeatWork,
   CheckpointBlock,
   EvidenceRecord,
@@ -129,6 +130,8 @@ type Props = {
   onDisputeKey?: (event: BeatDisputeEvent) => string | undefined
   /** Withdraws an open dispute. A returned reason is shown in place. */
   onResolveKey?: (event: BeatDisputeResolution) => string | undefined
+  /** Optional per-stage content rendered under the current stage (dev review tools). */
+  stageFooter?: (stage: BeatStage, stageIndex: number) => ReactNode
 }
 
 const fmt = (n?: number) => (n === undefined ? '—' : String(+n.toPrecision(5)))
@@ -261,6 +264,7 @@ export function BeatView({
   disputeFor,
   onDisputeKey,
   onResolveKey,
+  stageFooter,
 }: Props) {
   const bw: BeatWork = work.beat ?? { stage: 0 }
   const stageIdx = Math.min(bw.stage, tool.stages.length - 1)
@@ -1749,6 +1753,8 @@ export function BeatView({
           )}
         </div>
       )}
+
+      {stageFooter?.(stage, stageIdx)}
 
       {beatComplete && !temporary && (
         <footer className="beat-wrapup" role="region" aria-label="Beat summary">

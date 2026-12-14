@@ -596,6 +596,23 @@ export const access = z
   })
   .optional()
 export type Access = NonNullable<z.infer<typeof access>>
+
+// Dev-only visual check notes. Absent on every normal subject; optional so saved
+// subjects written before the review harness existed still parse unchanged.
+export const visualCheckStatus = z.enum(['looks-right', 'needs-work', 'broken'])
+export type VisualCheckStatus = z.infer<typeof visualCheckStatus>
+export const visualCheckNote = z.strictObject({
+  status: visualCheckStatus.optional(),
+  text: z.string().max(4000),
+  at: z.int().nonnegative(),
+})
+export type VisualCheckNote = z.infer<typeof visualCheckNote>
+export const visualCheckReview = z.strictObject({
+  version: z.string().trim().min(1).max(80),
+  notes: z.record(id, visualCheckNote),
+  doneAt: z.int().nonnegative().optional(),
+})
+export type VisualCheckReview = z.infer<typeof visualCheckReview>
 export const subject = z
   .strictObject({
     version: z.literal(1),
@@ -635,6 +652,8 @@ export const subject = z
     contract: classContract.optional(),
     // Look and motion choices for this subject only. Absent keeps today's desk exactly.
     access,
+    // Developer review notes for the dev-only visual check subject. Absent on normal subjects.
+    visualCheck: visualCheckReview.optional(),
   })
   .refine(
     (s) =>

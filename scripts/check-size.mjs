@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 // Frontend size budgets. Keeps the desktop app light as block kinds, engines and
 // packs accumulate. Raising one is a product decision, not a build fix: a pack or
@@ -21,8 +22,6 @@ export const budgets = {
 const root = resolve(import.meta.dirname, '..')
 const desktop = join(root, 'apps/desktop')
 const vite = join(desktop, 'node_modules/vite/bin/vite.js')
-
-if (!existsSync(vite)) throw new Error(`vite not installed at ${relative(root, vite)}; run pnpm install`)
 
 // Every file the build wrote, with its size in bytes.
 function files(dir) {
@@ -74,6 +73,31 @@ function measure(dir) {
 
 const kb = (bytes) => (bytes / 1000).toFixed(1) + ' kB'
 
+// The developer visual check harness must be completely absent from production output.
+export const devOnlyStrings = [
+  'Note for Claude',
+  'visual-check',
+  'Prentis visual check',
+  'VisualCheckPanel',
+  'Looks right',
+  'Done reviewing',
+  'Review notes for',
+]
+
+export function assertDevOnlyAbsent(dir) {
+  const textFiles = files(dir).filter((file) => /\.(?:m?js|css|html|json|txt)$/.test(file.name))
+  const leaks = []
+  for (const file of textFiles) {
+    const text = readFileSync(join(dir, file.name), 'utf8')
+    for (const needle of devOnlyStrings) {
+      if (text.includes(needle)) leaks.push(`"${needle}" in ${file.name}`)
+    }
+  }
+  if (leaks.length) {
+    throw new Error(`dev-only visual check leaked into the production build: ${leaks.join(', ')}`)
+  }
+}
+
 function report(result) {
   const rows = [
     ['initial JS', result.initial.measured, result.initial.limit],
@@ -91,22 +115,35 @@ function report(result) {
   if (over.length) throw new Error(`size budget exceeded: ${over.map(([label]) => label).join(', ')}`)
 }
 
-// Build into a temporary directory so the repo keeps no build output and the
-// measurement is always of current sources, never a stale `dist`.
-const out = mkdtempSync(join(tmpdir(), 'prentis-size-'))
-try {
-  const build = spawnSync(process.execPath, [vite, 'build', '--outDir', out, '--emptyOutDir', '--logLevel', 'warn'], {
-    cwd: desktop,
-    encoding: 'utf8',
-    // A hung build must fail the check, not hang it.
-    timeout: 180_000,
-  })
-  if (build.status !== 0) {
-    process.stderr.write(build.stdout ?? '')
-    process.stderr.write(build.stderr ?? '')
-    throw new Error('production build failed, so the size budget was not measured')
+export function main() {
+  if (!existsSync(vite)) throw new Error(`vite not installed at ${relative(root, vite)}; run pnpm install`)
+
+  // Build into a temporary directory so the repo keeps no build output and the
+  // measurement is always of current sources, never a stale `dist`.
+  const out = mkdtempSync(join(tmpdir(), 'prentis-size-'))
+  try {
+    const build = spawnSync(
+      process.execPath,
+      [vite, 'build', '--outDir', out, '--emptyOutDir', '--logLevel', 'warn'],
+      {
+        cwd: desktop,
+        encoding: 'utf8',
+        // A hung build must fail the check, not hang it.
+        timeout: 180_000,
+      },
+    )
+    if (build.status !== 0) {
+      process.stderr.write(build.stdout ?? '')
+      process.stderr.write(build.stderr ?? '')
+      throw new Error('production build failed, so the size budget was not measured')
+    }
+    assertDevOnlyAbsent(out)
+    report(measure(out))
+  } finally {
+    rmSync(out, { recursive: true, force: true })
   }
-  report(measure(out))
-} finally {
-  rmSync(out, { recursive: true, force: true })
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main()
 }

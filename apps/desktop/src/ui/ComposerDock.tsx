@@ -128,7 +128,7 @@ export function ComposerDock({
   const before = draft.slice(0, caret)
   const mention = items && /(?:^|\s)@([^@\n]{0,40})$/.exec(before)
   const slash = runCommand ? parseSlash(draft) : undefined
-  const slashName = runCommand && /^\/([a-zA-Z]*)$/.exec(draft)?.[1]?.toLowerCase()
+  const slashName = runCommand && /^\/([a-zA-Z-]*)$/.exec(draft)?.[1]?.toLowerCase()
   const findQuery =
     slash?.kind === 'command' && slash.command.id === 'find' && slash.arg ? slash.arg : undefined
   const bankMatches = useMemo(
