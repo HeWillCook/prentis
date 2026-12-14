@@ -94,6 +94,13 @@ function answered(bank: BankEntry[], over: Partial<Entry> = {}) {
   return { ...base, bank }
 }
 
+test('a stored bank answer is in the thread on the first paint, not after a chunk loads', async () => {
+  room(answered([mse]), vi.fn(async () => ''))
+  await screen.findByLabelText('Ask the teacher')
+  // The card stays in the initial chunk: reopening a thread shows it in the same frame as the page.
+  expect(screen.getByRole('region', { name: 'From your bank' })).toBeVisible()
+})
+
 test('a lookup is answered from the bank with no teacher request and no evidence', async () => {
   const user = userEvent.setup()
   const teacher = vi.fn(async () => {

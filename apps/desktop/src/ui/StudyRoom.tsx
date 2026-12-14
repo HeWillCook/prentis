@@ -1,5 +1,5 @@
 import { folderColor } from './folderColor'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   FolderOpen,
   ArrowLeft,
@@ -9,15 +9,12 @@ import {
   Square,
 } from 'lucide-react'
 import { BeatView, type BeatBankBlock, type BeatBankOutcome } from './BeatView'
-import { BankLookup } from './BankLookup'
 import { BankAnswer } from './BankAnswer'
 import { ComposerDock } from './ComposerDock'
-import { CommandPalette, SaveDialog } from './CommandPalette'
 import { FileViewer } from './FileViewer'
 import { MethodGuide } from './MethodGuide'
 import { ModuleTile } from './ModuleTile'
 import { ChatBubble, ModuleChat } from './ModuleChat'
-import { Notebook } from './Notebook'
 import { ReferenceView } from './ReferenceView'
 import { TeacherStatus } from './TeacherStatus'
 import { TiledWorkspace, type PulseTarget } from './TiledWorkspace'
@@ -142,15 +139,23 @@ import { answerKeys, findSpoiler } from '../teaching-tools'
 import { localClock, localDay } from './clock'
 import { isMac } from './platform'
 import { ProfileView } from './ProfileView'
-import { SubjectSettings } from './SubjectSettings'
 import type { ContractSaveOutcome } from './ContractSettings'
 import { Modal } from './StudySetup'
 import { ExplanationView, anotherWay } from './Explanation'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { SubjectFolder } from './SubjectFolder'
-import { Sources } from './Sources'
 import { useSubject } from './useSubject'
+
+// Surfaces a learner opens on purpose: settings, the bank's answer card, the folder panel,
+// Notebook and the command palette. None is needed for the first paint, so each fetches its
+// own chunk on the keystroke or click that opens it. ContractSettings rides with settings.
+const SubjectSettings = lazy(() => import('./SubjectSettings').then((m) => ({ default: m.SubjectSettings })))
+const BankLookup = lazy(() => import('./BankLookup').then((m) => ({ default: m.BankLookup })))
+const Sources = lazy(() => import('./Sources').then((m) => ({ default: m.Sources })))
+const Notebook = lazy(() => import('./Notebook').then((m) => ({ default: m.Notebook })))
+const CommandPalette = lazy(() => import('./CommandPalette').then((m) => ({ default: m.CommandPalette })))
+const SaveDialog = lazy(() => import('./CommandPalette').then((m) => ({ default: m.SaveDialog })))
 
 type Props = {
   port: StudioPort
@@ -2778,45 +2783,55 @@ export function StudyRoom({
         )}
       </div>
       {profileView && <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />}
+      {/* A modal's fallback stays empty: the click that opened it already holds the layout,
+          so a status line would flash and shift the page instead of simply arriving next frame. */}
       {subjectSettings && (
-        <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} />
+        <Suspense fallback={null}>
+          <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} />
+        </Suspense>
       )}
       {palette && (
-        <CommandPalette
-          data={data}
-          scope={palette}
-          unavailable={unavailableCommand}
-          close={() => showPalette(undefined)}
-          run={(command) => runCommand(command, '')}
-          pick={pickQuick}
-          lookup={pickBankEntry}
-          everything={() => showPalette('all')}
-          mention={mentionItem}
-        />
+        <Suspense fallback={null}>
+          <CommandPalette
+            data={data}
+            scope={palette}
+            unavailable={unavailableCommand}
+            close={() => showPalette(undefined)}
+            run={(command) => runCommand(command, '')}
+            pick={pickQuick}
+            lookup={pickBankEntry}
+            everything={() => showPalette('all')}
+            mention={mentionItem}
+          />
+        </Suspense>
       )}
       {lookup && (
-        <BankLookup
-          id={bankLookupId}
-          entry={lookup.entry}
-          countsAsHelp={lookup.countsAsHelp}
-          at={lookup.at}
-          close={closeLookup}
-        />
+        <Suspense fallback={null}>
+          <BankLookup
+            id={bankLookupId}
+            entry={lookup.entry}
+            countsAsHelp={lookup.countsAsHelp}
+            at={lookup.at}
+            close={closeLookup}
+          />
+        </Suspense>
       )}
       {naming && (
-        <SaveDialog
-          title={naming.savedId ? 'Rename saved item' : 'Save to Notebook'}
-          suggested={naming.suggested}
-          close={() => nameCard(undefined)}
-          save={(name) => {
-            if (naming.savedId) {
-              edit(renameSaved(journal.data, naming.savedId, name))
-              say('Renamed to “' + name.trim() + '”.')
-            } else finishSave(naming.moduleId, name)
-          }}
-        />
+        <Suspense fallback={null}>
+          <SaveDialog
+            title={naming.savedId ? 'Rename saved item' : 'Save to Notebook'}
+            suggested={naming.suggested}
+            close={() => nameCard(undefined)}
+            save={(name) => {
+              if (naming.savedId) {
+                edit(renameSaved(journal.data, naming.savedId, name))
+                say('Renamed to “' + name.trim() + '”.')
+              } else finishSave(naming.moduleId, name)
+            }}
+          />
+        </Suspense>
       )}
-      {book&&<Notebook data={data} busy={busy} close={()=>showBook(false)}
+      {book&&<Suspense fallback={null}><Notebook data={data} busy={busy} close={()=>showBook(false)}
        onOpenModule={(id)=>{edit(openModule(journal.data,id));go('Learn');showHistory(false)}}
        onDeleteModule={(id)=>{if(maximizedId===id)setMaximizedId(undefined);edit(deleteModule(journal.data,id))}}
        onOpenSaved={(id)=>{const opened=openSaved(journal.data,id,Date.now());if(!opened)return;edit(opened.data);showTiles([opened.moduleId]);go('Learn');showHistory(false)}}
@@ -2829,7 +2844,7 @@ export function StudyRoom({
         showBook(false)
         if(changed===journal.data){fail('This reference could not be reopened. Your board is unchanged.');return}
         edit(changed);go('Learn');showActivity()
-       }}/>}
+       }}/></Suspense>}
       {reviewHelp && (
         <Modal title="Earlier explanation" close={() => inspectHelp(undefined)}>
           <small>Practice copy · your current exercise stays open.</small>
@@ -2891,6 +2906,7 @@ export function StudyRoom({
         />
       )}
       {source !== undefined && (
+        <Suspense fallback={null}>
         <Sources
           port={port}
           subjectId={data.id}
@@ -2921,6 +2937,7 @@ export function StudyRoom({
             if (page === 'Learn') focusDraft.current = true
           }}
         />
+        </Suspense>
       )}
       {leaveUnsaved && (
         <Modal title="Couldn’t save recent changes" close={() => confirmLeave(false)}>

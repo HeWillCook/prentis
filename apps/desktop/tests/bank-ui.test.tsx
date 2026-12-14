@@ -390,6 +390,8 @@ function room(data: Subject) {
 async function openBank(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Artifacts' }))
   await user.click(screen.getByRole('button', { name: /^Bank/ }))
+  // The bank is its own lazy chunk, so the section arrives a tick after the tab is pressed.
+  await screen.findByRole('searchbox', { name: 'Search the bank' })
 }
 
 test('the Artifacts Bank confirms an entry, announces it and keeps an Undo in History', async () => {

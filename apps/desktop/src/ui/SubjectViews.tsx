@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Activity,
   ArrowLeft,
@@ -31,13 +31,17 @@ import {
 } from '../contracts'
 import { ActivityBadge, FileBadge, folderLabel, formatFileSize } from './FileBadge'
 import { FileViewer } from './FileViewer'
-import { BankView, type BankActions } from './BankView'
+import type { BankActions } from './BankView'
 import { PracticeMode } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { PathConnector } from './PathConnector'
 import { DraftingPrint } from './DraftingPrint'
 import { Modal } from './StudySetup'
 import { usePreference } from './usePreference'
+
+// The bank is a whole Artifacts section with its own CSS, only worth fetching when the
+// learner opens the tab. Its SourceChip moves with it.
+const BankView = lazy(() => import('./BankView').then((m) => ({ default: m.BankView })))
 
 const levelNames: Record<PathLevel, string> = {
   'not checked': 'Not checked',
@@ -242,7 +246,9 @@ export function SubjectViews({
         )}
       </div>
       {section === 'Bank' && bank ? (
-        <BankView {...bank} />
+        <Suspense fallback={<p className="viewer-loading" role="status">Opening bank…</p>}>
+          <BankView {...bank} />
+        </Suspense>
       ) : (
         <>
           <input

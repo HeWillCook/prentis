@@ -427,7 +427,13 @@ test('materials require a destination and can organize a course without replacin
     text: { value: async () => 'hello' },
     slice: { value: () => ({ arrayBuffer: async () => new TextEncoder().encode('hello').buffer }) },
   })
-  await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, file)
+  // The folder panel is a lazy chunk, so its file input arrives after the panel is asked for.
+  let picker: HTMLInputElement | null = null
+  await waitFor(() => {
+    picker = document.querySelector<HTMLInputElement>('input[type=file]')
+    expect(picker).not.toBeNull()
+  })
+  await user.upload(picker!, file)
   await screen.findByText(/1 of 1 saved/)
   expect(teach).not.toHaveBeenCalled()
   teach.mockResolvedValueOnce(
