@@ -240,7 +240,8 @@ test('cancel preserves the current section and filters, successful upload shows 
   expect(screen.getByLabelText('Topic')).toHaveValue('photo-export')
   await user.upload(screen.getByLabelText(/Choose file/), new File(['<b>Practice</b>'], 'week1.txt', {type: 'text/plain'}))
   await user.click(await button('Save artifact'))
-  expect(await button(/^Uploads/)).toHaveAttribute('aria-pressed', 'true')
+  // Saving reads the file asynchronously before the section switches, so wait for it.
+  await waitFor(async () => expect(await button(/^Uploads/)).toHaveAttribute('aria-pressed', 'true'))
   await user.click(await button('Open artifact: week1.txt'))
   expect(await screen.findByText('<b>Practice</b>')).toBeVisible()
   await user.keyboard('{Escape}')
