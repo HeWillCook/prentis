@@ -107,7 +107,8 @@ function titleKey(text: string): string {
 
 // Two entries are the same fact only when their operators agree: `a = b - c` and
 // `a = b + c` are different formulas. Other punctuation goes, so "MSE  =  SSE / (n − p)"
-// still meets "MSE = SSE / (n - p)".
+// still meets "MSE = SSE / (n - p)". Math delimiters (`$$…$$`, `$…$`) are punctuation here,
+// which is what lets a card block meet the bare formula a teacher or the learner stored.
 function bodyKey(text: string): string {
   return text
     .normalize('NFKC')
@@ -120,6 +121,22 @@ function bodyKey(text: string): string {
     .replace(/[^a-z0-9=+\-*/^()_]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+// Is this card block already kept? The body is the fact, so it decides on its own, with
+// operators kept, ignored delimiters and spacing. A title only names a fact when it was
+// authored: the default "<tool> · Formula" is shared by every untitled block, so comparing
+// it would merge formulas that have nothing to do with each other.
+export function findBankDuplicate(
+  entries: BankEntry[],
+  fields: { title: string; body: string; titleAuthored: boolean },
+): BankEntry | undefined {
+  const body = bodyKey(fields.body)
+  const title = fields.titleAuthored && fields.title.trim() ? titleKey(fields.title) : ''
+  return entries.find((entry) => {
+    if (body && bodyKey(entry.body) === body) return true
+    return !!title && titleKey(entry.title) === title
+  })
 }
 
 // A structural compare, so Undo can tell this change's result from a later one that

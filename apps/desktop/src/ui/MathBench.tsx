@@ -408,7 +408,6 @@ export function MathBench({
           canEscalate={false}
           change={change}
           ask={(q) => ask?.(q)}
-          onPinReference={() => {}}
           onEvidence={() => {}}
           onEscalate={() => {}}
           onNextBeat={nextExercise ? () => nextExercise() : undefined}

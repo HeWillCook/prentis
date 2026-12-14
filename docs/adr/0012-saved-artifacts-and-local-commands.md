@@ -36,5 +36,6 @@ No command sets progress or marks work done. A message that starts with `/` is i
 - A saved item can outlive the card it came from: the workspace evicts old closed cards at 80, but `subject.saved` is separate.
 - The Notebook no longer surfaces Beats automatically. Learners who never press ⌘S see History, which still holds everything.
 - `/hint` and `/fresh` are not commands yet. Beat hint advancing, milestone hints and fresh variants are now pure functions in `app/beat.ts`, used by `BeatView`, so the second path this decision warned about no longer bypasses help recording (amended 2026-12-13). The commands themselves are still to come.
-- ⌘K, ⌘O, ⌘S and ⌘, (Control on Windows and Linux; macOS keeps Control+K and Control+O for text editing) are taken from the web view's defaults while a subject is open. They do nothing when another dialog is open. Card commands (save, rename, minimize, close) apply only in Learn, where the card is visible.
+- ⌘K, ⌘O, ⌘S, ⌘⇧A and ⌘, (Control on Windows and Linux; macOS keeps Control+K and Control+O for text editing) are taken from the web view's defaults while a subject is open. They do nothing when another dialog is open. Card commands (save, rename, minimize, close) apply only in Learn, where the card is visible.
+- ⌘S routes by focus: inside a formula or table block it adds that block to the bank and pins it; anywhere else it saves the focused card. ⌘⇧A is the same Add to bank from inside the block (amended 2026-12-14).
 - Slash commands work in the main message box only, not in the question bar inside a card.
