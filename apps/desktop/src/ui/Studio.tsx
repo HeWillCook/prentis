@@ -310,6 +310,7 @@ export function Studio({
           offline={() => finish('local')}
           connected={() => finish('connected')}
           close={() => show(false)}
+          contract={current?.data.contract}
           openProfile={
             port.loadProfile
               ? () => {

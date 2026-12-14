@@ -14,23 +14,14 @@ import type {
 } from '../contracts'
 import { beatBlockKey, beatTaskKey } from './beat'
 import { changeMain, guidance, mainThread } from './guidance'
+import type { KeyDisputeRefusal, SavedChange } from './change'
+
+// SavedChange and its refusal reasons live beside memory, not inside it: modules
+// memory imports need to name them without closing a cycle.
+export type { ContractRefusal, KeyDisputeRefusal, Refusal, SavedChange } from './change'
 
 export type Clock = { now: number; day: string; id: () => string }
 export type StepAt = { thread: string; board: number; step: number }
-export type SavedChange = {
-  kind: 'overview' | 'struggle' | 'park' | 'path' | 'profile' | 'module' | 'dispute' | 'packs'
-  label: string
-  undo?: (data: Subject) => Subject
-  // Undo does nothing when the record has moved on since. This says why, in the same words a
-  // refused change uses, so the learner is told instead of left guessing.
-  refusal?: (data: Subject) => KeyDisputeRefusal | undefined
-}
-// A refused change says why, so the learner can be told instead of left guessing.
-export type KeyDisputeRefusal =
-  | 'That task is already in dispute.'
-  | 'That dispute is already settled.'
-  | 'Only a changed key from the teacher corrects a dispute.'
-  | 'No room for another dispute while open ones are kept.'
 export type KeyDisputeResult = { data: Subject; saved?: SavedChange; reason?: KeyDisputeRefusal }
 
 const maxEvidence = 4000

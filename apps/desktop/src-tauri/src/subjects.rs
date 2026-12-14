@@ -88,6 +88,44 @@ mod tests {
         let prompt: Value = serde_json::from_str(&preview(&db, &empty).unwrap()).unwrap();
         assert_eq!(prompt["packs"], json!([]));
     }
+    #[test]
+    fn a_subject_carries_a_bounded_class_contract_into_the_teacher_payload() {
+        let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+        let data = json!({"version":1,"id":"one","name":"Physics","goal":"","deadline":"","active":"t",
+            "threads":[{"id":"t","draft":"Why?","entries":[]}],"sources":[]});
+        save(&db, 0, &data).unwrap();
+        let share = json!({"id":"one","revision":1,"refs":[],"focus":""});
+        let plain: Value = serde_json::from_str(&preview(&db, &share).unwrap()).unwrap();
+        assert!(plain.get("classContract").is_none());
+        // A subject with conventions sends them as their own field, unchanged.
+        let contract = json!({"notation":[{"ours":"μ(x)","means":"chemical potential"}],
+            "constants":[{"name":"g","value":"9.8","unit":"m/s²"}],"rounding":{"sigFigs":3}});
+        let mut bounded = share.clone();
+        bounded["classContract"] = contract.clone();
+        let prompt: Value = serde_json::from_str(&preview(&db, &bounded).unwrap()).unwrap();
+        assert_eq!(prompt["classContract"], contract);
+        // The host repeats the app's ceiling and rejects anything else.
+        let mut wrong = share.clone();
+        wrong["classContract"] = json!("μ(x)");
+        assert!(preview(&db, &wrong).is_err());
+        wrong["classContract"] = json!([{"name":"g","value":"9.8"}]);
+        assert!(preview(&db, &wrong).is_err());
+        let exact = format!("{{\"methods\":[\"{}\"]}}", "x".repeat(MAX_CONTRACT_BYTES - 16));
+        assert_eq!(exact.len(), MAX_CONTRACT_BYTES);
+        wrong["classContract"] = serde_json::from_str(&exact).unwrap();
+        assert!(preview(&db, &wrong).is_ok());
+        let mut oversized = share.clone();
+        oversized["classContract"] = json!({"methods":["x".repeat(MAX_CONTRACT_BYTES - 15)]});
+        assert!(preview(&db, &oversized).is_err());
+        // Twenty-four legal constants in three-byte characters are already over the
+        // ceiling, so a payload with many conventions is refused rather than trimmed.
+        let crowded = json!({"constants": (0..24).map(|i|
+            json!({"name": format!("{}{}", i, "常".repeat(8)), "value": "9.8", "unit": "m/s²"})).collect::<Vec<_>>()});
+        assert!(serde_json::to_string(&crowded).unwrap().len() > MAX_CONTRACT_BYTES);
+        let mut many = share.clone();
+        many["classContract"] = crowded;
+        assert!(preview(&db, &many).is_err());
+    }
 }
 
 fn string(v: &Value, max: usize) -> Result<&str> {
@@ -119,6 +157,9 @@ fn active(data: &Value) -> Result<&Value> {
 const MAX_SOURCES: usize = 2000;
 const MAX_PASSAGES: usize = 100_000;
 const MAX_BYTES: usize = 128_000_000;
+// The class contract travels as its own small field. The app applies the same
+// ceiling before sending; the host repeats it so a bad payload can never leave.
+const MAX_CONTRACT_BYTES: usize = 1500;
 
 fn passage_bytes(page: &Value) -> Result<usize> {
     Ok(string(&page["label"], 300)?.len() + string(&page["text"], 6000)?.len())
@@ -562,6 +603,23 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
             packs.push(string(pack, 32)?);
         }
         prompt["packs"] = json!(packs);
+    }
+    // The class's own conventions sit beside the brief, never inside it. The app
+    // has already applied its own drop order; the host only confirms the value is
+    // an object and still under the same ceiling before copying it.
+    if !share["classContract"].is_null() {
+        let class_contract = &share["classContract"];
+        if class_contract.as_object().is_none() {
+            return Err(INVALID);
+        }
+        if serde_json::to_string(class_contract)
+            .map_err(|_| INVALID)?
+            .len()
+            > MAX_CONTRACT_BYTES
+        {
+            return Err(INVALID);
+        }
+        prompt["classContract"] = class_contract.clone();
     }
     if share["proposal"] == true {
         let accepted = data["journey"]["accepted"].as_u64();

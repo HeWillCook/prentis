@@ -3,11 +3,13 @@ import { CheckCircle2, Download, ExternalLink, X } from 'lucide-react'
 import {
   modelNames,
   teacherModels,
+  type ClassContract,
   type TeacherModel,
   type Connection,
   type Install,
   type StudioPort,
 } from '../contracts'
+import { contractForTeacher, contractSummary } from '../app'
 
 export function Modal({
   title,
@@ -79,6 +81,7 @@ export function Setup({
   offline,
   close,
   openProfile,
+  contract,
 }: {
   openProfile?: () => void
   port: StudioPort
@@ -89,11 +92,16 @@ export function Setup({
   connected: () => void
   offline: () => void
   close: () => void
+  contract?: ClassContract
 }) {
   const [state, setState] = useState<Connection>()
   const [busy, setBusy] = useState('')
   const [error, setError] = useState(false)
   const [agree, setAgree] = useState(false)
+  // The disclosure must describe the copy a turn actually carries, not the stored one.
+  const dispatched = contract ? contractForTeacher(contract) : undefined
+  const summary = contractSummary(dispatched?.sent)
+  const leftOut = !!dispatched?.omitted.length
   async function run(action: 'check' | 'install' | 'login' | 'terms') {
     setError(false)
     setBusy(
@@ -198,7 +206,8 @@ export function Setup({
         </button>
       )}
       <small>
-        Each message includes your question, the work on screen, access to this subject’s files, a short summary of your learning record and your profile notes. Google may store and review interactions. Keep
+        Each message includes your question, the work on screen, access to this subject’s files, a short summary of your learning record and your profile notes
+        {summary ? `, and your class contract: ${summary}${leftOut ? ' (some of it was left out to fit)' : ''}` : ''}. Google may store and review interactions. Keep
         confidential material out of the subject. AI credit fallback is off.
       </small>
       <div className="study-line">

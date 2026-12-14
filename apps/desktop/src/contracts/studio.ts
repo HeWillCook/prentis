@@ -3,6 +3,7 @@ import { canvas, answerCheck } from './canvas'
 import { beat, beatBlock, beatWork } from './beat'
 import { id } from './activity'
 import { packId, type PackId } from './packs'
+import { classContract, type TeacherClassContract } from './classContract'
 import {
   evidenceRecord,
   keyDispute,
@@ -590,6 +591,8 @@ export const subject = z
     saved: z.array(savedArtifact).max(savedLimit).optional(),
     // Turning packs on narrows the teacher's prompt vocabulary to what the subject needs.
     packs: z.array(packId).max(12).optional(),
+    // The class's own conventions. Absent on subjects saved before there was a contract.
+    contract: classContract.optional(),
   })
   .refine(
     (s) =>
@@ -621,6 +624,8 @@ export type Share = {
   folder?: boolean
   // Absent keeps the whole prompt; [] selects core only.
   packs?: PackId[]
+  // The class conventions travel as their own bounded field, outside the brief.
+  classContract?: TeacherClassContract
   brief?: string
 }
 export interface StudioPort {

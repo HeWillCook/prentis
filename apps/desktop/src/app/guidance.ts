@@ -1,4 +1,5 @@
 import { activeExplanation, bindHelp, visibleLesson } from './explanation'
+import { contractForTeacher } from './contract'
 import { calibrationIntro } from './studio'
 import { describeModuleFocus, describeOpenModules, ensureWorkspace } from './workspace'
 import {
@@ -115,6 +116,9 @@ export function lessonContext(
   const chosen=enhanced.length<=12000?enhanced:compact.length<=12000?compact:context
   // A structured request rides on the visible work so the teacher can't mistake it for chat.
   const focus=request?JSON.stringify({...(chosen?JSON.parse(chosen):{}),request}):chosen
+  // Only what actually has a field: a contract holding just its timestamp sends nothing.
+  const contract = data.contract ? contractForTeacher(data.contract).sent : undefined
+  const classContract = contract && Object.keys(contract).length ? contract : undefined
   return {
     thread: thread.id,
     entryCount: thread.entries.length,
@@ -126,6 +130,9 @@ export function lessonContext(
     // The host selects prompt sections by pack. Absent packs keeps the whole
     // prompt; an empty list is a subject that chose none, so core only.
     ...(data.packs ? { packs: data.packs } : {}),
+    // Its own bounded field, beside the brief rather than inside it: the contract
+    // changes rarely and every turn needs it. An empty copy travels as nothing.
+    ...(classContract ? { classContract } : {}),
     focus: focus.length<=12000?focus:chosen,
   }
 }
