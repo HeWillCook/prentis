@@ -19,6 +19,8 @@ const TOP_LABELED = 30
 const PLOT_H = 154
 const SHORT_PLOT_H = 34
 const ROW_H = 32
+// Auto domains stay within the contract's finite number range.
+const DOMAIN_LIMIT = 10000
 
 function pigment(color: StatsColor | undefined, fallback: StatsColor = 'mint'): FigureColor {
   const name = color ?? fallback
@@ -66,7 +68,10 @@ function formatReadout(value: number | undefined, format: 'percent' | 'number'):
   if (value === undefined || !Number.isFinite(value)) return '—'
   if (format === 'percent') {
     const pct = value * 100
-    return String(+pct.toFixed(2)) + '%'
+    if (!Number.isFinite(pct)) return '—'
+    const rounded = pct.toFixed(2)
+    if (pct !== 0 && Number(rounded) === 0) return pct > 0 ? '<0.01%' : '>−0.01%'
+    return rounded + '%'
   }
   return String(+value.toPrecision(4))
 }
@@ -75,15 +80,45 @@ function swatchStyle(color: FigureColor): CSSProperties {
   return { '--swatch': color } as CSSProperties
 }
 
-export function Stats({
-  block,
-  value,
-  identity,
-}: {
-  block: StatsBlock
-  value: number
-  identity: string
-}) {
+// The `shades` readout sums the union of the listed intervals on one curve: overlaps are
+// merged before integrating so two overlapping regions are never double-counted. A list
+// spanning more than one curve has no single area and renders as "—" (`complement` is
+// always 1 − one shade's area).
+function unionArea(
+  curve: { mean: number; sd: number },
+  regions: { from: number | null; to: number | null }[],
+): number | undefined {
+  const sorted = [...regions].sort((a, b) => {
+    const aStart = a.from === null ? -Infinity : a.from
+    const bStart = b.from === null ? -Infinity : b.from
+    return aStart - bStart
+  })
+  const merged: { from: number | null; to: number | null }[] = []
+  for (const region of sorted) {
+    const last = merged[merged.length - 1]
+    if (!last) {
+      merged.push({ from: region.from, to: region.to })
+      continue
+    }
+    const start = region.from === null ? -Infinity : region.from
+    const end = last.to === null ? Infinity : last.to
+    if (last.to === null || start <= end) {
+      if (last.to === null || region.to === null) last.to = null
+      else last.to = Math.max(last.to, region.to)
+    } else {
+      merged.push({ from: region.from, to: region.to })
+    }
+  }
+  let total = 0
+  for (const interval of merged) {
+    const area = normalArea(curve.mean, curve.sd, interval.from, interval.to)
+    if (area === undefined) return undefined
+    total += area
+  }
+  return Math.min(1, Math.max(0, total))
+}
+
+function buildStats(block: StatsBlock, value: number) {
   const curves = (block.curves ?? []).map((curve, index) => {
     const mean = coordinate(curve.mean, value)
     const sd = coordinate(curve.sd, value)
@@ -102,7 +137,7 @@ export function Stats({
     const from = region.from === null ? null : coordinate(region.from, value)
     const to = region.to === null ? null : coordinate(region.to, value)
     if (from === undefined || to === undefined) return undefined
-    if (from !== null && to !== null && from > to) return undefined
+    if (from !== null && to !== null && from >= to) return undefined
     const area = normalArea(curve.mean, curve.sd, from, to)
     if (area === undefined) return undefined
     return {
@@ -125,26 +160,31 @@ export function Stats({
     const center = coordinate(interval.center, value)
     const half = coordinate(interval.half, value)
     if (center === undefined || half === undefined || half < 0) return []
+    const from = center - half
+    const to = center + half
+    if (!Number.isFinite(from) || !Number.isFinite(to)) return []
     return [{
       index,
       label: interval.label,
       center,
       half,
-      from: center - half,
-      to: center + half,
+      from,
+      to,
       color: pigment(interval.color, (['mint', 'gold', 'violet', 'clay'] as const)[index % 4]!),
     }]
   })
   const validCurves = curves.filter((c): c is NonNullable<typeof c> => !!c)
 
-  // Domain: explicit x, else the span of curves (±4 sd) plus any lines and intervals.
+  // Domain: explicit x, else the span of curves (±4 sd) plus any lines and intervals,
+  // clamped to the finite range the contract allows so huge means or tiny spreads
+  // cannot turn path coordinates into NaN/Infinity.
   let xmin: number
   let xmax: number
   if (block.x) {
     xmin = block.x.min
     xmax = block.x.max
     if (!Number.isFinite(xmin) || !Number.isFinite(xmax) || xmin >= xmax) {
-      return <p role="status">The figure is undefined here. Try another setting.</p>
+      return { error: 'The figure is undefined here. Try another setting.' }
     }
   } else {
     let lo = Infinity
@@ -162,12 +202,15 @@ export function Stats({
       hi = Math.max(hi, interval.to)
     }
     if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
-      return <p role="status">The figure is undefined here. Try another setting.</p>
+      return { error: 'The figure is undefined here. Try another setting.' }
     }
+    lo = Math.max(-DOMAIN_LIMIT, Math.min(DOMAIN_LIMIT, lo))
+    hi = Math.max(-DOMAIN_LIMIT, Math.min(DOMAIN_LIMIT, hi))
     if (hi - lo < 1e-9) {
-      lo -= 1
-      hi += 1
+      lo = Math.max(-DOMAIN_LIMIT, lo - 1)
+      hi = Math.min(DOMAIN_LIMIT, hi + 1)
     }
+    if (!(hi > lo)) return { error: 'The figure is undefined here. Try another setting.' }
     xmin = lo
     xmax = hi
   }
@@ -176,7 +219,13 @@ export function Stats({
   const top = block.x?.label ? TOP_LABELED : TOP_BASE
   const plotH = validCurves.length ? PLOT_H : SHORT_PLOT_H
   const axisY = top + plotH
-  const maxDensity = Math.max(0, ...validCurves.map((c) => normalDensity(c.mean, c.sd, c.mean) ?? 0))
+  const maxDensity = Math.max(
+    0,
+    ...validCurves.map((c) => {
+      const density = normalDensity(c.mean, c.sd, c.mean)
+      return density !== undefined && Number.isFinite(density) ? density : 0
+    }),
+  )
   const py = (density: number) => axisY - (maxDensity > 0 ? (density / maxDensity) * (plotH - 6) : 0)
 
   const curvePath = (mean: number, sd: number) => {
@@ -185,7 +234,10 @@ export function Stats({
     for (let i = 0; i <= steps; i++) {
       const x = xmin + ((xmax - xmin) * i) / steps
       const density = normalDensity(mean, sd, x) ?? 0
-      path += (i === 0 ? 'M' : 'L') + px(x).toFixed(2) + ' ' + py(density).toFixed(2)
+      const X = px(x)
+      const Y = py(density)
+      if (!Number.isFinite(X) || !Number.isFinite(Y)) return ''
+      path += (i === 0 ? 'M' : 'L') + X.toFixed(2) + ' ' + Y.toFixed(2)
     }
     return path
   }
@@ -193,13 +245,16 @@ export function Stats({
   const shadePath = (curve: NonNullable<(typeof curves)[number]>, from: number | null, to: number | null) => {
     const a = from === null ? xmin : Math.max(xmin, from)
     const b = to === null ? xmax : Math.min(xmax, to)
-    if (b <= a) return ''
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return ''
     const steps = 96
     let path = `M${px(a).toFixed(2)} ${axisY}`
     for (let i = 0; i <= steps; i++) {
       const x = a + ((b - a) * i) / steps
       const density = normalDensity(curve.mean, curve.sd, x) ?? 0
-      path += `L${px(x).toFixed(2)} ${py(density).toFixed(2)}`
+      const X = px(x)
+      const Y = py(density)
+      if (!Number.isFinite(X) || !Number.isFinite(Y)) return ''
+      path += `L${X.toFixed(2)} ${Y.toFixed(2)}`
     }
     path += `L${px(b).toFixed(2)} ${axisY}Z`
     return path
@@ -246,8 +301,11 @@ export function Stats({
     } else {
       const regions = of.shades.map((i) => shades.find((s) => s.index === i))
       if (regions.every((s) => !!s)) {
-        raw = regions.reduce((sum, region) => sum + region!.area, 0)
-        fallbackColor = regions[0]!.color
+        const first = regions[0]!
+        if (regions.every((region) => region!.curve.index === first.curve.index)) {
+          raw = unionArea(first.curve, regions)
+          fallbackColor = first.color
+        }
       }
     }
     const format = readout.format ?? ('formula' in of ? 'number' : 'percent')
@@ -266,12 +324,6 @@ export function Stats({
     ...readoutRows.map((r) => r.label + ' ' + r.text),
     ...lines.map((line) => line.label + ' ' + shortNumber(line.at)),
   ].join('. ')
-  const [announced, setAnnounced] = useState(description)
-  useEffect(() => {
-    if (announced === description) return
-    const timer = window.setTimeout(() => setAnnounced(description), 400)
-    return () => window.clearTimeout(timer)
-  }, [announced, description])
 
   const legendItems: { key: string; label: string; color: FigureColor; kind: 'curve' | 'shade' | 'line' | 'interval' }[] = [
     ...validCurves.map((curve) => ({ key: `curve-${curve.index}`, label: curve.label, color: curve.color, kind: 'curve' as const })),
@@ -280,10 +332,76 @@ export function Stats({
     ...visibleIntervals.map((interval) => ({ key: `interval-${interval.index}`, label: interval.label, color: interval.color, kind: 'interval' as const })),
   ].filter((item, index, all) => all.findIndex((other) => other.kind === item.kind && other.label === item.label) === index)
 
+  return {
+    validCurves,
+    shades,
+    lines,
+    lineRows,
+    visibleIntervals,
+    intervalTop,
+    curvePath,
+    shadePath,
+    height,
+    top,
+    axisY,
+    px,
+    ticks,
+    tickStep,
+    readoutRows,
+    description,
+    legendItems,
+    blockLabel: block.label,
+    xLabel: block.x?.label,
+    xmin,
+    xmax,
+  }
+}
+
+export function Stats({
+  block,
+  value,
+  identity,
+}: {
+  block: StatsBlock
+  value: number
+  identity: string
+}) {
+  const prepared = buildStats(block, value)
+  const description = 'error' in prepared ? block.label : prepared.description
+  const [announced, setAnnounced] = useState(description)
+  useEffect(() => {
+    if (announced === description) return
+    const timer = window.setTimeout(() => setAnnounced(description), 400)
+    return () => window.clearTimeout(timer)
+  }, [announced, description])
+
+  if ('error' in prepared) return <p role="status">{prepared.error}</p>
+  const {
+    validCurves,
+    shades,
+    lineRows,
+    visibleIntervals,
+    intervalTop,
+    curvePath,
+    shadePath,
+    height,
+    top,
+    axisY,
+    px,
+    ticks,
+    tickStep,
+    readoutRows,
+    legendItems,
+    blockLabel,
+    xLabel,
+    xmin,
+    xmax,
+  } = prepared
+
   return (
     <div className="stats-figure" data-stats="">
       <div className="stats-title">
-        <MathText>{block.label}</MathText>
+        <MathText>{blockLabel}</MathText>
       </div>
       {legendItems.length > 0 && (
         <div className="stats-legend" role="group" aria-label="Legend">
@@ -300,9 +418,9 @@ export function Stats({
           {/* Axes and ticks */}
           <path d={`M${LEFT} ${axisY}H${RIGHT}`} stroke="var(--line)" fill="none" strokeWidth="1.3" />
           <path d={`M${LEFT} ${top}V${axisY}`} stroke="var(--line)" fill="none" strokeWidth="1.1" />
-          {block.x?.label && (
+          {xLabel && (
             <HaloText x={(LEFT + RIGHT) / 2} y={top - 12} textAnchor="middle" fill="var(--muted)" className="stats-axis-title">
-              {block.x.label}
+              {xLabel}
             </HaloText>
           )}
           {ticks.map((tick) => {
@@ -339,16 +457,20 @@ export function Stats({
                 />
               )
             })}
-            {validCurves.map((curve) => (
-              <path
-                key={curve.index}
-                data-curve={curve.index}
-                d={curvePath(curve.mean, curve.sd)}
-                fill="none"
-                stroke={curve.color}
-                strokeWidth="2.3"
-              />
-            ))}
+            {validCurves.map((curve) => {
+              const path = curvePath(curve.mean, curve.sd)
+              if (!path) return null
+              return (
+                <path
+                  key={curve.index}
+                  data-curve={curve.index}
+                  d={path}
+                  fill="none"
+                  stroke={curve.color}
+                  strokeWidth="2.3"
+                />
+              )
+            })}
           </g>
           {/* Dashed vertical critical lines */}
           {lineRows.map(({ line, x }) => (

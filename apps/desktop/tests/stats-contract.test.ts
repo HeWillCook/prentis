@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { activity, beat } from '../src/contracts'
+import { parseLesson } from '../src/app'
 
 const typeTwoStats = {
   kind: 'stats' as const,
@@ -189,9 +190,37 @@ test('a stats block rejects oversized arrays, bad indices, NaN and non-positive 
   expect(rejects({ ...typeTwoStats, curves: [{ ...curve, mean: Number.NaN }] })).toBe(true)
   expect(rejects({ ...typeTwoStats, lines: [{ label: 'v', at: Number.POSITIVE_INFINITY }] })).toBe(true)
   expect(rejects({ ...typeTwoStats, x: { min: 10, max: 10 } })).toBe(true)
+  // Reversed or empty numeric shade bounds are rejected.
+  expect(rejects({ ...typeTwoStats, shade: [{ curve: 0, from: 2, to: 1, label: 'backwards' }] })).toBe(true)
+  expect(rejects({ ...typeTwoStats, shade: [{ curve: 0, from: 1, to: 1, label: 'empty' }] })).toBe(true)
+  // Duplicate readout shade indices would double-count the same area.
+  expect(rejects({ ...typeTwoStats, readouts: [{ label: 'x', of: { shades: [0, 0] }, format: 'percent' }] })).toBe(true)
 
   // Strict shapes reject unknown or missing fields.
   expect(rejects({ ...typeTwoStats, extra: true })).toBe(true)
   expect(rejects({ ...typeTwoStats, curves: [{ ...curve, pdf: 'x' }] })).toBe(true)
   expect(rejects({ kind: 'stats', label: 'empty' })).toBe(true)
+})
+
+test('the lesson normalizer keeps a present non-array stats list for validation instead of coercing it to empty', () => {
+  const base = {
+    text: 'Look at the figure.',
+    tool: {
+      kind: 'canvas',
+      version: 1,
+      title: 'Stats',
+      control,
+      blocks: [typeTwoStats],
+    },
+  }
+  expect(parseLesson(JSON.stringify(base), true).visualUnavailable).toBeUndefined()
+  for (const field of ['lines', 'shade', 'intervals', 'readouts']) {
+    const tool = {
+      ...base.tool,
+      blocks: [{ ...typeTwoStats, [field]: 'not-a-list' }],
+    }
+    const reply = parseLesson(JSON.stringify({ ...base, tool }), true)
+    expect(reply.visualUnavailable).toBe(true)
+    expect(reply.tool).toBeUndefined()
+  }
 })

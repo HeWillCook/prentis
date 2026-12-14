@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { activity, type Canvas } from '../src/contracts'
 import { BeatView } from '../src/ui/BeatView'
 import { CanvasView } from '../src/ui/CanvasView'
@@ -68,7 +68,7 @@ test('stats figure draws numbered axis ticks, a legend, shaded regions and reado
 
   const readout = (label: string) =>
     container.querySelector(`[data-readout="${label}"] dd`)?.textContent
-  expect(readout('Type I error')).toBe('5%')
+  expect(readout('Type I error')).toBe('5.00%')
   expect(readout('Type II error')).toBe('60.24%')
   expect(readout('Power')).toBe('39.76%')
 
@@ -76,7 +76,7 @@ test('stats figure draws numbered axis ticks, a legend, shaded regions and reado
   fireEvent.change(slider, { target: { value: '103' } })
   await waitFor(() => expect(readout('Type II error')).toBe('14.92%'))
   expect(readout('Power')).toBe('85.08%')
-  expect(readout('Type I error')).toBe('5%')
+  expect(readout('Type I error')).toBe('5.00%')
 
   const live = container.querySelector('[aria-live="polite"]')!
   await waitFor(() => expect(live.textContent).toContain('Type II error 14.92%'), { timeout: 2000 })
@@ -96,10 +96,13 @@ test('stats labels are drawn as an aria-hidden halo under readable text and noth
     expect(halo.getAttribute('fill')).toBe('none')
     expect(halo.getAttribute('stroke')).toBeTruthy()
     expect(halo.style.fill).toBe('none')
+    expect(halo.style.pointerEvents).toBe('none')
+    expect(halo.style.userSelect).toBe('none')
   }
   for (const text of readable) {
     expect(text.style.stroke).toBe('none')
     expect(text.getAttribute('stroke')).toBe('none')
+    expect(text.style.fill).toBe('')
   }
   expect(container.innerHTML.toLowerCase()).not.toContain('paint-order')
 })
@@ -164,4 +167,124 @@ test('sketch labels use a two-layer halo and draggable marks show a subtle hover
   expect(hit!.getAttribute('r')).toBe('21')
   expect(ring).toBeTruthy()
   expect(ring!.getAttribute('r')).not.toBe('21')
+})
+
+function statsCanvas(block: Record<string, unknown>, control = { label: 't', min: 0, max: 2, start: 0, step: 1 }) {
+  return activity.parse({
+    kind: 'canvas',
+    version: 1,
+    title: 'Stats test',
+    control,
+    blocks: [{ kind: 'stats', label: 'Figure', ...block }],
+  })
+}
+
+test('a stats figure keeps hooks stable across an invalid sd=0 state, a valid state and back', async () => {
+  const tool = statsCanvas(
+    { curves: [{ label: 'Normal', mean: 0, sd: ['t'] }] },
+    { label: 'Spread', min: 0, max: 2, start: 0, step: 1 },
+  )
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const view = render(<Live tool={tool} />)
+  expect(view.container.textContent).toContain('The figure is undefined here')
+  const slider = view.container.querySelector('input[type="range"]') as HTMLInputElement
+  fireEvent.change(slider, { target: { value: '1' } })
+  await waitFor(() => expect(view.container.querySelector('.stats-figure')).toBeTruthy())
+  fireEvent.change(slider, { target: { value: '0' } })
+  await waitFor(() => expect(view.container.textContent).toContain('The figure is undefined here'))
+  fireEvent.change(slider, { target: { value: '2' } })
+  await waitFor(() => expect(view.container.querySelector('.stats-figure')).toBeTruthy())
+})
+
+test('shades readouts sum the union of same-curve intervals, refuse mixed curves and format percentages consistently', async () => {
+  const tool = statsCanvas(
+    {
+      curves: [
+        { label: 'A', mean: 0, sd: 1 },
+        { label: 'B', mean: 0, sd: 1 },
+      ],
+      shade: [
+        { curve: 0, from: 0, to: 2, label: 'right' },
+        { curve: 0, from: 1, to: 3, label: 'overlap' },
+        { curve: 1, from: 0, to: 1, label: 'other curve' },
+        { curve: 0, from: 6, to: 7, label: 'tiny' },
+      ],
+      readouts: [
+        { label: 'Union', of: { shades: [0, 1] } },
+        { label: 'Mixed curves', of: { shades: [0, 2] } },
+        { label: 'Complement', of: { complement: 0 } },
+        { label: 'Tiny', of: { shade: 3 } },
+      ],
+    },
+    { label: 't', min: 0, max: 1, start: 0, step: 1 },
+  )
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = await draw(tool)
+  const readout = (label: string) => container.querySelector(`[data-readout="${label}"] dd`)?.textContent
+  // Union of [0,2] and [1,3] on N(0,1) is [0,3] ≈ 0.49865, not the overlapping sum 0.81759.
+  expect(readout('Union')).toMatch(/%$/)
+  expect(readout('Union')).not.toBe('54.78%')
+  expect(Number.parseFloat(readout('Union')!)).toBeGreaterThan(49)
+  expect(Number.parseFloat(readout('Union')!)).toBeLessThan(50)
+  expect(readout('Mixed curves')).toBe('—')
+  expect(readout('Complement')).toBe('52.28%')
+  expect(readout('Tiny')).toBe('<0.01%')
+})
+
+test('percent readouts always show two decimals and keep a finite guard after multiplying', async () => {
+  const tool = statsCanvas({
+    curves: [{ label: 'A', mean: 0, sd: 1 }],
+    shade: [{ curve: 0, from: 0, to: 250, label: 'half' }],
+    readouts: [
+      { label: 'Half', of: { shade: 0 } },
+      { label: 'Overflow', of: { formula: [10000, 10000, '^'] }, format: 'percent' },
+    ],
+  })
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = await draw(tool)
+  expect(container.querySelector('[data-readout="Half"] dd')?.textContent).toBe('50.00%')
+  expect(container.querySelector('[data-readout="Overflow"] dd')?.textContent).toBe('—')
+  expect(container.textContent).not.toMatch(/NaN|Infinity/)
+})
+
+test('a stats figure clamps extreme auto domains and never emits non-finite SVG path coordinates', async () => {
+  const tool = statsCanvas({
+    curves: [
+      { label: 'Huge mean', mean: [10000, 10000, '*', 10000, '*'], sd: 1 },
+      { label: 'Tiny sd', mean: 0, sd: [5e-324] },
+    ],
+  })
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = await draw(tool)
+  for (const node of container.querySelectorAll('[d]')) {
+    expect(node.getAttribute('d')).not.toMatch(/NaN|Infinity/)
+  }
+})
+
+test('draggable sketch marks are sliders with aria values, stop arrow propagation and mention arrow keys in the caption', async () => {
+  const tool = activity.parse({
+    kind: 'canvas',
+    version: 1,
+    title: 'Moving point',
+    control: { label: 't', min: 0, max: 2, start: 1, step: 1 },
+    blocks: [{ kind: 'sketch', label: 'A moving dot', marks: [{ kind: 'dot', x: ['t'], y: 100, label: 'Point A' }] }],
+  })
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const outerKey = vi.fn()
+  const change = vi.fn()
+  const { container } = render(
+    <div onKeyDown={outerKey}>
+      <CanvasView tool={tool} identity="sketch" value={1} change={change} />
+    </div>,
+  )
+  const mark = container.querySelector('.move-mark')!
+  expect(mark.getAttribute('role')).toBe('slider')
+  expect(mark.getAttribute('aria-valuemin')).toBe('0')
+  expect(mark.getAttribute('aria-valuemax')).toBe('2')
+  expect(mark.getAttribute('aria-valuenow')).toBe('1')
+  expect(mark.getAttribute('aria-valuetext')).toBeTruthy()
+  fireEvent.keyDown(mark, { key: 'ArrowRight' })
+  expect(change).toHaveBeenCalledWith(2)
+  expect(outerKey).not.toHaveBeenCalled()
+  expect(container.textContent).toContain('arrow keys')
 })

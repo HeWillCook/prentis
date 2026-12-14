@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
 type Props = {
   x: number
@@ -22,7 +22,7 @@ export function HaloText({
   y,
   children,
   fill = 'var(--ink)',
-  halo = 'var(--canvas)',
+  halo = 'var(--label-halo, var(--canvas))',
   haloWidth = 4,
   className,
   textAnchor,
@@ -30,12 +30,17 @@ export function HaloText({
   fontWeight,
   extra,
 }: Props) {
+  const layers = ['halo-layer', className].filter(Boolean).join(' ')
+  const top = ['halo-text', className].filter(Boolean).join(' ')
+  // The readable fill is a custom property + class rule, never an inline `fill`, so
+  // `.snapshot .math-graph text { fill: var(--ink) }` can still force ink in snapshots.
+  const fillVar = { '--halo-fill': fill, stroke: 'none' } as CSSProperties
   return (
     <>
       <text
         x={x}
         y={y}
-        className={className}
+        className={layers}
         textAnchor={textAnchor}
         fontSize={fontSize}
         fontWeight={fontWeight}
@@ -46,7 +51,7 @@ export function HaloText({
         strokeWidth={haloWidth}
         strokeLinejoin="round"
         strokeLinecap="round"
-        style={{ fill: 'none', stroke: halo }}
+        style={{ fill: 'none', stroke: halo, pointerEvents: 'none', userSelect: 'none' }}
       >
         {children}
       </text>
@@ -54,13 +59,13 @@ export function HaloText({
         {...extra}
         x={x}
         y={y}
-        className={className}
+        className={top}
         textAnchor={textAnchor}
         fontSize={fontSize}
         fontWeight={fontWeight}
         fill={fill}
         stroke="none"
-        style={{ fill, stroke: 'none' }}
+        style={fillVar}
       >
         {children}
       </text>

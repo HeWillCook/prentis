@@ -71,6 +71,7 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
     const step = event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : event.key === 'ArrowRight' || event.key === 'ArrowUp' ? 1 : 0
     if (!step) return
     event.preventDefault()
+    event.stopPropagation()
     const index = Math.round((value - control.min) / control.step)
     const next = Math.min(count, Math.max(0, index + step))
     const nextValue = next === count ? control.max : +(control.min + next * control.step).toFixed(10)
@@ -197,7 +198,12 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
               key={i}
               className={handle ? 'move-mark' : undefined}
               tabIndex={handle ? 0 : undefined}
+              role={handle ? 'slider' : undefined}
               aria-label={handle ? (mark.label ?? 'Draggable part') + ' — drag, arrow keys, or use the slider' : undefined}
+              aria-valuemin={handle ? control.min : undefined}
+              aria-valuemax={handle ? control.max : undefined}
+              aria-valuenow={handle ? value : undefined}
+              aria-valuetext={handle ? (mark.label ?? 'Draggable part') + ' at ' + String(+value.toPrecision(4)) : undefined}
               onPointerDown={handle ? (e) => begin(e, mark, x, y) : undefined}
               onPointerMove={handle ? move : undefined}
               onKeyDown={handle ? nudge : undefined}
@@ -278,7 +284,6 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                   x={pos.x}
                   y={pos.y}
                   fill={color}
-                  halo="var(--canvas)"
                   haloWidth={4.5}
                   textAnchor={pos.anchor}
                   fontSize={12}
@@ -293,7 +298,7 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
       </Illustration>
       <small>
         <MathText>{block.label}</MathText>
-        {movable ? ' · Drag a moving part or use the slider' : ''}
+        {movable ? ' · Drag a moving part, use the slider, or press arrow keys' : ''}
       </small>
     </div>
   )

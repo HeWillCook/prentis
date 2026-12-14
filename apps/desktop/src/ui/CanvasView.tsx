@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId } from 'react'
+import { Component, lazy, Suspense, useId, type ReactNode } from 'react'
 import { Sketch } from './Sketch'
 import { Sparkles } from 'lucide-react'
 import type { Canvas, Formula } from '../contracts'
@@ -14,11 +14,30 @@ const tickFmt = (n?: number) => (n === undefined ? '' : String(+n.toPrecision(4)
 type Block = Canvas['blocks'][number]
 type Drawing = { identity: string; value: number }
 
+class StatsBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    if (this.state.failed) {
+      return (
+        <p role="alert" className="stats-loading">
+          This figure couldn't load.
+        </p>
+      )
+    }
+    return this.props.children
+  }
+}
+
 function StatsBlock({ block, identity, value }: Drawing & { block: Extract<Block, { kind: 'stats' }> }) {
   return (
-    <Suspense fallback={<p role="status" className="stats-loading">Loading figure…</p>}>
-      <StatsFigure block={block} identity={identity} value={value} />
-    </Suspense>
+    <StatsBoundary>
+      <Suspense fallback={<p role="status" className="stats-loading">Loading figure…</p>}>
+        <StatsFigure block={block} identity={identity} value={value} />
+      </Suspense>
+    </StatsBoundary>
   )
 }
 
@@ -62,17 +81,18 @@ function Pulse({ identity, value, area, control }: Drawing & { area: number; con
             stroke="var(--clay)"
             strokeWidth="2"
           />
-          <text
+          <HaloText
             x={value / control.max > 0.65 ? 250 : left + width + 10}
             y={value / control.max > 0.65 ? Math.max(16, 166 - rise) : 188 - rise}
             textAnchor={value / control.max > 0.65 ? 'middle' : 'start'}
+            fill="var(--muted)"
           >
             h = {fmt(height)}
-          </text>
+          </HaloText>
           <path d={`M${left} 185v8m0 -4h${width}m0 -4v8`} stroke="var(--mint)" fill="none" strokeWidth="2" />
-          <text x="250" y="214" textAnchor="middle">
+          <HaloText x={250} y={214} textAnchor="middle" fill="var(--muted)">
             width {fmt(value)}
-          </text>
+          </HaloText>
         </Illustration>
         <small>Dashed outline · widest pulse on the same scale</small>
       </div>
@@ -130,21 +150,21 @@ function Curve({ identity, value, block }: Drawing & { block: Extract<Block, { k
         <path d="M60 22V172H470" stroke="var(--guide)" fill="none" />
         {xmin < 0 && xmax > 0 && <path d={`M${px(0)} 22V172`} stroke="var(--guide)" />}
         {ymin < 0 && ymax > 0 && <path d={`M60 ${py(0)}H470`} stroke="var(--guide)" />}
-        <text x="54" y="28" textAnchor="end">
+        <HaloText x={54} y={28} textAnchor="end" fill="var(--muted)">
           {tickFmt(ymax)}
-        </text>
-        <text x="54" y="172" textAnchor="end">
+        </HaloText>
+        <HaloText x={54} y={172} textAnchor="end" fill="var(--muted)">
           {tickFmt(ymin)}
-        </text>
-        <text x="60" y="194">
+        </HaloText>
+        <HaloText x={60} y={194} fill="var(--muted)">
           {tickFmt(xmin)}
-        </text>
-        <text x="470" y="194" textAnchor="end">
+        </HaloText>
+        <HaloText x={470} y={194} textAnchor="end" fill="var(--muted)">
           {tickFmt(xmax)}
-        </text>
-        <text x="265" y="194" textAnchor="middle">
+        </HaloText>
+        <HaloText x={265} y={194} textAnchor="middle" fill="var(--muted)">
           x
-        </text>
+        </HaloText>
         {(path || overlay) && (
           <g data-wash="">
             {path && <path d={path} fill="none" stroke="var(--mint)" strokeWidth="3" />}
@@ -351,7 +371,6 @@ function Field({ identity, value, block }: Drawing & { block: Extract<Block, { k
         textAnchor="middle"
         className="eigen-label"
         fill="var(--clay)"
-        halo="var(--canvas)"
         haloWidth={4}
         fontWeight={600}
         extra={{ 'data-eigenline': '' }}
@@ -421,12 +440,12 @@ function Field({ identity, value, block }: Drawing & { block: Extract<Block, { k
             {inside(0, 0) && <circle cx={px(0)} cy={py(0)} r="4.5" fill="var(--ochre)" stroke="var(--canvas)" strokeWidth="1.5" />}
             {chosen && <circle cx={px(start![0])} cy={py(start![1])} r="5.5" fill="var(--mint)" stroke="var(--canvas)" strokeWidth="2" />}
           </g>
-          <text x={left - 6} y={top + 10} textAnchor="end">{fmt(ymax)}</text>
-          <text x={left - 6} y={top + H} textAnchor="end">{fmt(ymin)}</text>
-          <text x={left} y={top + H + 18}>{fmt(xmin)}</text>
-          <text x={left + W} y={top + H + 18} textAnchor="end">{fmt(xmax)}</text>
-          <text x={left + W / 2} y={top + H + 18} textAnchor="middle">x</text>
-          <text x={left - 6} y={top + H / 2} textAnchor="end">y</text>
+          <HaloText x={left - 6} y={top + 10} textAnchor="end" fill="var(--muted)">{fmt(ymax)}</HaloText>
+          <HaloText x={left - 6} y={top + H} textAnchor="end" fill="var(--muted)">{fmt(ymin)}</HaloText>
+          <HaloText x={left} y={top + H + 18} fill="var(--muted)">{fmt(xmin)}</HaloText>
+          <HaloText x={left + W} y={top + H + 18} textAnchor="end" fill="var(--muted)">{fmt(xmax)}</HaloText>
+          <HaloText x={left + W / 2} y={top + H + 18} textAnchor="middle" fill="var(--muted)">x</HaloText>
+          <HaloText x={left - 6} y={top + H / 2} textAnchor="end" fill="var(--muted)">y</HaloText>
         </Illustration>
         <small>
           <MathText>{block.label}</MathText>

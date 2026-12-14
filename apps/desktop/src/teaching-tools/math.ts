@@ -14,11 +14,13 @@ export function normal(z: number) {
 export function normalDensity(mean: number, sd: number, x: number): number | undefined {
   if (!(sd > 0) || !Number.isFinite(mean) || !Number.isFinite(sd) || !Number.isFinite(x)) return undefined
   const z = (x - mean) / sd
-  return Math.exp(-0.5 * z * z) / (sd * Math.sqrt(2 * Math.PI))
+  const density = Math.exp(-0.5 * z * z) / (sd * Math.sqrt(2 * Math.PI))
+  return Number.isFinite(density) ? density : undefined
 }
 export function normalArea(mean: number, sd: number, from: number | null, to: number | null): number | undefined {
   if (!(sd > 0) || !Number.isFinite(mean) || !Number.isFinite(sd)) return undefined
   if ((from !== null && !Number.isFinite(from)) || (to !== null && !Number.isFinite(to))) return undefined
+  if (from !== null && to !== null && from > to) return undefined
   const low = from === null ? 0 : normal((from - mean) / sd)
   const high = to === null ? 1 : normal((to - mean) / sd)
   return Math.min(1, Math.max(0, high - low))

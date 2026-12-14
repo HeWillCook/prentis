@@ -196,25 +196,27 @@ function normalizeBlock(raw: unknown, control?: { min: number; max: number }): u
     }
   }
   if (b.kind === 'stats') {
-    const arr = (v: unknown) => (Array.isArray(v) ? v : [])
     const obj = (v: unknown) =>
       v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined
     const text = (v: unknown, fallback: string) =>
       typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : fallback
     const color = (v: unknown) => (typeof v === 'string' ? colorAliases[v.toLowerCase().trim()] : undefined)
-    const curves = arr(b.curves).slice(0, 3).map((raw, i) => {
+    // A present non-array list stays as-is so validation rejects it instead of silently emptying it.
+    const list = (v: unknown, limit: number, map: (raw: unknown, i: number) => unknown) =>
+      v === undefined ? undefined : Array.isArray(v) ? v.slice(0, limit).map(map) : v
+    const curves = list(b.curves, 3, (raw, index) => {
       const c = obj(raw)
       if (!c) return raw
       const tone = color(c.color)
-      return { label: text(c.label, 'Curve ' + (i + 1)), mean: c.mean, sd: c.sd, ...(tone ? { color: tone } : {}) }
+      return { label: text(c.label, 'Curve ' + (index + 1)), mean: c.mean, sd: c.sd, ...(tone ? { color: tone } : {}) }
     })
-    const lines = arr(b.lines).slice(0, 4).map((raw) => {
+    const lines = list(b.lines, 4, (raw) => {
       const l = obj(raw)
       if (!l) return raw
       const tone = color(l.color)
       return { label: text(l.label, 'Reference'), at: l.at, ...(tone ? { color: tone } : {}) }
     })
-    const shade = arr(b.shade).slice(0, 4).map((raw) => {
+    const shade = list(b.shade, 4, (raw) => {
       const s = obj(raw)
       if (!s) return raw
       const tone = color(s.color)
@@ -226,7 +228,7 @@ function normalizeBlock(raw: unknown, control?: { min: number; max: number }): u
         ...(tone ? { color: tone } : {}),
       }
     })
-    const intervals = arr(b.intervals).slice(0, 4).map((raw) => {
+    const intervals = list(b.intervals, 4, (raw) => {
       const i = obj(raw)
       if (!i) return raw
       const tone = color(i.color)
@@ -237,7 +239,7 @@ function normalizeBlock(raw: unknown, control?: { min: number; max: number }): u
         ...(tone ? { color: tone } : {}),
       }
     })
-    const readouts = arr(b.readouts).slice(0, 4).map((raw) => {
+    const readouts = list(b.readouts, 4, (raw) => {
       const r = obj(raw)
       if (!r) return raw
       const tone = color(r.color)
@@ -255,11 +257,11 @@ function normalizeBlock(raw: unknown, control?: { min: number; max: number }): u
       kind: 'stats',
       label: lbl ?? 'Figure',
       ...(x !== undefined ? { x } : {}),
-      curves,
-      ...(b.lines !== undefined ? { lines } : {}),
-      ...(b.shade !== undefined ? { shade } : {}),
-      ...(b.intervals !== undefined ? { intervals } : {}),
-      ...(b.readouts !== undefined ? { readouts } : {}),
+      ...(curves !== undefined ? { curves } : {}),
+      ...(lines !== undefined ? { lines } : {}),
+      ...(shade !== undefined ? { shade } : {}),
+      ...(intervals !== undefined ? { intervals } : {}),
+      ...(readouts !== undefined ? { readouts } : {}),
     }
   }
   return raw

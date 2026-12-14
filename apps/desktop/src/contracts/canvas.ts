@@ -111,15 +111,19 @@ const statsCurve = z.strictObject({
 const statsLine = z.strictObject({ label, at: coordinate, color: pigment.optional() })
 const statsShade = z.strictObject({
   curve: z.int().min(0).max(2), from: coordinate.nullable(), to: coordinate.nullable(), label, color: pigment.optional(),
-})
+}).refine((s) => typeof s.from !== 'number' || typeof s.to !== 'number' || s.from < s.to)
 const statsInterval = z.strictObject({
   label, center: coordinate, half: coordinate, color: pigment.optional(),
 }).refine((i) => typeof i.half !== 'number' || i.half >= 0)
+// `shades` indices are distinct and must name shades on one curve; the app sums the union
+// of their intervals, and a list spanning different curves has no single area (renders "—").
 const statsReadout = z.strictObject({
   label,
   of: z.union([
     z.strictObject({ shade: z.int().min(0).max(3) }),
-    z.strictObject({ shades: z.array(z.int().min(0).max(3)).min(1).max(4) }),
+    z.strictObject({
+      shades: z.array(z.int().min(0).max(3)).min(1).max(4).refine((list) => new Set(list).size === list.length),
+    }),
     z.strictObject({ complement: z.int().min(0).max(3) }),
     z.strictObject({ formula: scalar }),
   ]),
