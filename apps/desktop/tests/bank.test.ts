@@ -4,6 +4,7 @@ import {
   bankEntryWarnings,
   confirmBankEntry,
   editBankEntry,
+  findBankDuplicate,
   maxBankEntries,
   newSubject,
   proposeBankEntries,
@@ -187,6 +188,31 @@ test('a title dedupes on the same word-collapsing key search uses', () => {
   )
   expect(result.added).toBe(0)
   expect(result.duplicates).toBe(1)
+})
+
+test('a card block matches an entry by its body, whatever delimiters or spacing it carries', () => {
+  const stored = entry({ id: 'e1', title: 'Earlier wording', body: 'a  =  b + c' })
+  expect(
+    findBankDuplicate([stored], { title: 'Another name', body: '$$a = b + c$$', titleAuthored: true }),
+  ).toBe(stored)
+  // The operator is part of the fact, so a different one is a different entry.
+  expect(
+    findBankDuplicate([stored], { title: 'Another name', body: '$$a = b - c$$', titleAuthored: true }),
+  ).toBeUndefined()
+})
+
+test('a default title never makes two blocks the same entry', () => {
+  const stored = entry({ id: 'e1', title: 'Oscillator · Formula', body: 'a = b + c' })
+  expect(
+    findBankDuplicate([stored], { title: 'Oscillator · Formula', body: 'a = b - c', titleAuthored: false }),
+  ).toBeUndefined()
+})
+
+test('an authored title meets the same name spelled with spaces', () => {
+  const stored = entry({ id: 'e1', title: 'MSE', body: 'y = 1' })
+  expect(findBankDuplicate([stored], { title: 'M S E', body: 'z = 2', titleAuthored: true })).toBe(stored)
+  // An unwritten title is not a name, so it does not match either.
+  expect(findBankDuplicate([stored], { title: 'M S E', body: 'z = 2', titleAuthored: false })).toBeUndefined()
 })
 
 test('a candidate the schema refuses is skipped, not stored', () => {
