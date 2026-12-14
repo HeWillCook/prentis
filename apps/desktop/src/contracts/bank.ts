@@ -48,6 +48,17 @@ export const bankSource = z.discriminatedUnion('kind', [
 ])
 export type BankSource = z.infer<typeof bankSource>
 
+// The last recall drill on an entry. It only decides which entries come first next time:
+// a drill is a memory aid, not evidence, and it never changes the entry's status.
+export const drillOutcome = z.enum(['correct', 'wrong', 'self-correct', 'self-wrong'])
+export type DrillOutcome = z.infer<typeof drillOutcome>
+
+export const bankDrill = z.strictObject({
+  at: z.int().nonnegative(),
+  outcome: drillOutcome,
+})
+export type BankDrill = z.infer<typeof bankDrill>
+
 export const bankEntry = z.strictObject({
   id,
   kind: bankKind,
@@ -66,6 +77,8 @@ export const bankEntry = z.strictObject({
   by: z.enum(['teacher', 'learner']),
   createdAt: z.int().nonnegative(),
   updatedAt: z.int().nonnegative(),
+  // Absent until the entry is first drilled, so old subjects parse unchanged.
+  drill: bankDrill.optional(),
   // A pack-typed entry later; absent means the core types above.
   pack: packId.optional(),
 })

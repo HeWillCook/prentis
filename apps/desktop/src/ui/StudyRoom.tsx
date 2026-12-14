@@ -105,6 +105,8 @@ import {
   confirmBankEntry,
   editBankEntry,
   removeBankEntry,
+  recordDrillOutcome,
+  drilledChange,
   type BankResult,
   addBankEntry,
   findBankDuplicate,
@@ -289,6 +291,11 @@ export function StudyRoom({
   // Saved changes are named for assistive technology; their Undo lives in History.
   const [changeNote, announceChanges] = useState('')
   const sayChanges = (items: { label: string; undo?: () => void }[]) => announceChanges(changesNote(items))
+  // One saved change is one History chip on the turn it belongs to, announced once.
+  function pushChip(item: SavedChip, entry = thread.current) {
+    setChips((prev) => ({ entry, items: [...(prev?.entry === entry ? prev.items : []), item] }))
+    sayChanges([item])
+  }
   // A key dispute is a saved change like parking: a chip in History, announced once, with an
   // Undo that changes only that one dispute entry.
   function saveKeyDispute(entry: number, result: KeyDisputeResult) {
@@ -309,8 +316,7 @@ export function StudyRoom({
         edit(undo(journal.data))
       },
     }
-    setChips((prev) => ({ entry, items: [...(prev?.entry === entry ? prev.items : []), item] }))
-    sayChanges([item])
+    pushChip(item, entry)
   }
   // Withdrawing from Progress carries the same saved change as withdrawing on the block.
   function withdrawKeyDispute(disputeId: string) {
@@ -326,11 +332,7 @@ export function StudyRoom({
     const undo = change.undo
     edit(result.data)
     const item = { label: change.label, ...(undo ? { undo: () => edit(undo(journal.data)) } : {}) }
-    setChips((prev) => ({
-      entry: thread.current,
-      items: [...(prev?.entry === thread.current ? prev.items : []), item],
-    }))
-    sayChanges([item])
+    pushChip(item)
   }
   // The contract editor saves the learner's whole contract, so a removed convention
   // stays removed. Like packs, it is one saved change with Undo in History. A save that
@@ -357,11 +359,7 @@ export function StudyRoom({
           }
         : {}),
     }
-    setChips((prev) => ({
-      entry: thread.current,
-      items: [...(prev?.entry === thread.current ? prev.items : []), item],
-    }))
-    sayChanges([item])
+    pushChip(item)
     return { changed: true }
   }
   // A formula or table block kept from the card. It stays unverified until the learner checks
@@ -428,8 +426,7 @@ export function StudyRoom({
         edit(undo(journal.data))
       },
     }
-    setChips((prev) => ({ entry, items: [...(prev?.entry === entry ? prev.items : []), item] }))
-    sayChanges([item])
+    pushChip(item, entry)
     return { data: result.data, outcome: 'added' }
   }
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
@@ -451,11 +448,7 @@ export function StudyRoom({
         edit(undo(journal.data))
       },
     }
-    setChips((prev) => ({
-      entry: thread.current,
-      items: [...(prev?.entry === thread.current ? prev.items : []), item],
-    }))
-    sayChanges([item])
+    pushChip(item)
     return undefined
   }
   const bank: BankActions = {
@@ -480,6 +473,16 @@ export function StudyRoom({
     confirm: (id) => saveBank(confirmBankEntry(journal.data, id, localClock())),
     edit: (id, patch) => saveBank(editBankEntry(journal.data, id, patch, localClock())),
     remove: (id) => saveBank(removeBankEntry(journal.data, id)),
+    // A drill writes a last-drill hint per entry but leaves one chip for the session and
+    // no Undo: it is a memory aid, not a saved change the learner can take back.
+    drill: (id, outcome) => {
+      const result = recordDrillOutcome(journal.data, id, outcome, localClock())
+      if (result.data !== journal.data) edit(result.data)
+    },
+    finishDrill: (count) => {
+      if (!count) return
+      pushChip({ label: drilledChange(count).label })
+    },
   }
   const active = activeExplanation(thread)
   const method=currentMethod(thread)
