@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
@@ -53,7 +53,7 @@ import { CanvasBlockView } from './CanvasView'
 import { MathEntry, formatMath } from './MathEntry'
 import { MathText } from './MathText'
 import { AnnotatedEquation } from './AnnotatedEquation'
-import { ExplainBlock } from './ExplainBlock'
+import { ExplainBlock, scrollPageToTop } from './ExplainBlock'
 import { seededShuffle } from './shuffle'
 import { isMac } from './platform'
 import './beat.css'
@@ -265,6 +265,27 @@ export function BeatView({
   const stageIdx = Math.min(bw.stage, tool.stages.length - 1)
   const stage = tool.stages[stageIdx]!
   const sliderValue = tool.control ? (work.value ?? tool.control.start) : 0
+  const root = useRef<HTMLElement>(null)
+  const stageBody = useRef<HTMLDivElement>(null)
+  const prevStage = useRef(stageIdx)
+  const stageNavTo = useRef<number | null>(null)
+  // A stage change is a new page: land at its top under the module header, not where the last
+  // page was left scrolled. Only navigation started inside this Beat moves the view, and focus
+  // only follows when it was already in this tile (never stolen from the composer).
+  useEffect(() => {
+    if (prevStage.current === stageIdx) return
+    prevStage.current = stageIdx
+    const target = stageNavTo.current
+    stageNavTo.current = null
+    if (target !== stageIdx) return
+    const body = stageBody.current
+    if (!body) return
+    scrollPageToTop(body)
+    const active = document.activeElement
+    if (!active || active === document.body || root.current?.contains(active)) {
+      body.focus({ preventScroll: true })
+    }
+  }, [stageIdx])
 
   const mac = isMac()
   // ⌘S and ⌘⇧A belong to the formula or table block that has focus. Anywhere else ⌘S
@@ -449,6 +470,12 @@ export function BeatView({
     const merged: BeatWork = { ...bw, ...patch, stage: bw.stage }
     const nextBeat: BeatWork = patch.stage === undefined ? merged : reachBeatStage(merged, patch.stage)
     change({ ...extra, index: nextBeat.stage, beat: nextBeat })
+  }
+
+  const goToStage = (next: number) => {
+    if (next === stageIdx || next < 0 || next >= tool.stages.length) return
+    stageNavTo.current = next
+    updateBeat({ stage: next })
   }
 
   const completedMap = bw.completed ?? {}
@@ -1643,7 +1670,7 @@ export function BeatView({
   }
 
   return (
-    <section className="beat-view" data-beat-archetype={tool.archetype}>
+    <section className="beat-view" data-beat-archetype={tool.archetype} ref={root}>
       {topic && (
         <div className="beat-meta-strip">
           <small className="beat-topic-pill">{topic}</small>
@@ -1662,7 +1689,7 @@ export function BeatView({
                 aria-label={`Stage ${i + 1}: ${s.label}${done ? ' (completed)' : ''}`}
                 className={'beat-rail-step' + (active ? ' active' : '') + (done ? ' done' : '')}
                 aria-current={active ? 'step' : undefined}
-                onClick={() => updateBeat({ stage: i })}
+                onClick={() => goToStage(i)}
               >
                 <span className="beat-rail-num">{done ? <Check aria-hidden="true" /> : i + 1}</span>
                 <span>{s.label}</span>
@@ -1691,12 +1718,19 @@ export function BeatView({
         </div>
       )}
 
-      <div className="beat-stage-body">{readingOrder(stage.blocks).map((idx) => renderBlock(stage.blocks[idx]!, idx))}</div>
+      <div
+        className="beat-stage-body"
+        ref={stageBody}
+        tabIndex={-1}
+        aria-label={`Stage ${stageIdx + 1}: ${stage.label}`}
+      >
+        {readingOrder(stage.blocks).map((idx) => renderBlock(stage.blocks[idx]!, idx))}
+      </div>
 
       {tool.stages.length > 1 && (
         <div className="beat-stage-nav">
           {stageIdx > 0 ? (
-            <button type="button" className="outline" onClick={() => updateBeat({ stage: stageIdx - 1 })}>
+            <button type="button" className="outline" onClick={() => goToStage(stageIdx - 1)}>
               Back · {tool.stages[stageIdx - 1]!.label}
             </button>
           ) : (
@@ -1706,7 +1740,7 @@ export function BeatView({
             <button
               type="button"
               className={stageDone(stageIdx) ? 'primary' : 'outline'}
-              onClick={() => updateBeat({ stage: stageIdx + 1 })}
+              onClick={() => goToStage(stageIdx + 1)}
             >
               {tool.stages[stageIdx + 1]!.label} <ArrowRight aria-hidden="true" />
             </button>

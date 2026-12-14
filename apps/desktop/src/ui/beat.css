@@ -98,6 +98,7 @@
   flex-direction: column;
   gap: 14px;
 }
+.beat-stage-body:focus { outline: none; }
 
 .beat-block {
   border: 1px solid var(--line);
@@ -192,7 +193,7 @@
   /* The equation scrolls on its own so a term's explanation can show below it unclipped. */
   overflow: visible;
   text-align: center;
-  font-size: 1.08rem;
+  font-size: calc(1.08rem * var(--access-type, 1));
 }
 
 .beat-formula-caption {
@@ -211,25 +212,44 @@
   font: 0.88rem var(--mono);
 }
 
-/* Equation terms explain themselves: hover, click or arrow keys show what a symbol is. */
+/* Equation terms explain themselves: hover, focus, click or arrow keys show what a symbol is. */
 .eq-annotated { position: relative; }
-.eq-math { border-radius: 6px; outline-offset: 4px; overflow-x: auto; overflow-y: hidden; }
+.eq-math {
+  border-radius: 6px;
+  outline-offset: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* Room inside the scroll clip so padded term underlines never clip subscripts or descenders.
+     The negative margin gives the layout back to KaTeX unchanged. */
+  padding: 0.5em 0.35em;
+  margin: -0.5em -0.35em;
+}
+.eq-math:focus-visible { outline: 2px solid var(--focus, var(--accent)); }
 .eq-math .eq-term {
   cursor: help;
+  color: inherit;
+  background-color: transparent;
+  background-image: linear-gradient(var(--term), var(--term));
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 100% 1.5px;
   border-radius: 3px;
-  transition: background-color 0.15s ease, box-shadow 0.15s ease;
-  box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--term) 55%, transparent);
+  /* Painted padding is cancelled by negative margin: a soft hit area and underline clearance
+     without shifting the surrounding KaTeX. */
+  padding: 0.18em 0.14em;
+  margin: -0.18em -0.14em;
+  transition: background-color 0.15s ease, background-size 0.15s ease;
 }
 .eq-math .eq-term.active,
 .eq-math .eq-term:hover {
-  background: color-mix(in srgb, var(--term) 22%, transparent);
-  box-shadow: inset 0 -2px 0 var(--term);
+  background-color: color-mix(in srgb, var(--term) 14%, transparent);
+  background-size: 100% 2px;
 }
-.eq-term.pigment-mint, .eq-tip.pigment-mint { --term: var(--mint); }
-.eq-term.pigment-gold, .eq-tip.pigment-gold { --term: var(--ochre); }
-.eq-term.pigment-clay, .eq-tip.pigment-clay { --term: var(--clay); }
-.eq-term.pigment-violet, .eq-tip.pigment-violet { --term: var(--violet); }
-.eq-term.pigment-ink, .eq-tip.pigment-ink { --term: var(--ink, var(--accent)); }
+.eq-term.pigment-mint, .eq-tip.pigment-mint, .eq-also-term.pigment-mint { --term: var(--mint); }
+.eq-term.pigment-gold, .eq-tip.pigment-gold, .eq-also-term.pigment-gold { --term: var(--ochre); }
+.eq-term.pigment-clay, .eq-tip.pigment-clay, .eq-also-term.pigment-clay { --term: var(--clay); }
+.eq-term.pigment-violet, .eq-tip.pigment-violet, .eq-also-term.pigment-violet { --term: var(--violet); }
+.eq-term.pigment-ink, .eq-tip.pigment-ink, .eq-also-term.pigment-ink { --term: var(--ink, var(--accent)); }
 .eq-tip {
   position: absolute;
   z-index: 3;
@@ -242,16 +262,56 @@
   border: 1px solid color-mix(in srgb, var(--term) 60%, var(--line));
   background: var(--canvas);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
-  font-size: 0.88rem;
+  font-size: calc(0.88rem * var(--access-type, 1));
   text-align: left;
 }
 .eq-tip:not(.pinned) { pointer-events: none; }
 .eq-tip small { color: var(--muted); }
 .eq-tip .beat-mini-btn { justify-self: start; }
 .eq-live { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
-.eq-also { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; font-size: 0.82rem; color: var(--muted); }
-.eq-also-term { all: unset; cursor: help; border-bottom: 1px dotted var(--line); }
-.eq-also-term:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.eq-also {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 8px;
+  margin: 8px 0 0;
+  font-size: calc(0.82rem * var(--access-type, 1));
+  color: var(--muted);
+  line-height: 1.35;
+}
+.eq-also-term {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.4em;
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-height: 0;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--term, var(--line)) 45%, var(--line));
+  background: color-mix(in srgb, var(--term, var(--line)) 8%, transparent);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  text-decoration: none;
+  appearance: none;
+  cursor: help;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.eq-also .eq-also-term:hover,
+.eq-also .eq-also-term:focus-visible,
+.eq-also .eq-also-term:active {
+  border-color: var(--term, var(--accent));
+  background: color-mix(in srgb, var(--term, var(--accent)) 16%, transparent);
+}
+.eq-also .eq-also-term:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.eq-legend-glyph { flex: 0 0 auto; display: inline-flex; align-items: center; line-height: 1; }
+.eq-legend-glyph .katex { font-size: 1em; }
+.eq-legend-label { min-width: 0; overflow-wrap: anywhere; }
 
 /* Live regime / lookup table */
 .beat-table-scroll {
@@ -847,7 +907,6 @@
   cursor: pointer;
 }
 .beat-explain-next:disabled { opacity: 0.6; cursor: default; border-color: var(--line); }
-.beat-explain-next svg, .beat-explain-done svg { width: 15px; height: 15px; }
-.beat-explain-done { display: inline-flex; align-items: center; gap: 6px; color: var(--mint); font-weight: 600; }
+.beat-explain-next svg { width: 15px; height: 15px; }
 @keyframes beat-explain-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .beat-explain-steps li.current { animation: none; } }
