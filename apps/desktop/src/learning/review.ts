@@ -292,6 +292,27 @@ export function planReview(
   }
 }
 
+// The soonest day the queue has anything for, from the same plans the queue itself serves.
+// The plan is asked with a far day so every item is in it, and its soonest due day is this
+// answer; a day already here stays the day it is, so the caller can tell "today" from a
+// later weekday. Never a count and never a judgement. A deferral more than ten years out is
+// the one thing left out, and it only ever shortens the line, never the queue.
+export function nextDue(
+  candidates: readonly ReviewCandidate[],
+  evidence: readonly EvidenceRecord[],
+  queue: ReviewQueue | undefined,
+  today: string,
+  now: number,
+  dayOf: (at: number) => string,
+): string | undefined {
+  const plan = planReview(candidates, evidence, queue, addDays(today, 3650), now, dayOf, Number.MAX_SAFE_INTEGER)
+  let soonest: string | undefined
+  for (const item of plan.items) {
+    if (!soonest || dayNumber(item.due) < dayNumber(soonest)) soonest = item.due
+  }
+  return soonest
+}
+
 function byDue(left: { item: ReviewItem }, right: { item: ReviewItem }) {
   return dayNumber(left.item.due) - dayNumber(right.item.due) || (left.item.id < right.item.id ? -1 : 1)
 }

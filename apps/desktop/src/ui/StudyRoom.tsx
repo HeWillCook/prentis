@@ -118,11 +118,13 @@ import {
   addBankEntry,
   findBankDuplicate,
   saveSheet,
+  sessionSummary,
   type Command,
   type CommandId,
   type PaletteScope,
   type QuickItem,
   type Refusal,
+  type SessionSummary,
 } from '../app'
 import {
   blankWork,
@@ -174,7 +176,7 @@ type Props = {
   model: TeacherModel
   install: Install
   setup: () => void
-  home: () => void
+  home: (summary?: SessionSummary) => void
 }
 // The same test the host uses to send a keyed submission to the short checkpoint prompt.
 function fastCheck(focus?: string) {
@@ -230,6 +232,8 @@ export function StudyRoom({
   home,
 }: Props) {
   const { data, edit, flush, status, saveError, journal, addFiles, organize } = useSubject(initial, port, saves)
+  // The subject as the room opened, kept only in memory so leaving can say what changed (LA28).
+  const opened = useRef(initial.data)
   const [leaveUnsaved, confirmLeave] = useState(false)
   const [folderOpen, showFolder] = useState(false)
   const [root, link] = useState<string | null>(null)
@@ -618,6 +622,14 @@ export function StudyRoom({
     edit(accepted)
     go('Learn')
     showActivity()
+  }
+
+  // Leaving hands the Subjects screen one line about this visit, derived from the subject as
+  // it opened and now. It is local, dismissible there, and never sent to the teacher.
+  function leave() {
+    if (!busy) working(false)
+    const at = localClock()
+    home(sessionSummary(opened.current, journal.data, at.now, (stamp) => localDay(new Date(stamp))))
   }
 
   const [reviewHelp, inspectHelp] = useState<{
@@ -1934,8 +1946,7 @@ export function StudyRoom({
           disabled={locked}
           onClick={async () => {
             if (await flush()) {
-              if (!busy) working(false)
-              home()
+              leave()
             } else {
               confirmLeave(true)
             }
@@ -3102,8 +3113,7 @@ export function StudyRoom({
               onClick={async () => {
                 if (await flush()) {
                   confirmLeave(false)
-                  if (!busy) working(false)
-                  home()
+                  leave()
                 }
               }}
             >
@@ -3112,8 +3122,7 @@ export function StudyRoom({
             <button
               onClick={() => {
                 confirmLeave(false)
-                if (!busy) working(false)
-                home()
+                leave()
               }}
             >
               Leave without saving
