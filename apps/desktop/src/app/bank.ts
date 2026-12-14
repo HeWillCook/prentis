@@ -27,7 +27,9 @@ export type BankProposal = {
   saved?: SavedChange
   added: number
   // Why each candidate was left out, counted separately so a teacher can say so plainly.
+  // Already in the bank, already proposed twice in this one turn, or not an entry at all.
   duplicates: number
+  repeats: number
   invalid: number
   overCap: number
   reason?: string
@@ -356,8 +358,13 @@ export function proposeBankEntries(data: Subject, candidates: BankCandidate[], c
   const bank = data.bank ?? []
   const titles = new Set(bank.map((entry) => titleKey(entry.title)))
   const bodies = new Set(bank.map((entry) => bodyKey(entry.body)))
+  // What this turn already proposed, kept apart from the bank's own keys: a repeat is
+  // "already there", never "already in your bank".
+  const repeatedTitles = new Set<string>()
+  const repeatedBodies = new Set<string>()
   const added: BankEntry[] = []
   let duplicates = 0
+  let repeats = 0
   let invalid = 0
   let overCap = 0
   for (const candidate of candidates) {
@@ -368,6 +375,10 @@ export function proposeBankEntries(data: Subject, candidates: BankCandidate[], c
     }
     const title = titleKey(parsed.data.title)
     const body = bodyKey(parsed.data.body)
+    if (repeatedTitles.has(title) || repeatedBodies.has(body)) {
+      repeats++
+      continue
+    }
     if (titles.has(title) || bodies.has(body)) {
       duplicates++
       continue
@@ -378,17 +389,20 @@ export function proposeBankEntries(data: Subject, candidates: BankCandidate[], c
     }
     titles.add(title)
     bodies.add(body)
+    repeatedTitles.add(title)
+    repeatedBodies.add(body)
     added.push(parsed.data)
   }
   const reason = [
     duplicates ? `${duplicates} ${duplicates === 1 ? 'was' : 'were'} already in your bank.` : '',
+    repeats ? `${repeats} ${repeats === 1 ? 'was' : 'were'} already there.` : '',
     invalid ? `${invalid} did not have everything a bank entry needs.` : '',
     overCap ? `${overCap} did not fit: the bank holds at most 2,000 entries.` : '',
   ]
     .filter(Boolean)
     .join(' ')
   if (!added.length) {
-    return { data, added: 0, duplicates, invalid, overCap, ...(reason ? { reason } : {}) }
+    return { data, added: 0, duplicates, repeats, invalid, overCap, ...(reason ? { reason } : {}) }
   }
   return {
     data: { ...data, bank: [...bank, ...added] },
@@ -399,6 +413,7 @@ export function proposeBankEntries(data: Subject, candidates: BankCandidate[], c
     },
     added: added.length,
     duplicates,
+    repeats,
     invalid,
     overCap,
     ...(reason ? { reason } : {}),

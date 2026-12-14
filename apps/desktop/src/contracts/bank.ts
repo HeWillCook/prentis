@@ -12,8 +12,12 @@ import { packId } from './packs'
 export const bankKind = z.enum(['formula', 'constant', 'table', 'definition', 'rule'])
 export type BankKind = z.infer<typeof bankKind>
 
-const entryTitle = z.string().trim().min(1).max(120)
-const entryBody = z.string().trim().min(1).max(4000)
+// The fields carry the bank's own limits, exported so the teacher's proposal schema
+// reuses them and the two can never drift apart: a field the bank refuses is a field
+// a proposal never carries.
+export const entryTitle = z.string().trim().min(1).max(120)
+export const entryBody = z.string().trim().min(1).max(4000)
+export const entryAppliesWhen = z.string().trim().min(1).max(300)
 const gloss = z.string().trim().min(1).max(160)
 
 export const bankSymbol = z.strictObject({
@@ -25,7 +29,7 @@ export type BankSymbol = z.infer<typeof bankSymbol>
 // Where the entry came from, in the learner's own terms: a page of an upload, a Beat's
 // module, the learner typing it, or the teacher proposing it. Each kind names only what it
 // actually points at, so an upload cannot lose the file it came from.
-const sourceLabel = z.string().trim().min(1).max(200)
+export const sourceLabel = z.string().trim().min(1).max(200)
 
 export const bankSource = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -52,7 +56,7 @@ export const bankEntry = z.strictObject({
   body: entryBody,
   symbols: z.array(bankSymbol).max(24).optional(),
   // When this holds, and when it does not. The learner's own words.
-  appliesWhen: z.string().trim().min(1).max(300).optional(),
+  appliesWhen: entryAppliesWhen.optional(),
   // "The mistake I made with this", learned from a real miss.
   mistake: z.string().trim().min(1).max(300).optional(),
   // A topic title, the same strings a subject keeps in `topics`.

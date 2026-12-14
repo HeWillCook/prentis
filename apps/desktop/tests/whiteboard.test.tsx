@@ -815,7 +815,9 @@ test('a profile reply saves through the port; a rejected note shows no chip; a f
  expect(saveProfile).toHaveBeenCalledOnce()
  teach.mockResolvedValueOnce(JSON.stringify({text:'Short sessions it is.',profile:{add:[{text:'Prefers short sessions',kind:'said'}]}}))
  await ask('I like short sessions')
- expect(await screen.findByText('Couldn’t save to your profile')).toBeVisible()
+ // The live announcement repeats the failure; the chip in History is the saved one.
+ const failure=await screen.findAllByText('Couldn’t save to your profile')
+ expect(failure.some((node)=>!!node.closest('.saved-chip'))).toBe(true)
  expect(screen.getByText('Short sessions it is.')).toBeVisible()
 })
 

@@ -16,7 +16,7 @@ The teacher prompt is one hand-edited file of about 29.6k characters, already ov
 - An explicit empty list is a choice: core only.
 - An unknown id selects no text, though the payload still carries it.
 
-The host only selects text. Which packs a subject has is an app decision ([ADR 1](0001-thin-native-host.md)). A budget test keeps core plus any single pack at or under 29,700 bytes, the old prompt's size, so a pack can never grow it. Math & statistics is the only pack with sections today, so it restores the whole prompt and stands as the no-growth ratchet.
+The host only selects text. Which packs a subject has is an app decision ([ADR 1](0001-thin-native-host.md)). A budget test keeps core plus any single pack at or under 29,661 bytes, the prompt's size before the bank proposal field, so a pack can never grow it. Math & statistics is the only pack with sections today, so it restores the whole prompt and stands as the no-growth ratchet.
 
 **Packs will gate more than the prompt.** Per the spec, they also select block kinds, Bank entry types, engines and ⌘K commands together. The teacher proposes a subject's packs and the learner confirms them.
 

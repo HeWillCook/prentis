@@ -125,6 +125,7 @@ test('teacher and import candidates arrive unverified and can be undone', () => 
   const result = proposeBankEntries(withBank(undefined), [importCandidate], at(5))
   expect(result.added).toBe(1)
   expect(result.duplicates).toBe(0)
+  expect(result.repeats).toBe(0)
   expect(result.invalid).toBe(0)
   expect(result.overCap).toBe(0)
   const saved = result.data.bank![0]!
@@ -170,7 +171,9 @@ test('dedupe keeps formulas that differ only by an operator', () => {
     at(),
   )
   expect(result.added).toBe(4)
-  expect(result.duplicates).toBe(1)
+  expect(result.duplicates).toBe(0)
+  expect(result.repeats).toBe(1)
+  expect(result.reason).toMatch(/1 was already there/)
   expect(result.data.bank!.map((item) => item.title)).toEqual([
     'Subtraction',
     'Addition',

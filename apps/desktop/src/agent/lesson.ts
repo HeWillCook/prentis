@@ -1,7 +1,10 @@
 import { z } from 'zod'
 import {
   bankKind,
-  bankSymbol,
+  entryAppliesWhen,
+  entryBody,
+  entryTitle,
+  sourceLabel,
   insight,
   walkthrough,
   explanation,
@@ -32,37 +35,42 @@ export function parseFiling(raw: string) {
   }
 }
 
-// A teacher may propose at most three bank entries in one turn. The shape repeats the
-// bank contract's own limits because the model's reply is untrusted data: every field is
-// parsed here, and the app assigns the id, status, clock and provenance kind.
+// A teacher may propose at most three bank entries in one turn. The shape reuses the
+// bank contract's own field limits because the model's reply is untrusted data: every
+// field is parsed here, and the app assigns the id, status, clock, topic and provenance.
 // `app/bank.ts` keeps every proposal unverified until the learner confirms it.
 export const maxBankCandidates = 3
 
 export const bankCandidateDraft = z.strictObject({
   kind: bankKind,
-  title: z.string().trim().min(1).max(120),
-  body: z.string().trim().min(1).max(4000),
-  symbols: z.array(bankSymbol).max(24).optional(),
-  appliesWhen: z.string().trim().min(1).max(300).optional(),
-  topic: z.string().trim().min(1).max(300).optional(),
+  title: entryTitle,
+  body: entryBody,
+  // The app takes the topic from the current topic; when the entry holds is the teacher's.
+  appliesWhen: entryAppliesWhen.optional(),
   // Where it came from, in the learner's terms. The app turns it into a bank source:
-  // an upload only when the label names one the subject has and a page is cited.
+  // an upload only when the label names one the subject has and the page is on it.
   source: z
     .strictObject({
-      label: z.string().trim().min(1).max(200),
+      label: sourceLabel,
       page: z.int().positive().optional(),
     })
     .optional(),
 })
 export type BankCandidateDraft = z.infer<typeof bankCandidateDraft>
 
+// What the reply proposed, and what the turn could not use. This is parse metadata, not
+// model output, so it never joins the reply a conversation entry mirrors.
+export type BankCandidates = {
+  candidates: BankCandidateDraft[]
+  // Proposals the schema refused.
+  dropped: number
+  // Valid proposals past the per-turn cap, counted apart from malformed ones.
+  overCap: number
+}
+
 // The reply plus what the turn applies. Bank proposals are not part of the conversation
 // entry: the turn reads them, then keeps only what the bank saved.
-export type TeacherOutput = TeacherReply & {
-  bankCandidates?: BankCandidateDraft[]
-  // How many proposals the schema refused, so the turn can say so plainly.
-  bankDropped?: number
-}
+export type TeacherOutput = TeacherReply & { bank?: BankCandidates }
 
 const colorAliases: Record<string, 'mint' | 'gold' | 'clay' | 'violet' | 'ink'> = {
   mint: 'mint',
@@ -551,22 +559,19 @@ export function parseLesson(raw: string, reportInvalidTool = false): TeacherOutp
   const previous = recall.safeParse(data.recall)
   const reply: TeacherReply = { text: data.text }
   // Bank proposals are optional extras too: each malformed one is dropped on its own,
-  // never the reply, and the number dropped travels so a turn can say so plainly.
-  const drafts = Array.isArray(data.bankCandidates) ? data.bankCandidates : []
-  const bankCandidates: BankCandidateDraft[] = []
-  let bankDropped = 0
+  // never the reply. Valid ones past the per-turn cap are counted apart, so a full
+  // fourth proposal is never called malformed.
+  const drafts: unknown[] = Array.isArray(data.bankCandidates) ? data.bankCandidates : []
+  const valid: BankCandidateDraft[] = []
+  let dropped = 0
   for (const draft of drafts) {
-    if (bankCandidates.length >= maxBankCandidates) bankDropped++
-    else {
-      const parsed = bankCandidateDraft.safeParse(draft)
-      if (parsed.success) bankCandidates.push(parsed.data)
-      else bankDropped++
-    }
+    const parsed = bankCandidateDraft.safeParse(draft)
+    if (parsed.success) valid.push(parsed.data)
+    else dropped += 1
   }
-  const bank: { bankCandidates?: BankCandidateDraft[]; bankDropped?: number } = {
-    ...(bankCandidates.length ? { bankCandidates } : {}),
-    ...(bankDropped ? { bankDropped } : {}),
-  }
+  const bank: BankCandidates | undefined = drafts.length
+    ? { candidates: valid.slice(0, maxBankCandidates), dropped, overCap: Math.max(0, valid.length - maxBankCandidates) }
+    : undefined
   const method=walkthrough.safeParse(data.walkthrough)
   if(method.success)reply.walkthrough=method.data
   const note=insight.safeParse(data.insight)
@@ -593,20 +598,28 @@ export function parseLesson(raw: string, reportInvalidTool = false): TeacherOutp
   if (typeof data.pathStep === 'string' && data.pathStep.trim() && data.pathStep.length <= 96)
     reply.pathStep = data.pathStep.trim()
   if (data.layout === 'center' || data.layout === 'split' || data.layout === 'visual-focus') reply.layout = data.layout
+  // A teaching action that cannot be shown is dropped as a whole, with its tool and plan.
+  // One exit attaches the bank once, so the reply and its proposals are assembled here.
+  let blocked = false
   if (data.explanation != null) {
     const action = explanation.safeParse(normalizeExplanation(data.explanation))
-    if (!action.success || data.tool != null || data.plan != null || data.recall != null)
-      return { ...reply, ...bank, visualUnavailable: true }
-    return { ...reply, ...bank, explanation: action.data }
+    if (!action.success || data.tool != null || data.plan != null || data.recall != null) {
+      reply.visualUnavailable = true
+      blocked = true
+    } else reply.explanation = action.data
+  } else if (data.plan != null && !plan.success) {
+    if (reportInvalidTool) reply.visualUnavailable = true
+    blocked = true
+  } else if (reportInvalidTool && data.tool != null && (!tool.success || tool.data.kind === 'path')) {
+    reply.visualUnavailable = true
+    blocked = true
   }
-  if (data.plan != null && !plan.success)
-    return reportInvalidTool ? { ...reply, ...bank, visualUnavailable: true } : { ...reply, ...bank }
-  if (reportInvalidTool && data.tool != null && (!tool.success || tool.data.kind === 'path'))
-    return { ...reply, ...bank, visualUnavailable: true }
-  if (tool.success && tool.data.kind !== 'path') reply.tool = tool.data
-  if (plan.success && reply.tool) reply.plan = plan.data
-  if (previous.success) reply.recall = previous.data
-  return { ...reply, ...bank }
+  if (!blocked) {
+    if (tool.success && tool.data.kind !== 'path') reply.tool = tool.data
+    if (plan.success && reply.tool) reply.plan = plan.data
+    if (previous.success) reply.recall = previous.data
+  }
+  return bank ? { ...reply, bank } : reply
 }
 
 // Checks the agent layer cannot run itself (they need the local math engine); the app passes them in.
