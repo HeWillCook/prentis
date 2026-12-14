@@ -66,7 +66,7 @@ An evidence result where the learner read a confirmed bank entry during the atte
 _Avoid_: Cheating, open book, hint
 
 **Retention**:
-An evidence kind: a clean key match on a fresh variant at least seven days after the last success on the same item. It is still independence, labelled "Independent again after 7 days", and it is the delayed claim Mastery separates from transfer. A seen answer or a recall prompt with no fresh variant can never write it.
+An evidence kind: a clean key match on a fresh variant at least seven days after the last keyed success on the same item, with no attempt on that item in between. It is still independence, labelled "Independent again after 7 days", and it is the delayed claim Mastery separates from transfer. A seen answer or a recall prompt with no fresh variant can never write it.
 _Avoid_: Revision, repetition, mastery score
 
 **Key dispute**:
@@ -82,7 +82,7 @@ Something the learner has practised and will meet again: a Beat checkpoint, serv
 _Avoid_: Flashcard, card, repetition
 
 **Practice card**:
-The desk card that serves a day's review items one at a time, from `/review` or the count on Progress. A checkpoint is answered in the Beat's own field and checked by the same local checker, a bank entry as the recall drill, and **Later** puts one off until tomorrow without writing evidence. Its header is a stage rail, its end one line: what was done, what was right, and the next day anything comes back. It never messages the teacher.
+The desk card that serves a day's review items one at a time, from `/review` or the count on Progress. A checkpoint is answered in the Beat's own field and checked by the same local checker, a bank entry as the recall drill, and **Later** puts one off until tomorrow without writing evidence. The learner's own "I had it" writes no evidence either — it holds the item for its current rung — while "I didn't" is a learner-reported miss. Its header is a stage rail, its end one line: what was done, what was right, what was self-marked, and the next day anything comes back. It never messages the teacher.
 _Avoid_: Review session, quiz card, flashcard deck
 
 **Overview**:

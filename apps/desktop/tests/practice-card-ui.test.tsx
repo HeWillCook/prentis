@@ -9,12 +9,15 @@ import {
   deferReview,
   dueReview,
   evidenceTaskId,
+  holdReview,
+  learnerBrief,
   localEntry,
   newSubject,
   recordReviewResult,
   slipLedgerOf,
   type ReviewAttempt,
 } from '../src/app'
+import { stepProgress, rollupEvidence } from '../src/learning'
 import { beat, blankWork, subject, type Beat, type BeatWork, type EvidenceRecord, type Subject } from '../src/contracts'
 import { Overview } from '../src/ui/Overview'
 import { PracticeCard, type PracticeActions } from '../src/ui/PracticeCard'
@@ -169,6 +172,7 @@ function clock() {
 function open(initial: Subject, props: { lookup?: PracticeActions['lookup']; deferReason?: string } = {}) {
   const recorded: ReviewAttempt[] = []
   const deferred: string[] = []
+  const held: string[] = []
   const closed = vi.fn()
   let live = initial
   function View({ lookup }: { lookup?: PracticeActions['lookup'] }) {
@@ -196,6 +200,15 @@ function open(initial: Subject, props: { lookup?: PracticeActions['lookup']; def
           setData(live)
           return {}
         }}
+        // The room's own "I had it": no evidence, the item held for its rung's interval.
+        hold={(item) => {
+          held.push(item.id)
+          const result = holdReview(live, item, clock())
+          if (result.reason) return { reason: result.reason }
+          live = result.data
+          setData(live)
+          return {}
+        }}
         close={closed}
         lookup={lookup}
         closeLookup={vi.fn()}
@@ -204,7 +217,7 @@ function open(initial: Subject, props: { lookup?: PracticeActions['lookup']; def
   }
   const view = render(<View lookup={props.lookup} />)
   const rerender = (lookup?: PracticeActions['lookup']) => view.rerender(<View lookup={lookup} />)
-  return { recorded, deferred, closed, live: () => live, rerender }
+  return { recorded, deferred, held, closed, live: () => live, rerender }
 }
 
 // Two checkpoints due on the same day: one to set aside, one still to answer.
@@ -267,7 +280,7 @@ test('a recall item says it has been seen and can never write retention', async 
   expect(written.retention).toBeUndefined()
 })
 
-test('a bank item is checked by the drill and moves its rung', async () => {
+test('a bank entry is checked by the drill and moves its rung', async () => {
   const user = userEvent.setup()
   const data: Subject = { ...withBeat({ stage: 0 }, []), bank: [entry] }
   expect(subject.safeParse(data).success).toBe(true)
@@ -281,6 +294,24 @@ test('a bank item is checked by the drill and moves its rung', async () => {
   expect(calls.live().bank?.[0]?.drill).toMatchObject({ outcome: 'correct', step: 1 })
   // A drill is a memory aid, not evidence.
   expect(calls.live().evidence).toEqual([])
+})
+
+test('Show it on a bank entry is a miss: the rung returns to zero and it is due tomorrow', async () => {
+  const user = userEvent.setup()
+  const climbed = { ...entry, drill: { at: now - 10 * dayMs, outcome: 'correct' as const, step: 2 } }
+  const calls = open({ ...withBeat({ stage: 0 }, []), bank: [climbed] })
+  expect(screen.getByText('Recall · from your bank')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Show it' }))
+  expect(await screen.findByText(/Shown, so it counts as a miss/)).toBeVisible()
+  expect(calls.recorded).toEqual([{ kind: 'bank', outcome: 'self-wrong' }])
+  // The same miss a checked wrong answer is: the entry's own rung resets to zero.
+  expect(calls.live().bank?.[0]?.drill).toMatchObject({ outcome: 'self-wrong', step: 0 })
+  expect(dueReview(calls.live(), now + dayMs, dayAt(-1), dayOf).items[0]).toMatchObject({
+    ref: { kind: 'bank', entry: 'b1' },
+    due: dayAt(-1),
+    step: 0,
+  })
 })
 
 test('a definition is marked by the learner, and their own mark never climbs the rung', async () => {
@@ -320,7 +351,7 @@ test('an unreadable answer on a keyed prompt is shown, not silently dropped', as
   expect(screen.getByText('Item 1 of 1')).toBeVisible()
 })
 
-test('a prompt with no local key says so, and the learner marks it without losing the field', async () => {
+test('a prompt with no local key says so and leaves the learner the field', async () => {
   const user = userEvent.setup()
   const calls = open(withTool(openEnded, { stage: 0 }, [record({ task: openTask })]))
   const field = screen.getByLabelText('Final answer')
@@ -329,11 +360,67 @@ test('a prompt with no local key says so, and the learner marks it without losin
   expect(calls.recorded).toEqual([])
   // Enter must not land on "I had it": the field keeps the focus, as it does in a drill.
   expect(field).toHaveFocus()
+})
+
+test('the learner’s own "I had it" writes no evidence and holds the item at its rung', async () => {
+  const user = userEvent.setup()
+  // Two clean successes on two variants: rung 1, due two days ago. A self-mark must not
+  // look like teacher review, so it writes nothing and puts the item off for the rung's own
+  // interval (three days), not tomorrow.
+  const data = withBeat({ stage: 0 }, [
+    record(),
+    record({ id: 'v1', task: firstVariantTask, at: now - 5 * dayMs, day: dayAt(5) }),
+  ])
+  const before = open(data)
+  const level = stepProgress(data.evidence!, now).get('original-0')!
+  const rollup = rollupEvidence(data.evidence!)
+  const brief = learnerBrief(data, undefined, now, today, 'lesson')
+
+  await user.type(screen.getByLabelText('Final answer'), 'the residual is 2{Enter}')
+  expect(await screen.findByText(/can’t check that form here/)).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'I had it' }))
   expect(await screen.findByText(/Marked as yours/)).toBeVisible()
-  expect(calls.recorded).toEqual([{ kind: 'checkpoint', result: 'continue', keyed: false, help: { ...none } }])
-  // A self-marked answer is an unkeyed success: it holds, and it can never certify.
-  expect(calls.live().evidence!.at(-1)).toMatchObject({ task: openTask, result: 'continue', keyed: false })
+
+  // No attempt, no record, and the level, the rollup and the brief are exactly as they were.
+  expect(before.recorded).toEqual([])
+  expect(before.live().evidence).toHaveLength(2)
+  expect(stepProgress(before.live().evidence!, now).get('original-0')).toEqual(level)
+  expect(rollupEvidence(before.live().evidence!)).toEqual(rollup)
+  expect(learnerBrief(before.live(), undefined, now, today, 'lesson')).toBe(brief)
+  // Held, not due tomorrow: the rung it already reached says when it comes back.
+  expect(before.held).toHaveLength(1)
+  expect(dueReview(before.live(), now + dayMs, dayAt(-1), dayOf).items).toEqual([])
+  expect(dueReview(before.live(), now + 3 * dayMs, dayAt(-3), dayOf).items[0]?.id).toBe(before.held[0])
+
+  // Done says it was self-marked, never right.
+  await user.keyboard('{Enter}')
+  expect(await screen.findByText('1 done · 0 right · 1 self-marked · next review Thu')).toBeVisible()
+})
+
+test('the learner’s own "I didn’t" is an unkeyed miss that resets the ladder', async () => {
+  const user = userEvent.setup()
+  // A helped success on the original prompt: the step reads "with help" and is due today.
+  const data = withTool(openEnded, { stage: 0 }, [record({ task: openTask, help: { ...none, hint: 1 } })])
+  const calls = open(data)
+  await user.type(screen.getByLabelText('Final answer'), 'something else{Enter}')
+  expect(await screen.findByText(/no local key/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'I didn’t' }))
+  expect(await screen.findByText('Marked as not this time.')).toBeVisible()
+
+  expect(calls.recorded).toEqual([
+    { kind: 'checkpoint', result: 'mismatch', keyed: false, help: { ...none } },
+  ])
+  const written = calls.live().evidence!.at(-1)!
+  expect(written).toMatchObject({ task: openTask, result: 'mismatch', keyed: false })
+  expect(written.slip).toBeUndefined()
+  // Still with help: a learner-reported miss is not a success, so the level cannot rise.
+  expect(stepProgress(calls.live().evidence!, now).get('original-0')?.level).toBe('with help')
+  // A miss returns to the first rung, so it is due in one day.
+  expect(dueReview(calls.live(), now + dayMs, dayAt(-1), dayOf).items[0]).toMatchObject({
+    due: dayAt(-1),
+    overdue: 0,
+    step: 0,
+  })
 })
 
 test('Later writes no evidence and moves to the next item', async () => {
@@ -430,7 +517,8 @@ test('a bank entry read beside the answer is reference help for that attempt onl
   // A reference is help, so it is never retention, and it counts once in the summary.
   expect(screen.queryByText('Independent again after 7 days')).not.toBeInTheDocument()
   await user.keyboard('{Enter}')
-  expect(await screen.findByText(/1 done · 1 right · 1 with reference/)).toBeVisible()
+  // A right that read the bank is reference-assisted: it is counted there, never as right.
+  expect(await screen.findByText(/1 done · 0 right · 1 with reference/)).toBeVisible()
 })
 
 test('a free bank entry is not reference help and does not block retention', async () => {

@@ -123,6 +123,7 @@ import {
   addDays,
   recordReviewResult,
   deferReview,
+  holdReview,
   type ReviewAttempt,
   type ReviewItem as ServedReviewItem,
   type Command,
@@ -635,6 +636,15 @@ export function StudyRoom({
   function deferPractice(item: ServedReviewItem): { reason?: string } {
     const clock = localClock()
     const result = deferReview(journal.data, item.id, addDays(clock.day, 1), clock)
+    if (result.reason) return { reason: result.reason }
+    edit(result.data)
+    if (result.saved) pushChip({ label: result.saved.label })
+    return {}
+  }
+  // The learner's own "I had it" is not evidence either: it holds the item for the rung it
+  // already reached, so its level and the teacher's brief stay as they were.
+  function holdPractice(item: ServedReviewItem): { reason?: string } {
+    const result = holdReview(journal.data, item, localClock())
     if (result.reason) return { reason: result.reason }
     edit(result.data)
     if (result.saved) pushChip({ label: result.saved.label })
@@ -2344,6 +2354,7 @@ export function StudyRoom({
                 dayOf={(at) => localDay(new Date(at))}
                 record={recordPractice}
                 defer={deferPractice}
+                hold={holdPractice}
                 close={() => {
                   showPractice(false)
                   setPracticeLookup(undefined)

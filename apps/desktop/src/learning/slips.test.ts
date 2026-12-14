@@ -74,6 +74,20 @@ test('the third slip of a class proposes a draft with the three attempts linked'
   expect(draft.attempts.map((attempt) => attempt.day)).toEqual(['2026-12-01', '2026-12-02', '2026-12-03'])
 })
 
+test('three presses on one unchanged wrong answer are one task, not a draft', () => {
+  // The same task, checked three times: three records, one task seen with that slip.
+  const repeated = [0, 1, 2].map((index) => record({ id: 'r' + index, at: index + 1, slip: 'sign' }))
+  expect(repeated.map((item) => item.task)).toEqual(Array(3).fill('0000000000000001'))
+  expect(slipDrafts(repeated)).toEqual([])
+  // A second task with the same slip makes two: still inside the threshold of three.
+  expect(slipDrafts([...repeated, record({ id: 'fourth', at: 4, slip: 'sign', task: '0000000000000002' })])).toEqual([])
+  // The third distinct task proposes the draft, with one attempt per task, the latest each.
+  const third = record({ id: 'fifth', at: 5, slip: 'sign', task: '0000000000000003' })
+  const draft = slipDrafts([...repeated, record({ id: 'fourth', at: 4, slip: 'sign', task: '0000000000000002' }), third])[0]!
+  expect(draft.count).toBe(3)
+  expect(draft.attempts.map((attempt) => attempt.id)).toEqual(['r2', 'fourth', 'fifth'])
+})
+
 test('disputed attempts never count toward the third slip', () => {
   const evidence = slips('sign', ['2026-12-01', '2026-12-02', '2026-12-03'])
   const disputed: KeyDispute = { id: 'd1', task: evidence[2]!.task, at: 4, day: '2026-12-03' }
@@ -86,7 +100,7 @@ test('a draft can be hidden until the class recurs, or for good', () => {
   const evidence = slips('sign', ['2026-12-01', '2026-12-02', '2026-12-03'])
   expect(slipDrafts(evidence, [], [{ slip: 'sign', until: 'new-slip', count: 3 }])).toEqual([])
   expect(slipDrafts(evidence, [], [{ slip: 'sign', until: 'never', count: 3 }])).toEqual([])
-  const later = [...evidence, ...slips('sign', ['2026-12-04'])]
+  const later = [...evidence, record({ id: 'e3', at: 4, day: '2026-12-04', slip: 'sign', task: '0000000000000004' })]
   expect(slipDrafts(later, [], [{ slip: 'sign', until: 'new-slip', count: 3 }])).toHaveLength(1)
   expect(slipDrafts(later, [], [{ slip: 'sign', until: 'never', count: 3 }])).toEqual([])
 })

@@ -60,8 +60,8 @@ export const maxDrillStep = 4
 export const bankDrill = z.strictObject({
   at: z.int().nonnegative(),
   outcome: drillOutcome,
-  // The rung the last drill reached. A clean right climbs one, a miss returns to zero, and
-  // a self-marked answer holds. Absent on drills recorded before the review queue, which
+  // The rung the last drill reached. A clean right climbs one, any miss returns to zero, and
+  // a self-marked right holds. Absent on drills recorded before the review queue, which
   // read as rung 0.
   step: z.int().min(0).max(maxDrillStep).optional(),
 })
