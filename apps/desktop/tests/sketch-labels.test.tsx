@@ -3,6 +3,7 @@ import { fireEvent, render } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import { activity } from '../src/contracts'
 import { CanvasView } from '../src/ui/CanvasView'
+import { AccessScaleProvider } from '../src/ui/accessScale'
 import { FigureLabel } from '../src/ui/FigureLabel'
 import { animateFigure as animateSvg } from '../src/ui/figureMotion'
 
@@ -222,5 +223,30 @@ test('overline geometry uses measured run advances and sits higher over uppercas
   } finally {
     if (original) Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', original)
     else Reflect.deleteProperty(SVGElement.prototype, 'getComputedTextLength')
+  }
+})
+
+test('standalone CI and PI captions render in full at normal and larger text sizes', () => {
+  const ci = '95% CI for μ (shrinks toward 0)'
+  const pi = '95% PI for X_(n+1) (hits a floor)'
+  const tool = sketchTool([
+    { kind: 'text', label: ci, x: 240, y: 76 },
+    { kind: 'text', label: pi, x: 240, y: 156 },
+  ])
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  for (const scale of [1, 1.25]) {
+    const { container, unmount } = render(
+      <AccessScaleProvider scale={scale}>
+        <CanvasView tool={tool} identity={`sketch-captions-${scale}`} value={1} change={() => {}} />
+      </AccessScaleProvider>,
+    )
+    const readable = [...container.querySelectorAll<SVGTextElement>('.sketch-labels text:not([aria-hidden="true"])')]
+    const joined = readable.map((node) => node.textContent ?? '').join('|')
+    expect(joined).toContain(ci)
+    expect(joined).toContain('95% PI for Xn+1 (hits a floor)')
+    expect(joined).not.toContain('…')
+    expect(container.querySelector('.sketch-labels title')).toBeNull()
+    expect(readable.every((node) => node.style.fontSize === `${12 * scale}px`)).toBe(true)
+    unmount()
   }
 })

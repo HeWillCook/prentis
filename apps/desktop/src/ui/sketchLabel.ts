@@ -451,6 +451,13 @@ export type FittedSketchLabel = {
   width: number
 }
 
+/** Vertical advance between wrapped label lines in sketch units at the base font size. */
+export const SKETCH_LABEL_LINE_HEIGHT = 14
+
+function runsWidth(runs: SketchLabelRun[], scale: number): number {
+  return runs.reduce((sum, run) => sum + runUnits(run) * CHAR_WIDTH * scale, 0)
+}
+
 /** Fit a label into the sheet, truncating long labels with an ellipsis at a run boundary. */
 export function fitSketchLabelRuns(
   label: string,
@@ -459,7 +466,7 @@ export function fitSketchLabelRuns(
 ): FittedSketchLabel {
   const scale = safeFontScale(fontSize)
   const runs = sketchLabelRuns(label)
-  const width = runs.reduce((sum, run) => sum + runUnits(run) * CHAR_WIDTH * scale, 0)
+  const width = runsWidth(runs, scale)
   if (width <= maxWidth) return { runs, truncated: false, width }
   const ellipsisWidth = CHAR_WIDTH * scale
   const budget = Math.max(0, maxWidth - ellipsisWidth)
@@ -482,6 +489,100 @@ export function fitSketchLabelRuns(
   }
   fitted.push({ text: '…' })
   return { runs: fitted, truncated: true, width: used + ellipsisWidth }
+}
+
+export type SketchLabelPlan = {
+  /** Source text for each rendered line (wrapped lines are split at top-level spaces). */
+  lines: string[]
+  fitted: FittedSketchLabel[]
+  truncated: boolean
+  /** Width of the widest rendered line in sketch units. */
+  width: number
+}
+
+function labelWords(label: string): string[] {
+  const words: string[] = []
+  let current = ''
+  let depth = 0
+  let inMath = false
+  for (let i = 0; i < label.length; i++) {
+    const char = label[i]!
+    if (char === '\\') {
+      current += char
+      if (i + 1 < label.length) current += label[++i]!
+      continue
+    }
+    if (char === '$') {
+      inMath = !inMath
+      current += char
+      continue
+    }
+    if (!inMath) {
+      if (char === '{') depth++
+      else if (char === '}') depth = Math.max(0, depth - 1)
+    }
+    if (!inMath && depth === 0 && /\s/.test(char)) {
+      if (current) {
+        words.push(current)
+        current = ''
+      }
+      continue
+    }
+    current += char
+  }
+  if (current) words.push(current)
+  return words
+}
+
+/**
+ * Plan a sketch label for rendering. When `wrap` is enabled, a label that would overflow
+ * wraps at top-level word boundaries onto at most two lines; if it still cannot fit (or
+ * a single unbreakable token is too long), fall back to one line truncated with an ellipsis.
+ * Standalone captions pass `wrap: false` and use the full sheet room instead.
+ */
+export function planSketchLabel(
+  label: string,
+  maxWidth: number = SKETCH_LABEL_MAX_TEXT_WIDTH,
+  fontSize: number = SKETCH_LABEL_FONT_SIZE,
+  options: { wrap?: boolean } = {},
+): SketchLabelPlan {
+  const scale = safeFontScale(fontSize)
+  const runs = sketchLabelRuns(label)
+  const width = runsWidth(runs, scale)
+  if (width <= maxWidth) {
+    return { lines: [label], fitted: [{ runs, truncated: false, width }], truncated: false, width }
+  }
+  if (options.wrap) {
+    const words = labelWords(label)
+    if (words.length > 1) {
+      const lines: string[] = []
+      let current = words[0]!
+      for (let i = 1; i < words.length; i++) {
+        const word = words[i]!
+        const candidate = current + ' ' + word
+        if (runsWidth(sketchLabelRuns(candidate), scale) <= maxWidth) current = candidate
+        else {
+          lines.push(current)
+          current = word
+        }
+      }
+      lines.push(current)
+      const fitted = lines.map((text) => {
+        const lineRuns = sketchLabelRuns(text)
+        return { runs: lineRuns, truncated: false, width: runsWidth(lineRuns, scale) }
+      })
+      if (lines.length <= 2 && fitted.every((line) => line.width <= maxWidth)) {
+        return {
+          lines,
+          fitted,
+          truncated: false,
+          width: Math.max(0, ...fitted.map((line) => line.width)),
+        }
+      }
+    }
+  }
+  const fitted = fitSketchLabelRuns(label, maxWidth, fontSize)
+  return { lines: [label], fitted: [fitted], truncated: fitted.truncated, width: fitted.width }
 }
 
 export type MeasuredRunBox = { x: number; width: number }
