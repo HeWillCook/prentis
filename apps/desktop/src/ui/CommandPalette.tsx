@@ -51,7 +51,8 @@ export function CommandPalette({
   close: () => void
   run: (command: Command) => void
   pick: (item: QuickItem, page?: number) => void
-  lookup?: (entry: BankEntry) => void
+  /** The chosen entry and the palette's live query, which a no-field answer keeps as its question. */
+  lookup?: (entry: BankEntry, query: string) => void
   everything?: () => void
   mention?: (item: QuickItem) => void
   /** A query to start with, e.g. the words after /f. */
@@ -103,7 +104,7 @@ export function CommandPalette({
     }
     close()
     if (row.command) run(row.command)
-    else if (row.entry) lookup?.(row.entry)
+    else if (row.entry) lookup?.(row.entry, query)
     else if (row.item && asMention && mention) mention(row.item)
     else if (row.item) pick(row.item, row.item.kind === 'upload' ? found.page : undefined)
   }

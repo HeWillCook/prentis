@@ -1,7 +1,16 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, expect, test, vi } from 'vitest'
-import { addModule, beatBlockKey, beatTaskKey, createActivityModule, evidenceTaskId, newSubject } from '../src/app'
+import {
+  addModule,
+  beatBlockKey,
+  beatTaskKey,
+  createActivityModule,
+  createReferenceModule,
+  evidenceTaskId,
+  focusModule,
+  newSubject,
+} from '../src/app'
 import {
   activity,
   bankEntry,
@@ -132,14 +141,17 @@ function checkedBeat(): Subject {
   }
 }
 
-function room(data: Subject) {
+function room(data: Subject, opts: { pendingTeacher?: boolean } = {}) {
   let lastSaved: Subject | undefined
   let revision = 1
   const saves = new Map<string, () => Promise<number | null>>()
+  const hold = <T,>(): Promise<T> => new Promise<T>(() => {})
   const teach = vi.fn(async () => {
+    if (opts.pendingTeacher) return hold<string>()
     throw new Error('The teacher must not be contacted.')
   })
   const preview = vi.fn(async () => {
+    if (opts.pendingTeacher) return hold<string>()
     throw new Error('The teacher must not be contacted.')
   })
   const port: StudioPort = {
@@ -210,6 +222,25 @@ test('a local answer during an open checkpoint counts as with reference for it',
   expect(record?.help.reference).toBe(true)
 })
 
+test('the counted line disappears once the checkpoint is settled', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
+
+  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  expect(within(await screen.findByRole('region', { name: 'From your bank' })).getByText(countedLine)).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Show workbench' }))
+  await user.type(screen.getByLabelText('Final answer'), '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Hide workbench' }))
+  const card = screen.getByRole('region', { name: 'From your bank' })
+  expect(within(card).queryByText(countedLine)).toBeNull()
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+})
+
 test('a local answer leaves a later checkpoint in the same Beat independent', async () => {
   if (twoChecks.kind !== 'beat') throw new Error('This fixture must be a Beat.')
   const user = userEvent.setup()
@@ -232,6 +263,56 @@ test('a local answer leaves a later checkpoint in the same Beat independent', as
   const secondTask = evidenceTaskId(beatTaskKey(twoChecks, 0, 1, secondPrompt))
   expect(records.find((record) => record.task === firstTask)?.help.reference).toBe(true)
   expect(records.find((record) => record.task === secondTask)?.help.reference ?? false).toBe(false)
+})
+
+test('re-asking the same question after a checkpoint is checked does not arm the next one', async () => {
+  if (twoChecks.kind !== 'beat') throw new Error('This fixture must be a Beat.')
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat(twoChecks))
+  await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
+  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  expect(within(await screen.findByRole('region', { name: 'From your bank' })).getByText(countedLine)).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Show workbench' }))
+  const [first] = screen.getAllByLabelText(/^Final answer · /)
+  await user.type(first!, '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+
+  // The same question finds its card already in the thread, and reading it again must not
+  // count for the checkpoint that is now open.
+  await user.click(screen.getByRole('button', { name: 'Hide workbench' }))
+  await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
+  const card = await screen.findByRole('region', { name: 'From your bank' })
+  expect(within(card).queryByText(countedLine)).toBeNull()
+  const held = await flush()
+  expect(held?.pendingHelp?.reference ?? false).toBe(false)
+  expect(held?.pendingHelp?.block).toBeUndefined()
+
+  await user.click(screen.getByRole('button', { name: 'Show workbench' }))
+  const second = screen.getAllByLabelText(/^Final answer · /)[1]!
+  await user.type(second, '0.6{Enter}')
+  expect(screen.getByText('Unaided')).toBeInTheDocument()
+})
+
+test('a local answer with a non-Beat card focused records nothing, even with a Beat on the board', async () => {
+  const user = userEvent.setup()
+  let data = subjectWithBeat()
+  data = addModule(
+    data,
+    createReferenceModule('ref-1', { title: 'Reference', sections: [{ id: 's1', body: 'MSE = SSE / (n - p)' }] }, 11),
+  )
+  // The reference card is focused, so the composer's question is not the Beat's attempt.
+  data = focusModule(data, 'ref-1')
+  const { flush } = room(data)
+
+  await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
+  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  const card = await screen.findByRole('region', { name: 'From your bank' })
+  expect(within(card).queryByText(countedLine)).toBeNull()
+
+  const saved = await flush()
+  expect(saved?.pendingHelp).toBeUndefined()
+  expect(saved?.evidence).toBeUndefined()
 })
 
 test('a local answer with no open checkpoint records nothing and the card does not claim it did', async () => {
@@ -288,7 +369,7 @@ test('/f mse opens the bank scope already searching, and choosing an entry answe
   expect(data?.evidence).toBeUndefined()
 })
 
-test('/f from an answer field reads the entry beside it and counts it for that attempt', async () => {
+test('opening /f from ⌘K keeps the answer field', async () => {
   const user = userEvent.setup()
   const { flush, teach } = room(subjectWithBeat())
   const answer = screen.getByLabelText('Final answer')
@@ -312,4 +393,53 @@ test('/f from an answer field reads the entry beside it and counts it for that a
   expect(screen.getByText('With reference')).toBeInTheDocument()
   const data = await flush()
   expect(data?.evidence?.at(-1)?.help.reference).toBe(true)
+})
+
+test('/f from the message box answers with a card that counts while a checkpoint is open', async () => {
+  const user = userEvent.setup()
+  const { flush, teach } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
+  const dialog = await screen.findByRole('dialog', { name: 'Look up in your bank' })
+  const box = within(dialog).getByRole('combobox')
+  expect(box).toHaveValue('mse')
+
+  // The card's question is what the palette is searching for now, not the prefill it opened with.
+  await user.clear(box)
+  await user.type(box, 'MSE SSE')
+  await user.click(within(dialog).getByRole('option', { name: /^MSE/ }))
+
+  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  const card = await screen.findByRole('region', { name: 'From your bank' })
+  expect(within(card).getByText(countedLine)).toBeVisible()
+  expect(screen.getAllByText('MSE SSE')[0]).toBeVisible()
+  expect(teach).not.toHaveBeenCalled()
+
+  const data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+})
+
+test('/f closes on Escape and a later ⌘K opens with an empty box', async () => {
+  const user = userEvent.setup()
+  room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
+  const bank = await screen.findByRole('dialog', { name: 'Look up in your bank' })
+  expect(within(bank).getByRole('combobox')).toHaveValue('mse')
+
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Look up in your bank' })).toBeNull())
+  await user.keyboard('{Meta>}k{/Meta}')
+  const all = await screen.findByRole('dialog', { name: 'Commands' })
+  expect(within(all).getByRole('combobox')).toHaveValue('')
+})
+
+test('choosing a /f entry while a reply is pending leaves no card', async () => {
+  const user = userEvent.setup()
+  room(subjectWithBeat(), { pendingTeacher: true })
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Explain why the residual is small here.{Enter}')
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
+
+  const dialog = await screen.findByRole('dialog', { name: 'Look up in your bank' })
+  await user.click(within(dialog).getByRole('option', { name: /^MSE/ }))
+  expect(screen.queryByRole('region', { name: 'From your bank' })).toBeNull()
 })
