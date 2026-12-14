@@ -432,6 +432,23 @@ fn cancel_lesson(window: WebviewWindow) -> Result<(), &'static str> {
     Ok(())
 }
 
+// The pool is unlocked while the sign-in is checked: the check can take seconds, and it
+// relocks the pool to remember the result. A guard held across it waits on itself forever.
+fn verified_harness(
+    pool: &Mutex<antigravity::Sessions>,
+    dir: &Path,
+    install: &str,
+    check: impl FnOnce() -> Result<antigravity::Harness, &'static str>,
+) -> Result<antigravity::Harness, &'static str> {
+    let cached = pool.lock().unwrap().cached_harness(dir, install);
+    if let Some(cached) = cached {
+        return Ok(cached);
+    }
+    let checked = check()?;
+    pool.lock().unwrap().remember_verified(install, &checked);
+    Ok(checked)
+}
+
 async fn with_harness(
     window: WebviewWindow,
     job: impl FnOnce(&Path, &AtomicBool) -> Result<String, &'static str> + Send + 'static,
@@ -514,23 +531,9 @@ async fn teach_lesson(
         let session = session_window.state::<Session>();
         let install = share["install"].as_str().ok_or("Missing harness")?;
         let harness_dir = dir.join("harness");
-        let fresh = match session
-            .conversations
-            .lock()
-            .unwrap()
-            .cached_harness(&harness_dir, install)
-        {
-            Some(cached) => cached,
-            None => {
-                let checked = antigravity::ready(&harness_dir, install, cancel)?;
-                session
-                    .conversations
-                    .lock()
-                    .unwrap()
-                    .remember_verified(install, &checked);
-                checked
-            }
-        };
+        let fresh = verified_harness(&session.conversations, &harness_dir, install, || {
+            antigravity::ready(&harness_dir, install, cancel)
+        })?;
         let db = storage::open(&study_file(dir).map_err(|_| "Unavailable")?)
             .map_err(|_| "Could not open study data")?;
         let row = subjects::recheck(&db, &share, &approved)?;
@@ -705,23 +708,9 @@ async fn teach_chat(
         let session = owner.state::<Session>();
         let install = share["install"].as_str().ok_or("Missing harness")?;
         let harness_dir = dir.join("harness");
-        let fresh = match session
-            .conversations
-            .lock()
-            .unwrap()
-            .cached_harness(&harness_dir, install)
-        {
-            Some(cached) => cached,
-            None => {
-                let checked = antigravity::ready(&harness_dir, install, &cancel)?;
-                session
-                    .conversations
-                    .lock()
-                    .unwrap()
-                    .remember_verified(install, &checked);
-                checked
-            }
-        };
+        let fresh = verified_harness(&session.conversations, &harness_dir, install, || {
+            antigravity::ready(&harness_dir, install, &cancel)
+        })?;
         let db = storage::open(&study_file(&dir).map_err(|_| "Unavailable")?)
             .map_err(|_| "Could not open study data")?;
         subjects::recheck(&db, &share, &approved)?;
@@ -883,6 +872,20 @@ mod tests {
         std::fs::create_dir(&app).unwrap();
         crate::storage::open(&new_file).unwrap();
         assert_eq!(super::study_file(&app).unwrap(), new_file);
+    }
+
+    #[test]
+    fn the_sign_in_check_runs_with_the_conversation_pool_unlocked() {
+        let pool = std::sync::Mutex::new(crate::antigravity::Sessions::default());
+        let dir = tempfile::tempdir().unwrap();
+        let mut checked = false;
+        let result = super::verified_harness(&pool, dir.path(), "bundled", || {
+            checked = true;
+            assert!(pool.try_lock().is_ok(), "the pool is still locked during the sign-in check");
+            Err("Not signed in")
+        });
+        assert!(checked);
+        assert_eq!(result.err(), Some("Not signed in"));
     }
 
     fn ticket() -> super::FilingTicket {
