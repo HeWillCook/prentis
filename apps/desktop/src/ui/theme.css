@@ -3,7 +3,9 @@
 @import './drafting-room.css';
 
 :root {
-  font-size: 15px;
+  /* Text size scales the whole app once from the document root; every rem size follows. */
+  --access-type: 1;
+  font-size: calc(15px * var(--access-type, 1));
   line-height: 1.55;
   letter-spacing: -.012em;
   color-scheme: dark;
@@ -49,7 +51,7 @@ button.icon { padding: 5px; height: 32px; width: 32px; min-height: 32px; flex-sh
 button.primary { min-height: 38px; padding-inline: 15px; }
 button.primary:disabled { background: var(--hover); color: var(--muted); opacity: 1; }
 button.outline, select, textarea, .choices button { border-color: var(--border); background-color: var(--surface); }
-select, textarea { font-size: calc(.92rem * var(--access-type, 1)); width: 100%; padding: 8px 10px; min-height: 38px; }
+select, textarea { font-size: .92rem; width: 100%; padding: 8px 10px; min-height: 38px; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 textarea { margin-top: 10px; resize: vertical; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -102,7 +104,7 @@ nav { display: flex; flex-direction: column; padding: 0 12px; gap: 9px; backgrou
 .saved-chip { display: inline-flex; align-items: center; gap: 2px; margin: 6px 8px 0 0; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: .82rem; color: var(--muted); }
 .saved-chip button { padding: 2px 4px; min-height: 0; color: var(--accent); background: none; border: 0; text-decoration: underline; text-underline-offset: 2px; }
 .learner { margin: 24px 0 24px auto; padding: 10px 15px; background: var(--bubble); border-radius: 15px 15px 3px 15px; width: fit-content; max-width: 93%; }
-.learner p { margin: 0; font-size: calc(.94rem * var(--access-type, 1)); }
+.learner p { margin: 0; font-size: .94rem; }
 .streaming { color: var(--muted); }
 .composer { padding: 10px 18px 17px; }
 .help { flex-wrap: wrap; gap: 0; margin: 0 0 6px -6px; }

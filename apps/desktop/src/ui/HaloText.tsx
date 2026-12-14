@@ -10,6 +10,8 @@ type Props = {
   className?: string
   textAnchor?: 'start' | 'middle' | 'end'
   fontSize?: number | string
+  /** Opt in to multiplying a numeric size by the root --access-type; numeric sizes are authoritative otherwise. */
+  scaleWithAccessType?: boolean
   fontWeight?: number
   /** Extra attributes for the readable top text only (for tests and data hooks). */
   extra?: Record<string, string | number | boolean | undefined>
@@ -31,6 +33,7 @@ export function HaloText({
   className,
   textAnchor,
   fontSize,
+  scaleWithAccessType = false,
   fontWeight,
   extra,
   decorations,
@@ -41,6 +44,12 @@ export function HaloText({
   // The readable fill is a custom property + class rule, never an inline `fill`, so
   // `.snapshot .math-graph text { fill: var(--ink) }` can still force ink in snapshots.
   const fillVar = { '--halo-fill': fill, stroke: 'none' } as CSSProperties
+  // Numeric sizes are authoritative rendered pixels unless a caller explicitly opts in to
+  // the root --access-type multiplier (FigureLabel already receives scaled sizes).
+  const sizeStyle: CSSProperties | undefined =
+    typeof fontSize === 'number'
+      ? { fontSize: scaleWithAccessType ? `calc(${fontSize}px * var(--access-type, 1))` : `${fontSize}px` }
+      : undefined
   return (
     <>
       <text
@@ -57,7 +66,7 @@ export function HaloText({
         strokeWidth={haloWidth}
         strokeLinejoin="round"
         strokeLinecap="round"
-        style={{ fill: 'none', stroke: halo, pointerEvents: 'none', userSelect: 'none' }}
+        style={{ fill: 'none', stroke: halo, pointerEvents: 'none', userSelect: 'none', ...sizeStyle }}
       >
         {children}
       </text>
@@ -73,7 +82,7 @@ export function HaloText({
         fontWeight={fontWeight}
         fill={fill}
         stroke="none"
-        style={fillVar}
+        style={{ ...fillVar, ...sizeStyle }}
       >
         {children}
       </text>

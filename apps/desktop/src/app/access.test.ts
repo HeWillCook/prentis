@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { newSubject } from '../app'
-import { accessChoice, accessData, setAccess, type Access } from '../app/access'
+import { accessChoice, accessData, accessTypeScale, setAccess, type Access } from '../app/access'
 import { subject, type Subject } from '../contracts'
 
 function withAccess(access: Access): Subject {
@@ -29,6 +29,13 @@ test('each option names the attribute the room reads', () => {
   expect(accessData({ motion: 'reduced' })).toEqual({ 'data-motion': 'reduced' })
   expect(accessData({ clock: false })).toEqual({ 'data-clock': 'off' })
   expect(accessData({ clock: true })).toEqual({})
+})
+
+test('the root text-size factor is one for absent or standard choices', () => {
+  expect(accessTypeScale(undefined)).toBe(1)
+  expect(accessTypeScale({ textSize: 'standard' })).toBe(1)
+  expect(accessTypeScale({ textSize: 'large' })).toBe(1.08)
+  expect(accessTypeScale({ textSize: 'larger' })).toBe(1.16)
 })
 
 test('saving access is one change whose Undo restores an absent choice', () => {

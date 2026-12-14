@@ -5,7 +5,7 @@
   min-width: 0;
 }
 .stats-title {
-  font-size: calc(0.96rem * var(--access-type, 1));
+  font-size: 0.96rem;
   font-weight: 610;
   color: var(--ink);
 }
@@ -13,7 +13,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
-  font-size: calc(0.8rem * var(--access-type, 1));
+  font-size: 0.8rem;
   color: var(--ink);
 }
 .stats-key {
@@ -109,7 +109,6 @@
   font-weight: 500;
 }
 .stats-sheet svg .stats-shade-label {
-  font-size: calc(10.5px * var(--access-type, 1));
   font-weight: 700;
 }
 .stats-readouts {
@@ -126,13 +125,13 @@
   background: var(--nav);
 }
 .stats-readout dt {
-  font-size: calc(0.76rem * var(--access-type, 1));
+  font-size: 0.76rem;
   color: var(--muted);
   line-height: 1.35;
 }
 .stats-readout dd {
   margin: 2px 0 0;
-  font: 640 calc(1.22rem * var(--access-type, 1)) / 1.25 var(--mono);
+  font: 640 1.22rem / 1.25 var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--swatch, var(--ink));
   overflow-wrap: anywhere;

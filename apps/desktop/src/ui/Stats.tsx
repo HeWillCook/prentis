@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react'
 import type { Canvas, Formula } from '../contracts'
 import { calculate, normalArea, normalDensity } from '../teaching-tools'
+import { useAccessScale } from './accessScale'
 import { FigureLabel } from './FigureLabel'
 import { HaloText } from './HaloText'
 import { Illustration } from './Illustration'
@@ -127,7 +128,10 @@ function unionArea(
   return Math.min(1, Math.max(0, total))
 }
 
-function buildStats(block: StatsBlock, value: number) {
+function buildStats(block: StatsBlock, value: number, accessScale = 1) {
+  const scale = Number.isFinite(accessScale) && accessScale > 0 ? accessScale : 1
+  const shadeFontSize = SHADE_LABEL_FONT_SIZE * scale
+  const shadeMaxWidth = SHADE_LABEL_MAX_WIDTH * scale
   const curves = (block.curves ?? []).map((curve, index) => {
     const mean = coordinate(curve.mean, value)
     const sd = coordinate(curve.sd, value)
@@ -387,7 +391,7 @@ function buildStats(block: StatsBlock, value: number) {
     if (!Number.isFinite(peakY)) return []
     const bandTop = Math.min(peakY, axisY)
     // Placement and truncation share this one clamped width at the rendered font size.
-    const width = Math.min(SHADE_LABEL_MAX_WIDTH, sketchLabelWidth(region.label, SHADE_LABEL_FONT_SIZE))
+    const width = Math.min(shadeMaxWidth, sketchLabelWidth(region.label, shadeFontSize))
     const left = px(from)
     const right = px(to)
     const clampX = (x: number) => {
@@ -526,6 +530,7 @@ function buildStats(block: StatsBlock, value: number) {
     description,
     legendItems,
     blockLabel: block.label,
+    shadeFontSize,
     xLabel: block.x?.label,
     xmin,
     xmax,
@@ -541,7 +546,8 @@ export function Stats({
   value: number
   identity: string
 }) {
-  const prepared = buildStats(block, value)
+  const scale = useAccessScale()
+  const prepared = buildStats(block, value, scale)
   const description = 'error' in prepared ? block.label : prepared.description
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const [announced, setAnnounced] = useState(description)
@@ -571,6 +577,7 @@ export function Stats({
     readoutRows,
     legendItems,
     blockLabel,
+    shadeFontSize,
     xLabel,
     xmin,
     xmax,
@@ -728,7 +735,7 @@ export function Stats({
           {/* Direct labels inside each shaded region so colour is never the only cue. */}
           {shadeLabels.map((label) => (
             <g key={label.index}>
-              {fitSketchLabelRuns(label.label, label.maxWidth, SHADE_LABEL_FONT_SIZE).truncated && <title>{label.label}</title>}
+              {fitSketchLabelRuns(label.label, label.maxWidth, shadeFontSize).truncated && <title>{label.label}</title>}
               {label.leader && (
                 <line
                   className="stats-shade-leader"
@@ -749,7 +756,7 @@ export function Stats({
                 y={label.y}
                 textAnchor="middle"
                 fill={label.color}
-                fontSize={SHADE_LABEL_FONT_SIZE}
+                fontSize={shadeFontSize}
                 maxWidth={label.maxWidth}
                 className="stats-shade-label"
                 extra={{ 'data-shade-label': label.index }}

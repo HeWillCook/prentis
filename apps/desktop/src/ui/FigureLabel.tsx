@@ -85,9 +85,6 @@ export function FigureLabel({
     measured: measured?.key === measurementKey ? measured.boxes : undefined,
   })
   const haloColor = halo ?? 'var(--label-halo, var(--canvas))'
-  // When a class controls the type size (e.g. .stats-shade-label), omit an inline numeric
-  // fontSize so the class rule (and its --access-type scaling) is not overridden.
-  const renderedFontSize = className ? undefined : fontSize
   return (
     <HaloText
       x={x}
@@ -97,7 +94,7 @@ export function FigureLabel({
       haloWidth={haloWidth}
       className={className}
       textAnchor={textAnchor}
-      fontSize={renderedFontSize}
+      fontSize={fontSize}
       fontWeight={fontWeight}
       extra={extra}
       topRef={topRef}

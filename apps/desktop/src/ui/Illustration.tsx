@@ -81,7 +81,7 @@ export function Leader({ letter, x, y, line, selected }: {
     <g className="leader-key" transform={`translate(${x} ${y})`}>
       <rect x="-19" y="-19" width="38" height="38" rx="5" stroke="currentColor"
         fill={selected ? 'var(--action)' : 'var(--canvas)'} strokeWidth="2" />
-      <text textAnchor="middle" y="10" fontSize="28" fontWeight="bold"
+      <text textAnchor="middle" y="10" style={{ fontSize: 'calc(28px * var(--access-type, 1))' }} fontWeight="bold"
         fill={selected ? 'var(--on-action)' : 'currentColor'}>{letter}</text>
     </g>
   </g>

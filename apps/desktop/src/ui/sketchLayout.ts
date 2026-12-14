@@ -29,13 +29,17 @@ const MIN_Y = 14
 const MAX_Y = VIEW_H - 6
 const LABEL_H = 15
 
-function estimateWidth(text: string): number {
-  return sketchLabelWidth(text)
+function safeScale(scale: number) {
+  return Number.isFinite(scale) && scale > 0 ? scale : 1
 }
 
-function boxFor(x: number, y: number, anchor: 'start' | 'middle' | 'end', width: number): SketchBox {
+function estimateWidth(text: string, scale = 1): number {
+  return sketchLabelWidth(text) * safeScale(scale)
+}
+
+function boxFor(x: number, y: number, anchor: 'start' | 'middle' | 'end', width: number, scale = 1): SketchBox {
   const l = anchor === 'start' ? x : anchor === 'end' ? x - width : x - width / 2
-  return { l, r: l + width, t: y - 12, b: y + 3 }
+  return { l, r: l + width, t: y - 12 * scale, b: y + 3 * scale }
 }
 
 function clampPosition(
@@ -43,13 +47,14 @@ function clampPosition(
   rawY: number,
   anchor: 'start' | 'middle' | 'end',
   width: number,
+  scale = 1,
 ): { x: number; y: number; box: SketchBox } {
-  const y = Math.max(MIN_Y, Math.min(MAX_Y, rawY))
+  const y = Math.max(MIN_Y * scale, Math.min(VIEW_H - (VIEW_H - MAX_Y) * scale, rawY))
   let l = anchor === 'start' ? rawX : anchor === 'end' ? rawX - width : rawX - width / 2
-  if (l < PAD_X) l = PAD_X
-  if (l + width > VIEW_W - PAD_X) l = Math.max(PAD_X, VIEW_W - PAD_X - width)
+  if (l < PAD_X * scale) l = PAD_X * scale
+  if (l + width > VIEW_W - PAD_X * scale) l = Math.max(PAD_X * scale, VIEW_W - PAD_X * scale - width)
   const x = anchor === 'start' ? l : anchor === 'end' ? l + width : l + width / 2
-  return { x, y, box: { l, r: l + width, t: y - 12, b: y + 3 } }
+  return { x, y, box: { l, r: l + width, t: y - 12 * scale, b: y + 3 * scale } }
 }
 
 function boxesOverlap(a: SketchBox, b: SketchBox, mx = 4, my = 3): boolean {
@@ -59,59 +64,62 @@ function boxesOverlap(a: SketchBox, b: SketchBox, mx = 4, my = 3): boolean {
 /**
  * Greedy 2D label placement inside the 480x260 sketch space.
  * Tries close cardinal/diagonal slots first, then wider rings, clamping inside the frame so
- * labels never clip off the edge or stack on top of each other.
+ * labels never clip off the edge or stack on top of each other. `scale` is the access text
+ * size factor so width, height, padding and candidate offsets follow the rendered labels.
  */
 export function placeSketchLabels(
   requests: LabelRequest[],
   obstacles: SketchBox[] = [],
+  scale = 1,
 ): PlacedLabel[] {
+  const s = safeScale(scale)
   const placed: SketchBox[] = []
   return requests.map((req) => {
-    const w = estimateWidth(req.text)
+    const w = estimateWidth(req.text, s)
     const { ax, ay, pad, isText } = req
-    const preferredAnchor: 'start' | 'middle' | 'end' = ax < 70 ? 'start' : ax > VIEW_W - 70 ? 'end' : 'middle'
+    const preferredAnchor: 'start' | 'middle' | 'end' = ax < 70 * s ? 'start' : ax > VIEW_W - 70 * s ? 'end' : 'middle'
 
     const candidates: Array<{ x: number; y: number; anchor: 'start' | 'middle' | 'end' }> = isText
       ? [
           { x: ax, y: ay, anchor: preferredAnchor },
-          { x: ax, y: ay - 18, anchor: preferredAnchor },
-          { x: ax, y: ay + 18, anchor: preferredAnchor },
-          { x: ax, y: ay - 36, anchor: preferredAnchor },
-          { x: ax, y: ay + 36, anchor: preferredAnchor },
-          { x: ax + 48, y: ay, anchor: 'start' },
-          { x: ax - 48, y: ay, anchor: 'end' },
+          { x: ax, y: ay - 18 * s, anchor: preferredAnchor },
+          { x: ax, y: ay + 18 * s, anchor: preferredAnchor },
+          { x: ax, y: ay - 36 * s, anchor: preferredAnchor },
+          { x: ax, y: ay + 36 * s, anchor: preferredAnchor },
+          { x: ax + 48 * s, y: ay, anchor: 'start' },
+          { x: ax - 48 * s, y: ay, anchor: 'end' },
         ]
       : [
-          { x: ax, y: ay - pad - 6, anchor: preferredAnchor },
-          { x: ax, y: ay + pad + 16, anchor: preferredAnchor },
-          { x: ax + pad + 8, y: ay + 4, anchor: 'start' },
-          { x: ax - pad - 8, y: ay + 4, anchor: 'end' },
-          { x: ax + pad + 8, y: ay - pad - 4, anchor: 'start' },
-          { x: ax - pad - 8, y: ay - pad - 4, anchor: 'end' },
-          { x: ax + pad + 8, y: ay + pad + 14, anchor: 'start' },
-          { x: ax - pad - 8, y: ay + pad + 14, anchor: 'end' },
+          { x: ax, y: ay - pad - 6 * s, anchor: preferredAnchor },
+          { x: ax, y: ay + pad + 16 * s, anchor: preferredAnchor },
+          { x: ax + pad + 8 * s, y: ay + 4 * s, anchor: 'start' },
+          { x: ax - pad - 8 * s, y: ay + 4 * s, anchor: 'end' },
+          { x: ax + pad + 8 * s, y: ay - pad - 4 * s, anchor: 'start' },
+          { x: ax - pad - 8 * s, y: ay - pad - 4 * s, anchor: 'end' },
+          { x: ax + pad + 8 * s, y: ay + pad + 14 * s, anchor: 'start' },
+          { x: ax - pad - 8 * s, y: ay + pad + 14 * s, anchor: 'end' },
         ]
 
     // Add wider vertical and horizontal escape rings so dense clusters still separate cleanly.
     for (const dy of [-28, 32, -46, 50, -66, 70, -88, 92]) {
-      candidates.push({ x: ax, y: ay + dy, anchor: preferredAnchor })
-      candidates.push({ x: ax + 56, y: ay + dy, anchor: 'start' })
-      candidates.push({ x: ax - 56, y: ay + dy, anchor: 'end' })
+      candidates.push({ x: ax, y: ay + dy * s, anchor: preferredAnchor })
+      candidates.push({ x: ax + 56 * s, y: ay + dy * s, anchor: 'start' })
+      candidates.push({ x: ax - 56 * s, y: ay + dy * s, anchor: 'end' })
     }
     for (const dx of [72, -72, 120, -120]) {
-      candidates.push({ x: ax + dx, y: ay + 4, anchor: dx > 0 ? 'start' : 'end' })
+      candidates.push({ x: ax + dx * s, y: ay + 4 * s, anchor: dx > 0 ? 'start' : 'end' })
     }
 
     let best: { x: number; y: number; anchor: 'start' | 'middle' | 'end'; box: SketchBox; cost: number } | undefined
     for (const cand of candidates) {
-      const clamped = clampPosition(cand.x, cand.y, cand.anchor, w)
+      const clamped = clampPosition(cand.x, cand.y, cand.anchor, w, s)
       let cost = 0
       for (const other of placed) {
-        if (boxesOverlap(clamped.box, other, 4, 3)) cost += 10000
+        if (boxesOverlap(clamped.box, other, 4 * s, 3 * s)) cost += 10000
       }
       if (!isText) {
         for (const obs of obstacles) {
-          if (boxesOverlap(clamped.box, obs, 2, 2)) cost += 60
+          if (boxesOverlap(clamped.box, obs, 2 * s, 2 * s)) cost += 60
         }
       }
       const cx = (clamped.box.l + clamped.box.r) / 2
@@ -120,11 +128,11 @@ export function placeSketchLabels(
       if (!best || cost < best.cost) {
         best = { x: clamped.x, y: clamped.y, anchor: cand.anchor, box: clamped.box, cost }
         // Fast path: zero collisions and very close to the mark.
-        if (cost < 28) break
+        if (cost < 28 * s) break
       }
     }
 
-    const chosen = best ?? { ...clampPosition(ax, ay - pad - 6, preferredAnchor, w), anchor: preferredAnchor }
+    const chosen = best ?? { ...clampPosition(ax, ay - pad - 6 * s, preferredAnchor, w, s), anchor: preferredAnchor }
     placed.push(chosen.box)
 
     // Draw a subtle leader line when a non-text label had to move noticeably away from its mark.
@@ -132,7 +140,7 @@ export function placeSketchLabels(
     const cy = Math.max(chosen.box.t, Math.min(chosen.box.b, ay))
     const dist = Math.hypot(cx - ax, cy - ay)
     const leader =
-      !isText && dist > Math.max(18, pad + 8)
+      !isText && dist > Math.max(18 * s, pad + 8 * s)
         ? { x1: ax, y1: ay, x2: cx, y2: cy }
         : undefined
 

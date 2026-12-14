@@ -130,8 +130,8 @@
   & .fig-number { background: color-mix(in srgb, var(--ochre) 12%, var(--canvas)); border-color: var(--line); }
   & .figure-note {
     position: relative; width: min(92%, 420px); transform: rotate(-1.4deg); margin: 21px auto 20px;
-    color: #243966; background: repeating-linear-gradient(#fff3c8 0 22px, #f3e6c0 22px 23px);
-    font: 1.38rem/23px 'Bradley Hand', 'Segoe Print', Chalkboard, cursive; padding: 14px 21px 11px;
+    color: #243966; background: repeating-linear-gradient(#fff3c8 0 calc(22px * var(--access-type, 1)), #f3e6c0 calc(22px * var(--access-type, 1)) calc(23px * var(--access-type, 1)));
+    font: 1.38rem 'Bradley Hand', 'Segoe Print', Chalkboard, cursive; line-height: calc(23px * var(--access-type, 1)); padding: 14px 21px 11px;
     box-shadow: 0 1px 2px #172f5e33, 0 5px 10px var(--shadow); border-radius: 1px 1px 9px 1px;
   }
   & .figure-note::before {

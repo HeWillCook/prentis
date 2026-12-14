@@ -29,6 +29,13 @@ export function accessChoice(access: Access | undefined): Access | undefined {
   return Object.keys(kept).length ? kept : undefined
 }
 
+// The root text-size factor. Standard is 1 so an absent choice changes nothing; the theme
+// scales the document root once, and every rem size across the app follows.
+export function accessTypeScale(access: Access | undefined): number {
+  const textSize = accessChoice(access)?.textSize
+  return textSize === 'large' ? 1.08 : textSize === 'larger' ? 1.16 : 1
+}
+
 // The room root's data attributes. An absent or standard choice adds nothing at all.
 export function accessData(access: Access | undefined): Record<string, string> {
   const chosen = accessChoice(access)

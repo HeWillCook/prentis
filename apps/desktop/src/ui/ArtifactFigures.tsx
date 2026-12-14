@@ -29,7 +29,7 @@ export function SequenceFigure({ id, title, steps, highlight, selected, select }
           <path d="M-36-20 0-34 36-20V12L0 26-36 12Z" fill={['var(--paint-mint)', 'var(--paint-clay)', 'var(--paint-lilac)', 'var(--paint-gold)'][i]} />
           <path d="M0 26v9m-28-51 28-11 28 11" fill="none" strokeWidth="1"/>
         </g>
-        <text y="7" textAnchor="middle" fontFamily="Menlo, monospace" fontSize="20" fill="var(--pen)">{first + i + 1}</text>
+        <text y="7" textAnchor="middle" fontFamily="Menlo, monospace" style={{ fontSize: 'calc(20px * var(--access-type, 1))' }} fill="var(--pen)">{first + i + 1}</text>
       </g>)}
     </Illustration>
     <ol className="diagram-steps" start={first + 1}>

@@ -1,15 +1,9 @@
 /* This subject's accessibility choices, read from the study room root. An absent attribute
    leaves the room exactly as it was, so every rule here is opt-in. */
 
-/* Text size raises the room's base text, never the app chrome around it. The factor is
-   multiplied into each size the room names in rem (theme.css, studio-drafting.css, beat.css),
-   so text that sets its own size grows with the rest and the default stays exactly 1. */
-.study-room { --access-type: 1; }
-.study-room[data-text-size='large'] { --access-type: 1.08; }
-.study-room[data-text-size='larger'] { --access-type: 1.16; }
-.study-room[data-text-size] { font-size: calc(1rem * var(--access-type)); }
-/* A dialog opened from the room keeps its own type, so the settings list never jumps. */
-.study-room .study-modal { --access-type: 1; font-size: 1rem; }
+/* Text size is one factor on the document root, set by the study room from the saved
+   choice. theme.css turns it into the root font size, so every rem size — explanations,
+   Beats, the bank, chat, the notebook and figure labels — grows together. */
 
 /* Roomy spacing changes the rhythm of prose, not its typeface. */
 .study-room[data-spacing='roomy']
@@ -32,38 +26,30 @@
   max-width: 60ch;
 }
 
-/* Line focus dims the reading paragraphs and brings a whole block forward when the pointer
-   or the keyboard is inside it. It is styling only: paragraphs stay out of the tab order, so
-   the room's buttons and inputs remain the keyboard path and no line is a second Tab stop. */
-.study-room[data-line-focus='on']
-  :where(.study-log article, .beat-explain-say, .beat-block)
-  :where(p, .md-paragraph:not(p *)) {
+/* Line focus dims every readable block until the pointer or keyboard picks one. The
+   reading-focus hook puts blocks in the Tab order, follows the hovered or focused
+   block's line with .reading-line-band, and leaves questions, feedback and controls
+   fully visible. Motion is limited to a short opacity change, disabled below. */
+.study-room[data-line-focus='on'] [data-reading-block] {
   opacity: 0.45;
   transition: opacity 0.15s ease;
+  border-radius: 3px;
 }
-.study-room[data-line-focus='on']
-  :is(.study-log article, .beat-explain-say, .beat-block):is(:hover, :focus-within)
-  :where(p, .md-paragraph) {
+.study-room[data-line-focus='on'] [data-reading-block][data-reading-current] {
   opacity: 1;
 }
-/* The cards' reading lines follow the same focus: quiet until the pointer is on the line.
-   The drill's result note is feedback, not an "Applies when" line, so only its direct
-   reading lines join. */
-.study-room[data-line-focus='on'] :is(.today-reason, .today-offer p, .practice-note, .bank-drill-item > .bank-note) {
-  opacity: 0.45;
-  transition: opacity 0.15s ease;
+.study-room[data-line-focus='on'] [data-reading-block]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
-.study-room[data-line-focus='on'] :is(.today-reason, .today-offer p, .practice-note, .bank-drill-item > .bank-note):hover {
-  opacity: 1;
-}
-/* The question being answered and its feedback are read while working, so they keep full
-   opacity whatever else has the pointer or the focus. */
-.study-room[data-line-focus='on']
-  :is([role='status'], [aria-live], label, .beat-prompt, .beat-explain-ask, [data-answer-block])
-  :where(p, .md-paragraph),
-.study-room[data-line-focus='on']
-  :where(p, .md-paragraph):is([role='status'], [aria-live]) {
-  opacity: 1;
+.reading-line-band {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--mint) 20%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--mint) 34%, transparent);
+  transition: none !important;
 }
 
 /* Reduced motion stills the room. It follows the learner's explicit choice, or the Mac
@@ -104,12 +90,13 @@
   border-radius: 6px;
   padding: 10px 12px;
   background: var(--surface);
-  font-size: 1rem;
+  --preview-type: 1;
+  font-size: calc(15px * var(--preview-type));
   line-height: 1.55;
 }
 .access-preview p { margin: 0; max-width: none; }
-.access-preview[data-text-size='large'] { font-size: 1.08rem; }
-.access-preview[data-text-size='larger'] { font-size: 1.16rem; }
+.access-preview[data-text-size='large'] { --preview-type: 1.08; }
+.access-preview[data-text-size='larger'] { --preview-type: 1.16; }
 .access-preview[data-spacing='roomy'] p {
   line-height: 1.85;
   letter-spacing: 0.012em;
