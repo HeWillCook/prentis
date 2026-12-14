@@ -16,6 +16,8 @@ export type CommandId =
   | 'notebook'
   | 'settings'
   | 'sheet'
+  | 'errors'
+  | 'watch'
   | 'close'
   | 'back'
   | 'next'
@@ -41,6 +43,8 @@ export const commands: readonly Command[] = [
   { id: 'notebook', slash: 'notebook', title: 'Open the Notebook', uses: 'local' },
   { id: 'settings', slash: 'settings', title: 'Subject settings and packs', keys: '⌘,', uses: 'local' },
   { id: 'sheet', slash: 'sheet', title: 'Build the exam sheet', uses: 'local', arg: 'topic', pack: 'math-stats' },
+  { id: 'errors', slash: 'errors', title: 'See your mistake ledger', uses: 'local' },
+  { id: 'watch', slash: 'watch', title: 'Jump to Watch for', uses: 'local' },
   { id: 'close', slash: 'close', title: 'Close the focused card', uses: 'local' },
   { id: 'back', slash: 'back', title: 'Return to my work', uses: 'local' },
   { id: 'next', slash: 'next', title: 'Next beat', uses: 'teacher' },

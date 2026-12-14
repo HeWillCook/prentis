@@ -17,8 +17,8 @@ import {
   Route,
   Upload,
 } from 'lucide-react'
-import { guidance, mainThread, overviewOf, pathLevels, subjectHistory, type PathLevel, type SavedItem } from '../app'
-import { Overview } from './Overview'
+import { guidance, mainThread, overviewOf, pathLevels, slipLedgerOf, subjectHistory, type PathLevel, type SavedItem, type WatchForDraft } from '../app'
+import { MistakeLedger, Overview, type DraftOffer } from './Overview'
 import { useMaterialSearch } from './useMaterialSearch'
 import {
   type StoredMaterial,
@@ -162,6 +162,9 @@ type Props = {
   openParked: (parkId: string) => void
   withdrawDispute?: (disputeId: string) => void
   showProfile?: () => void
+  focus?: { kind: 'ledger' | 'watch'; nonce: number }
+  keepDraft?: (draft: WatchForDraft) => void
+  draftOffer?: DraftOffer
   materials: (r: Reference | null) => void
   start: () => void
   viewingFile?: StoredMaterial
@@ -185,6 +188,9 @@ export function SubjectViews({
   openParked,
   withdrawDispute,
   showProfile,
+  focus,
+  keepDraft,
+  draftOffer,
   viewingFile,
   onViewFile,
   onOpenDocument,
@@ -448,12 +454,16 @@ export function SubjectViews({
               )}
             </div>
             {plan ? (
-              <ProposalView
-                plan={plan}
-                start={start}
-                disabled={false}
-                revise={() => ask('I’d like to change ')}
-              />
+              <>
+                <ProposalView
+                  plan={plan}
+                  start={start}
+                  disabled={false}
+                  revise={() => ask('I’d like to change ')}
+                />
+                {/* /errors still lands on the ledger while a plan waits for its answer. */}
+                {focus?.kind === 'ledger' && <MistakeLedger ledger={slipLedgerOf(data)} steps={steps} />}
+              </>
             ) : (
               <Overview
                 data={data}
@@ -463,6 +473,9 @@ export function SubjectViews({
                 withdrawDispute={withdrawDispute}
                 ask={ask}
                 showProfile={showProfile}
+                focus={focus}
+                keepDraft={keepDraft}
+                draftOffer={draftOffer}
               />
             )}
             {!!steps.length && !data.calibrating && (

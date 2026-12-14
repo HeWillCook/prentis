@@ -24,6 +24,7 @@ import { TiledWorkspace, type PulseTarget } from './TiledWorkspace'
 import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
+import type { DraftOffer } from './Overview'
 import type { BankActions } from './BankView'
 import {
   continueBoard,returnToWork,currentMethod,retries,
@@ -53,7 +54,9 @@ import {
   planOlderSubject,
   changeMain,
   subjectHistory,
+  keepSlipDraft,
   type SavedItem,
+  type WatchForDraft,
   type KeyDisputeResult,
   localEntry,
   localAnswer,
@@ -248,6 +251,10 @@ export function StudyRoom({
   const thread = mainThread(data)
   const { next, pending } = guidance(data)
   const [page, visit] = useState<Page>(next && !data.journey ? 'Progress' : 'Learn')
+  const [progressFocus, setProgressFocus] = useState<{ kind: 'ledger' | 'watch'; nonce: number }>()
+  // At most one watch-for draft is offered per session (the one-offer rule in the spec).
+  // Session-only: a reload offers the next class again.
+  const [offeredSlip, setOfferedSlip] = useState<DraftOffer['slip']>()
   const [topic, pick] = useState<string>()
   const [item, open] = useState<SavedItem>()
   const entry = thread.entries[thread.current]!
@@ -489,6 +496,20 @@ export function StudyRoom({
     recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal })
     return undefined
   }
+  // Keeping a slip draft is the ordinary watch-for note: one saved change, one Undo in History.
+  // When Watch for is full the note is refused, and the room says so rather than doing nothing.
+  function keepWatchDraft(draft: WatchForDraft) {
+    const result = keepSlipDraft(journal.data, draft, localClock())
+    if (result.reason) {
+      say(result.reason)
+      return
+    }
+    const change = result.saved
+    if (!change?.undo) return
+    recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal })
+  }
+  // One draft offer per session: the first class offered stays offered, later ones wait.
+  const draftOffer: DraftOffer = { slip: offeredSlip, offer: (slip) => setOfferedSlip((seen) => seen ?? slip) }
   const bank: BankActions = {
     entries: data.bank ?? [],
     moduleExists: (id) => ensureWorkspace(data).modules.some((m) => m.id === id),
@@ -1017,6 +1038,14 @@ export function StudyRoom({
         return
       case 'sheet':
         showSheet({ ...(arg.trim() ? { topic: arg.trim() } : {}) })
+        return
+      case 'errors':
+        go('Progress')
+        setProgressFocus({ kind: 'ledger', nonce: Date.now() })
+        return
+      case 'watch':
+        go('Progress')
+        setProgressFocus({ kind: 'watch', nonce: Date.now() })
         return
       case 'close':
         if (maximizedId === card!.id) setMaximizedId(undefined)
@@ -2013,6 +2042,9 @@ export function StudyRoom({
             }}
             withdrawDispute={withdrawKeyDispute}
             showProfile={port.loadProfile ? () => showProfileView(true) : undefined}
+            focus={progressFocus}
+            keepDraft={keepWatchDraft}
+            draftOffer={draftOffer}
             onOpenDocument={(file) => {
               const opened = openDocumentSource(journal.data, file, 1, Date.now())
               edit(opened.data)
@@ -2431,6 +2463,7 @@ export function StudyRoom({
                                   beatComplete: ev.beatComplete,
                                   block: ev.block,
                                   topicId: mod.topicId,
+                                  ...(ev.slip ? { slip: ev.slip } : {}),
                                 },
                                 localClock(),
                               ),
@@ -3142,7 +3175,7 @@ export function StudyRoom({
         )
         if (already) return
         lastLocal.current = attempt
-        const recorded = recordStep(live, at, matched ? 'match' : 'mismatch', true, localClock())
+        const recorded = recordStep(live, at, matched ? 'match' : 'mismatch', true, localClock(), request.local.slip)
         if (!guided || !matched) {
           edit(recorded)
           return

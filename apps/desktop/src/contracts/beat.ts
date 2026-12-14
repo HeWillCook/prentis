@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { id } from './activity'
+import { slipClass } from './memory'
 import { answerCheck, canvasBlock, scalar, sliderControl, symbolicTrap } from './canvas'
 
 const shortLabel = z.string().trim().min(1).max(160)
@@ -293,6 +294,7 @@ export const beatWork = z.strictObject({
         unrecognized: z.int().min(0).max(50).optional(),
         lastKind: z.string().max(32).optional(),
         lastMessage: z.string().max(400).optional(),
+        slip: slipClass.optional(),
       }),
     )
     .optional(),

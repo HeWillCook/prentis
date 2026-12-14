@@ -503,6 +503,14 @@
   border-left: 3px solid var(--ochre);
 }
 
+/* The checker's name for a mistake, before its line: quiet, never an alarm. */
+.beat-slip {
+  color: var(--muted);
+  font-size: 0.82rem;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
 .beat-escalate {
   display: flex;
   flex-wrap: wrap;
