@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
-import { advancePath, learnerBrief, localEntry, pathLevels } from '../src/app'
+import { advancePath, learnerBrief, localEntry, pathLevels, searchBank } from '../src/app'
 import { effectiveEvidence, rollupEvidence } from '../src/learning'
-import { subject, type EvidenceRecord, type KeyDispute, type SavedArtifact, type Subject } from '../src/contracts'
+import { subject, type BankEntry, type EvidenceRecord, type KeyDispute, type SavedArtifact, type Subject } from '../src/contracts'
 
 // A subject at the edges of its stored bounds: the 4,000-record evidence cap over
 // 40 path topics, 200 key disputes and 150 saved items. Every value is invented here.
@@ -83,6 +83,28 @@ const savedItems: SavedArtifact[] = Array.from({ length: saved }, (_, i) => ({
   sections: [{ heading: 'Notes', body: 'Synthetic reference body for item ' + i + '.' }],
 }))
 
+// A full bank at its 2,000-entry cap, with the mix a real subject accumulates:
+// formulas, constants, tables, definitions and rules, half of them unconfirmed.
+const names = ['MSE', 'Integrating factor', 'Normal distribution', 'Poisson mean', 'Taylor series']
+const kinds: BankEntry['kind'][] = ['formula', 'constant', 'table', 'definition', 'rule']
+const bank: BankEntry[] = Array.from({ length: 2000 }, (_, i) => ({
+  id: 'bank-' + i,
+  kind: kinds[i % kinds.length]!,
+  title: names[i % names.length]! + ' ' + i,
+  body: `y_${i} = ${i} x + e^{${i % 7} t} sin(${i} x) / (n - ${i % 9})`,
+  symbols: [
+    { symbol: 'μ(x)', meaning: 'integrating factor for entry ' + i },
+    { symbol: 'n', meaning: 'sample size' },
+  ],
+  appliesWhen: i % 3 ? 'When the series converges' : 'First-order linear equations',
+  topic: 'Topic ' + (i % topics),
+  source: { kind: 'learner', label: 'Typed it in' },
+  status: i % 2 ? 'confirmed' : 'unverified',
+  by: 'learner',
+  createdAt: start + i,
+  updatedAt: start + i,
+}))
+
 const data: Subject = {
   version: 1,
   id: 'performance',
@@ -116,6 +138,7 @@ const data: Subject = {
   evidence,
   keyDisputes,
   saved: savedItems,
+  bank,
 }
 
 // Median of several runs (performance.now, ms) so one slow sample cannot flake the suite.
@@ -131,6 +154,7 @@ function median(run: () => void, runs = 7): number {
 
 test('the capacity fixture is a valid subject', () => {
   expect(subject.safeParse(data).success).toBe(true)
+  expect(data.bank).toHaveLength(2000)
 })
 
 test('path levels derive in 50 ms or less at the 4,000-record cap', () => {
@@ -170,7 +194,15 @@ test('parsing and serialising the whole subject costs 150 ms or less', () => {
     bytes = new TextEncoder().encode(json).length
     JSON.stringify(subject.parse(JSON.parse(json)))
   })
-  console.info(`subject parse + serialise: ${ms.toFixed(1)} ms, ${(bytes / 1000).toFixed(1)} kB JSON`)
+  console.info(`subject parse + serialise: ${ms.toFixed(1)} ms, ${(bytes / 1000).toFixed(1)} kB JSON (2,000-entry bank)`)
   expect(bytes).toBeGreaterThan(0)
   expect(ms).toBeLessThanOrEqual(150)
+})
+
+test('searching the full bank for two words costs 10 ms or less', () => {
+  // The first lookup builds each entry's index; a median run measures what a learner feels.
+  searchBank(bank, 'integrating factor')
+  const ms = median(() => searchBank(bank, 'integrating factor'))
+  console.info(`searchBank (2,000 entries, 2 words): ${ms.toFixed(2)} ms`)
+  expect(ms).toBeLessThanOrEqual(10)
 })

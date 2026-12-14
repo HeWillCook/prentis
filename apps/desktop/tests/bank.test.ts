@@ -1,0 +1,326 @@
+import { expect, test } from 'vitest'
+import {
+  addBankEntry,
+  bankEntryWarnings,
+  confirmBankEntry,
+  editBankEntry,
+  newSubject,
+  proposeBankEntries,
+  removeBankEntry,
+  searchBank,
+  usableBankEntries,
+  type BankCandidate,
+  type Clock,
+} from '../src/app'
+import { bankEntry, subject, type BankEntry, type Subject } from '../src/contracts'
+
+let sequence = 0
+// A clock the functions never read from the real one: ids and times are invented here.
+const at = (now = 1000): Clock => ({ now, day: '2026-12-13', id: () => `bank-${++sequence}` })
+
+function entry(over: Partial<BankEntry> = {}): BankEntry {
+  return {
+    id: 'e1',
+    kind: 'formula',
+    title: 'MSE',
+    body: 'MSE = SSE / (n - p)',
+    source: { kind: 'learner', label: 'Typed it in' },
+    status: 'unverified',
+    by: 'learner',
+    createdAt: 1,
+    updatedAt: 1,
+    ...over,
+  }
+}
+
+function withBank(bank: BankEntry[] | undefined): Subject {
+  const base = newSubject('s', 'ISYE 3770')
+  return bank === undefined ? base : { ...base, bank }
+}
+
+const importCandidate: BankCandidate = {
+  kind: 'formula',
+  title: 'Integrating factor',
+  body: '\\mu(x) = e^{\\int P(x)\\,dx}',
+  symbols: [{ symbol: 'μ(x)', meaning: 'integrating factor' }],
+  appliesWhen: 'First-order linear equations',
+  topic: 'First-order ODEs',
+  source: { kind: 'upload', label: 'Lecture 6 p.41', uploadId: 'u1', page: 41 },
+  by: 'teacher',
+}
+
+// Schema
+
+test('a bank entry keeps its documented fields and refuses an unknown one', () => {
+  const valid = entry({
+    symbols: [{ symbol: 'μ(x)', meaning: 'integrating factor' }],
+    appliesWhen: 'First-order linear equations',
+    mistake: 'I dropped the minus sign',
+    topic: 'First-order ODEs',
+    source: { kind: 'upload', label: 'Lecture 6 p.41', uploadId: 'u1', page: 41 },
+    pack: 'math-stats',
+  })
+  expect(bankEntry.parse(valid)).toEqual(valid)
+  expect(bankEntry.safeParse({ ...valid, colour: 'blue' }).success).toBe(false)
+})
+
+test('a bank entry refuses values past its limits', () => {
+  expect(bankEntry.safeParse(entry({ title: 'x'.repeat(121) })).success).toBe(false)
+  expect(bankEntry.safeParse(entry({ body: 'x'.repeat(4001) })).success).toBe(false)
+  expect(bankEntry.safeParse(entry({ appliesWhen: 'x'.repeat(301) })).success).toBe(false)
+  expect(bankEntry.safeParse(entry({ mistake: 'x'.repeat(301) })).success).toBe(false)
+  expect(
+    bankEntry.safeParse(
+      entry({ symbols: Array.from({ length: 25 }, (_, i) => ({ symbol: 's' + i, meaning: 'a meaning' })) }),
+    ).success,
+  ).toBe(false)
+  expect(bankEntry.safeParse(entry({ source: { kind: 'upload', label: 'page zero', page: 0 } })).success).toBe(false)
+  expect(bankEntry.safeParse({ ...entry(), kind: 'poem' }).success).toBe(false)
+})
+
+test('a subject keeps a full bank of distinct ids and no more', () => {
+  const full = Array.from({ length: 2000 }, (_, i) => entry({ id: 'e' + i, title: 'Entry ' + i, body: 'x' + i }))
+  expect(subject.safeParse(withBank(full)).success).toBe(true)
+  expect(subject.safeParse(withBank([...full, entry({ id: 'extra' })])).success).toBe(false)
+  expect(
+    subject.safeParse(withBank([entry({ id: 'same' }), entry({ id: 'same', title: 'Another entry' })])).success,
+  ).toBe(false)
+})
+
+test('a subject saved before the bank existed parses unchanged', () => {
+  const old = newSubject('one', 'Diff Eq')
+  expect('bank' in old).toBe(false)
+  const parsed = subject.parse(old)
+  expect('bank' in parsed).toBe(false)
+  expect(parsed.bank).toBeUndefined()
+})
+
+// Proposing
+
+test('teacher and import candidates arrive unverified and can be undone', () => {
+  const result = proposeBankEntries(withBank(undefined), [importCandidate], at(5))
+  expect(result.added).toBe(1)
+  expect(result.skipped).toBe(0)
+  const saved = result.data.bank![0]!
+  expect(saved).toMatchObject({
+    status: 'unverified',
+    by: 'teacher',
+    createdAt: 5,
+    updatedAt: 5,
+    title: 'Integrating factor',
+  })
+  expect(saved.source).toEqual(importCandidate.source)
+  expect(result.saved?.kind).toBe('bank')
+  expect(result.saved!.undo!(result.data).bank).toBeUndefined()
+})
+
+test('a near-duplicate is skipped instead of kept twice', () => {
+  const existing = entry({ id: 'e1', title: 'MSE', body: 'MSE = SSE / (n - p)' })
+  const result = proposeBankEntries(
+    withBank([existing]),
+    [
+      { ...importCandidate, title: 'mse', body: 'A different body entirely' },
+      { ...importCandidate, title: 'Mean squared error', body: 'MSE  =  SSE / (n − p)' },
+      importCandidate,
+    ],
+    at(),
+  )
+  expect(result.added).toBe(1)
+  expect(result.skipped).toBe(2)
+  expect(result.data.bank!.map((item) => item.title)).toEqual(['MSE', 'Integrating factor'])
+})
+
+test('a candidate the schema refuses is skipped, not stored', () => {
+  const result = proposeBankEntries(withBank(undefined), [{ ...importCandidate, title: '' }], at())
+  expect(result.added).toBe(0)
+  expect(result.skipped).toBe(1)
+  expect(result.data.bank).toBeUndefined()
+})
+
+test('the bank refuses to grow past 2,000 entries in plain words', () => {
+  const alsoFull = Array.from({ length: 1999 }, (_, i) => entry({ id: 'e' + i, title: 'Entry ' + i, body: 'x' + i }))
+  const result = proposeBankEntries(
+    withBank(alsoFull),
+    [
+      { ...importCandidate, title: 'First new one', body: 'a = b' },
+      { ...importCandidate, title: 'Second new one', body: 'c = d' },
+      { ...importCandidate, title: 'Third new one', body: 'e = f' },
+    ],
+    at(),
+  )
+  expect(result.added).toBe(1)
+  expect(result.skipped).toBe(2)
+  expect(result.reason).toMatch(/2,000/)
+  expect(result.data.bank).toHaveLength(2000)
+})
+
+// The learner's own entries
+
+test('the learner adds an unverified entry and can undo it', () => {
+  const original = withBank([])
+  const result = addBankEntry(
+    original,
+    {
+      kind: 'constant',
+      title: 'g',
+      body: 'g = 9.81 m/s^2',
+      source: { kind: 'learner', label: 'Typed it in' },
+      by: 'learner',
+    },
+    at(42),
+  )
+  expect(result.data.bank![0]).toMatchObject({ status: 'unverified', by: 'learner', createdAt: 42 })
+  expect(result.saved?.label).toBe('Bank entry added')
+  expect(result.saved!.undo!(result.data).bank).toEqual([])
+})
+
+test('an entry the learner confirms is confirmed, and undo takes it back', () => {
+  const start = withBank([entry({ id: 'e1', status: 'unverified', updatedAt: 1 })])
+  const result = confirmBankEntry(start, 'e1', at(30))
+  expect(result.data.bank![0]).toMatchObject({ status: 'confirmed', updatedAt: 30 })
+  expect(result.data.bank![0]!.createdAt).toBe(1)
+  expect(result.saved?.label).toBe('Bank entry confirmed')
+  expect(result.saved!.undo!(result.data).bank![0]).toMatchObject({ status: 'unverified', updatedAt: 1 })
+
+  expect(confirmBankEntry(start, 'missing', at(30)).reason).toBeTruthy()
+  expect(confirmBankEntry(result.data, 'e1', at(31)).reason).toMatch(/already confirmed/)
+})
+
+test('an edit can be undone, and an optional line can be cleared', () => {
+  const original = entry({ id: 'e1', mistake: 'I dropped a sign', updatedAt: 5 })
+  const start = withBank([original])
+  const result = editBankEntry(start, 'e1', { title: 'MSE (mean squared error)', mistake: null }, at(60))
+  expect(result.data.bank![0]).toMatchObject({ title: 'MSE (mean squared error)', updatedAt: 60 })
+  expect(result.data.bank![0]).not.toHaveProperty('mistake')
+  expect(result.saved?.label).toBe('Bank entry edited')
+  expect(result.saved!.undo!(result.data).bank![0]).toEqual(original)
+})
+
+test('an edit that would leave the entry incomplete is refused', () => {
+  const start = withBank([entry({ id: 'e1' })])
+  const result = editBankEntry(start, 'e1', { body: '' }, at(60))
+  expect(result.data).toBe(start)
+  expect(result.reason).toBeTruthy()
+})
+
+test('a removed entry comes back in its place on undo', () => {
+  const start = withBank([
+    entry({ id: 'a', title: 'First' }),
+    entry({ id: 'b', title: 'Second' }),
+    entry({ id: 'c', title: 'Third' }),
+  ])
+  const result = removeBankEntry(start, 'b')
+  expect(result.data.bank!.map((item) => item.id)).toEqual(['a', 'c'])
+  expect(result.saved?.label).toBe('Bank entry removed')
+  expect(result.saved!.undo!(result.data).bank!.map((item) => item.id)).toEqual(['a', 'b', 'c'])
+  expect(removeBankEntry(start, 'missing').data).toBe(start)
+})
+
+test('the bank never writes evidence and never moves the path', () => {
+  const start = newSubject('s', 'ISYE 3770')
+  const added = addBankEntry(
+    start,
+    { ...importCandidate, by: 'learner', source: { kind: 'learner', label: 'Typed it in' } },
+    at(10),
+  )
+  const confirmed = confirmBankEntry(added.data, added.data.bank![0]!.id, at(20))
+  expect(confirmed.data.evidence).toBeUndefined()
+  expect(confirmed.data.journey).toBeUndefined()
+})
+
+test('only confirmed entries are usable by a checker, hint or key', () => {
+  const confirmed = entry({ id: 'yes', status: 'confirmed' })
+  const draft = entry({ id: 'no' })
+  expect(usableBankEntries([draft, confirmed]).map((item) => item.id)).toEqual(['yes'])
+})
+
+// Search
+
+const confirmedMse = entry({
+  id: 'mse',
+  title: 'MSE (mean squared error)',
+  body: 'MSE = SSE / (n - p)',
+  symbols: [{ symbol: 'SSE', meaning: 'sum of squared errors' }],
+  topic: 'Simple regression',
+  status: 'confirmed',
+})
+const draftFactor = entry({
+  id: 'factor',
+  title: 'Integrating factor',
+  body: '\\mu(x) = e^{\\int P(x)\\,dx}',
+  symbols: [{ symbol: 'μ(x)', meaning: 'integrating factor' }],
+  appliesWhen: 'First-order linear equations',
+  status: 'unverified',
+})
+const confirmedNormal = entry({
+  id: 'normal',
+  title: 'Normal distribution',
+  body: 'f(x) = e^{-(x - mu)^2 / (2 sigma^2)}',
+  status: 'confirmed',
+})
+const confirmedNote = entry({
+  id: 'note',
+  title: 'Reading note',
+  body: 'The normal distribution appears in chapter 3.',
+  status: 'confirmed',
+})
+
+const shelf = [confirmedMse, draftFactor, confirmedNormal, confirmedNote]
+
+test('search finds an entry by a short name and by the way it is written', () => {
+  expect(searchBank(shelf, 'mse').map((hit) => hit.id)).toEqual(['mse'])
+  expect(searchBank(shelf, 'MS_E').map((hit) => hit.id)).toEqual(['mse'])
+  expect(searchBank(shelf, 'M S E').map((hit) => hit.id)).toEqual(['mse'])
+  expect(searchBank(shelf, 'integrating factor').map((hit) => hit.id)).toEqual(['factor'])
+  expect(searchBank(shelf, 'μ(x)').map((hit) => hit.id)).toEqual(['factor'])
+  expect(searchBank(shelf, '\\mu(x)').map((hit) => hit.id)).toEqual(['factor'])
+})
+
+test('search ranks a title match before a body match and confirmed before unverified', () => {
+  expect(searchBank(shelf, 'normal distribution').map((hit) => hit.id)).toEqual(['normal', 'note'])
+
+  const draft = entry({ id: 'draft', title: 'Taylor series', body: 'sum x^n / n!' })
+  const confirmed = entry({ id: 'kept', title: 'Taylor series', body: 'sum x^n / n!', status: 'confirmed' })
+  expect(searchBank([draft, confirmed], 'taylor series').map((hit) => hit.id)).toEqual(['kept', 'draft'])
+})
+
+test('search can be narrowed to unverified entries and keeps stored order for an empty query', () => {
+  expect(searchBank(shelf, '', { unverifiedOnly: true }).map((hit) => hit.id)).toEqual(['factor'])
+  expect(searchBank(shelf, '').map((hit) => hit.id)).toEqual(['mse', 'factor', 'normal', 'note'])
+  expect(searchBank(shelf, 'normal distribution', { limit: 1 }).map((hit) => hit.id)).toEqual(['normal'])
+  expect(searchBank(shelf, 'nothing matches this')).toEqual([])
+})
+
+// Warnings
+
+test('a malformed formula warns without blocking the save', () => {
+  const broken = entry({ id: 'broken', title: 'Broken', body: 'MSE = SSE / (n - p' })
+  const warnings = bankEntryWarnings(broken)
+  expect(warnings).toHaveLength(1)
+  expect(warnings[0]!.kind).toBe('syntax')
+  expect(warnings[0]!.message).toMatch(/parse/)
+
+  const kept = addBankEntry(
+    withBank(undefined),
+    {
+      kind: 'formula',
+      title: 'Broken',
+      body: broken.body,
+      source: { kind: 'learner', label: 'Typed it in' },
+      by: 'learner',
+    },
+    at(),
+  )
+  expect(kept.data.bank).toHaveLength(1)
+})
+
+test('a formula, constant or LaTeX equation that parses does not warn', () => {
+  expect(bankEntryWarnings(entry({ body: 'MSE = SSE / (n - p)' }))).toEqual([])
+  expect(bankEntryWarnings(entry({ body: 'g = 9.81 m/s^2' }))).toEqual([])
+  expect(bankEntryWarnings(entry({ body: '\\mu(x) = e^{\\int P(x)\\,dx}' }))).toEqual([])
+  expect(bankEntryWarnings(entry({ kind: 'constant', body: '6.02 × 10^23' }))).toEqual([])
+  // Prose belongs to definitions and rules, so it is never treated as a formula.
+  expect(
+    bankEntryWarnings(entry({ kind: 'definition', body: 'The mean squared error averages squared residuals.' })),
+  ).toEqual([])
+})
