@@ -122,6 +122,8 @@ type Props = {
   onFreshVariant?: () => void
   onEscalate: (prompt: string, blockId: string, keyed: boolean) => void
   onNextBeat?: (summary: string) => void
+  /** Wording for the forward button when it goes somewhere other than a new teacher Beat. */
+  nextBeatLabel?: string
   onPracticeSimilar?: (summary: string) => void
   onChangeTopic?: () => void
   /** The latest dispute on a keyed block's hashed task id, if any. */
@@ -259,6 +261,7 @@ export function BeatView({
   onFreshVariant,
   onEscalate,
   onNextBeat,
+  nextBeatLabel = 'Next beat',
   onPracticeSimilar,
   onChangeTopic,
   disputeFor,
@@ -1796,7 +1799,7 @@ export function BeatView({
                 disabled={busy}
                 onClick={() => onNextBeat(beatSummary(tool, bw))}
               >
-                Next beat <ArrowRight aria-hidden="true" />
+                {nextBeatLabel} <ArrowRight aria-hidden="true" />
               </button>
             )}
           </div>

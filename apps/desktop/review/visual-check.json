@@ -1,5 +1,5 @@
 {
-  "version": "trial1-a",
+  "version": "trial1-b",
   "title": "Prentis visual check",
   "sections": [
     {
@@ -9,7 +9,7 @@
         {
           "id": "how-to",
           "title": "How this works",
-          "check": "Each page is one thing to look at. Read what **right** looks like, try it, then pick **Looks right / Needs work / Broken** and leave a **Note for Claude** (it saves as you type). Use the page rail or Back/Next to move. Other sections are separate cards on this desk; open them from the desk or Artifacts. Tell Claude in chat when you're done.\n\n**Right:** you can type a note, leave this page, come back, and the note is still there."
+          "check": "Each page is one thing to look at. Read what **right** looks like, try it, then pick **Looks right / Needs work / Broken** and leave a **Note for Claude** (it saves as you type). Use the page rail or Back/Next to move. It runs as one long check in 7 parts: at the end of each part, **Next section** takes you straight into the next one (no teacher call). Tell Claude in chat when you're done.\n\n**Right:** you can type a note, leave this page, come back, and the note is still there."
         },
         {
           "id": "isye-files",

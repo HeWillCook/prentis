@@ -362,3 +362,26 @@ test('runVisualCheckCommand refuses to write a folder-backed local subject', asy
     warn.mockRestore()
   }
 })
+
+test('the forward button walks the sections locally and never asks the teacher', async () => {
+  const user = userEvent.setup()
+  const parsed = parseVisualCheckContent({
+    version: '1',
+    title: 'Two sections',
+    sections: [
+      { id: 'one', title: 'One', pages: [{ id: 'one-1', title: 'One 1', check: 'Check one 1.' }] },
+      { id: 'two', title: 'Two', pages: [{ id: 'two-1', title: 'Two 1', check: 'Check two 1.' }] },
+    ],
+  })
+  const room = makeRoom(parsed)
+  const teach = vi.fn(room.port.teach)
+  room.port.teach = teach
+  render(room.element())
+  const first = await screen.findByRole('article', { name: 'Visual check 1/2 · One' })
+  expect(within(first).queryByRole('button', { name: /Next beat|Try another problem/ })).toBeNull()
+  await user.click(within(first).getByRole('button', { name: 'Next section · Two' }))
+  const second = await screen.findByRole('article', { name: 'Visual check 2/2 · Two' })
+  expect(screen.queryByRole('article', { name: 'Visual check 1/2 · One' })).toBeNull()
+  expect(within(second).queryByRole('button', { name: /Next section|Next beat/ })).toBeNull()
+  expect(teach).not.toHaveBeenCalled()
+})

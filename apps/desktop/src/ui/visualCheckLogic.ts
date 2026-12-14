@@ -1,8 +1,10 @@
 import { z } from 'zod'
 import {
+  closeModule,
   commands,
   createActivityModule,
   ensureWorkspace,
+  openModule,
   newSubject,
   withWorkspace,
   type CommandId,
@@ -395,7 +397,10 @@ function noteBlocks(text: string): BeatBlock[] {
   return chunks(text).map((chunk) => ({ kind: 'note', text: chunk }) as BeatBlock)
 }
 
-export function buildVisualCheckSectionBeat(section: VisualCheckSection): Beat {
+export function buildVisualCheckSectionBeat(
+  section: VisualCheckSection,
+  position?: { index: number; count: number },
+): Beat {
   const stages: BeatStage[] = section.pages.map((page) => {
     const notes = noteBlocks(page.check).slice(0, 10)
     const blocks: BeatBlock[] =
@@ -419,7 +424,13 @@ export function buildVisualCheckSectionBeat(section: VisualCheckSection): Beat {
       blocks: [{ kind: 'explain', title: 'Check', steps: [{ say }] }, ...first.blocks.slice(1)],
     }
   }
-  const title = clip(`Visual check · ${section.title.trim() || section.id}`, 300)
+  const name = section.title.trim() || section.id
+  const title = clip(
+    position && position.count > 1
+      ? `Visual check ${position.index + 1}/${position.count} · ${name}`
+      : `Visual check · ${name}`,
+    300,
+  )
   const draft = {
     kind: 'beat' as const,
     version: 1 as const,
@@ -457,7 +468,41 @@ export function buildVisualCheckBeat(content: VisualCheckContent, sectionIdValue
       title: 'Invalid content',
       pages: [],
     }
-  return buildVisualCheckSectionBeat(section)
+  const index = content.sections.indexOf(section)
+  return buildVisualCheckSectionBeat(
+    section,
+    index >= 0 ? { index, count: content.sections.length } : undefined,
+  )
+}
+
+/** Where a visual-check section sits in the run, and the section that follows it. */
+export function visualCheckSectionAfter(
+  data: Subject,
+  moduleId: string,
+): { index: number; count: number; next?: { id: string; title: string } } | undefined {
+  const sections = ensureWorkspace(data).modules.filter((module) => isVisualCheckModuleId(module.id))
+  const index = sections.findIndex((module) => module.id === moduleId)
+  if (index < 0) return undefined
+  const following = sections[index + 1]
+  const title =
+    following?.kind === 'activity' && following.tool.kind === 'beat'
+      ? following.tool.title.replace(/^Visual check(?: \d+\/\d+)? · /, '')
+      : following?.title
+  return {
+    index,
+    count: sections.length,
+    ...(following ? { next: { id: following.id, title: title ?? following.id } } : {}),
+  }
+}
+
+/**
+ * The check reads as one long Beat: finishing a section puts it away and opens the next one
+ * in place. Nothing here asks the teacher, so a review run never spends a model call.
+ */
+export function advanceVisualCheck(data: Subject, moduleId: string): Subject {
+  const next = visualCheckSectionAfter(data, moduleId)?.next
+  if (!next) return data
+  return openModule(closeModule(data, moduleId), next.id)
 }
 
 export function updateVisualCheckNote(
@@ -509,6 +554,7 @@ export function reconcileVisualCheckSubject(
 ): Subject {
   let next = data
   let changed = false
+  const freshRun = !!data.visualCheck && data.visualCheck.version !== content.version
   if (!data.visualCheck) {
     next = { ...next, visualCheck: { version: content.version, notes: {} } }
     changed = true
@@ -522,7 +568,7 @@ export function reconcileVisualCheckSubject(
   const existingVisual = ws.modules.filter((module) => isVisualCheckModuleId(module.id))
   const desired: WorkspaceModule[] = content.sections.map((section, index) => {
     const moduleId = visualCheckModuleId(section.id)
-    const built = buildVisualCheckSectionBeat(section)
+    const built = buildVisualCheckSectionBeat(section, { index, count: content.sections.length })
     const existing = existingVisual.find((module) => module.id === moduleId)
     if (existing && existing.kind === 'activity' && existing.tool.kind === 'beat') {
       const sameTool =
@@ -554,6 +600,20 @@ export function reconcileVisualCheckSubject(
         : others.length
     const modules = [...others.slice(0, insertAt), ...desired, ...others.slice(insertAt)]
     next = withWorkspace(next, (workspace) => ({ ...workspace, modules }))
+    changed = true
+  }
+  if (freshRun) {
+    // New content starts a clean pass: only the first section on the desk, anything else that
+    // landed here (a teacher Beat, an earlier section) put away but kept in history.
+    const firstId = desired[0]?.id
+    next = withWorkspace(next, (workspace) => ({
+      ...workspace,
+      modules: workspace.modules.map((module) => {
+        const { minimized: _minimized, ...rest } = module
+        return { ...rest, open: module.id === firstId }
+      }),
+      focused: firstId,
+    }))
     changed = true
   }
   return changed ? next : data

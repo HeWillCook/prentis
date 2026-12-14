@@ -2890,9 +2890,23 @@ export function StudyRoom({
                               mod.id,
                             )
                           }}
-                          onNextBeat={nextBeat}
-                          onPracticeSimilar={similarBeat}
-                          onChangeTopic={changeTopic}
+                          {...(import.meta.env.DEV && data.visualCheck
+                            ? (() => {
+                                // The review run is one long local Beat: the forward button opens
+                                // the next section, and nothing on it asks the teacher.
+                                const after = visualCheckModule?.visualCheckSectionAfter(journal.data, mod.id)
+                                const next = after?.next
+                                return next
+                                  ? {
+                                      onNextBeat: () => {
+                                        if (maximizedId === mod.id) setMaximizedId(next.id)
+                                        edit(visualCheckModule!.advanceVisualCheck(journal.data, mod.id))
+                                      },
+                                      nextBeatLabel: `Next section · ${next.title}`,
+                                    }
+                                  : {}
+                              })()
+                            : { onNextBeat: nextBeat, onPracticeSimilar: similarBeat, onChangeTopic: changeTopic })}
                           onCheckKey={ask}
                           disputeFor={
                             isDetourLike

@@ -11,6 +11,7 @@ import {
   VISUAL_CHECK_MODULE_ID,
   VISUAL_CHECK_SUBJECT_ID,
   VISUAL_CHECK_SUBJECT_NAME,
+  advanceVisualCheck,
   buildVisualCheckBeat,
   buildVisualCheckSubject,
   completeVisualCheck,
@@ -21,6 +22,7 @@ import {
   updateVisualCheckNote,
   visualCheckModuleId,
   visualCheckPages,
+  visualCheckSectionAfter,
 } from '../src/ui/visualCheckLogic'
 
 const content = (version = '1') => ({
@@ -392,7 +394,9 @@ test('many pages split into section modules, first open, others present and open
     expect(mod.kind).toBe('activity')
     if (mod.kind === 'activity' && mod.tool.kind === 'beat') {
       expect(mod.tool.stages).toHaveLength(7)
-      expect(mod.tool.title).toBe(`Visual check · Section ${mod.id.slice('visual-check-'.length)}`)
+      expect(mod.tool.title).toMatch(
+        new RegExp(`^Visual check \\d/4 · Section ${mod.id.slice('visual-check-'.length)}$`),
+      )
     }
   }
   expect(modules[0]!.open).toBe(true)
@@ -559,4 +563,41 @@ test('/visual-check is a dev command in the shared registry', () => {
   expect(slash.kind).toBe('command')
   if (slash.kind === 'command') expect(slash.command.id).toBe('visual-check')
   expect(commandsFor(newSubject('s', 'Subject')).map((c) => c.id)).toContain('visual-check')
+})
+
+test('finishing a section opens the next one in place, with no teacher turn', () => {
+  let subject = buildVisualCheckSubject(parseVisualCheckContent(manyContent()), 1000)
+  const alpha = visualCheckModuleId('alpha')
+  const beta = visualCheckModuleId('beta')
+  expect(visualCheckSectionAfter(subject, alpha)).toEqual({
+    index: 0,
+    count: 4,
+    next: { id: beta, title: 'Section beta' },
+  })
+  subject = advanceVisualCheck(subject, alpha)
+  const ws = ensureWorkspace(subject)
+  const open = ws.modules.filter((m) => m.open && !m.minimized).map((m) => m.id)
+  expect(open).toEqual([beta])
+  expect(ws.focused).toBe(beta)
+  // Nothing was asked of anyone: the thread and the evidence are untouched.
+  expect(subject.threads).toEqual(buildVisualCheckSubject(parseVisualCheckContent(manyContent()), 1000).threads)
+
+  const last = visualCheckModuleId('delta')
+  expect(visualCheckSectionAfter(subject, last)).toEqual({ index: 3, count: 4 })
+  expect(advanceVisualCheck(subject, last)).toBe(subject)
+  expect(visualCheckSectionAfter(subject, 'some-teacher-beat')).toBeUndefined()
+})
+
+test('new content starts a clean pass and puts away anything the teacher left on the desk', () => {
+  let subject = buildVisualCheckSubject(parseVisualCheckContent(manyContent('1')), 1000)
+  subject = advanceVisualCheck(subject, visualCheckModuleId('alpha'))
+  const ws = ensureWorkspace(subject)
+  const stray = { ...ws.modules[1]!, id: 'teacher-beat', open: true }
+  subject = { ...subject, workspace: { ...ws, modules: [...ws.modules, stray], focused: 'teacher-beat' } }
+
+  const next = reconcileVisualCheckSubject(subject, parseVisualCheckContent(manyContent('2')), 2000)
+  const after = ensureWorkspace(next)
+  expect(after.modules.filter((m) => m.open).map((m) => m.id)).toEqual([visualCheckModuleId('alpha')])
+  expect(after.focused).toBe(visualCheckModuleId('alpha'))
+  expect(after.modules.some((m) => m.id === 'teacher-beat')).toBe(true)
 })
