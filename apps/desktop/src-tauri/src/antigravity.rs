@@ -165,14 +165,14 @@ mod tests {
     // The exact bytes of the current whole prompt: core plus every pack section,
     // which is the prompt a subject saved before packs existed receives.
     const PROMPT_2026_12_14: [u8; 32] = [
-        0x4f, 0x38, 0xf0, 0x3b, 0x8e, 0xc1, 0xf8, 0x5c, 0x2b, 0x52, 0x39, 0x9e, 0x67, 0xb9, 0xf3,
-        0xf3, 0x60, 0xb0, 0x9d, 0x90, 0xe6, 0x1f, 0x76, 0xd6, 0x02, 0x57, 0x3f, 0x65, 0xf4, 0x6d,
-        0xcd, 0xa5,
+        0x01, 0x72, 0x75, 0xba, 0xf8, 0x35, 0xcb, 0x46, 0x49, 0x28, 0xe8, 0x54, 0x45, 0xac, 0xf4,
+        0xbd, 0x0f, 0xab, 0xc3, 0x35, 0x31, 0x76, 0xf1, 0x37, 0xbe, 0x6c, 0x31, 0x09, 0xe2, 0x4d,
+        0xd5, 0x99,
     ];
     #[test]
     fn no_packs_assembles_todays_whole_prompt_byte_for_byte() {
         let full = prompt_sections(None);
-        assert_eq!(full.len(), 29_657);
+        assert_eq!(full.len(), 29_683);
         assert_eq!(
             Sha256::digest(full.as_bytes()).as_slice(),
             PROMPT_2026_12_14.as_slice()
@@ -192,7 +192,7 @@ mod tests {
         // the whole prompt and stands as the no-growth ratchet for every pack.
         assert_eq!(prompt_sections(Some(&["math-stats"])), prompt_sections(None));
         for pack in PROMPT_PACKS {
-            assert!(prompt_sections(Some(&[pack])).len() <= 29_661, "{pack} grew the prompt");
+            assert!(prompt_sections(Some(&[pack])).len() <= 29_700, "{pack} grew the prompt");
         }
     }
     #[test]

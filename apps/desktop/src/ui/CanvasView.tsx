@@ -1,15 +1,26 @@
-import { useId } from 'react'
+import { lazy, Suspense, useId } from 'react'
 import { Sketch } from './Sketch'
 import { Sparkles } from 'lucide-react'
 import type { Canvas, Formula } from '../contracts'
 import { analyzePortrait, calculate, familyStarts, portraitPath, pulse } from '../teaching-tools'
+import { HaloText } from './HaloText'
 import { Illustration } from './Illustration'
 import { MathText } from './MathText'
+
+const StatsFigure = lazy(() => import('./Stats').then((module) => ({ default: module.Stats })))
 
 const fmt = (n?: number) => (n === undefined ? 'undefined' : String(+n.toPrecision(6)))
 const tickFmt = (n?: number) => (n === undefined ? '' : String(+n.toPrecision(4)))
 type Block = Canvas['blocks'][number]
 type Drawing = { identity: string; value: number }
+
+function StatsBlock({ block, identity, value }: Drawing & { block: Extract<Block, { kind: 'stats' }> }) {
+  return (
+    <Suspense fallback={<p role="status" className="stats-loading">Loading figure…</p>}>
+      <StatsFigure block={block} identity={identity} value={value} />
+    </Suspense>
+  )
+}
 
 function Pulse({ identity, value, area, control }: Drawing & { area: number; control: Canvas['control'] }) {
   const { height } = pulse(area, value)
@@ -333,9 +344,20 @@ function Field({ identity, value, block }: Drawing & { block: Extract<Block, { k
         ? e.alt
         : e.primary
     return (
-      <text key={e.label} data-eigenline="" x={pos.lx} y={pos.ly} textAnchor="middle" className="eigen-label">
+      <HaloText
+        key={e.label}
+        x={pos.lx}
+        y={pos.ly}
+        textAnchor="middle"
+        className="eigen-label"
+        fill="var(--clay)"
+        halo="var(--canvas)"
+        haloWidth={4}
+        fontWeight={600}
+        extra={{ 'data-eigenline': '' }}
+      >
         {e.label}
-      </text>
+      </HaloText>
     )
   })
 
@@ -480,6 +502,8 @@ export function CanvasBlockView({
       return <Bars block={block} value={value} />
     case 'field':
       return <Field identity={identity} block={block} value={value} />
+    case 'stats':
+      return <StatsBlock identity={identity} block={block} value={value} />
   }
 }
 
@@ -556,6 +580,8 @@ export function CanvasView({
             return <Bars key={i} block={block} value={value} />
           case 'field':
             return <Field key={i} identity={id} block={block} value={value} />
+          case 'stats':
+            return <StatsBlock key={i} identity={id} block={block} value={value} />
         }
   }
 }

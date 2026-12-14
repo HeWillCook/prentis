@@ -10,7 +10,7 @@ The teacher prompt is assembled at compile time from these files by
 
 Files are listed in filename order, so the number prefix is the only ordering
 lever. With the packs field absent, every section is sent, so the concatenation
-is the whole prompt (29,657 bytes, sha256 `4f38f03b…`). The Rust test
+is the whole prompt (29,683 bytes, sha256 `017275ba…`). The Rust test
 `no_packs_assembles_todays_whole_prompt_byte_for_byte` holds the bytes and the
 hash; `tests/prompt-budget.test.ts` holds the same length from the TypeScript
 side. A pinned byte count moves only alongside a reviewed prompt change, in the

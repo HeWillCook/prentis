@@ -2,13 +2,26 @@ import type { Activity, Work } from '../contracts'
 type Family = Extract<Activity, { kind: 'plot' }>['family']
 
 // Abramowitz & Stegun 26.2.17. Absolute error below 7.5e-8.
-function normal(z: number) {
+export function normal(z: number) {
   const t = 1 / (1 + 0.2316419 * Math.abs(z))
   const tail =
     (Math.exp((-z * z) / 2) / Math.sqrt(2 * Math.PI)) *
     t *
     (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
   return z < 0 ? tail : 1 - tail
+}
+// Normal density and the area of a normal interval (null is an infinite end).
+export function normalDensity(mean: number, sd: number, x: number): number | undefined {
+  if (!(sd > 0) || !Number.isFinite(mean) || !Number.isFinite(sd) || !Number.isFinite(x)) return undefined
+  const z = (x - mean) / sd
+  return Math.exp(-0.5 * z * z) / (sd * Math.sqrt(2 * Math.PI))
+}
+export function normalArea(mean: number, sd: number, from: number | null, to: number | null): number | undefined {
+  if (!(sd > 0) || !Number.isFinite(mean) || !Number.isFinite(sd)) return undefined
+  if ((from !== null && !Number.isFinite(from)) || (to !== null && !Number.isFinite(to))) return undefined
+  const low = from === null ? 0 : normal((from - mean) / sd)
+  const high = to === null ? 1 : normal((to - mean) / sd)
+  return Math.min(1, Math.max(0, high - low))
 }
 // Walk the pmf from the lighter tail so the starting mass cannot underflow when p is near 1.
 function binomialMass(n: number, p: number): number[] {
