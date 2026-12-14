@@ -154,10 +154,24 @@ test('Escape asks before discarding unsaved contract changes, then closes', asyn
   expect(screen.getByRole('button', { name: 'Keep editing' })).toHaveFocus()
   await user.click(screen.getByRole('button', { name: 'Keep editing' }))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Add notation' })).toHaveFocus()
+  // The field the learner was typing in gets focus back, not merely the first control.
+  expect(screen.getByLabelText('Notation')).toHaveFocus()
   await user.keyboard('{Escape}')
   expect(screen.getByRole('alert')).toBeVisible()
   await user.keyboard('{Escape}')
+  expect(close).toHaveBeenCalled()
+})
+
+test('the Close button asks before discarding unsaved contract changes', async () => {
+  const user = userEvent.setup()
+  const close = vi.fn()
+  render(<SubjectSettings data={subject(['chemistry'])} save={vi.fn()} close={close} />)
+  await user.click(screen.getByRole('button', { name: 'Add notation' }))
+  await user.type(screen.getByLabelText('Notation'), 'μ(x)')
+  await user.click(screen.getByRole('button', { name: 'Close' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Discard contract changes?')
+  expect(close).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Discard' }))
   expect(close).toHaveBeenCalled()
 })
 

@@ -1,4 +1,4 @@
-import { classContract, type ClassContract, type Subject, type TeacherClassContract } from '../contracts'
+import { classContract, contractLimits, type ClassContract, type Subject, type TeacherClassContract } from '../contracts'
 import type { ContractRefusal, SavedChange } from './change'
 
 // The class's conventions are small, so they change one item at a time and merge
@@ -18,10 +18,6 @@ export const maxContractBytes = 1500
 function utf8(value: unknown) {
   return new TextEncoder().encode(JSON.stringify(value)).length
 }
-
-// The fields a list can hold before the schema refuses the whole contract. A patch
-// that would exceed one is refused, never quietly trimmed from the front.
-const limits = { notation: 24, constants: 24, methods: 12, avoid: 12 } as const
 
 function mergeBy<T>(
   base: T[] | undefined,
@@ -68,13 +64,22 @@ export function updateContract(
 ): { data: Subject; saved?: SavedChange; reason?: ContractRefusal } {
   if (!Object.keys(patch).length) return { data }
   if ('replace' in patch) {
+    // Only the learner's Settings form replaces the whole contract, because only there
+    // can a removed row mean removed. A teacher proposes one convention at a time, so a
+    // replace from a teacher is refused rather than quietly overwriting the class's list.
+    if (by !== 'learner') {
+      return {
+        data,
+        reason: 'Only you can replace the class contract. A teacher proposes one convention at a time.',
+      }
+    }
     const next = patch.replace
     const over = (list: unknown[] | undefined, max: number) => (list?.length ?? 0) > max
     if (
-      over(next.notation, limits.notation) ||
-      over(next.constants, limits.constants) ||
-      over(next.methods, limits.methods) ||
-      over(next.avoid, limits.avoid)
+      over(next.notation, contractLimits.notation) ||
+      over(next.constants, contractLimits.constants) ||
+      over(next.methods, contractLimits.methods) ||
+      over(next.avoid, contractLimits.avoid)
     ) {
       return {
         data,
@@ -84,16 +89,16 @@ export function updateContract(
     return commit(data, { ...next, updatedAt: clock.now }, by)
   }
   const base = data.contract ?? {}
-  const notation = mergeBy(base.notation, patch.notation, (n) => fold(n.ours), limits.notation, (before, after) => ({
+  const notation = mergeBy(base.notation, patch.notation, (n) => fold(n.ours), contractLimits.notation, (before, after) => ({
     ...before,
     ...after,
   }))
-  const constants = mergeBy(base.constants, patch.constants, (c) => fold(c.name), limits.constants, (before, after) => ({
+  const constants = mergeBy(base.constants, patch.constants, (c) => fold(c.name), contractLimits.constants, (before, after) => ({
     ...before,
     ...after,
   }))
-  const methods = mergeBy(base.methods, patch.methods, fold, limits.methods)
-  const avoid = mergeBy(base.avoid, patch.avoid, fold, limits.avoid)
+  const methods = mergeBy(base.methods, patch.methods, fold, contractLimits.methods)
+  const avoid = mergeBy(base.avoid, patch.avoid, fold, contractLimits.avoid)
   if (notation === 'full' || constants === 'full' || methods === 'full' || avoid === 'full') {
     return {
       data,

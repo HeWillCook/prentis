@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { packLabels, type ClassContract, type PackId, type Subject } from '../contracts'
 import { packOrder } from '../app'
-import { ContractSettings } from './ContractSettings'
+import { ContractSettings, type ContractSaveOutcome } from './ContractSettings'
 import { Modal } from './StudySetup'
 import './settings.css'
 
@@ -29,12 +29,12 @@ export function SubjectSettings({
   data,
   close,
   save,
-  saveContract = () => undefined,
+  saveContract = () => ({ changed: false }),
 }: {
   data: Subject
   close: () => void
   save: (packs: PackId[] | undefined) => void
-  saveContract?: (contract: Omit<ClassContract, 'updatedAt'>) => string | undefined
+  saveContract?: (contract: Omit<ClassContract, 'updatedAt'>) => ContractSaveOutcome
 }) {
   const [chosen, setChosen] = useState<PackId[]>(data.packs ?? [])
   const [confirmEmpty, setConfirmEmpty] = useState(false)

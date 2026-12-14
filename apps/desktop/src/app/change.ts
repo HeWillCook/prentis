@@ -20,4 +20,5 @@ export type KeyDisputeRefusal =
 export type ContractRefusal =
   | 'That class contract is full. Remove a convention before adding another.'
   | 'The class contract changed since. Check it and try again.'
+  | 'Only you can replace the class contract. A teacher proposes one convention at a time.'
 export type Refusal = KeyDisputeRefusal | ContractRefusal

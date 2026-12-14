@@ -187,6 +187,22 @@ test('a learner edit replaces whole lists so a removed convention stays removed'
   expect(result.saved!.undo!(result.data).contract).toEqual(before.contract)
 })
 
+test('a teacher proposal cannot replace the whole contract', () => {
+  const before = { ...newSubject('a', 'Physics'), contract: physics() }
+  const result = updateContract(
+    before,
+    { replace: { constants: [{ name: 'G', value: '6.67e-11' }] } },
+    clock,
+    'teacher',
+  )
+  // A whole-contract replacement is the learner's act; a proposal changes one thing.
+  expect(result.data).toBe(before)
+  expect(result.saved).toBeUndefined()
+  expect(result.reason).toBe(
+    'Only you can replace the class contract. A teacher proposes one convention at a time.',
+  )
+})
+
 test('a whole-contract edit that matches what is saved saves nothing', () => {
   const before = {
     ...newSubject('a', 'Physics'),

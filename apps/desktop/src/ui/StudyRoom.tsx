@@ -126,6 +126,7 @@ import { answerKeys, findSpoiler } from '../teaching-tools'
 import { localClock, localDay } from './clock'
 import { ProfileView } from './ProfileView'
 import { SubjectSettings } from './SubjectSettings'
+import type { ContractSaveOutcome } from './ContractSettings'
 import { Modal } from './StudySetup'
 import { ExplanationView, anotherWay } from './Explanation'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
@@ -277,12 +278,13 @@ export function StudyRoom({
     sayChanges([item])
   }
   // The contract editor saves the learner's whole contract, so a removed convention
-  // stays removed. Like packs, it is one saved change with Undo in History.
-  function saveContract(contract: Omit<ClassContract, 'updatedAt'>) {
+  // stays removed. Like packs, it is one saved change with Undo in History. A save that
+  // kept nothing says so, so the panel never claims a change the room did not make.
+  function saveContract(contract: Omit<ClassContract, 'updatedAt'>): ContractSaveOutcome {
     const result = updateContract(journal.data, { replace: contract }, localClock(), 'learner')
-    if (result.reason) return result.reason
+    if (result.reason) return { refusal: result.reason, changed: false }
     const change = result.saved
-    if (!change) return undefined
+    if (!change) return { changed: false }
     const undo = change.undo
     edit(result.data)
     const item = {
@@ -305,7 +307,7 @@ export function StudyRoom({
       items: [...(prev?.entry === thread.current ? prev.items : []), item],
     }))
     sayChanges([item])
-    return undefined
+    return { changed: true }
   }
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   const active = activeExplanation(thread)
