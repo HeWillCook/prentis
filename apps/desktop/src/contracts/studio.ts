@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { canvas, answerCheck } from './canvas'
 import { beat, beatBlock, beatWork } from './beat'
 import { id } from './activity'
+import { bankEntry } from './bank'
 import { packId, type PackId } from './packs'
 import { classContract, type TeacherClassContract } from './classContract'
 import {
@@ -589,6 +590,8 @@ export const subject = z
     parked: z.array(parked).max(30).optional(),
     workspace: workspace.optional(),
     saved: z.array(savedArtifact).max(savedLimit).optional(),
+    // The bank has its own cap, separate from saved items (ADR 12, conflict 6).
+    bank: z.array(bankEntry).max(2000).optional(),
     // Turning packs on narrows the teacher's prompt vocabulary to what the subject needs.
     packs: z.array(packId).max(12).optional(),
     // The class's own conventions. Absent on subjects saved before there was a contract.
@@ -598,6 +601,7 @@ export const subject = z
     (s) =>
       s.threads.some((t) => t.id === s.active) &&
       new Set((s.saved ?? []).map((i) => i.id)).size === (s.saved ?? []).length &&
+      new Set((s.bank ?? []).map((e) => e.id)).size === (s.bank ?? []).length &&
       new Set((s.packs ?? [])).size === (s.packs ?? []).length &&
       new Set((s.keyDisputes ?? []).map((d) => d.id)).size === (s.keyDisputes ?? []).length &&
       new Set(s.threads.map((t) => t.id)).size === s.threads.length &&

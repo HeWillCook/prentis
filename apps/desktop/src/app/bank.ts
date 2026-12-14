@@ -1,0 +1,512 @@
+import type { BankEntry, BankKind, BankSource, BankSymbol, PackId, Subject } from '../contracts'
+import { bankEntry as bankEntrySchema } from '../contracts'
+import { maxMathInput, parseMath } from '../teaching-tools'
+import type { BankRefusal, SavedChange } from './change'
+import type { Clock } from './memory'
+
+// The bank's own cap, separate from the 150 saved items (ADR 12, conflict 6).
+export const maxBankEntries = 2000
+
+// What a teacher turn, an import or the learner proposes. It has no id, status or
+// timestamps yet: those are the app's to assign, never the model's.
+export type BankCandidate = {
+  kind: BankKind
+  title: string
+  body: string
+  symbols?: BankSymbol[]
+  appliesWhen?: string
+  mistake?: string
+  topic?: string
+  source: BankSource
+  by: 'teacher' | 'learner'
+  pack?: PackId
+}
+
+export type BankProposal = {
+  data: Subject
+  saved?: SavedChange
+  added: number
+  // Why each candidate was left out, counted separately so a teacher can say so plainly.
+  duplicates: number
+  invalid: number
+  overCap: number
+  reason?: string
+}
+export type BankResult = { data: Subject; saved?: SavedChange; reason?: string }
+export type BankEdit = {
+  kind?: BankKind
+  title?: string
+  body?: string
+  // null clears the field; undefined leaves it alone.
+  symbols?: BankSymbol[] | null
+  appliesWhen?: string | null
+  mistake?: string | null
+  topic?: string | null
+}
+
+// Entries a checker, hint or answer key may read. An unverified entry is untrusted:
+// the model wrote it, or it was pulled from a page, and nobody has checked it yet.
+export function usableBankEntries(entries: BankEntry[]): BankEntry[] {
+  return entries.filter((entry) => entry.status === 'confirmed')
+}
+
+// Normalise both the query and the stored text the same way, so "MS_E", "mse" and
+// "M S E" meet, and LaTeX ("\mu(x)") meets the typed symbol ("μ(x)").
+const greek: Record<string, string> = {
+  α: 'alpha',
+  β: 'beta',
+  γ: 'gamma',
+  δ: 'delta',
+  ε: 'epsilon',
+  ζ: 'zeta',
+  η: 'eta',
+  θ: 'theta',
+  ι: 'iota',
+  κ: 'kappa',
+  λ: 'lambda',
+  μ: 'mu',
+  ν: 'nu',
+  ξ: 'xi',
+  ο: 'omicron',
+  π: 'pi',
+  ρ: 'rho',
+  σ: 'sigma',
+  τ: 'tau',
+  υ: 'upsilon',
+  φ: 'phi',
+  χ: 'chi',
+  ψ: 'psi',
+  ω: 'omega',
+}
+
+function normalize(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[α-ω]/g, (letter) => ` ${greek[letter] ?? letter} `)
+    .replace(/\\[a-zA-Z]+/g, (command) => ` ${command.slice(1)} `)
+    .replace(/[_^{}$\\|~]/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+type Field = { words: string[]; flat: string }
+
+function field(text: string): Field {
+  const words = normalize(text).split(' ').filter(Boolean)
+  return { words, flat: words.join('') }
+}
+
+// A title is the same name whether it was typed "M S E" or "MSE", so dedupe uses the
+// collapsed words search already compares.
+function titleKey(text: string): string {
+  return field(text).flat
+}
+
+// Two entries are the same fact only when their operators agree: `a = b - c` and
+// `a = b + c` are different formulas. Other punctuation goes, so "MSE  =  SSE / (n − p)"
+// still meets "MSE = SSE / (n - p)".
+function bodyKey(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[−–—]/g, '-')
+    .replace(/[×·]/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/[α-ω]/g, (letter) => ` ${greek[letter] ?? letter} `)
+    .replace(/\\[a-zA-Z]+/g, (command) => ` ${command.slice(1)} `)
+    .replace(/[^a-z0-9=+\-*/^()_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// A structural compare, so Undo can tell this change's result from a later one that
+// happens to share its clock tick.
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((value, i) => deepEqual(value, b[i]))
+    )
+  }
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  const keys = Object.keys(left)
+  if (keys.length !== Object.keys(right).length) return false
+  return keys.every((key) => Object.prototype.hasOwnProperty.call(right, key) && deepEqual(left[key], right[key]))
+}
+
+// Only the opening of a body is indexed. Searching is about finding the idea, and
+// indexing every character of 2,000 long bodies made each reload pay for text nobody
+// read. Title, symbols and context stay whole because they are short.
+const searchBodyLimit = 400
+
+// The body is the one field a reload feels: 2,000 bodies at up to 2,200 characters each.
+// It keeps only the collapsed text, so a match costs one pass and no word array; `matches`
+// already searches the collapsed form for words of three or more letters.
+function bodyField(text: string): Field {
+  return { words: [], flat: text.slice(0, searchBodyLimit).toLowerCase().replace(/[^a-z0-9]/g, '') }
+}
+
+// Entry objects are replaced, never mutated, so caching by identity is safe and keeps
+// a 2,000-entry search well inside its budget after the first pass.
+type Index = { title: Field; body: Field; symbols: Field; context: Field; mistake: Field }
+const indexes = new WeakMap<BankEntry, Index>()
+
+function indexOf(entry: BankEntry): Index {
+  const cached = indexes.get(entry)
+  if (cached) return cached
+  const built: Index = {
+    title: field(entry.title),
+    body: bodyField(entry.body),
+    symbols: field((entry.symbols ?? []).map((symbol) => `${symbol.symbol} ${symbol.meaning}`).join(' ')),
+    context: field([entry.appliesWhen, entry.topic].filter(Boolean).join(' ')),
+    mistake: field(entry.mistake ?? ''),
+  }
+  indexes.set(entry, built)
+  return built
+}
+
+function matches(target: Field, word: string): boolean {
+  if (target.words.includes(word)) return true
+  if (word.length < 3) return false
+  return target.flat.includes(word) || target.words.some((stored) => stored.startsWith(word) || stored.includes(word))
+}
+
+function queryWords(query: string): string[] {
+  const parts = query
+    .trim()
+    .split(/\s+/)
+    .map((part) => normalize(part).replace(/ /g, ''))
+    .filter(Boolean)
+  // "M S E" is one name spelled out, not three one-letter words.
+  if (parts.length > 1 && parts.every((part) => part.length === 1)) return [parts.join('')]
+  return parts
+}
+
+export type BankMatch = { id: string; entry: BankEntry; score: number; inTitle: boolean }
+
+// Loose word matching over title, body, symbols, appliesWhen, topic and the learner's
+// note about their own mistake. Every word in the query must land somewhere. Title
+// matches rank first, then confirmed entries; a note about a mistake ranks below the
+// fact itself.
+export function searchBank(
+  entries: BankEntry[],
+  query: string,
+  options: { unverifiedOnly?: boolean; limit?: number } = {},
+): BankMatch[] {
+  const pool = options.unverifiedOnly ? entries.filter((entry) => entry.status === 'unverified') : entries
+  const words = queryWords(query)
+  if (!words.length) {
+    const all = pool.map((entry) => ({ id: entry.id, entry, score: 0, inTitle: false }))
+    return options.limit ? all.slice(0, options.limit) : all
+  }
+  const ranked: { match: BankMatch; order: number }[] = []
+  pool.forEach((entry, order) => {
+    const index = indexOf(entry)
+    let score = 0
+    let inTitle = false
+    for (const word of words) {
+      if (matches(index.title, word)) {
+        score += 8
+        inTitle = true
+      } else if (matches(index.symbols, word)) score += 5
+      else if (matches(index.context, word)) score += 3
+      else if (matches(index.body, word)) score += 2
+      else if (matches(index.mistake, word)) score += 1
+      else return
+    }
+    ranked.push({ order, match: { id: entry.id, entry, score, inTitle } })
+  })
+  const confirmed = (match: BankMatch) => (match.entry.status === 'confirmed' ? 1 : 0)
+  ranked.sort(
+    (a, b) =>
+      Number(b.match.inTitle) - Number(a.match.inTitle) ||
+      confirmed(b.match) - confirmed(a.match) ||
+      b.match.score - a.match.score ||
+      a.order - b.order,
+  )
+  const results = ranked.map(({ match }) => match)
+  return options.limit ? results.slice(0, options.limit) : results
+}
+
+export type BankWarning = { kind: 'syntax' | 'dimension'; message: string }
+
+// A cheap sanity check for a formula or constant, shown later in the verify queue.
+// It never blocks saving: a warning means "look at this", not "this is wrong".
+//
+// The local symbolic engine checks equivalence, not units, so there is no dimension
+// warning yet. When a dimension engine lands it appends `kind: 'dimension'` here.
+export function bankEntryWarnings(entry: BankEntry): BankWarning[] {
+  if (entry.kind !== 'formula' && entry.kind !== 'constant') return []
+  const body = entry.body.trim()
+  if (!body) return []
+  const syntax: BankWarning = {
+    kind: 'syntax',
+    message: 'This does not parse as an equation or expression. Check its brackets, signs and operators.',
+  }
+  // An equation is checked side by side, so a LaTeX-heavy left side cannot hide a
+  // malformed right side. A system of equations checks every side. An empty side is a
+  // definite fault however long the body is.
+  const sides = body.split('=').map((side) => side.trim())
+  if (sides.length > 1 && sides.some((side) => !side)) return [syntax]
+  // Past the engine's input limit it cannot judge, so it says nothing rather than accuse.
+  if (body.length > maxMathInput) return []
+  if (parseMath(body)) return []
+  if (sides.length > 1 && sides.every((side) => parseMath(side))) return []
+  return [syntax]
+}
+
+type Undo = { undo: (data: Subject) => Subject; refusal: (data: Subject) => BankRefusal | undefined }
+
+const changedRefusal: BankRefusal = 'That bank entry changed since, so this can no longer be undone.'
+const goneRefusal: BankRefusal = 'That bank entry is no longer in the bank, so this cannot be undone.'
+const fullRefusal: BankRefusal = 'The bank is full, so that entry cannot be put back.'
+
+function candidateEntry(candidate: BankCandidate, clock: Clock, status: BankEntry['status']): BankEntry {
+  return {
+    id: clock.id(),
+    kind: candidate.kind,
+    title: candidate.title,
+    body: candidate.body,
+    ...(candidate.symbols?.length ? { symbols: candidate.symbols } : {}),
+    ...(candidate.appliesWhen ? { appliesWhen: candidate.appliesWhen } : {}),
+    ...(candidate.mistake ? { mistake: candidate.mistake } : {}),
+    ...(candidate.topic ? { topic: candidate.topic } : {}),
+    source: candidate.source,
+    status,
+    by: candidate.by,
+    createdAt: clock.now,
+    updatedAt: clock.now,
+    ...(candidate.pack ? { pack: candidate.pack } : {}),
+  }
+}
+
+// Undo an insertion. The field's absence is restored as undefined, never by omitting it,
+// because callers merge the result. An entry the learner has edited since is left alone.
+function undoAdd(added: BankEntry[], wasAbsent: boolean): Undo {
+  const byId = new Map(added.map((entry) => [entry.id, entry]))
+  const refusal = (data: Subject): BankRefusal | undefined =>
+    (data.bank ?? []).some((entry) => {
+      const mine = byId.get(entry.id)
+      return !!mine && !deepEqual(entry, mine)
+    })
+      ? changedRefusal
+      : undefined
+  return {
+    refusal,
+    undo: (data) => {
+      if (refusal(data)) return data
+      const live = (data.bank ?? []).filter((entry) => !byId.has(entry.id))
+      if (!live.length && wasAbsent) return { ...data, bank: undefined }
+      return { ...data, bank: live }
+    },
+  }
+}
+
+// Undo a change to one entry, but only while that entry is still exactly what this change
+// left. Comparing timestamps alone lets two edits in one clock tick revert each other.
+function undoChange(entryId: string, after: BankEntry, before: BankEntry): Undo {
+  const refusal = (data: Subject): BankRefusal | undefined => {
+    const live = (data.bank ?? []).find((entry) => entry.id === entryId)
+    if (!live) return goneRefusal
+    return deepEqual(live, after) ? undefined : changedRefusal
+  }
+  return {
+    refusal,
+    undo: (data) => {
+      if (refusal(data)) return data
+      return {
+        ...data,
+        bank: (data.bank ?? []).map((entry) => (entry.id === entryId ? before : entry)),
+      }
+    },
+  }
+}
+
+// Undo a removal in its old place, unless the bank has filled up since: re-inserting there
+// would make 2,001 entries, which the subject schema refuses and the save would drop.
+function undoRemove(removed: BankEntry, index: number): Undo {
+  const refusal = (data: Subject): BankRefusal | undefined => {
+    const live = data.bank ?? []
+    if (live.some((entry) => entry.id === removed.id)) return undefined
+    return live.length >= maxBankEntries ? fullRefusal : undefined
+  }
+  return {
+    refusal,
+    undo: (data) => {
+      if (refusal(data)) return data
+      const live = data.bank ?? []
+      if (live.some((entry) => entry.id === removed.id)) return data
+      const restored = [...live]
+      restored.splice(Math.min(index, restored.length), 0, removed)
+      return { ...data, bank: restored }
+    },
+  }
+}
+
+// Teacher turns and equation-sheet imports arrive as candidates. They are kept
+// unverified until the learner confirms them, and a near-duplicate of something already
+// in the bank is skipped rather than kept twice.
+export function proposeBankEntries(data: Subject, candidates: BankCandidate[], clock: Clock): BankProposal {
+  const bank = data.bank ?? []
+  const titles = new Set(bank.map((entry) => titleKey(entry.title)))
+  const bodies = new Set(bank.map((entry) => bodyKey(entry.body)))
+  const added: BankEntry[] = []
+  let duplicates = 0
+  let invalid = 0
+  let overCap = 0
+  for (const candidate of candidates) {
+    const parsed = bankEntrySchema.safeParse(candidateEntry(candidate, clock, 'unverified'))
+    if (!parsed.success) {
+      invalid++
+      continue
+    }
+    const title = titleKey(parsed.data.title)
+    const body = bodyKey(parsed.data.body)
+    if (titles.has(title) || bodies.has(body)) {
+      duplicates++
+      continue
+    }
+    if (bank.length + added.length >= maxBankEntries) {
+      overCap++
+      continue
+    }
+    titles.add(title)
+    bodies.add(body)
+    added.push(parsed.data)
+  }
+  const reason = [
+    duplicates ? `${duplicates} ${duplicates === 1 ? 'was' : 'were'} already in your bank.` : '',
+    invalid ? `${invalid} did not have everything a bank entry needs.` : '',
+    overCap ? `${overCap} did not fit: the bank holds at most 2,000 entries.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  if (!added.length) {
+    return { data, added: 0, duplicates, invalid, overCap, ...(reason ? { reason } : {}) }
+  }
+  return {
+    data: { ...data, bank: [...bank, ...added] },
+    saved: {
+      kind: 'bank',
+      label: added.length === 1 ? 'Added 1 bank entry' : `Added ${added.length} bank entries`,
+      ...undoAdd(added, data.bank === undefined),
+    },
+    added: added.length,
+    duplicates,
+    invalid,
+    overCap,
+    ...(reason ? { reason } : {}),
+  }
+}
+
+// The learner's own entry. It stays unverified unless they say they have checked it.
+export function addBankEntry(
+  data: Subject,
+  candidate: BankCandidate,
+  clock: Clock,
+  confirm = false,
+): BankResult {
+  const bank = data.bank ?? []
+  if (bank.length >= maxBankEntries) {
+    return {
+      data,
+      reason: `The bank holds at most 2,000 entries. Remove one before adding another.`,
+    }
+  }
+  const parsed = bankEntrySchema.safeParse(candidateEntry(candidate, clock, confirm ? 'confirmed' : 'unverified'))
+  if (!parsed.success) return { data, reason: 'That entry is missing something a bank entry needs.' }
+  return {
+    data: { ...data, bank: [...bank, parsed.data] },
+    saved: {
+      kind: 'bank',
+      label: 'Bank entry added',
+      ...undoAdd([parsed.data], data.bank === undefined),
+    },
+  }
+}
+
+export function confirmBankEntry(data: Subject, entryId: string, clock: Clock): BankResult {
+  const bank = data.bank ?? []
+  const current = bank.find((entry) => entry.id === entryId)
+  if (!current) return { data, reason: 'That entry is no longer in the bank.' }
+  if (current.status === 'confirmed') return { data, reason: 'That entry is already confirmed.' }
+  const next: BankEntry = { ...current, status: 'confirmed', updatedAt: clock.now }
+  return {
+    data: { ...data, bank: bank.map((entry) => (entry.id === entryId ? next : entry)) },
+    saved: {
+      kind: 'bank',
+      label: 'Bank entry confirmed',
+      ...undoChange(entryId, next, current),
+    },
+  }
+}
+
+export function editBankEntry(data: Subject, entryId: string, patch: BankEdit, clock: Clock): BankResult {
+  const bank = data.bank ?? []
+  const current = bank.find((entry) => entry.id === entryId)
+  if (!current) return { data, reason: 'That entry is no longer in the bank.' }
+  const next: BankEntry = {
+    ...current,
+    ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+    ...(patch.title !== undefined ? { title: patch.title } : {}),
+    ...(patch.body !== undefined ? { body: patch.body } : {}),
+    updatedAt: clock.now,
+  }
+  if (patch.symbols !== undefined) {
+    if (patch.symbols && patch.symbols.length) next.symbols = patch.symbols
+    else delete next.symbols
+  }
+  if (patch.appliesWhen !== undefined) {
+    if (patch.appliesWhen) next.appliesWhen = patch.appliesWhen
+    else delete next.appliesWhen
+  }
+  if (patch.mistake !== undefined) {
+    if (patch.mistake) next.mistake = patch.mistake
+    else delete next.mistake
+  }
+  if (patch.topic !== undefined) {
+    if (patch.topic) next.topic = patch.topic
+    else delete next.topic
+  }
+  const parsed = bankEntrySchema.safeParse(next)
+  if (!parsed.success) return { data, reason: 'That change would leave the entry incomplete.' }
+  // Changing the fact itself means the learner's check no longer covers it. A note about
+  // their mistake or its topic is not the fact, so a confirmed entry stays confirmed.
+  const contentChanged =
+    parsed.data.title !== current.title ||
+    parsed.data.body !== current.body ||
+    parsed.data.appliesWhen !== current.appliesWhen ||
+    !deepEqual(parsed.data.symbols, current.symbols)
+  const entry: BankEntry = contentChanged ? { ...parsed.data, status: 'unverified' } : parsed.data
+  return {
+    data: { ...data, bank: bank.map((item) => (item.id === entryId ? entry : item)) },
+    saved: {
+      kind: 'bank',
+      label: 'Bank entry edited',
+      ...undoChange(entryId, entry, current),
+    },
+  }
+}
+
+export function removeBankEntry(data: Subject, entryId: string): BankResult {
+  const bank = data.bank ?? []
+  const index = bank.findIndex((entry) => entry.id === entryId)
+  if (index < 0) return { data, reason: 'That entry is no longer in the bank.' }
+  const removed = bank[index]!
+  const next = bank.filter((entry) => entry.id !== entryId)
+  return {
+    // An empty bank leaves the field unset, the same way undoing the first add does.
+    data: { ...data, bank: next.length ? next : undefined },
+    saved: {
+      kind: 'bank',
+      label: 'Bank entry removed',
+      ...undoRemove(removed, index),
+    },
+  }
+}

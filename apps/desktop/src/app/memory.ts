@@ -18,7 +18,7 @@ import type { KeyDisputeRefusal, SavedChange } from './change'
 
 // SavedChange and its refusal reasons live beside memory, not inside it: modules
 // memory imports need to name them without closing a cycle.
-export type { ContractRefusal, KeyDisputeRefusal, Refusal, SavedChange } from './change'
+export type { BankRefusal, ContractRefusal, KeyDisputeRefusal, Refusal, SavedChange } from './change'
 
 export type Clock = { now: number; day: string; id: () => string }
 export type StepAt = { thread: string; board: number; step: number }

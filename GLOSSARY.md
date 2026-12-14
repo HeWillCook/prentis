@@ -44,6 +44,10 @@ A reusable piece of learning material, such as a simulation or annotated diagram
 An artifact the learner chose to keep and name with ⌘S. It keeps the definition, never the work done in it, so reopening gives a fresh practice copy. Only the learner saves, renames or removes it. Uploads are always available and are not saved again.
 _Avoid_: Bookmark, favorite, curated
 
+**Bank entry**:
+A typed fact a subject keeps — a formula, constant, table, definition or rule — with its source, symbols, when it applies and the learner's own note on the mistake they made with it. A teacher or an import may propose one, but it stays unverified until the learner confirms it, and only a confirmed entry may be read by a checker, hint or answer key. The bank records what the learner keeps; it never records evidence or moves the learning path.
+_Avoid_: Flashcard, note, bookmark
+
 **Attempt**:
 One try at a task, including the learner's work and any help received. Resuming a draft continues the same attempt. Trying again starts a new attempt, but does not undo having seen the solution.
 
