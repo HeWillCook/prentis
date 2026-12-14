@@ -12,6 +12,7 @@ import {
   parked,
   pendingHelp,
   struggle,
+  slipDismissal,
   type LearnerProfile,
   type OverviewPatch,
   type ParkRequest,
@@ -598,6 +599,7 @@ export const subject = z
     pendingHelp: pendingHelp.optional(),
     overview: overview.optional(),
     struggles: z.array(struggle).max(40).optional(),
+    slipDismissals: z.array(slipDismissal).max(7).optional(),
     parked: z.array(parked).max(30).optional(),
     workspace: workspace.optional(),
     saved: z.array(savedArtifact).max(savedLimit).optional(),
@@ -623,6 +625,7 @@ export const subject = z
       new Set(s.sheet?.entryIds ?? []).size === (s.sheet?.entryIds ?? []).length &&
       new Set((s.packs ?? [])).size === (s.packs ?? []).length &&
       new Set((s.keyDisputes ?? []).map((d) => d.id)).size === (s.keyDisputes ?? []).length &&
+      new Set((s.slipDismissals ?? []).map((d) => d.slip)).size === (s.slipDismissals ?? []).length &&
       new Set(s.threads.map((t) => t.id)).size === s.threads.length &&
       new Set(s.sources.map((t) => t.id)).size === s.sources.length,
   )

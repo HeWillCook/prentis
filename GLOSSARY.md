@@ -81,6 +81,10 @@ _Avoid_: Dashboard, settings
 A short note about something the learner tends to trip on, citing the evidence that shows it. It can be resolved or dismissed and never changes evidence.
 _Avoid_: Weakness, struggle label
 
+**Slip**:
+A named mistake the local checker was confident about, such as a sign flip, a missing + C or an off-by-one. It is recorded on the attempt, never changes a level, and a repeated class may propose a watch-for note the learner keeps or dismisses.
+_Avoid_: Error score, weakness
+
 **Parked step**:
 A step set aside, with a reason and a return date, because the learner was stuck and other material was worth more before the deadline. It appears under Come back to, and **Stay on this** undoes it.
 _Avoid_: Skipped, failed

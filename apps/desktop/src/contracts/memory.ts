@@ -7,6 +7,19 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const board = z.int().min(0).max(499)
 const step = z.int().min(0).max(30)
 
+// A named mistake the local checker was confident about. A small, closed set so a
+// repeated class can propose a watch-for draft; it never changes a level.
+export const slipClass = z.enum([
+  'sign',
+  'constant-missing',
+  'factor',
+  'reciprocal',
+  'unit',
+  'rounding',
+  'off-by-one',
+])
+export type SlipClass = z.infer<typeof slipClass>
+
 export const evidenceRecord = z.strictObject({
   id,
   thread: id,
@@ -18,6 +31,8 @@ export const evidenceRecord = z.strictObject({
   task: z.string().regex(/^[0-9a-f]{16}$/),
   result: z.enum(['match', 'mismatch', 'continue', 'retry', 'revealed', 'parked']),
   keyed: z.boolean(),
+  // A diagnosed slip, when the checker could tell. Absent otherwise; never derived from help.
+  slip: slipClass.optional(),
   help: z.strictObject({
     hint: z.int().min(0).max(3),
     walkthrough: z.boolean(),
@@ -103,6 +118,15 @@ export const strugglePatch = z.strictObject({
   resolve: z.array(id).max(12).optional(),
 })
 export type StrugglePatch = z.infer<typeof strugglePatch>
+
+// How the learner answered a watch-for draft. Drafts themselves are derived from evidence;
+// only this small list is stored. "new-slip" hides a draft until that class recurs.
+export const slipDismissal = z.strictObject({
+  slip: slipClass,
+  until: z.enum(['new-slip', 'never']),
+  count: z.int().min(0).max(1000),
+})
+export type SlipDismissal = z.infer<typeof slipDismissal>
 
 const reason = z.string().trim().min(1).max(160)
 export const parked = z.strictObject({

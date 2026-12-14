@@ -7,6 +7,7 @@ import type {
   Overview,
   OverviewPatch,
   ParkRequest,
+  SlipClass,
   StrugglePatch,
   Subject,
   Work,
@@ -127,6 +128,7 @@ export function recordStep(
   result: EvidenceRecord['result'],
   keyed: boolean,
   clock: Clock,
+  slip?: SlipClass,
 ): Subject {
   const task = taskOf(data, at)
   const evidence = data.evidence ?? []
@@ -144,6 +146,7 @@ export function recordStep(
     task,
     result,
     keyed,
+    ...(slip ? { slip } : {}),
     help: {
       hint: pending?.hint ?? 0,
       walkthrough: pending?.walkthrough ?? false,
@@ -191,6 +194,8 @@ export function recordBeatEvidence(
     topicId?: string
     /** The Beat block this attempt belongs to, when the caller knows it. */
     block?: string
+    /** A confidently diagnosed slip from the local checker. */
+    slip?: SlipClass
   },
   clock: Clock,
 ): Subject {
@@ -220,6 +225,7 @@ export function recordBeatEvidence(
     task,
     result: opts.result,
     keyed: opts.keyed,
+    ...(opts.slip ? { slip: opts.slip } : {}),
     help: {
       hint: Math.min(3, Math.max(0, opts.help.hint, pending?.hint ?? 0)),
       walkthrough: opts.help.walkthrough || !!pending?.walkthrough,

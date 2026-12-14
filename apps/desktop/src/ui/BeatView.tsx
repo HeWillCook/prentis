@@ -22,6 +22,7 @@ import type {
   EvidenceRecord,
   KeyDispute,
   ReferenceSection,
+  SlipClass,
   Work,
 } from '../contracts'
 import {
@@ -44,6 +45,7 @@ import {
   calculate,
   checkBeatCheckpoint,
   checkBeatMilestone,
+  slipLabel,
   analyzePhaseLine,
   type LocalCheckResult,
 } from '../teaching-tools'
@@ -65,6 +67,8 @@ export type BeatEvidenceEvent = {
   keyed: boolean
   help: EvidenceRecord['help']
   beatComplete: boolean
+  /** A confidently diagnosed slip, so the ledger can name it. */
+  slip?: SlipClass
 }
 
 export type BeatDisputeEvent = { taskKey: string; note?: string }
@@ -589,6 +593,7 @@ export function BeatView({
             unrecognized,
             lastKind: res.kind,
             lastMessage: clampMsg(res.message),
+            ...(res.slip ? { slip: res.slip } : {}),
           },
         },
       })
@@ -600,6 +605,7 @@ export function BeatView({
         keyed: true,
         help,
         beatComplete: false,
+        ...(res.slip ? { slip: res.slip } : {}),
       })
     }
 
@@ -727,6 +733,7 @@ export function BeatView({
               <AlertTriangle aria-hidden="true" />
             )}
             <span>
+              {missInfo.slip && <span className="beat-slip">{slipLabel(missInfo.slip)} · </span>}
               <MathText>{missInfo.lastMessage}</MathText>
             </span>
           </div>

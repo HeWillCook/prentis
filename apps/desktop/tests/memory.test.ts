@@ -462,6 +462,23 @@ test('check mode includes only stuck and profile', () => {
   expect(brief).toEqual({ stuck: false, profile: [] })
 })
 
+test('the brief carries slip counts, never the attempts behind them', () => {
+  const data: Subject = {
+    ...withMemory(),
+    evidence: [
+      { ...evidence, id: 'e1', slip: 'sign' },
+      { ...evidence, id: 'e2', at: 2, slip: 'sign' },
+      { ...evidence, id: 'e3', at: 3, slip: 'unit' },
+    ],
+  }
+  const brief = JSON.parse(learnerBrief(data, undefined, 10, '2026-12-12', 'lesson'))
+  expect(brief.slips).toEqual([
+    { slip: 'sign', count: 2 },
+    { slip: 'unit', count: 1 },
+  ])
+  expect(JSON.stringify(brief)).not.toContain('"task"')
+})
+
 test('a note naming the topic, containing $x$ or 3.4641 is rejected', () => {
   const data = { ...onPath(), sources: [] }
   expect(acceptProfileText('Learns best from a worked example first', data)).toBe(true)

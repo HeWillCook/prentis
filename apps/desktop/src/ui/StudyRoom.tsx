@@ -53,7 +53,9 @@ import {
   planOlderSubject,
   changeMain,
   subjectHistory,
+  keepSlipDraft,
   type SavedItem,
+  type WatchForDraft,
   type KeyDisputeResult,
   localEntry,
   localAnswer,
@@ -244,6 +246,7 @@ export function StudyRoom({
   const thread = mainThread(data)
   const { next, pending } = guidance(data)
   const [page, visit] = useState<Page>(next && !data.journey ? 'Progress' : 'Learn')
+  const [progressFocus, setProgressFocus] = useState<{ kind: 'ledger' | 'watch'; nonce: number }>()
   const [topic, pick] = useState<string>()
   const [item, open] = useState<SavedItem>()
   const entry = thread.entries[thread.current]!
@@ -472,6 +475,13 @@ export function StudyRoom({
     if (!change?.undo) return result.reason
     recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal })
     return undefined
+  }
+  // Keeping a slip draft is the ordinary watch-for note: one saved change, one Undo in History.
+  function keepWatchDraft(draft: WatchForDraft) {
+    const result = keepSlipDraft(journal.data, draft, localClock())
+    const change = result.saved
+    if (!change?.undo) return
+    recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal })
   }
   const bank: BankActions = {
     entries: data.bank ?? [],
@@ -1001,6 +1011,14 @@ export function StudyRoom({
         return
       case 'sheet':
         showSheet({ ...(arg.trim() ? { topic: arg.trim() } : {}) })
+        return
+      case 'errors':
+        go('Progress')
+        setProgressFocus({ kind: 'ledger', nonce: Date.now() })
+        return
+      case 'watch':
+        go('Progress')
+        setProgressFocus({ kind: 'watch', nonce: Date.now() })
         return
       case 'close':
         if (maximizedId === card!.id) setMaximizedId(undefined)
@@ -1997,6 +2015,8 @@ export function StudyRoom({
             }}
             withdrawDispute={withdrawKeyDispute}
             showProfile={port.loadProfile ? () => showProfileView(true) : undefined}
+            focus={progressFocus}
+            keepDraft={keepWatchDraft}
             onOpenDocument={(file) => {
               const opened = openDocumentSource(journal.data, file, 1, Date.now())
               edit(opened.data)
@@ -2415,6 +2435,7 @@ export function StudyRoom({
                                   beatComplete: ev.beatComplete,
                                   block: ev.block,
                                   topicId: mod.topicId,
+                                  ...(ev.slip ? { slip: ev.slip } : {}),
                                 },
                                 localClock(),
                               ),
@@ -3126,7 +3147,7 @@ export function StudyRoom({
         )
         if (already) return
         lastLocal.current = attempt
-        const recorded = recordStep(live, at, matched ? 'match' : 'mismatch', true, localClock())
+        const recorded = recordStep(live, at, matched ? 'match' : 'mismatch', true, localClock(), request.local.slip)
         if (!guided || !matched) {
           edit(recorded)
           return

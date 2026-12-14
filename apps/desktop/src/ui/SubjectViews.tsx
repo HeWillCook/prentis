@@ -17,7 +17,7 @@ import {
   Route,
   Upload,
 } from 'lucide-react'
-import { guidance, mainThread, overviewOf, pathLevels, subjectHistory, type PathLevel, type SavedItem } from '../app'
+import { guidance, mainThread, overviewOf, pathLevels, subjectHistory, type PathLevel, type SavedItem, type WatchForDraft } from '../app'
 import { Overview } from './Overview'
 import { useMaterialSearch } from './useMaterialSearch'
 import {
@@ -162,6 +162,8 @@ type Props = {
   openParked: (parkId: string) => void
   withdrawDispute?: (disputeId: string) => void
   showProfile?: () => void
+  focus?: { kind: 'ledger' | 'watch'; nonce: number }
+  keepDraft?: (draft: WatchForDraft) => void
   materials: (r: Reference | null) => void
   start: () => void
   viewingFile?: StoredMaterial
@@ -185,6 +187,8 @@ export function SubjectViews({
   openParked,
   withdrawDispute,
   showProfile,
+  focus,
+  keepDraft,
   viewingFile,
   onViewFile,
   onOpenDocument,
@@ -463,6 +467,8 @@ export function SubjectViews({
                 withdrawDispute={withdrawDispute}
                 ask={ask}
                 showProfile={showProfile}
+                focus={focus}
+                keepDraft={keepDraft}
               />
             )}
             {!!steps.length && !data.calibrating && (

@@ -1,5 +1,5 @@
 import { effectiveEvidence, helpKinds, isStuck, stepProgress } from '../learning'
-import type { EvidenceRecord, KeyDispute, LearnerProfile, Subject } from '../contracts'
+import type { EvidenceRecord, KeyDispute, LearnerProfile, SlipClass, Subject } from '../contracts'
 import { guidance, mainThread } from './guidance'
 import { overviewOf, stepAt } from './memory'
 
@@ -70,6 +70,10 @@ export function learnerBrief(
   // teacher needs the claim to answer it, so a few recent ones are worth more than all.
   // Records stay raw here: a disputed record is exactly how the step is found again.
   const openDisputes = (data.keyDisputes ?? []).filter((d) => !d.resolution).sort((a, b) => b.at - a.at)
+  // Counts only, never a list of attempts: the teacher can see a repeated slip without
+  // carrying the ledger's rows in every request.
+  const slipCounts = new Map<SlipClass, number>()
+  for (const record of evidence) if (record.slip) slipCounts.set(record.slip, (slipCounts.get(record.slip) ?? 0) + 1)
   const disputeEntry = (dispute: KeyDispute) => {
     const last = (data.evidence ?? []).findLast((r) => r.task === dispute.task)
     const topic = last ? (topicName(last.topicId) ?? mainThread(data).entries[last.board]?.tool?.title) : undefined
@@ -105,6 +109,9 @@ export function learnerBrief(
     stuck,
     ...(openDisputes.length
       ? { disputes: openDisputes.slice(0, 3).map(disputeEntry), disputeCount: openDisputes.length }
+      : {}),
+    ...(slipCounts.size
+      ? { slips: [...slipCounts].map(([slip, count]) => ({ slip, count })).sort((a, b) => b.count - a.count) }
       : {}),
     watchFor: (data.struggles ?? [])
       .filter((s) => s.status === 'active')
@@ -152,6 +159,8 @@ export function learnerBrief(
     ['disputes', 'claims'],
     ['comeBack', 'all'],
     ['watchFor', 'list'],
+    // Bounded to seven classes, so counts ride along until the path itself gives way.
+    ['slips', 'all'],
     // disputeCount always stays, even when no claim itself fits.
     ['disputes', 'list'],
     ['path', 'all'],
