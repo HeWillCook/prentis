@@ -116,6 +116,14 @@ function canonicalUnit(token: string): string | undefined {
   return parts.join('')
 }
 
+const compound = (unit: string) => /[/·^]/.test(unit)
+const derived = new Set(['N', 'J', 'W', 'Pa'])
+function unitsDiffer(a: string, b: string) {
+  if (compound(a) && compound(b)) return false
+  if ((compound(a) && derived.has(b)) || (compound(b) && derived.has(a))) return false
+  return true
+}
+
 // The unit a key's hint states ("Force in N", "Acceleration in m/s^2"). The token is captured
 // without running into prose, and it must canonicalise: "In this case, halve it." and
 // "Check the units of your answer." state no unit, so the checker abstains.
@@ -220,7 +228,16 @@ export function evaluateKey(answer: string, check: KeySpec | undefined): LocalCh
     // and a slip may never turn a match into a miss. Every other unparsed answer abstains.
     const measured = unitNumber(answer)
     const expectedUnit = hintedUnit(check.hint)
-    if (measured && expectedUnit && near(measured.value, check.value) && measured.unit !== expectedUnit) {
+    // Two compound units ("m/s^2", "m·s^-2") can be one unit written two ways, and so can a
+    // derived unit and its base form ("N", "kg·m/s^2"). The checker can't tell those apart,
+    // so it names a unit slip only when no such rewriting could make the answer right.
+    if (
+      measured &&
+      expectedUnit &&
+      near(measured.value, check.value) &&
+      measured.unit !== expectedUnit &&
+      unitsDiffer(measured.unit, expectedUnit)
+    ) {
       return mismatch('Try again. ' + (check.hint ?? 'Keep the unit the key asks for.'), 'unit')
     }
     // Only allow pure variable-free exact constants (like pi/4, sqrt(2)/2) against numeric keys.
