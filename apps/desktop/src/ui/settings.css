@@ -132,6 +132,8 @@
 /* A change saved elsewhere while the form is open is a plain sentence, not an error. */
 .subject-settings .settings-changed { color: var(--amber); font-size: 0.82rem; }
 .subject-settings .settings-field-error { color: var(--amber); font-size: 0.72rem; line-height: 1.3; }
+/* Accessibility hints sit under a choice group as quiet guidance, not another control. */
+.subject-settings .access-hint { color: var(--muted); font-size: 0.74rem; line-height: 1.35; }
 .subject-settings .settings-changes {
   display: flex;
   align-items: center;

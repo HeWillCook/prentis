@@ -198,7 +198,7 @@
 .beat-formula-caption {
   margin: 0;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: calc(0.9rem * var(--access-type, 1));
 }
 
 .beat-formula-readout {
@@ -355,14 +355,14 @@
   margin: 6px 0 0 28px;
   padding: 6px 10px;
   border-left: 2px solid var(--accent);
-  font-size: 0.88rem;
+  font-size: calc(0.88rem * var(--access-type, 1));
   color: var(--muted);
 }
 
 /* Classify & Predict */
 .beat-prompt {
   margin: 0;
-  font-size: 0.98rem;
+  font-size: calc(0.98rem * var(--access-type, 1));
   line-height: 1.5;
 }
 
@@ -633,7 +633,7 @@
 }
 
 .beat-walk-how { margin: 0 0 4px; font-weight: 500; }
-.beat-walk-why { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.beat-walk-why { margin: 0; color: var(--muted); font-size: calc(0.9rem * var(--access-type, 1)); }
 
 .beat-milestones {
   list-style: none;
@@ -655,7 +655,7 @@
 }
 
 .beat-milestone.is-ok { border-color: var(--mint); }
-.beat-milestone p { margin: 0; font-size: 0.9rem; }
+.beat-milestone p { margin: 0; font-size: calc(0.9rem * var(--access-type, 1)); }
 
 .beat-milestone-head,
 .beat-milestone-row {
@@ -671,7 +671,7 @@
 .beat-milestone-fb.is-ok { color: var(--mint); }
 .beat-milestone-fb.is-cue { color: var(--ochre); }
 .beat-milestone-hint { color: var(--ochre); font-size: 0.86rem; }
-.beat-milestone-why { color: var(--muted); font-size: 0.86rem; border-left: 2px solid var(--line); padding-left: 8px; }
+.beat-milestone-why { color: var(--muted); font-size: calc(0.86rem * var(--access-type, 1)); border-left: 2px solid var(--line); padding-left: 8px; }
 
 .beat-solution {
   padding: 8px 10px;
@@ -759,7 +759,7 @@
 
 /* Phase line: read top (largest value) to bottom, arrows between equilibria on one rail. */
 .beat-phase-eq { font-size: 0.92rem; }
-.beat-phase-caption { margin: 4px 0 8px; font-size: 0.9rem; color: var(--muted); }
+.beat-phase-caption { margin: 4px 0 8px; font-size: calc(0.9rem * var(--access-type, 1)); color: var(--muted); }
 .beat-phase {
   list-style: none;
   margin: 6px 0 0;
@@ -802,7 +802,7 @@
 .beat-explain-steps li { display: grid; gap: 10px; }
 .beat-explain-steps li.earlier { opacity: 0.78; }
 .beat-explain-steps li.current { animation: beat-explain-in 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
-.beat-explain-say { font-size: 1rem; line-height: 1.6; outline: none; }
+.beat-explain-say { font-size: calc(1rem * var(--access-type, 1)); line-height: 1.6; outline: none; }
 .beat-explain-say .md-paragraph { display: block; margin: 0 0 8px; }
 .beat-explain-ask {
   padding: 10px 12px;
@@ -825,7 +825,7 @@
 .beat-explain-choice:disabled { opacity: .6; }
 .beat-explain-choice.right { border-color: var(--mint); box-shadow: 0 0 0 1px var(--mint); color: var(--mint); opacity: 1; }
 .beat-explain-choice.wrong { border-color: var(--clay); color: var(--clay); opacity: 1; text-decoration: line-through; }
-.beat-explain-why { margin: 8px 0 0; font-size: 0.92rem; }
+.beat-explain-why { margin: 8px 0 0; font-size: calc(0.92rem * var(--access-type, 1)); }
 .beat-explain-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
 .beat-explain-next {
   display: inline-flex;

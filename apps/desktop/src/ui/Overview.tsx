@@ -53,7 +53,8 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
           {upcoming && (
             <span>
               {' · '}
-              {upcoming.label} {upcoming.date} · {countdown(upcoming.date, today)}
+              {upcoming.label} {upcoming.date}
+              <span data-time> · {countdown(upcoming.date, today)}</span>
             </span>
           )}
         </div>
@@ -131,11 +132,14 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
             <MathText>{next?.task ?? 'Plan your first lesson'}</MathText>
           </h2>
           <p>
-            <MathText>
-              {next
-                ? (data.journey?.reason ?? 'Pick up your saved work.') + ' · ' + next.minutes + ' min'
-                : 'Tell your teacher what you want to be able to do.'}
-            </MathText>
+            {next ? (
+              <>
+                <MathText>{data.journey?.reason ?? 'Pick up your saved work.'}</MathText>
+                <span data-time> · {next.minutes} min</span>
+              </>
+            ) : (
+              'Tell your teacher what you want to be able to do.'
+            )}
           </p>
         </div>
         <button className="primary" onClick={() => go('Learn')}>

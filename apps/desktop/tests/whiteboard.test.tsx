@@ -445,7 +445,7 @@ test('finishing a conceptual walkthrough closes the card without prompting for p
  await user.click(screen.getByRole('button',{name:'Progress'}))
  expect(screen.getByText('Up next')).toBeVisible()
  // Path status comes from checked evidence, not from an activity merely existing.
- expect(screen.getByText('Up next · Not checked · 5 min')).toBeVisible()
+ expect(screen.getByText('Up next · Not checked')).toHaveTextContent('Up next · Not checked · 5 min')
  expect(screen.getByText('Not checked')).toBeVisible()
 })
 

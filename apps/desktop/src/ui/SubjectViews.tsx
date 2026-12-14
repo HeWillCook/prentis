@@ -126,7 +126,7 @@ export function ProposalView({
       <ol>
         {plan.steps.map((s, i) => (
           <li key={i} className={i + 1 === plan.next ? 'suggested' : ''}>
-            <MathText>{s.topic}</MathText> <small>{s.minutes} min</small>
+            <MathText>{s.topic}</MathText> <small data-time>{s.minutes} min</small>
           </li>
         ))}
       </ol>
@@ -519,7 +519,14 @@ export function SubjectViews({
                             <ChevronRight />
                           </span>
                           <span className="topic-status">
-                            {current ? 'Up next · ' + levelNames[level] + ' · ' + s.minutes + ' min' : levelNames[level]}
+                            {current ? (
+                              <>
+                                Up next · {levelNames[level]}
+                                <span data-time> · {s.minutes} min</span>
+                              </>
+                            ) : (
+                              levelNames[level]
+                            )}
                           </span>
                         </button>
                       </li>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { packLabels, type ClassContract, type PackId, type Subject } from '../contracts'
-import { packOrder } from '../app'
+import { packOrder, type Access } from '../app'
+import { AccessSettings } from './AccessSettings'
 import { ContractSettings, type ContractSaveOutcome } from './ContractSettings'
 import { Modal } from './StudySetup'
 import './settings.css'
@@ -30,11 +31,13 @@ export function SubjectSettings({
   close,
   save,
   saveContract = () => ({ changed: false }),
+  saveAccess = () => false,
 }: {
   data: Subject
   close: () => void
   save: (packs: PackId[] | undefined) => void
   saveContract?: (contract: Omit<ClassContract, 'updatedAt'>) => ContractSaveOutcome
+  saveAccess?: (access: Access | undefined) => boolean
 }) {
   const [chosen, setChosen] = useState<PackId[]>(data.packs ?? [])
   const [confirmEmpty, setConfirmEmpty] = useState(false)
@@ -181,6 +184,7 @@ export function SubjectSettings({
         keepEditing={() => setDiscardContract(false)}
         discard={close}
       />
+      <AccessSettings access={data.access} save={saveAccess} announce={setNote} />
       <p className="settings-note" role="status" aria-live="polite">
         {note}
       </p>

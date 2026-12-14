@@ -205,3 +205,26 @@ test('Escape closes the panel and returns focus to where the learner was', async
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(trigger).toHaveFocus()
 })
+
+test('Accessibility sits below Packs and the class contract and saves through the room', async () => {
+  const user = userEvent.setup()
+  const saveAccess = vi.fn(() => true)
+  render(<SubjectSettings data={subject(['chemistry'])} save={vi.fn()} close={vi.fn()} saveAccess={saveAccess} />)
+  const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+  expect(headings.indexOf('Accessibility')).toBeGreaterThan(headings.indexOf('Class contract'))
+  expect(headings.indexOf('Class contract')).toBeGreaterThan(headings.indexOf('Packs'))
+  await user.click(screen.getByRole('radio', { name: 'Larger' }))
+  await user.click(screen.getByRole('button', { name: 'Save accessibility' }))
+  expect(saveAccess).toHaveBeenCalledWith({ textSize: 'larger' })
+  expect(screen.getByRole('status')).toHaveTextContent('Accessibility saved. Undo is in History.')
+})
+
+test('Escape closes with unsaved accessibility choices, like the packs list', async () => {
+  const user = userEvent.setup()
+  const close = vi.fn()
+  render(<SubjectSettings data={subject(['chemistry'])} save={vi.fn()} close={close} />)
+  await user.click(screen.getByRole('radio', { name: 'Larger' }))
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(close).toHaveBeenCalled()
+})

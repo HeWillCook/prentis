@@ -102,6 +102,9 @@ import {
   findMentions,
   lookupCountsAsHelp,
   setPacks,
+  setAccess,
+  accessData,
+  type Access,
   updateContract,
   confirmBankEntry,
   editBankEntry,
@@ -148,6 +151,7 @@ import { isMac } from './platform'
 import { ProfileView } from './ProfileView'
 import { SubjectSettings } from './SubjectSettings'
 import type { ContractSaveOutcome } from './ContractSettings'
+import './access.css'
 import { Modal } from './StudySetup'
 import { ExplanationView, anotherWay } from './Explanation'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
@@ -345,6 +349,18 @@ export function StudyRoom({
     edit(result.data)
     const item = { label: change.label, ...(undo ? { undo: () => edit(undo(journal.data)) } : {}) }
     pushChip(item)
+  }
+  // Accessibility belongs to this subject like packs: one saved change, Undo in History,
+  // and it never reaches the teacher payload. `false` tells the panel nothing changed.
+  function saveAccess(access: Access | undefined): boolean {
+    const result = setAccess(journal.data, access)
+    const change = result.saved
+    if (!change) return false
+    const undo = change.undo
+    edit(result.data)
+    const item = { label: change.label, ...(undo ? { undo: () => edit(undo(journal.data)) } : {}) }
+    pushChip(item)
+    return true
   }
   // The contract editor saves the learner's whole contract, so a removed convention
   // stays removed. Like packs, it is one saved change with Undo in History. A save that
@@ -1882,7 +1898,7 @@ export function StudyRoom({
                 </div>
   )
   const room = (
-    <main className="study-room" data-folder={folderColor(data.id)}>
+    <main className="study-room" data-folder={folderColor(data.id)} {...accessData(data.access)}>
       <div className="study-top">
         <button
           className="subjects-back"
@@ -2892,7 +2908,7 @@ export function StudyRoom({
       </div>
       {profileView && <ProfileView port={port} close={() => showProfileView(false)} changed={setProfile} />}
       {subjectSettings && (
-        <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} />
+        <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} saveAccess={saveAccess} />
       )}
       {sheetOpen && (
         <Suspense fallback={null}>
