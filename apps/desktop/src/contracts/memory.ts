@@ -60,6 +60,9 @@ export const pendingHelp = z.strictObject({
   visual: z.boolean(),
   // A bank lookup; absent on help recorded before it existed.
   reference: z.boolean().optional(),
+  // The Beat block the lookup was read in, so the reference stays with that attempt
+  // and never helps every later checkpoint in the same Beat. Absent for board-wide help.
+  block: z.string().min(1).max(64).optional(),
 })
 export type PendingHelp = z.infer<typeof pendingHelp>
 

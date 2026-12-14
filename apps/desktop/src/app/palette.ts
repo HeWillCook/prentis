@@ -80,7 +80,9 @@ export function bankEntryDetail(entry: BankEntry): string {
 
 // Reading a bank entry during an attempt is help (ADR 8). The exam's reference-parity
 // sheet (TP11) is the one planned exception: when a sheet can name its entries, they
-// arrive here as exempt ids, so this stays the single place that decides.
+// arrive here as exempt ids, so this stays the single place that decides. The list
+// assumes the parity sheet names bank entry ids: the sheet stores those ids alongside
+// its sections, rather than repeating titles this would have to match.
 export function lookupCountsAsHelp(entry: BankEntry, examSheetEntryIds: readonly string[] = []): boolean {
   return !examSheetEntryIds.includes(entry.id)
 }

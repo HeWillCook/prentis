@@ -3,11 +3,21 @@ import userEvent from '@testing-library/user-event'
 import { afterAll, expect, test, vi } from 'vitest'
 import {
   addModule,
+  beatTaskKey,
   createActivityModule,
+  evidenceTaskId,
   learnerBrief,
   newSubject,
 } from '../src/app'
-import { activity, bankEntry, type BankEntry, type StudioPort, type Subject } from '../src/contracts'
+import {
+  activity,
+  bankEntry,
+  blankWork,
+  type Activity,
+  type BankEntry,
+  type StudioPort,
+  type Subject,
+} from '../src/contracts'
 import { rollupEvidence, stepProgress } from '../src/learning'
 import { StudyRoom } from '../src/ui/StudyRoom'
 
@@ -63,19 +73,29 @@ const unconfirmed: BankEntry = bankEntry.parse({
   status: 'unverified',
 })
 
-function subjectWithBeat(): Subject {
+function subjectWithBeat(tool: Activity = mseBeat, bank: BankEntry[] = [confirmed, unconfirmed]): Subject {
   let data = newSubject('stats-1', 'Statistics')
-  data = addModule(data, createActivityModule('beat-1', mseBeat, 10, [], 'agent', undefined, 0))
-  return { ...data, bank: [confirmed, unconfirmed] }
+  data = addModule(data, createActivityModule('beat-1', tool, 10, [], 'agent', undefined, 0))
+  // The board entry is the one that carries the Beat the tile answers, as a lesson turn leaves it.
+  const intro = data.threads[0]!.entries[0]!
+  data = {
+    ...data,
+    threads: data.threads.map((thread) =>
+      thread.id === data.active
+        ? { ...thread, entries: [{ ...intro, tool, work: { ...blankWork, beat: { stage: 0 } } }] }
+        : thread,
+    ),
+  }
+  return { ...data, bank }
 }
 
-function room(data: Subject) {
+function room(data: Subject, overrides: Partial<StudioPort> = {}) {
   let lastSaved: Subject | undefined
   let revision = 1
   const saves = new Map<string, () => Promise<number | null>>()
   const port: StudioPort = {
     list: async () => [],
-    load: async () => ({ data, revision: 0 }),
+    load: async () => ({ data, revision: 1 }),
     save: async (next) => {
       lastSaved = next
       return ++revision
@@ -90,6 +110,7 @@ function room(data: Subject) {
       throw new Error('The teacher must not be contacted.')
     },
     cancel: async () => {},
+    ...overrides,
   }
   render(
     <StudyRoom
@@ -98,7 +119,7 @@ function room(data: Subject) {
       working={() => {}}
       visible
       notify={() => {}}
-      initial={{ data, revision: 0 }}
+      initial={{ data, revision: 1 }}
       model="gemini-4-neon-medium"
       install="local"
       setup={() => {}}
@@ -162,11 +183,16 @@ test('the entry is read beside the answer and never typed into it; Escape return
   expect(within(card).getByText('residual degrees of freedom')).toBeInTheDocument()
   expect(within(card).getByText(/Fitting a regression with p predictors/)).toBeInTheDocument()
   expect(within(card).getByText('Lecture 9 p.4')).toBeInTheDocument()
-  expect(within(card).getByText('Looked up: counts as with reference.')).toBeInTheDocument()
+  expect(within(card).getByText('Reading this counts as with reference, not independent.')).toBeInTheDocument()
+  // Reading starts at the card's title, and the answer field names the card while it is open.
+  expect(within(card).getByRole('heading', { name: 'MSE' })).toHaveFocus()
+  expect(answer).toHaveAttribute('aria-controls', card.id)
+  expect(answer).toHaveAttribute('aria-describedby', card.id)
   expect(answer).toHaveValue('4')
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument())
   expect(answer).toHaveFocus()
+  expect(answer).not.toHaveAttribute('aria-describedby')
   expect(answer).toHaveValue('4')
 })
 
@@ -178,7 +204,7 @@ test('a lookup then a correct answer is recorded with reference, not independent
   await user.click(within(dialog).getByRole('option', { name: /^MSE/ }))
   await screen.findByRole('complementary', { name: 'Bank · MSE' })
   await user.type(answer, '42{Enter}')
-  expect(screen.getByText('With help')).toBeInTheDocument()
+  expect(screen.getByText('With reference')).toBeInTheDocument()
 
   // Saving forces the recorded evidence to appear.
   const data = await flush()
@@ -204,4 +230,136 @@ test('an answer with no lookup stays independent', async () => {
   expect(record?.result).toBe('match')
   expect(record?.help.reference ?? false).toBe(false)
   expect(stepProgress(data!.evidence!, record!.at).get('')?.level).toBe('independent')
+})
+
+const firstPrompt = 'Compute the MSE for SSE = 84 and n - p = 2.'
+const secondPrompt = 'Compute the residual for a fitted value of 9.4 and an observed 10.'
+
+const twoChecks = activity.parse({
+  ...mseBeat,
+  title: 'MSE and residuals by hand',
+  stages: [
+    {
+      id: 'solve',
+      label: 'Solve on paper',
+      blocks: [
+        {
+          kind: 'checkpoint',
+          id: 'cp1',
+          prompt: firstPrompt,
+          answerExpr: '42',
+          why: 'MSE = SSE / (n - p) = 84 / 2.',
+        },
+        {
+          kind: 'checkpoint',
+          id: 'cp2',
+          prompt: secondPrompt,
+          answerExpr: '0.6',
+          why: 'Residual = observed − fitted = 10 − 9.4.',
+        },
+      ],
+    },
+  ],
+})
+
+async function lookUpMse(user: ReturnType<typeof userEvent.setup>, field: HTMLElement) {
+  await user.click(field)
+  await user.keyboard('{Meta>}k{/Meta}')
+  const dialog = await screen.findByRole('dialog', { name: 'Look up in your bank' })
+  await user.type(within(dialog).getByRole('combobox'), 'MSE')
+  await user.click(within(dialog).getByRole('option', { name: /^MSE/ }))
+  return screen.findByRole('complementary', { name: 'Bank · MSE' })
+}
+
+test('a lookup counts only on the checkpoint whose answer field read it', async () => {
+  if (twoChecks.kind !== 'beat') throw new Error('This fixture must be a Beat.')
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat(twoChecks))
+  const [first, second] = screen.getAllByLabelText(/^Final answer · /)
+  await lookUpMse(user, first!)
+  await user.type(first!, '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  await user.type(second!, '0.6{Enter}')
+  expect(screen.getByText('Unaided')).toBeInTheDocument()
+
+  const data = await flush()
+  const records = data?.evidence ?? []
+  const firstTask = evidenceTaskId(beatTaskKey(twoChecks, 0, 0, firstPrompt))
+  const secondTask = evidenceTaskId(beatTaskKey(twoChecks, 0, 1, secondPrompt))
+  expect(records.find((record) => record.task === firstTask)?.help.reference).toBe(true)
+  expect(records.find((record) => record.task === secondTask)?.help.reference ?? false).toBe(false)
+})
+
+test('opening the lookup and pressing Escape without choosing leaves the attempt independent', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  const answer = screen.getByLabelText('Final answer')
+  await user.click(answer)
+  await user.keyboard('{Meta>}k{/Meta}')
+  await screen.findByRole('dialog', { name: 'Look up in your bank' })
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await user.type(answer, '42{Enter}')
+  expect(screen.getByText('Unaided')).toBeInTheDocument()
+  const data = await flush()
+  expect(data?.evidence?.at(-1)?.help.reference ?? false).toBe(false)
+})
+
+test('a lookup in an already-checked answer records nothing and the card says so', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  const answer = screen.getByLabelText('Final answer')
+  await user.type(answer, '42{Enter}')
+  expect(screen.getByText('Unaided')).toBeInTheDocument()
+  const card = await lookUpMse(user, answer)
+  expect(within(card).getByText("Already checked: this lookup doesn't count.")).toBeInTheDocument()
+  const data = await flush()
+  expect(data?.evidence).toHaveLength(1)
+  expect(data?.evidence?.[0]?.help.reference ?? false).toBe(false)
+})
+
+test('a lookup in a practice copy records nothing and the card says so', async () => {
+  const user = userEvent.setup()
+  let data = newSubject('stats-1', 'Statistics')
+  data = addModule(
+    data,
+    createActivityModule('beat-practice', mseBeat, 10, [], 'agent', undefined, undefined, { role: 'detour' }),
+  )
+  const { flush } = room({ ...data, bank: [confirmed] })
+  const answer = screen.getByLabelText('Final answer')
+  const card = await lookUpMse(user, answer)
+  expect(within(card).getByText("Already checked: this lookup doesn't count.")).toBeInTheDocument()
+  await user.type(answer, '42{Enter}')
+  const saved = await flush()
+  expect(saved?.evidence ?? []).toHaveLength(0)
+})
+
+test('with nothing confirmed the bank scope says so and still reaches everything', async () => {
+  const user = userEvent.setup()
+  room(subjectWithBeat(mseBeat, [unconfirmed]))
+  const answer = screen.getByLabelText('Final answer')
+  await user.click(answer)
+  await user.keyboard('{Meta>}k{/Meta}')
+  const dialog = await screen.findByRole('dialog', { name: 'Look up in your bank' })
+  expect(within(dialog).getByText('Nothing confirmed in your bank yet.')).toBeInTheDocument()
+  await user.click(within(dialog).getByRole('option', { name: /Search everything instead/i }))
+  expect(await screen.findByRole('dialog', { name: 'Commands' })).toBeVisible()
+})
+
+test('Escape closes the lookup card while a reply runs and never cancels the request', async () => {
+  const user = userEvent.setup()
+  const cancel = vi.fn(async () => {})
+  const teach = vi.fn(() => new Promise<string>(() => {}))
+  room(subjectWithBeat(), { preview: async () => 'approved', teach, cancel })
+  const card = await lookUpMse(user, screen.getByLabelText('Final answer'))
+  expect(card).toBeInTheDocument()
+  const ask = screen.getByLabelText('Ask the teacher')
+  await user.click(ask)
+  await user.type(ask, 'What next?{Enter}')
+  await waitFor(() => expect(teach).toHaveBeenCalledOnce())
+  expect(await screen.findByRole('button', { name: 'Stop' })).toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument())
+  expect(cancel).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
 })

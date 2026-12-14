@@ -6,6 +6,7 @@ import {
   commands,
   quickItems,
   searchWithPage,
+  usableBankEntries,
   type Command,
   type CommandId,
   type PaletteScope,
@@ -16,7 +17,15 @@ import { MathText } from './MathText'
 import { Modal } from './StudySetup'
 import './palette.css'
 
-type Row = { key: string; command?: Command; item?: QuickItem; entry?: BankEntry; everything?: boolean; disabled?: string }
+type Row = {
+  key: string
+  command?: Command
+  item?: QuickItem
+  entry?: BankEntry
+  everything?: boolean
+  note?: string
+  disabled?: string
+}
 
 const icons = { upload: FileText, saved: Bookmark, desk: LayoutGrid }
 
@@ -54,6 +63,10 @@ export function CommandPalette({
     () => (scope === 'bank' ? bankLookupItems(data.bank ?? [], query) : []),
     [scope, data.bank, query],
   )
+  const confirmed = useMemo(
+    () => (scope === 'bank' ? usableBankEntries([...(data.bank ?? [])]) : []),
+    [scope, data.bank],
+  )
   const q = query.trim().toLowerCase().replace(/^\//, '')
   const rows: Row[] = [
     ...(scope === 'all'
@@ -62,6 +75,17 @@ export function CommandPalette({
           .map((c) => ({ key: 'c:' + c.id, command: c, disabled: unavailable(c.id) }))
       : []),
     ...(scope === 'bank' ? bank.slice(0, 40).map((entry) => ({ key: 'b:' + entry.id, entry })) : []),
+    // The empty state has to be a row: the escape row below would otherwise hide it.
+    ...(scope === 'bank' && !bank.length
+      ? [
+          {
+            key: 'none',
+            note: confirmed.length
+              ? 'No confirmed entry matches. Only entries you have confirmed appear here.'
+              : 'Nothing confirmed in your bank yet.',
+          },
+        ]
+      : []),
     ...(scope === 'bank'
       ? [{ key: 'more', everything: true }]
       : found.results.slice(0, 40).map((item) => ({ key: item.key, item }))),
@@ -138,54 +162,62 @@ export function CommandPalette({
       </div>
       <ul className="palette-list" role="listbox" id={list} aria-label="Results">
         {rows.map((row, index) => {
-          const Icon = row.everything
-            ? CommandIcon
-            : row.command
-              ? row.command.uses === 'teacher'
-                ? Sparkles
-                : CommandIcon
-              : row.entry
-                ? BookOpen
-                : icons[row.item!.kind]
+          const Icon = row.note
+            ? null
+            : row.everything
+              ? CommandIcon
+              : row.command
+                ? row.command.uses === 'teacher'
+                  ? Sparkles
+                  : CommandIcon
+                : row.entry
+                  ? BookOpen
+                  : icons[row.item!.kind]
           return (
             <li
               key={row.key}
               id={list + '-' + index}
               role="option"
-              aria-selected={index === current}
-              aria-disabled={row.disabled ? true : undefined}
-              className={index === current ? 'active' : undefined}
+              aria-selected={row.note ? undefined : index === current}
+              aria-disabled={row.disabled || row.note ? true : undefined}
+              className={row.note ? 'palette-empty' : index === current ? 'active' : undefined}
               onMouseMove={() => setActive(index)}
               onClick={(e) => activate(row, e.shiftKey)}
             >
-              <Icon aria-hidden="true" />
-              <span className="palette-label">
-                {row.everything ? (
-                  <>
-                    Search everything instead
-                    <small>Commands, files and saved items</small>
-                  </>
-                ) : row.command ? (
-                  row.command.title
-                ) : row.entry ? (
-                  <>
-                    <MathText>{row.entry.title}</MathText>
-                    <small>{bankEntryDetail(row.entry)}</small>
-                  </>
-                ) : (
-                  <MathText>{row.item!.label}</MathText>
-                )}
-                {row.command && (
-                  <small>
-                    {row.disabled ??
-                      '/' + row.command.slash + (row.command.uses === 'teacher' ? ' · asks your teacher' : '')}
-                  </small>
-                )}
-                {row.item && (
-                  <small>{row.item.detail + (row.item.kind === 'upload' && found.page ? ' · open at page ' + found.page : '')}</small>
-                )}
-              </span>
-              {row.command?.keys && <kbd>{row.command.keys}</kbd>}
+              {row.note ? (
+                <span className="palette-label">{row.note}</span>
+              ) : (
+                <>
+                  {Icon && <Icon aria-hidden="true" />}
+                  <span className="palette-label">
+                    {row.everything ? (
+                      <>
+                        Search everything instead
+                        <small>Commands, files and saved items</small>
+                      </>
+                    ) : row.command ? (
+                      row.command.title
+                    ) : row.entry ? (
+                      <>
+                        <MathText>{row.entry.title}</MathText>
+                        <small>{bankEntryDetail(row.entry)}</small>
+                      </>
+                    ) : (
+                      <MathText>{row.item!.label}</MathText>
+                    )}
+                    {row.command && (
+                      <small>
+                        {row.disabled ??
+                          '/' + row.command.slash + (row.command.uses === 'teacher' ? ' · asks your teacher' : '')}
+                      </small>
+                    )}
+                    {row.item && (
+                      <small>{row.item.detail + (row.item.kind === 'upload' && found.page ? ' · open at page ' + found.page : '')}</small>
+                    )}
+                  </span>
+                  {row.command?.keys && <kbd>{row.command.keys}</kbd>}
+                </>
+              )}
             </li>
           )
         })}

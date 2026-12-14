@@ -4,7 +4,6 @@
   z-index: 30;
   width: min(22rem, calc(100vw - 2rem));
   max-height: min(60vh, 26rem);
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -26,13 +25,23 @@
   flex: none;
   color: var(--muted);
 }
-.bank-lookup-head strong {
+.bank-lookup-title {
   flex: 1;
   min-width: 0;
+  margin: 0;
+  font-size: 0.95rem;
   overflow-wrap: anywhere;
 }
+.bank-lookup-title:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .bank-lookup-head .icon {
   flex: none;
+}
+.bank-lookup-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .bank-lookup-body {
   overflow-wrap: anywhere;
@@ -71,8 +80,8 @@
   font-size: 0.78rem;
 }
 .bank-lookup-note {
-  border-top: 1px solid var(--line);
-  padding-top: 6px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
   color: var(--muted);
   font-size: 0.78rem;
 }

@@ -1,6 +1,15 @@
 import { expect, test } from 'vitest'
-import { bankLookupItems, lookupCountsAsHelp, searchBank, usableBankEntries } from '../src/app'
-import { bankEntry, type BankEntry, type EvidenceRecord } from '../src/contracts'
+import {
+  bankLookupItems,
+  beatBlockHelp,
+  lookupCountsAsHelp,
+  newSubject,
+  noteHelp,
+  recordBeatEvidence,
+  searchBank,
+  usableBankEntries,
+} from '../src/app'
+import { bankEntry, type BankEntry, type EvidenceRecord, type Subject } from '../src/contracts'
 import { helpKinds, rollupEvidence, stepProgress } from '../src/learning'
 
 function entry(over: Partial<BankEntry> & Pick<BankEntry, 'id' | 'title' | 'body'>): BankEntry {
@@ -72,4 +81,32 @@ test('a reference is a help kind: it blocks independence in levels and rollups a
   expect(stepProgress(unaided, 1000).get('mse')?.level).toBe('independent')
   expect(rollupEvidence(assisted, 1000).topics['mse']?.level).toBe('with help')
   expect(rollupEvidence(unaided, 1000).topics['mse']?.level).toBe('independent')
+})
+
+test('a lookup stays on the block that read it and is spent by that attempt', () => {
+  const at = { thread: 'first', board: 0, step: 0 }
+  const clock = (id: string) => ({ now: 1000, day: '2026-12-14', id: () => id })
+  let data: Subject = noteHelp(newSubject('s1', 'Statistics'), at, 'reference', { block: '0:0' })
+  const scored = (from: Subject, block: string, taskKey: string, id: string) =>
+    recordBeatEvidence(
+      from,
+      at,
+      {
+        taskKey,
+        result: 'match',
+        keyed: true,
+        help: beatBlockHelp({ stage: 0 }, block),
+        beatComplete: false,
+        block,
+      },
+      clock(id),
+    )
+  data = scored(data, '0:0', 'first task', 'ev-1')
+  expect(data.evidence?.at(-1)?.help.reference).toBe(true)
+  // The attempt spent the lookup: a later checkpoint in the same Beat stays independent.
+  expect(data.pendingHelp?.reference).toBeUndefined()
+  expect(data.pendingHelp?.block).toBeUndefined()
+  data = scored(data, '0:1', 'second task', 'ev-2')
+  expect(data.evidence?.at(-1)?.help.reference ?? false).toBe(false)
+  expect(stepProgress(data.evidence!, 1000).get('')?.level).toBe('independent')
 })

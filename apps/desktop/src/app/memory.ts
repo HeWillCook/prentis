@@ -106,12 +106,18 @@ export function noteHelp(
   data: Subject,
   at: StepAt,
   kind: 'hint' | 'walkthrough' | 'visual' | 'reference',
+  opts?: { block?: string },
 ): Subject {
   const current = data.pendingHelp && sameStep(data.pendingHelp, at) ? data.pendingHelp : { ...at, ...noHelp }
   const next =
     kind === 'hint'
       ? { ...current, hint: Math.min(3, current.hint + 1) }
-      : { ...current, [kind]: true }
+      : {
+          ...current,
+          [kind]: true,
+          // A lookup belongs to the answer field that read it, not the whole board.
+          ...(kind === 'reference' && opts?.block ? { block: opts.block } : {}),
+        }
   return { ...data, pendingHelp: next }
 }
 
@@ -143,7 +149,8 @@ export function recordStep(
       walkthrough: pending?.walkthrough ?? false,
       visual: pending?.visual ?? false,
       // Absent, rather than false, when no entry was read: older records keep their shape.
-      ...(pending?.reference ? { reference: true } : {}),
+      // A reference scoped to a Beat block is recorded by recordBeatEvidence, never here.
+      ...(pending?.reference && !pending.block ? { reference: true } : {}),
       revealed: seen,
     },
   }
@@ -182,6 +189,8 @@ export function recordBeatEvidence(
     help: EvidenceRecord['help']
     beatComplete: boolean
     topicId?: string
+    /** The Beat block this attempt belongs to, when the caller knows it. */
+    block?: string
   },
   clock: Clock,
 ): Subject {
@@ -196,6 +205,9 @@ export function recordBeatEvidence(
     data.pendingHelp && data.pendingHelp.thread === at.thread && data.pendingHelp.board === at.board
       ? data.pendingHelp
       : undefined
+  // A bank lookup counts only for the block whose answer field read it. Board-wide teacher help
+  // (hint, walkthrough, visual) still covers every block of the Beat, as before.
+  const pendingReference = !!pending?.reference && (!pending.block || pending.block === opts.block)
   const topicId = opts.topicId ?? boardOf(data, at)?.topicId
   const record: EvidenceRecord = {
     id: clock.id(),
@@ -213,16 +225,26 @@ export function recordBeatEvidence(
       walkthrough: opts.help.walkthrough || !!pending?.walkthrough,
       visual: opts.help.visual || !!pending?.visual,
       // Absent, rather than false, when no entry was read: older records keep their shape.
-      ...(opts.help.reference || pending?.reference ? { reference: true } : {}),
+      ...(opts.help.reference || pendingReference ? { reference: true } : {}),
       revealed: seen || opts.help.revealed || opts.result === 'revealed',
     },
   }
   const solved = opts.result === 'match' || opts.result === 'continue'
+  // A scoped reference is spent by the attempt it belongs to; other teacher help on the
+  // board (hint, walkthrough, visual) still covers the rest of the Beat.
+  const spentReference = solved && !!pending?.reference && !!pending.block && pending.block === opts.block
+  const withoutReference = () => {
+    if (!pending) return undefined
+    const rest = { ...pending }
+    delete rest.reference
+    delete rest.block
+    return rest
+  }
   const next: Subject = {
     ...data,
     evidence: [...evidence, record].slice(-maxEvidence),
     // Keep teacher help active across all blocks of a Beat until the whole Beat completes (or a fresh variant resets it).
-    pendingHelp: solved && opts.beatComplete && pending ? undefined : data.pendingHelp,
+    pendingHelp: solved && opts.beatComplete && pending ? undefined : spentReference ? withoutReference() : data.pendingHelp,
   }
   if (!solved || !opts.beatComplete) return next
   return topicId && topicId === data.journey?.next ? advancePath(next, clock.now) : next
