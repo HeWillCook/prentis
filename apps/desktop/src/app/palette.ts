@@ -12,6 +12,7 @@ export type CommandId =
   | 'save'
   | 'rename'
   | 'notebook'
+  | 'settings'
   | 'close'
   | 'back'
   | 'next'
@@ -24,6 +25,7 @@ export const commands: readonly Command[] = [
   { id: 'save', slash: 'save', title: 'Save the focused card', keys: '⌘S', uses: 'local', arg: 'name' },
   { id: 'rename', slash: 'rename', title: 'Rename the focused saved card', uses: 'local', arg: 'new name' },
   { id: 'notebook', slash: 'notebook', title: 'Open the Notebook', uses: 'local' },
+  { id: 'settings', slash: 'settings', title: 'Subject settings and packs', keys: '⌘,', uses: 'local' },
   { id: 'close', slash: 'close', title: 'Close the focused card', uses: 'local' },
   { id: 'back', slash: 'back', title: 'Return to my work', uses: 'local' },
   { id: 'next', slash: 'next', title: 'Next beat', uses: 'teacher' },
