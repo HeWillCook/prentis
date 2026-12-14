@@ -8,7 +8,9 @@ import { Illustration } from './Illustration'
 import { MathText } from './MathText'
 import {
   pigmentColor,
+  pigmentFillColor,
   resolveShadePigments,
+  shadeFillOpacity,
   type FigurePigment,
 } from './figureColors'
 import { fitSketchLabelRuns, sketchLabelWidth } from './sketchLabel'
@@ -28,6 +30,31 @@ const PLOT_H = 154
 const SHORT_PLOT_H = 34
 const ROW_H = 32
 const SHADE_PATTERNS = ['hatch', 'dots', 'cross'] as const
+type ShadePattern = (typeof SHADE_PATTERNS)[number]
+export type ShadeStyle = { pattern: ShadePattern; tone: number }
+
+/** Pick each region's pattern by per-pigment occurrence and its tone by occurrence count. */
+export function shadeStyles(pigments: FigurePigment[]): ShadeStyle[] {
+  const perPigment = new Map<FigurePigment, { count: number; patterns: Set<ShadePattern> }>()
+  const patternCounts = new Map<ShadePattern, number>()
+  return pigments.map((pigment) => {
+    const state = perPigment.get(pigment) ?? { count: 0, patterns: new Set<ShadePattern>() }
+    const tone = state.count
+    const unused = SHADE_PATTERNS.filter((pattern) => !state.patterns.has(pattern))
+    const candidates = unused.length ? unused : SHADE_PATTERNS
+    const pattern = candidates.reduce(
+      (best, candidate) =>
+        (patternCounts.get(candidate) ?? 0) < (patternCounts.get(best) ?? 0) ? candidate : best,
+      candidates[0]!,
+    )
+    state.count = tone + 1
+    state.patterns.add(pattern)
+    perPigment.set(pigment, state)
+    patternCounts.set(pattern, (patternCounts.get(pattern) ?? 0) + 1)
+    return { pattern, tone }
+  })
+}
+
 const SHADE_LABEL_FONT_SIZE = 10.5
 const SHADE_LABEL_MAX_WIDTH = 180
 // Auto domains stay within the contract's finite number range.
@@ -171,12 +198,16 @@ function buildStats(block: StatsBlock, value: number, accessScale = 1) {
     validShadeEntries.map((region) => region.requested),
     validShadeEntries.map((region) => region.fallback),
   )
-  const pigmentUses = new Map<FigurePigment, number>()
+  const styles = shadeStyles(effectiveShadePigments)
   const shades = validShadeEntries.map((region, i) => {
     const tone = effectiveShadePigments[i]!
-    const use = pigmentUses.get(tone) ?? 0
-    pigmentUses.set(tone, use + 1)
-    return { ...region, pigment: tone, color: pigment(tone), tone: use }
+    return {
+      ...region,
+      pigment: tone,
+      color: pigment(tone),
+      fillColor: pigmentFillColor(tone),
+      ...styles[i]!,
+    }
   })
   const lines = (block.lines ?? []).flatMap((line, index) => {
     const at = coordinate(line.at, value)
@@ -349,10 +380,11 @@ function buildStats(block: StatsBlock, value: number, accessScale = 1) {
   // band. If every in-band slot collides, the label moves just outside the band with a short
   // leader line instead of being dropped.
   const placedShadeLabels: { l: number; r: number; t: number; b: number }[] = []
-  const collidesWithPlaced = (box: { l: number; r: number; t: number; b: number }) =>
-    placedShadeLabels.some(
+  const countCollisions = (box: { l: number; r: number; t: number; b: number }) =>
+    placedShadeLabels.filter(
       (other) => box.l < other.r + 4 && box.r > other.l - 4 && box.t < other.b + 2 && box.b > other.t - 2,
-    )
+    ).length
+  const collidesWithPlaced = (box: { l: number; r: number; t: number; b: number }) => countCollisions(box) > 0
   const boxForLabel = (x: number, y: number, width: number) => ({
     l: x - width / 2,
     r: x + width / 2,
@@ -391,7 +423,7 @@ function buildStats(block: StatsBlock, value: number, accessScale = 1) {
     if (!Number.isFinite(peakY)) return []
     const bandTop = Math.min(peakY, axisY)
     // Placement and truncation share this one clamped width at the rendered font size.
-    const width = Math.min(shadeMaxWidth, sketchLabelWidth(region.label, shadeFontSize))
+    const width = Math.min(shadeMaxWidth, sketchLabelWidth(region.label, SHADE_LABEL_FONT_SIZE) * scale)
     const left = px(from)
     const right = px(to)
     const clampX = (x: number) => {
@@ -441,7 +473,7 @@ function buildStats(block: StatsBlock, value: number, accessScale = 1) {
     ]
     let chosen = fallbackCandidates[0]!
     let chosenBox = boxForLabel(chosen.x, chosen.y, width)
-    let fewestCollisions = collidesWithPlaced(chosenBox) ? placedShadeLabels.length : 0
+    let fewestCollisions = countCollisions(chosenBox)
     for (const candidate of fallbackCandidates.slice(1)) {
       const box = boxForLabel(candidate.x, candidate.y, width)
       if (!collidesWithPlaced(box)) {
@@ -450,9 +482,7 @@ function buildStats(block: StatsBlock, value: number, accessScale = 1) {
         fewestCollisions = 0
         break
       }
-      const collisions = placedShadeLabels.filter(
-        (other) => box.l < other.r + 4 && box.r > other.l - 4 && box.t < other.b + 2 && box.b > other.t - 2,
-      ).length
+      const collisions = countCollisions(box)
       if (collisions < fewestCollisions) {
         fewestCollisions = collisions
         chosen = candidate
@@ -492,9 +522,9 @@ function buildStats(block: StatsBlock, value: number, accessScale = 1) {
     ...shades.map((region) => ({
       key: `shade-${region.index}`,
       label: region.label,
-      color: region.color,
+      color: region.fillColor,
       kind: 'shade' as const,
-      pattern: shadePattern(region.index),
+      pattern: region.pattern,
     })),
     ...lines.map((line) => ({ key: `line-${line.index}`, label: line.label, color: line.color, kind: 'line' as const, pattern: undefined })),
     ...visibleIntervals.map((interval) => ({ key: `interval-${interval.index}`, label: interval.label, color: interval.color, kind: 'interval' as const, pattern: undefined })),
@@ -583,9 +613,9 @@ export function Stats({
     xmax,
   } = prepared
 
-  const patternFor = (regionIndex: number) => ({
-    id: `${uid}-shade-${regionIndex}`,
-    kind: SHADE_PATTERNS[regionIndex % SHADE_PATTERNS.length]!,
+  const patternFor = (region: { index: number; pattern: ShadePattern }) => ({
+    id: `${uid}-shade-${region.index}`,
+    kind: region.pattern,
   })
 
   return (
@@ -612,7 +642,7 @@ export function Stats({
         <Illustration identity={identity} label={description} viewBox={`0 0 ${W} ${height}`} hideRedraw>
           <defs>
             {shades.map((region) => {
-              const pattern = patternFor(region.index)
+              const pattern = patternFor(region)
               return (
                 <pattern
                   key={region.index}
@@ -623,12 +653,12 @@ export function Stats({
                   patternUnits="userSpaceOnUse"
                 >
                   {pattern.kind === 'dots' ? (
-                    <circle cx="2" cy="2" r="1.15" fill={region.color} fillOpacity={region.tone ? '.95' : '.85'} />
+                    <circle cx="2" cy="2" r="1.15" fill={region.fillColor} fillOpacity={region.tone ? '.95' : '.85'} />
                   ) : (
                     <path
                       d={pattern.kind === 'cross' ? 'M0 0H6M0 0V6' : 'M-1 5L5 -1M1 7L7 1'}
                       fill="none"
-                      stroke={region.color}
+                      stroke={region.fillColor}
                       strokeWidth="1.25"
                       strokeOpacity={region.tone ? '.95' : '.8'}
                     />
@@ -668,15 +698,15 @@ export function Stats({
             {shades.map((region) => {
               const path = shadePath(region.curve, region.from, region.to)
               if (!path) return null
-              const pattern = patternFor(region.index)
+              const pattern = patternFor(region)
               return (
                 <g key={region.index}>
                   <path
                     data-shade={region.index}
                     data-tone={region.tone}
                     d={path}
-                    fill={region.color}
-                    fillOpacity={region.tone ? Math.min(0.54, 0.26 + region.tone * 0.14) : 0.26}
+                    fill={region.fillColor}
+                    fillOpacity={shadeFillOpacity(region.tone)}
                     stroke="none"
                   />
                   <path

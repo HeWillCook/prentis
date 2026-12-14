@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { figurePalettes, resolveShadePigments, type FigurePigment, type FigureTheme } from '../src/ui/figureColors'
+import {
+  figureFillPalettes,
+  figurePalettes,
+  resolveShadePigments,
+  SHADE_FILL_OPACITY,
+  shadeFillOpacity,
+  type FigurePigment,
+  type FigureTheme,
+} from '../src/ui/figureColors'
 
 const here = new URL(import.meta.url)
 const read = (file: string) => readFileSync(new URL('../src/ui/' + file, here), 'utf8')
@@ -8,6 +16,8 @@ const read = (file: string) => readFileSync(new URL('../src/ui/' + file, here), 
 const stocks = read('paper-stocks.css')
 const beat = read('beat.css')
 const stats = read('stats.css')
+const whiteboard = read('whiteboard.css')
+const draftingRoom = read('drafting-room.css')
 
 function declarations(block: string): Record<string, string> {
   const vars: Record<string, string> = {}
@@ -70,6 +80,15 @@ function deltaE(a: string, b: string) {
   const [l2, a2, b2] = lab(b)
   return Math.hypot(l1! - l2!, a1! - a2!, b1! - b2!)
 }
+function composite(fg: string, bg: string, opacity: number) {
+  const f = rgb(fg)
+  const b = rgb(bg)
+  const channels = f.map((channel, index) => opacity * channel + (1 - opacity) * b[index]!)
+  return '#' + channels.map((channel) => Math.round(channel * 255).toString(16).padStart(2, '0')).join('')
+}
+function mix(fg: string, bg: string, percent: number) {
+  return composite(fg, bg, percent)
+}
 
 test('Type II region colours are distinct from each other and the canvas in both themes', () => {
   for (const [theme, vars] of Object.entries(themes)) {
@@ -93,10 +112,52 @@ test('Type II region colours are distinct from each other and the canvas in both
   expect(stats).toMatch(/\.stats-sheet\s+svg\s+\.stats-shade-label/)
 })
 
+test('region fills and legend chips keep clay and gold apart on the real canvas at render opacity', () => {
+  const baseChip = cssBody(stats, /\.stats-key\.is-shade i\s*\{([^}]*)\}/)
+  const chipMix = /color-mix\(in srgb, var\(--swatch\) (\d+)%, transparent\)/.exec(decl(baseChip, 'background'))
+  expect(chipMix, 'legend chip base tint').not.toBeNull()
+  expect(Number(chipMix![1]) / 100, 'legend chip opacity').toBeCloseTo(SHADE_FILL_OPACITY, 5)
+  for (const pattern of ['hatch', 'dots', 'cross']) {
+    const body = cssBody(stats, new RegExp(`\\.stats-key\\.is-shade\\[data-pattern=${pattern}\\]\\s+i\\s*\\{([^}]*)\\}`))
+    const mixes = [...decl(body, 'background').matchAll(/color-mix\(in srgb, var\(--swatch\) (\d+)%, transparent\)/g)]
+    expect(mixes.length, `${pattern} legend chip`).toBeGreaterThan(0)
+    expect(Number(mixes.at(-1)![1]) / 100, `${pattern} legend chip base opacity`).toBeCloseTo(SHADE_FILL_OPACITY, 5)
+  }
+  const pigments: FigurePigment[] = ['mint', 'gold', 'clay', 'violet', 'ink', 'sky']
+  const fillVars: Record<FigurePigment, string> = {
+    mint: 'mint-fill',
+    gold: 'ochre-fill',
+    clay: 'clay-fill',
+    violet: 'violet-fill',
+    ink: 'ink-fill',
+    sky: 'sky-fill',
+  }
+  for (const [theme, vars] of Object.entries(themes)) {
+    const fill = Object.fromEntries(pigments.map((name) => [name, vars[fillVars[name]]])) as Record<FigurePigment, string>
+    for (const name of pigments) expect(fill[name], `${theme} ${fillVars[name]}`).toMatch(/^#[0-9a-f]{6}$/i)
+    const opacities = [SHADE_FILL_OPACITY, shadeFillOpacity(1), shadeFillOpacity(2), Number(chipMix![1]) / 100]
+    for (const opacity of opacities) {
+      const shown = Object.fromEntries(
+        pigments.map((name) => [name, composite(fill[name], vars.canvas!, opacity)]),
+      ) as Record<FigurePigment, string>
+      expect(deltaE(shown.clay, shown.gold), `${theme} clay/gold fill at ${opacity}`).toBeGreaterThanOrEqual(40)
+      for (let i = 0; i < pigments.length; i++) {
+        for (let j = i + 1; j < pigments.length; j++) {
+          const a = pigments[i]!
+          const b = pigments[j]!
+          if ((a === 'clay' && b === 'gold') || (a === 'gold' && b === 'clay')) continue
+          expect(deltaE(shown[a], shown[b]), `${theme} ${a}/${b} fill at ${opacity}`).toBeGreaterThanOrEqual(30)
+        }
+      }
+    }
+  }
+})
+
 test('the renderer palettes mirror the resolved theme tokens', () => {
   for (const [themeName, key] of [['Blueprint', 'blueprint'], ['Paper', 'paper']] as const) {
     const vars = themes[themeName]!
     const palette = figurePalettes[key as FigureTheme]
+    const fillPalette = figureFillPalettes[key as FigureTheme]
     for (const [pigment, cssVar] of [
       ['mint', 'mint'],
       ['gold', 'ochre'],
@@ -107,7 +168,22 @@ test('the renderer palettes mirror the resolved theme tokens', () => {
     ] as const) {
       expect(palette[pigment as FigurePigment].toLowerCase(), `${themeName} ${pigment}`).toBe(vars[cssVar]!.toLowerCase())
     }
+    for (const [pigment, cssVar] of [
+      ['mint', 'mint-fill'],
+      ['gold', 'ochre-fill'],
+      ['clay', 'clay-fill'],
+      ['violet', 'violet-fill'],
+      ['ink', 'ink-fill'],
+      ['sky', 'sky-fill'],
+    ] as const) {
+      expect(vars[cssVar], `${themeName} --${cssVar}`).toMatch(/^#[0-9a-f]{6}$/i)
+      expect(fillPalette[pigment as FigurePigment].toLowerCase(), `${themeName} ${pigment} fill`).toBe(vars[cssVar]!.toLowerCase())
+    }
   }
+  // Paper: dark amber text/line token, distinct brighter fill token.
+  expect(themes.Paper!.ochre!.toLowerCase()).not.toBe(themes.Paper!['ochre-fill']!.toLowerCase())
+  expect(contrast(themes.Paper!.ochre!, themes.Paper!.canvas!)).toBeGreaterThanOrEqual(6)
+  expect(contrast(themes.Paper!.ochre!, themes.Paper!.nav!)).toBeGreaterThanOrEqual(6)
 })
 
 test('explicit pigments are never renamed; auto picks are distinct and reserve later explicit colours', () => {
@@ -118,33 +194,41 @@ test('explicit pigments are never renamed; auto picks are distinct and reserve l
   expect(resolveShadePigments(['clay', 'clay', 'sky'])).toEqual(['clay', 'clay', 'sky'])
   expect(resolveShadePigments(['sky'])).toEqual(['sky'])
 
-  // Resolution is pure and deterministic, with identical names regardless of theme.
-  for (const input of [
-    { requested: [undefined, 'violet'] as (FigurePigment | undefined)[] },
-    { requested: [undefined, undefined, undefined] as (FigurePigment | undefined)[], fallbacks: ['violet', 'violet', 'clay'] as FigurePigment[] },
-    { requested: ['clay', undefined, 'gold', undefined] as (FigurePigment | undefined)[] },
-  ]) {
-    const blueprint = resolveShadePigments(input.requested, input.fallbacks ?? [], 'blueprint')
-    const paper = resolveShadePigments(input.requested, input.fallbacks ?? [], 'paper')
-    expect(paper).toEqual(blueprint)
-    if (input.requested.includes('violet')) {
-      const index = input.requested.indexOf('violet')
-      expect(blueprint[index]).toBe('violet')
-      for (let i = 0; i < index; i++) expect(blueprint[i]).not.toBe('violet')
-    }
-    // Every auto-picked pigment is separated from its neighbours in both palettes.
-    for (let i = 0; i < blueprint.length; i++) {
-      if (input.requested[i]) continue
-      for (let j = 0; j < blueprint.length; j++) {
-        if (i === j) continue
-        for (const theme of ['blueprint', 'paper'] as const) {
-          expect(
-            deltaE(figurePalettes[theme][blueprint[i]!], figurePalettes[theme][blueprint[j]!]),
-            `${theme} ${blueprint[i]} vs ${blueprint[j]}`,
-          ).toBeGreaterThanOrEqual(40)
+  // Resolution is pure and deterministic, independent of the mounted document theme.
+  const previousTheme = document.documentElement.dataset.theme
+  try {
+    for (const input of [
+      { requested: [undefined, 'violet'] as (FigurePigment | undefined)[] },
+      { requested: [undefined, undefined, undefined] as (FigurePigment | undefined)[], fallbacks: ['violet', 'violet', 'clay'] as FigurePigment[] },
+      { requested: ['clay', undefined, 'gold', undefined] as (FigurePigment | undefined)[] },
+    ]) {
+      document.documentElement.dataset.theme = 'dark'
+      const blueprint = resolveShadePigments(input.requested, input.fallbacks ?? [])
+      document.documentElement.dataset.theme = 'light'
+      const paper = resolveShadePigments(input.requested, input.fallbacks ?? [])
+      expect(paper).toEqual(blueprint)
+      if (input.requested.includes('violet')) {
+        const index = input.requested.indexOf('violet')
+        expect(blueprint[index]).toBe('violet')
+        for (let i = 0; i < index; i++) expect(blueprint[i]).not.toBe('violet')
+      }
+      // Every auto-picked pigment is separated from its neighbours in both palettes.
+      for (let i = 0; i < blueprint.length; i++) {
+        if (input.requested[i]) continue
+        for (let j = 0; j < blueprint.length; j++) {
+          if (i === j) continue
+          for (const theme of ['blueprint', 'paper'] as const) {
+            expect(
+              deltaE(figurePalettes[theme][blueprint[i]!], figurePalettes[theme][blueprint[j]!]),
+              `${theme} ${blueprint[i]} vs ${blueprint[j]}`,
+            ).toBeGreaterThanOrEqual(40)
+          }
         }
       }
     }
+  } finally {
+    if (previousTheme === undefined) delete document.documentElement.dataset.theme
+    else document.documentElement.dataset.theme = previousTheme
   }
   const auto = resolveShadePigments([undefined, undefined], ['violet', 'violet'])
   expect(new Set(auto).size).toBe(2)
@@ -182,6 +266,52 @@ test('every formula term colour has an equally strong underline token in both th
   expect(decl(active, 'background-color')).toBeTruthy()
   for (const name of ['mint', 'gold', 'clay', 'violet', 'ink', 'sky']) {
     expect(beat).toMatch(new RegExp(`\\.eq-term\\.pigment-${name}\\s*\\{\\s*--term-line:\\s*var\\(--underline-${name}\\)\\s*;?\\s*\\}`))
+  }
+  for (const [theme, vars] of Object.entries(themes)) {
+    expect(deltaE(vars['underline-gold']!, vars['underline-clay']!), `${theme} underline gold/clay`).toBeGreaterThanOrEqual(25)
+    expect(deltaE(vars['underline-mint']!, vars['underline-sky']!), `${theme} underline mint/sky`).toBeGreaterThanOrEqual(25)
+  }
+})
+
+test('tinted control text stays legible in both themes', () => {
+  const colorMix = (value: string) => {
+    const match = /color-mix\(in srgb,\s*var\(--([\w-]+)\)\s+(\d+)%,\s*var\(--([\w-]+)\)\)/.exec(value)
+    expect(match, value).not.toBeNull()
+    return { fg: match![1]!, percent: Number(match![2]) / 100, bg: match![3]! }
+  }
+  const tuckHover = cssBody(whiteboard, /\.tile-ctrl\.ctrl-tuck:hover\s*\{([^}]*)\}/)
+  const tuckBg = colorMix(decl(tuckHover, 'background'))
+  const tuckColor = /^var\(--([\w-]+)\)$/.exec(decl(tuckHover, 'color'))
+  expect(tuckColor, 'ctrl-tuck hover color').not.toBeNull()
+  const undo = cssBody(whiteboard, /\.tile-undo-chip\s*\{([^}]*)\}/)
+  const undoBg = colorMix(decl(undo, 'background'))
+  const undoTarget = cssBody(whiteboard, /\.tile-undo-chip button\s*\{([^}]*)\}/)
+  const undoColor = /^var\(--([\w-]+)\)$/.exec(decl(undoTarget, 'color'))
+  expect(undoColor, 'tile-undo-chip button color').not.toBeNull()
+  for (const [theme, vars] of Object.entries(themes)) {
+    for (const [label, colorVar, mixSpec] of [
+      ['ctrl-tuck hover', tuckColor![1]!, tuckBg],
+      ['tile-undo-chip button', undoColor![1]!, undoBg],
+    ] as const) {
+      expect(vars[colorVar], `${theme} ${label} color`).toBeTruthy()
+      expect(vars[mixSpec.bg], `${theme} ${label} background`).toBeTruthy()
+      const tinted = mix(vars[colorVar]!, vars[mixSpec.bg]!, mixSpec.percent)
+      expect(contrast(vars[colorVar]!, tinted), `${theme} ${label}`).toBeGreaterThanOrEqual(4.5)
+    }
+  }
+})
+
+test('document and PDF accents use a non-error accent token in both themes', () => {
+  const documentTile = /\.module-tile\.kind-document\s*\{([^}]*)\}/.exec(whiteboard)?.[1] ?? ''
+  expect(/--mod-accent\s*:\s*([^;}]+)/.exec(documentTile)?.[1]?.trim()).toBe('var(--document-accent)')
+  expect(documentTile).not.toContain('--clay')
+  const pdfSymbol = /&\s*\.file-symbol\.pdf\s*\{([^}]*)\}/.exec(draftingRoom)?.[1] ?? ''
+  expect(pdfSymbol).toContain('var(--document-accent)')
+  expect(pdfSymbol).not.toContain('--clay')
+  for (const [theme, vars] of Object.entries(themes)) {
+    expect(vars['document-accent'], `${theme} document accent`).toBeTruthy()
+    expect(vars['document-accent'], `${theme} document accent differs from clay`).not.toBe(vars.clay)
+    expect(contrast(vars['document-accent']!, vars.canvas!), `${theme} document accent on canvas`).toBeGreaterThanOrEqual(3)
   }
 })
 

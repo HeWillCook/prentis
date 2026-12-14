@@ -14,12 +14,41 @@ export const figurePalettes: Record<FigureTheme, Record<FigurePigment, string>> 
   },
   paper: {
     mint: '#12745b',
-    gold: '#806000',
+    gold: '#755700',
     clay: '#b3261e',
     violet: '#6844ad',
     ink: '#122f5e',
     sky: '#00708f',
   },
+}
+
+// Fill-only tokens mirror --<pigment>-fill in paper-stocks.css. Shaded fills, hatch strokes
+// and legend chips use these; labels, leaders, curves and underlines use the text palette.
+export const figureFillPalettes: Record<FigureTheme, Record<FigurePigment, string>> = {
+  blueprint: {
+    mint: '#3fe0b0',
+    gold: '#ffe066',
+    clay: '#ff5a50',
+    violet: '#bb8cff',
+    ink: '#ffffff',
+    sky: '#00b8ff',
+  },
+  paper: {
+    mint: '#0a9a6e',
+    gold: '#caa000',
+    clay: '#b3261e',
+    violet: '#8a2fd0',
+    ink: '#1f2937',
+    sky: '#0066e0',
+  },
+}
+
+export const SHADE_FILL_OPACITY = 0.5
+export const SHADE_TONE_STEP = 0.1
+export const SHADE_TONE_MAX = 0.7
+
+export function shadeFillOpacity(tone: number): number {
+  return Math.min(SHADE_TONE_MAX, SHADE_FILL_OPACITY + Math.max(0, tone) * SHADE_TONE_STEP)
 }
 
 const CSS_VARIABLE: Record<FigurePigment, string> = {
@@ -31,6 +60,15 @@ const CSS_VARIABLE: Record<FigurePigment, string> = {
   sky: '--sky',
 }
 
+const CSS_FILL_VARIABLE: Record<FigurePigment, string> = {
+  mint: '--mint-fill',
+  gold: '--ochre-fill',
+  clay: '--clay-fill',
+  violet: '--violet-fill',
+  ink: '--ink-fill',
+  sky: '--sky-fill',
+}
+
 // CIE76 ΔE below which two region fills read as the same colour on the same figure.
 export const MIN_SHADE_DELTA_E = 40
 const SUBSTITUTES: FigurePigment[] = ['sky', 'mint', 'violet', 'clay', 'gold', 'ink']
@@ -38,6 +76,10 @@ const THEMES: FigureTheme[] = ['blueprint', 'paper']
 
 export function pigmentColor(color: FigurePigment | undefined, fallback: FigurePigment = 'mint'): string {
   return `var(${CSS_VARIABLE[color ?? fallback]})`
+}
+
+export function pigmentFillColor(color: FigurePigment | undefined, fallback: FigurePigment = 'mint'): string {
+  return `var(${CSS_FILL_VARIABLE[color ?? fallback]})`
 }
 
 function rgb(hex: string): [number, number, number] {

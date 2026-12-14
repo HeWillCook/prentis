@@ -665,7 +665,7 @@
 .module-tile.kind-activity{--mod-accent:var(--accent)}
 .module-tile.kind-reference{--mod-accent:var(--mint)}
 .module-tile.kind-walkthrough{--mod-accent:var(--violet)}
-.module-tile.kind-document{--mod-accent:var(--clay)}
+.module-tile.kind-document{--mod-accent:var(--document-accent)}
 .module-tile.focused{
   border-color:color-mix(in srgb,var(--mod-accent) 58%,var(--line));
   box-shadow:

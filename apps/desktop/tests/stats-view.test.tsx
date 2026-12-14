@@ -4,6 +4,8 @@ import { expect, test, vi } from 'vitest'
 import { activity, type Canvas } from '../src/contracts'
 import { BeatView } from '../src/ui/BeatView'
 import { CanvasView } from '../src/ui/CanvasView'
+import { AccessScaleProvider } from '../src/ui/accessScale'
+import { Stats, shadeStyles } from '../src/ui/Stats'
 
 const typeTwo = {
   kind: 'canvas',
@@ -192,8 +194,8 @@ test('Type II regions use distinct sky and clay fills with different hatching, d
   if (tool.kind !== 'canvas') throw new Error('expected canvas')
   const { container } = await draw(tool)
 
-  expect(container.querySelector('[data-shade="0"]')?.getAttribute('fill')).toBe('var(--clay)')
-  expect(container.querySelector('[data-shade="2"]')?.getAttribute('fill')).toBe('var(--sky)')
+  expect(container.querySelector('[data-shade="0"]')?.getAttribute('fill')).toBe('var(--clay-fill)')
+  expect(container.querySelector('[data-shade="2"]')?.getAttribute('fill')).toBe('var(--sky-fill)')
   const hatches = [...container.querySelectorAll('[data-shade-hatch]')]
   expect(hatches).toHaveLength(3)
   expect(hatches.map((node) => node.getAttribute('data-shade-hatch'))).toEqual(['hatch', 'dots', 'cross'])
@@ -205,7 +207,8 @@ test('Type II regions use distinct sky and clay fills with different hatching, d
 
   const betaKey = [...container.querySelectorAll('.stats-key.is-shade')].find((node) => node.textContent === 'β')!
   expect(betaKey.getAttribute('data-pattern')).toBe('cross')
-  expect(betaKey.getAttribute('style')).toContain('--sky')
+  expect(betaKey.getAttribute('style')).toContain('--sky-fill')
+  expect(betaKey.getAttribute('style')).not.toContain('--sky)')
   expect(container.querySelector('[data-readout="Type II error"]')?.getAttribute('style')).toContain('--sky')
 })
 
@@ -335,15 +338,17 @@ test('the old teacher-style Type II fixture keeps explicit clay alpha and gold b
   const { container } = await draw(tool)
 
   const fills = [...container.querySelectorAll<SVGElement>('[data-shade]')].map((node) => node.getAttribute('fill'))
-  expect(fills).toEqual(['var(--clay)', 'var(--clay)', 'var(--ochre)'])
+  expect(fills).toEqual(['var(--clay-fill)', 'var(--clay-fill)', 'var(--ochre-fill)'])
   const hatches = [...container.querySelectorAll('[data-shade-hatch]')].map((node) => node.getAttribute('data-shade-hatch'))
   expect(hatches).toEqual(['hatch', 'dots', 'cross'])
 
   const betaLabel = container.querySelector('[data-shade-label="2"]')
   expect(betaLabel?.getAttribute('fill')).toBe('var(--ochre)')
   const betaKey = [...container.querySelectorAll('.stats-key.is-shade')].find((node) => node.textContent === 'β')!
-  expect(betaKey.getAttribute('style')).toContain('--ochre')
-  expect(container.querySelector('[data-readout="Type II error"]')?.getAttribute('style')).toContain('--ochre')
+  expect(betaKey.getAttribute('style')).toContain('--ochre-fill')
+  const readoutStyle = container.querySelector('[data-readout="Type II error"]')?.getAttribute('style') ?? ''
+  expect(readoutStyle).toContain('--ochre')
+  expect(readoutStyle).not.toContain('--ochre-fill')
   // Direct labels for matching pigments also use the resolved region colour.
   const alphaLabel = container.querySelector('[data-shade-label="0"]')
   expect(alphaLabel?.getAttribute('fill')).toBe('var(--clay)')
@@ -361,7 +366,7 @@ test('duplicate explicit pigments keep their hue and use distinct patterns while
   if (duplicate.kind !== 'canvas') throw new Error('expected canvas')
   const first = await draw(duplicate)
   const fills = [...first.container.querySelectorAll<SVGElement>('[data-shade]')].map((n) => n.getAttribute('fill'))
-  expect(fills).toEqual(['var(--clay)', 'var(--clay)', 'var(--ochre)'])
+  expect(fills).toEqual(['var(--clay-fill)', 'var(--clay-fill)', 'var(--ochre-fill)'])
   const patterns = [...first.container.querySelectorAll('[data-shade-hatch]')].map((n) => n.getAttribute('data-shade-hatch'))
   expect(patterns).toEqual(['hatch', 'dots', 'cross'])
   expect(new Set(patterns).size).toBe(3)
@@ -395,7 +400,7 @@ test('an explicit sky shade keeps its sky token even beside earlier clay regions
   if (tool.kind !== 'canvas') throw new Error('expected canvas')
   const { container } = await draw(tool)
   const fills = [...container.querySelectorAll<SVGElement>('[data-shade]')].map((n) => n.getAttribute('fill'))
-  expect(fills).toEqual(['var(--clay)', 'var(--clay)', 'var(--sky)'])
+  expect(fills).toEqual(['var(--clay-fill)', 'var(--clay-fill)', 'var(--sky-fill)'])
   const patterns = [...container.querySelectorAll('[data-shade-hatch]')].map((n) => n.getAttribute('data-shade-hatch'))
   expect(new Set(patterns).size).toBe(3)
 })
@@ -445,4 +450,105 @@ test('long shade labels truncate at the placement width and colliding labels kee
     expect(widths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(180)
   }
   expect(container.querySelectorAll('.stats-shade-leader').length).toBeGreaterThan(0)
+})
+
+
+test('duplicate pigments at region indices 0/3 and 2/5 never share a pattern and tone', async () => {
+  // The contract allows four shades; duplicate indices 0/3 fit a real figure.
+  const tool = statsCanvas({
+    curves: [{ label: 'A', mean: 0, sd: 1, color: 'mint' }],
+    x: { label: 'x', min: -3, max: 3 },
+    shade: [
+      { curve: 0, from: null, to: -1, label: 'r0', color: 'clay' },
+      { curve: 0, from: -1, to: 0, label: 'r1', color: 'sky' },
+      { curve: 0, from: 0, to: 1, label: 'r2', color: 'gold' },
+      { curve: 0, from: 1, to: null, label: 'r3', color: 'clay' },
+    ],
+  })
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const { container } = await draw(tool)
+  const region = (index: number) => {
+    const fill = container.querySelector(`[data-shade="${index}"]`)!
+    const hatch = fill.parentElement!.querySelector('[data-shade-hatch]')!
+    return {
+      pigment: fill.getAttribute('fill'),
+      tone: fill.getAttribute('data-tone'),
+      pattern: hatch.getAttribute('data-shade-hatch'),
+    }
+  }
+  const first = region(0)
+  const fourth = region(3)
+  expect(first.pigment).toBe(fourth.pigment)
+  expect(first.pattern).not.toBe(fourth.pattern)
+  expect(`${first.pattern}:${first.tone}`).not.toBe(`${fourth.pattern}:${fourth.tone}`)
+
+  // The same rule generalises past index 3: duplicates at 0/3 and 2/5 stay distinct.
+  const pigments = ['clay', 'sky', 'gold', 'clay', 'violet', 'gold'] as const
+  const six = shadeStyles([...pigments])
+  for (const [a, b] of [[0, 3], [2, 5]] as const) {
+    expect(six[a]!.pattern, `${a}/${b} pattern`).not.toBe(six[b]!.pattern)
+    expect(`${six[a]!.pattern}:${six[a]!.tone}`, `${a}/${b} pattern+tone`).not.toBe(
+      `${six[b]!.pattern}:${six[b]!.tone}`,
+    )
+  }
+  for (let i = 0; i < six.length; i++) {
+    for (let j = i + 1; j < six.length; j++) {
+      if (pigments[i] !== pigments[j]) continue
+      expect(`${six[i]!.pattern}:${six[i]!.tone}`, `${i}/${j} duplicate pigment`).not.toBe(
+        `${six[j]!.pattern}:${six[j]!.tone}`,
+      )
+    }
+  }
+})
+
+test('long shade labels truncate and place using the scaled access size', async () => {
+  const tool = statsCanvas({
+    curves: [{ label: 'Normal', mean: 0, sd: 1, color: 'mint' }],
+    x: { label: 'x', min: -4, max: 4 },
+    shade: [
+      { curve: 0, from: 3.5, to: null, label: 'A very long region label that must truncate inside the tail', color: 'clay' },
+      { curve: 0, from: 3.5, to: null, label: 'Another long region label that collides with the first', color: 'gold' },
+    ],
+  })
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  const block = tool.blocks[0]
+  if (!block || block.kind !== 'stats') throw new Error('expected stats')
+  const viewAt = (scale: number) =>
+    render(
+      <AccessScaleProvider scale={scale}>
+        <Stats block={block} value={tool.control.start} identity="stats-scale" />
+      </AccessScaleProvider>,
+    )
+  const metrics = (container: HTMLElement) =>
+    [...container.querySelectorAll('[data-shade-label]')].map((label) => ({
+      text: label.textContent ?? '',
+      fontSize: label.getAttribute('font-size'),
+      styleFontSize: (label as SVGTextElement).style.fontSize,
+      x: Number(label.getAttribute('x')),
+      y: Number(label.getAttribute('y')),
+      width: [...label.querySelectorAll<SVGElement>('[data-run-width]')].reduce(
+        (sum, run) => sum + Number(run.getAttribute('data-run-width')),
+        0,
+      ),
+    }))
+  const normalView = viewAt(1)
+  const normal = metrics(normalView.container)
+  normalView.unmount()
+  const scaledView = viewAt(1.16)
+  const scaled = metrics(scaledView.container)
+  expect(scaled).toHaveLength(2)
+  for (const label of scaled) {
+    expect(label.text).toMatch(/…$/)
+    expect(Number(label.fontSize)).toBeCloseTo(10.5 * 1.16, 5)
+    expect(label.styleFontSize).toBe(`${10.5 * 1.16}px`)
+    expect(label.width).toBeLessThanOrEqual(180 * 1.16)
+    expect(label.width).toBeGreaterThan(180)
+  }
+  expect(scaled[0]!.width).toBeCloseTo(normal[0]!.width * 1.16, 1)
+  expect(scaled[1]!.width).toBeCloseTo(normal[1]!.width * 1.16, 1)
+  expect(scaled.map((label) => [label.x, label.y])).not.toEqual(normal.map((label) => [label.x, label.y]))
+  const titles = [...scaledView.container.querySelectorAll('svg title')].map((node) => node.textContent)
+  expect(titles).toContain('A very long region label that must truncate inside the tail')
+  expect(titles).toContain('Another long region label that collides with the first')
+  expect(scaledView.container.innerHTML).not.toContain('--access-type')
 })

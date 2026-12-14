@@ -247,7 +247,7 @@
   & .file-symbol:is(.diagram,.plot,.ode) { --cover: var(--violet); background: var(--graph), color-mix(in srgb, var(--cover) 12%, var(--canvas)); }
   & .file-symbol:is(.flashcard,.cards) { --cover: var(--ochre); transform: rotate(-4deg); box-shadow: 3px 3px var(--line); }
   & .file-symbol:is(.simulation,.steps,.quiz) { --cover: var(--accent); background: var(--graph), color-mix(in srgb, var(--cover) 12%, var(--canvas)); }
-  & .file-symbol.pdf { --cover: var(--clay); }
+  & .file-symbol.pdf { --cover: var(--document-accent); }
   & .empty-library { border: 1px dashed var(--border); background: var(--graph); }
   & .empty-library p, & .empty-library h2 { background: var(--canvas); width: fit-content; margin-inline: auto; }
   & .artifact-detail .flip { margin-bottom: 8px; }

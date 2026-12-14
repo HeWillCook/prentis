@@ -172,7 +172,7 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
     bold: extra.bold ?? run.bold,
   })
 
-  function parse(input: string, math: boolean): SketchLabelRun[] {
+  function parse(input: string): SketchLabelRun[] {
     const innerRuns: SketchLabelRun[] = []
     const add = (text: string, extra: Omit<SketchLabelRun, 'text'> = {}) => append(innerRuns, text, extra)
     const addParsed = (parsed: SketchLabelRun[], extra: Omit<SketchLabelRun, 'text'> = {}) => {
@@ -210,7 +210,7 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
           close++
         }
         if (close < input.length) {
-          addParsed(parse(input.slice(i + opener.length, close), true))
+          addParsed(parse(input.slice(i + opener.length, close)))
           i = close + opener.length
           continue
         }
@@ -254,7 +254,7 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
         if (name === 'bar' || name === 'overline' || ACCENTS[name]) {
           const arg = readArgument(afterWord)
           if (arg) {
-            const parsed = parse(arg.content, math)
+            const parsed = parse(arg.content)
             if (name === 'bar' || name === 'overline') {
               addParsed(parsed, { overline: true })
             } else if (parsed.length) {
@@ -272,9 +272,9 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
           const first = readArgument(afterWord)
           const second = first ? readArgument(first.next) : undefined
           if (first && second) {
-            addParsed(parse(first.content, true))
+            addParsed(parse(first.content))
             add('/')
-            addParsed(parse(second.content, true))
+            addParsed(parse(second.content))
             i = second.next
             continue
           }
@@ -284,7 +284,7 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
         if (TEXT_COMMANDS.has(name)) {
           const arg = readArgument(afterWord)
           if (arg) {
-            addParsed(parse(arg.content, false))
+            addParsed(parse(arg.content))
             i = arg.next
             continue
           }
@@ -294,7 +294,7 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
         if (BOLD_COMMANDS.has(name)) {
           const arg = readArgument(afterWord)
           if (arg) {
-            addParsed(parse(arg.content, math), { bold: true })
+            addParsed(parse(arg.content), { bold: true })
             i = arg.next
             continue
           }
@@ -304,7 +304,7 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
         if (ITALIC_COMMANDS.has(name)) {
           const arg = readArgument(afterWord)
           if (arg) {
-            addParsed(parse(arg.content, math))
+            addParsed(parse(arg.content))
             i = arg.next
             continue
           }
@@ -329,7 +329,7 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
           const end = matchingGroupEnd(input, j)
           const content = end > 0 ? input.slice(j + 1, end - 1) : input.slice(j + 1)
           const nextIndex = end > 0 ? end : input.length
-          addParsed(parse(content, math))
+          addParsed(parse(content))
           i = nextIndex
           continue
         }
@@ -340,10 +340,10 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
       if (ch === '{') {
         const end = matchingGroupEnd(input, i)
         if (end > 0) {
-          addParsed(parse(input.slice(i + 1, end - 1), math))
+          addParsed(parse(input.slice(i + 1, end - 1)))
           i = end
         } else {
-          addParsed(parse(input.slice(i + 1), math))
+          addParsed(parse(input.slice(i + 1)))
           i = input.length
         }
         continue
@@ -375,10 +375,10 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
           const end = matchingGroupEnd(input, next)
           if (end > 0) {
             const content = input.slice(next + 1, end - 1)
-            addParsed(parse(content, math), { script })
+            addParsed(parse(content), { script })
             i = end
           } else {
-            addParsed(parse(input.slice(next + 1), math), { script })
+            addParsed(parse(input.slice(next + 1)), { script })
             i = input.length
           }
           continue
@@ -425,7 +425,7 @@ export function sketchLabelRuns(label: string): SketchLabelRun[] {
     return innerRuns
   }
 
-  for (const run of parse(label, false)) push(run.text, copyRun(run))
+  for (const run of parse(label)) push(run.text, copyRun(run))
   return runs
 }
 
