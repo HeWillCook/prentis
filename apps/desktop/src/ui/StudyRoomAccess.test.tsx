@@ -16,6 +16,12 @@ afterAll(() => {
 })
 
 function room(data: Subject) {
+  const { port, element } = roomParts(data)
+  const view = render(element(true))
+  return { port, unmount: view.unmount, rerender: (visible: boolean) => view.rerender(element(visible)) }
+}
+
+function roomParts(data: Subject) {
   const port: StudioPort = {
     list: vi.fn(async () => []),
     load: vi.fn(async () => ({ data, revision: 0 })),
@@ -31,21 +37,22 @@ function room(data: Subject) {
     }),
     cancel: vi.fn(async () => {}),
   }
-  const view = render(
+  const saves = new Map()
+  const element = (visible: boolean) => (
     <StudyRoom
       port={port}
-      saves={new Map()}
+      saves={saves}
       working={vi.fn()}
-      visible
+      visible={visible}
       notify={vi.fn()}
       initial={{ data, revision: 0 }}
       model={teacherModels[0]}
       install="local"
       setup={vi.fn()}
       home={vi.fn()}
-    />,
+    />
   )
-  return { port, unmount: view.unmount }
+  return { port, element }
 }
 
 const root = () => document.querySelector('main.study-room')!
@@ -207,4 +214,27 @@ test('saving accessibility changes this room and one Undo restores the absent ch
   expect(document.documentElement.style.getPropertyValue('--access-type')).toBe('')
   expect(port.preview).not.toHaveBeenCalled()
   expect(port.teach).not.toHaveBeenCalled()
+})
+
+test('only the visible room owns the text size, and it claims it again when shown', () => {
+  const view = room(withAccess({ textSize: 'larger' }))
+  const factor = () => document.documentElement.style.getPropertyValue('--access-type')
+  expect(factor()).toBe('1.16')
+  view.rerender(false)
+  expect(factor()).toBe('')
+  // Another room shown meanwhile at standard size leaves the root alone.
+  document.documentElement.style.removeProperty('--access-type')
+  view.rerender(true)
+  expect(factor()).toBe('1.16')
+  view.unmount()
+})
+
+test('line focus binds to the room each time it is shown again', async () => {
+  const view = room(withAccess({ lineFocus: true }))
+  await waitFor(() => expect(document.querySelector('[data-reading-block]')).not.toBeNull())
+  view.rerender(false)
+  expect(document.querySelector('[data-reading-block]')).toBeNull()
+  view.rerender(true)
+  await waitFor(() => expect(document.querySelector('main.study-room [data-reading-block]')).not.toBeNull())
+  view.unmount()
 })

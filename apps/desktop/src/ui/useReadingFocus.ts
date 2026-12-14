@@ -48,7 +48,8 @@ export const READING_BLOCK_SELECTOR = [
 
 const EXCLUDED_ANCESTOR = [
   "[role='status']",
-  '[aria-live]',
+  // A live region is status text, unless it marks itself as announced prose.
+  '[aria-live]:not([data-reading-live])',
   'label',
   '.beat-explain-ask',
   '[data-answer-block]',

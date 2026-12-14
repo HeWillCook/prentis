@@ -317,12 +317,15 @@ function ProseHarness() {
         </p>
       </div>
       <section className="walkthrough">
+        <div aria-live="polite" data-reading-live="">
         <div className="method-how">
           <MathText>{'Method how prose.'}</MathText>
         </div>
         <div className="method-why">
           <MathText>{'Method why prose.'}</MathText>
         </div>
+        </div>
+        <p aria-live="polite">Plain status text.</p>
       </section>
       <div className="past-why">
         <MathText>{'Earlier step reason prose.'}</MathText>
@@ -347,6 +350,15 @@ test('reference, notebook, walkthrough and method prose are reading blocks', asy
   expect(view.container.querySelector<HTMLElement>('.method-how')).toHaveAttribute('data-reading-block')
   expect(view.container.querySelector<HTMLElement>('.method-why')).toHaveAttribute('data-reading-block')
   expect(view.container.querySelector<HTMLElement>('.past-why')).toHaveAttribute('data-reading-block')
+})
+
+test('an announced method step stays a live region, and a plain live region is never a reading block', async () => {
+  const view = render(<ProseHarness />)
+  const how = view.container.querySelector<HTMLElement>('.method-how')!
+  await waitFor(() => expect(how).toHaveAttribute('data-reading-block'))
+  expect(how.closest('[aria-live]')).toHaveAttribute('aria-live', 'polite')
+  const status = [...view.container.querySelectorAll<HTMLElement>('p[aria-live]')].find((p) => p.textContent === 'Plain status text.')!
+  expect(status).not.toHaveAttribute('data-reading-block')
 })
 
 function AriaHiddenHarness({ hidden }: { hidden: boolean }) {

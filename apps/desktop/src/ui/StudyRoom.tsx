@@ -283,15 +283,18 @@ export function StudyRoom({
   const typeScale = accessTypeScale(data.access)
   // Text size is one factor on the document root, set before paint so every rem-sized
   // surface and the layout-reading JS scale agree on the first frame.
+  // A hidden room (one kept mounted while its reply finishes) never owns the root: only the
+  // visible room does, and it claims it again each time it is shown.
   useLayoutEffect(() => {
+    if (!visible) return
     const root = document.documentElement
     if (typeScale === 1) root.style.removeProperty('--access-type')
     else root.style.setProperty('--access-type', String(typeScale))
     return () => {
       root.style.removeProperty('--access-type')
     }
-  }, [typeScale])
-  useReadingFocus(roomRoot, data.access?.lineFocus === true)
+  }, [typeScale, visible])
+  useReadingFocus(roomRoot, visible && data.access?.lineFocus === true)
   // Dev-only review harness: loaded lazily so production never carries its code or content.
   const [visualCheckModule, setVisualCheckModule] = useState<typeof import('./VisualCheck')>()
   useEffect(() => {
