@@ -38,8 +38,7 @@
 .palette-label { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .palette-label > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-label small { color: var(--muted); font-size: 0.78rem; }
-.palette-list kbd,
-.composer-suggest kbd {
+.palette-list kbd {
   font: 0.72rem var(--mono);
   border: 1px solid var(--line);
   border-radius: 3px;
@@ -55,30 +54,7 @@
 .save-dialog small { color: var(--muted); }
 .save-dialog .study-line { justify-content: flex-end; gap: 8px; }
 
-/* Suggestions above the message box for / commands and @mentions. */
-.composer-suggest {
-  /* The composer shell lets clicks fall through to the desk; the list must take them. */
-  pointer-events: auto;
-  list-style: none;
-  margin: 0 0 6px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--canvas);
-  box-shadow: 0 4px 12px var(--shadow);
-  max-height: 240px;
-  overflow-y: auto;
-}
-.composer-suggest li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 4px; cursor: pointer; }
-.composer-suggest li.active { background: color-mix(in srgb, var(--mint) 16%, var(--nav)); }
-.composer-suggest li small { color: var(--muted); margin-inline-start: auto; font-size: 0.74rem; white-space: nowrap; }
-.composer-suggest .slash { font-family: var(--mono); font-size: 0.85rem; }
-.composer-command-note { color: var(--muted); font-size: 0.76rem; }
-
 @media (max-width: 520px) {
   .study-modal.palette { margin-top: 4vh; }
   .palette-list kbd { display: none; }
 }
-
-/* While suggestions are open they sit above the teacher's bubble instead of under it. */
-:root[data-theme] .guide-workspace .whiteboard .study-chat:has(.composer-suggest) { z-index: 22; }

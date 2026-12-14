@@ -1864,6 +1864,12 @@ export function StudyRoom({
     setLookup(undefined)
     if (answerTarget.current?.isConnected) answerTarget.current.focus()
   }
+  // Choosing a `/f` bank match in the chat bar is the same open path as ⌘K from the
+  // composer: there is no answer field being read, so the entry becomes a local answer.
+  function openBankEntryFromComposer(entry: BankEntry, query: string) {
+    answerTarget.current = null
+    pickBankEntry(entry, query)
+  }
   const offer = !offerClosed && !busy && !thread.returnTo && !todayOpen ? openingOffer(data, localDay()) : undefined
   function tryOne() {
     closeOffer(true)
@@ -3188,6 +3194,8 @@ export function StudyRoom({
                 items={quickItems(data)}
                 commands={commandsFor(data)}
                 runCommand={runAfterClear}
+                bank={data.bank}
+                openBankEntry={openBankEntryFromComposer}
                 notice={notice}
                 unavailableCommand={unavailableCommand}
               />
@@ -3232,6 +3240,8 @@ export function StudyRoom({
                   items={quickItems(data)}
                   commands={commandsFor(data)}
                   runCommand={runAfterClear}
+                  bank={data.bank}
+                  openBankEntry={openBankEntryFromComposer}
                 notice={notice}
                   unavailableCommand={unavailableCommand}
                 />

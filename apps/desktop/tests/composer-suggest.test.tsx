@@ -1,0 +1,117 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterAll, expect, test, vi } from 'vitest'
+import { newSubject } from '../src/app'
+import { bankEntry, type BankEntry, type StudioPort, type Subject } from '../src/contracts'
+import { StudyRoom } from '../src/ui/StudyRoom'
+
+const platform = Object.getOwnPropertyDescriptor(window.navigator, 'platform')
+Object.defineProperty(window.navigator, 'platform', { configurable: true, get: () => 'MacIntel' })
+afterAll(() => {
+  if (platform) Object.defineProperty(window.navigator, 'platform', platform)
+  else delete (window.navigator as unknown as Record<string, unknown>).platform
+})
+
+const variance: BankEntry = bankEntry.parse({
+  id: 'b-var',
+  kind: 'formula',
+  title: 'Variance',
+  body: 'Var(X) = E[X²] − (E[X])²',
+  source: { kind: 'learner', label: 'From my notes' },
+  status: 'confirmed',
+  by: 'learner',
+  createdAt: 1,
+  updatedAt: 1,
+})
+
+const unconfirmed: BankEntry = bankEntry.parse({
+  ...variance,
+  id: 'b-var-draft',
+  title: 'Variance rule of thumb',
+  body: 'Variance is the average squared deviation.',
+  status: 'unverified',
+})
+
+function room(data: Subject, reply?: () => Promise<string>) {
+  const teach = vi.fn(
+    reply ??
+      (async () => {
+        throw Error('The teacher must not be contacted.')
+      }),
+  )
+  const cancel = vi.fn(async () => {})
+  const preview = vi.fn(async (share: { focus: string }) => share.focus)
+  const port: StudioPort = {
+    list: vi.fn(async () => []),
+    load: vi.fn(async () => ({ data, revision: 0 })),
+    save: vi.fn(async (_data: Subject, revision: number) => revision + 1),
+    findMaterials: vi.fn(async () => []),
+    readMaterial: vi.fn(async () => []),
+    setup: vi.fn(async () => 'ready' as const),
+    preview,
+    teach,
+    cancel,
+  }
+  render(
+    <StudyRoom
+      port={port}
+      saves={new Map()}
+      working={vi.fn()}
+      visible
+      notify={vi.fn()}
+      initial={{ data, revision: 0 }}
+      model="gemini-4-neon-medium"
+      install="local"
+      setup={vi.fn()}
+      home={vi.fn()}
+    />,
+  )
+  return { teach, cancel, preview }
+}
+
+test('/f variance opens the highlighted confirmed bank entry from the chat bar and never asks the teacher', async () => {
+  const user = userEvent.setup()
+  const { teach, preview } = room({ ...newSubject('stats', 'Statistics'), bank: [unconfirmed, variance] })
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/f var')
+  const list = await screen.findByRole('listbox', { name: 'Bank matches' })
+  expect(within(list).getByRole('option', { name: /Variance/ })).toBeVisible()
+  expect(within(list).queryByText('Variance rule of thumb')).toBeNull()
+  await user.keyboard('{Enter}')
+  const card = await screen.findByRole('region', { name: 'From your bank' })
+  expect(within(card).getByRole('heading', { name: 'Variance' })).toBeVisible()
+  expect(within(card).getByText('Var(X) = E[X²] − (E[X])²')).toBeVisible()
+  expect(within(card).getByText('Answered from your bank. Nothing was sent.')).toBeVisible()
+  expect(box).toHaveValue('')
+  expect(teach).not.toHaveBeenCalled()
+  expect(preview).not.toHaveBeenCalled()
+})
+
+test('↓ Enter runs a no-argument slash command from the suggestion list', async () => {
+  const user = userEvent.setup()
+  const { teach } = room(newSubject('calc', 'Calculus'))
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/')
+  // /open, /find, /save, /rename, /notebook
+  await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}')
+  expect(await screen.findByRole('dialog', { name: 'Notebook' })).toBeVisible()
+  expect(box).toHaveValue('')
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test('the first Esc only closes the slash list; a second Esc still stops a reply', async () => {
+  const user = userEvent.setup()
+  const { teach, cancel } = room(newSubject('calc', 'Calculus'), () => new Promise<string>(() => {}))
+  await user.type(screen.getByLabelText('Ask the teacher'), 'Why?{Enter}')
+  await waitFor(() => expect(teach).toHaveBeenCalledTimes(1))
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/rev')
+  expect(screen.getByRole('listbox', { name: 'Commands' })).toBeVisible()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('listbox', { name: 'Commands' })).toBeNull()
+  expect(box).toHaveValue('/rev')
+  expect(cancel).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1))
+})
