@@ -151,8 +151,8 @@ pub fn open_project(db: &Connection, path: &Path, expected: &str) -> Result<Valu
     if read(&folder.project)?.1 != hash {
         return Err(CHANGED);
     }
-    // A copy gets new inodes. Retain identities only for matching sizes
-    // and modification times. Do not give Finder files permission to move.
+    // A copy gets new inodes, and a sync tool drifts the nanoseconds. Retain identities
+    // only for matching sizes and modification seconds. Do not give Finder files permission to move.
     let mut changed = false;
     for source_record in data["sources"].as_array_mut().ok_or(UNSAFE)? {
         let disk = &mut source_record["disk"];
@@ -167,7 +167,8 @@ pub fn open_project(db: &Connection, path: &Path, expected: &str) -> Result<Valu
                 v["stamp"]
                     .as_str()
                     .and_then(|s| s.split_once('-'))
-                    .map(|(_, v)| v.to_owned())
+                    .and_then(|(_, v)| v.rsplit_once('-'))
+                    .map(|(v, _)| v.to_owned())
             };
             if *disk != now && disk["size"] == now["size"] && version(disk) == version(&now) {
                 *disk = now;
