@@ -9,8 +9,8 @@ The teacher prompt is assembled at compile time from these files by
 ## Order is the prompt
 
 Files are listed in filename order, so the number prefix is the only ordering
-lever. With no pack selected the concatenation is the original `lesson.txt`
-byte for byte (29,661 bytes, sha256 `b8866741…`). The Rust test
+lever. With the packs field absent, every section is sent, so the concatenation
+is the whole prompt (29,694 bytes, sha256 `54c829a6…`). The Rust test
 `no_packs_assembles_todays_whole_prompt_byte_for_byte` holds the bytes and the
 hash; `tests/prompt-budget.test.ts` holds the same length from the TypeScript
 side. Never change the expected bytes to match a file edit.

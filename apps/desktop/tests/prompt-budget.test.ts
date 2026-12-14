@@ -5,9 +5,10 @@ const bytes = (text: string) => new TextEncoder().encode(text).length
 const join = (list: typeof promptSections) => list.map((section) => section.text).join('')
 const corePrompt = join(promptSections.filter((section) => section.pack === 'core'))
 
-test('the whole prompt is today’s 29,661 bytes and no single pack grows it', () => {
-  // Captured from lesson.txt before it was split into source sections.
-  expect(bytes(fullPrompt)).toBe(29661)
+test('the whole prompt is today’s 29,694 bytes and no single pack grows it', () => {
+  // Captured from lesson.txt before it was split into source sections; raised once,
+  // deliberately, when the teacher gained the bankCandidates proposal instruction.
+  expect(bytes(fullPrompt)).toBe(29694)
   const packs = [...new Set(promptSections.map((section) => section.pack))]
   for (const pack of packs.filter((pack) => pack !== 'core')) {
     expect(bytes(corePrompt + join(promptSections.filter((section) => section.pack === pack)))).toBeLessThanOrEqual(29700)

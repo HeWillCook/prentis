@@ -162,19 +162,20 @@ mod tests {
         assert_eq!(effective_model(&json!({}), "gemini-4-neon-medium"), "gemini-4-neon-medium");
         assert_eq!(turn_instructions(&json!({}), true, false), lesson_instructions(&json!({}), true, false));
     }
-    // The exact bytes lesson.txt held before it was split into source sections.
-    const PROMPT_2026_12_13: [u8; 32] = [
-        0xb8, 0x86, 0x67, 0x41, 0xb6, 0xec, 0x51, 0x74, 0x06, 0x35, 0x7c, 0x0c, 0xab, 0xb0, 0x69,
-        0x6e, 0x4c, 0x60, 0xbc, 0x59, 0x7e, 0xca, 0x01, 0x84, 0x6e, 0x68, 0x5a, 0x91, 0x32, 0x8d,
-        0x2f, 0xf5,
+    // The exact bytes of the current whole prompt: core plus every pack section,
+    // which is the prompt a subject saved before packs existed receives.
+    const PROMPT_2026_12_14: [u8; 32] = [
+        0x54, 0xc8, 0x29, 0xa6, 0x5d, 0x54, 0xbf, 0x63, 0xfb, 0x3a, 0x63, 0x34, 0x69, 0x07, 0x8d,
+        0x5d, 0x01, 0x19, 0xc0, 0x0f, 0x35, 0xb9, 0xf2, 0x2d, 0xe6, 0xdf, 0xf2, 0x14, 0xd5, 0xe8,
+        0x7e, 0xc7,
     ];
     #[test]
     fn no_packs_assembles_todays_whole_prompt_byte_for_byte() {
         let full = prompt_sections(None);
-        assert_eq!(full.len(), 29_661);
+        assert_eq!(full.len(), 29_694);
         assert_eq!(
             Sha256::digest(full.as_bytes()).as_slice(),
-            PROMPT_2026_12_13.as_slice()
+            PROMPT_2026_12_14.as_slice()
         );
     }
     #[test]

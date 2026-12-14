@@ -1,4 +1,6 @@
-import type { EvidenceRecord, ModuleUpdate, ProfilePatch, Share, Subject, TeacherReply } from '../contracts'
+import type { BankSource, EvidenceRecord, ModuleUpdate, ProfilePatch, Share, Subject, TeacherReply } from '../contracts'
+import type { BankCandidateDraft, TeacherOutput } from '../agent'
+import { proposeBankEntries } from './bank'
 import { acceptPlan, changeMain, finishLesson, guidance, mainThread, revertPath } from './guidance'
 import {
   advancePath,
@@ -63,10 +65,22 @@ function foldReplyIntoBeat(reply: TeacherReply): TeacherReply {
   }
 }
 
+// A proposal names the upload it came from only when its label exactly names one of the
+// subject's uploads and it cites a page. Anything else is the teacher's own account of
+// where it came from, which is the honest source when no page is named.
+function bankSource(data: Subject, source: BankCandidateDraft['source']): BankSource {
+  if (source) {
+    const upload = data.sources.find((item) => item.name === source.label)
+    if (upload && source.page !== undefined)
+      return { kind: 'upload', label: source.label, uploadId: upload.id, page: source.page }
+  }
+  return { kind: 'teacher', label: source?.label ?? 'From the teacher' }
+}
+
 export function finishTurn(
   sent: Subject,
   live: Subject,
-  reply: TeacherReply,
+  output: TeacherOutput,
   share: Share,
   clock: Clock,
 ): {
@@ -76,6 +90,9 @@ export function finishTurn(
   profile?: ProfilePatch
   workspaceResult?: Omit<WorkspaceTurnResult, 'data' | 'saved'>
 } {
+  // Bank proposals travel beside the reply, never inside its conversation entry: what
+  // the teacher proposes is data for the bank, and only the bank's own change is saved.
+  const { bankCandidates, bankDropped, ...reply } = output
   const original = mainThread(sent)
   const board = original.entries[original.current]
   const focus = readFocus(share)
@@ -210,6 +227,32 @@ export function finishTurn(
     const result = applyStruggles(data, reply.struggle, clock)
     data = result.data
     if (result.saved) saved.push(result.saved)
+  }
+
+  // The teacher proposes; the learner confirms later. Every entry the bank keeps is
+  // unverified, and Undo removes exactly the entries this turn proposed.
+  if (bankCandidates?.length) {
+    const proposed = proposeBankEntries(
+      data,
+      bankCandidates.map((candidate) => ({
+        ...candidate,
+        source: bankSource(data, candidate.source),
+        by: 'teacher' as const,
+      })),
+      clock,
+    )
+    data = proposed.data
+    if (proposed.saved) saved.push({ ...proposed.saved, label: `Bank: ${proposed.added} to confirm` })
+    // What was left out is said plainly, never dropped without a word.
+    const leftOut = [
+      proposed.reason,
+      bankDropped
+        ? `${bankDropped} proposed ${bankDropped === 1 ? 'entry was' : 'entries were'} not a complete bank entry.`
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    if (leftOut) saved.push({ kind: 'bank', label: leftOut })
   }
 
   if (guidance(live).phase === 'learning') {
