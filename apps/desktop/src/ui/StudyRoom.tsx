@@ -272,6 +272,7 @@ export function StudyRoom({
       entry: thread.current,
       items: [...(prev?.entry === thread.current ? prev.items : []), item],
     }))
+    sayChanges([item])
   }
   const [viewingFile,setViewingFile]=useState<StoredMaterial>()
   const active = activeExplanation(thread)

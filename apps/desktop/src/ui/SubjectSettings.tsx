@@ -4,15 +4,22 @@ import { packOrder } from '../app'
 import { Modal } from './StudySetup'
 import './settings.css'
 
-function same(a: readonly PackId[] | undefined, b: readonly PackId[]) {
-  if (a === undefined) return false
+function same(a: readonly PackId[], b: readonly PackId[]) {
   return a.length === b.length && a.every((id, i) => id === b[i])
 }
 
-function stateOf(saved: readonly PackId[] | undefined) {
-  if (saved === undefined) return 'Not chosen yet: the teacher gets every tool.'
-  if (!saved.length) return 'Core only: the teacher gets no pack tools.'
-  return 'Chosen: ' + saved.map((id) => packLabels[id]).join(', ')
+function names(chosen: readonly PackId[]) {
+  return chosen.length ? chosen.map((id) => packLabels[id]).join(', ') : 'Core only'
+}
+
+// The line follows the boxes as well as what is saved, so an unsaved tick never reads as chosen.
+// An absent choice is the legacy subject: the teacher still gets every tool until a list is saved.
+function stateOf(saved: readonly PackId[] | undefined, chosen: readonly PackId[]) {
+  if (saved !== undefined && same(saved, chosen)) {
+    return chosen.length ? 'Chosen: ' + names(chosen) : 'Core only: the teacher gets no pack tools.'
+  }
+  if (saved === undefined && !chosen.length) return 'Not chosen yet: the teacher gets every tool.'
+  return 'Not saved yet: ' + names(chosen) + '.'
 }
 
 // One Settings surface per subject. Sections are added here, so a later change to the
@@ -30,23 +37,19 @@ export function SubjectSettings({
   const [confirmEmpty, setConfirmEmpty] = useState(false)
   const [note, setNote] = useState('')
   const first = useRef<HTMLInputElement>(null)
+  const done = useRef<HTMLButtonElement>(null)
   const warning = useRef<HTMLButtonElement>(null)
-  // A web view may not turn Escape into a dialog cancel, so the panel closes itself and
-  // Modal returns focus to whatever the learner was using before it opened.
+  // The panel stays open while the room saves, so a list that changes underneath it must show
+  // in the boxes rather than leave a stale tick behind.
   useEffect(() => {
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
-      e.preventDefault()
-      close()
-    }
-    document.addEventListener('keydown', escape)
-    return () => document.removeEventListener('keydown', escape)
-  }, [close])
+    setChosen(data.packs ?? [])
+  }, [data.packs])
   useEffect(() => {
     if (confirmEmpty) warning.current?.focus()
   }, [confirmEmpty])
-  // A legacy subject has no list at all, so even core only is a change worth confirming.
-  const dirty = data.packs === undefined || !same(data.packs, chosen)
+  // A legacy subject with nothing ticked has nothing to write, so every save compares the boxes
+  // with what is saved: an unsaved list, or a list where the learner ticked something.
+  const dirty = !same(data.packs ?? [], chosen)
   const legacy = data.packs === undefined
   function toggle(id: PackId) {
     setConfirmEmpty(false)
@@ -55,17 +58,29 @@ export function SubjectSettings({
       current.includes(id) ? current.filter((p) => p !== id) : packOrder.filter((p) => p === id || current.includes(p)),
     )
   }
-  function saved(packs: PackId[], message: string) {
+  function dismissWarning() {
+    setConfirmEmpty(false)
+    first.current?.focus()
+  }
+  function saved(packs: PackId[] | undefined, message: string) {
     save(packs)
     setConfirmEmpty(false)
     setNote(message)
+    // The button that was just pressed can disappear with the warning, so focus a stable control.
+    done.current?.focus()
   }
   return (
-    <Modal title="Subject settings" close={close} className="subject-settings">
+    <Modal
+      title="Subject settings"
+      close={close}
+      className="subject-settings"
+      initialFocus={first}
+      onCancel={() => (confirmEmpty ? dismissWarning() : close())}
+    >
       <section aria-labelledby="settings-packs">
         <h3 id="settings-packs">Packs</h3>
         <p>Packs decide which tools and teacher instructions this subject uses. Turning one off deletes nothing.</p>
-        <p className="settings-state">{stateOf(data.packs)}</p>
+        <p className="settings-state">{stateOf(data.packs, chosen)}</p>
         {legacy && !chosen.length && (
           <button
             type="button"
@@ -102,7 +117,7 @@ export function SubjectSettings({
               nothing, and you can choose packs again here.
             </p>
             <div className="study-line">
-              <button type="button" className="outline" ref={warning} onClick={() => setConfirmEmpty(false)}>
+              <button type="button" className="outline" ref={warning} onClick={dismissWarning}>
                 Choose again
               </button>
               <button type="button" className="primary" onClick={() => saved([], 'Packs saved: core only. Undo is in History.')}>
@@ -112,9 +127,18 @@ export function SubjectSettings({
           </div>
         )}
         <div className="study-line">
-          <button type="button" className="outline" onClick={close}>
+          <button type="button" className="outline" ref={done} onClick={close}>
             Done
           </button>
+          {data.packs !== undefined && (
+            <button
+              type="button"
+              className="outline"
+              onClick={() => saved(undefined, 'Packs saved: the teacher gets every tool. Undo is in History.')}
+            >
+              Give the teacher every tool
+            </button>
+          )}
           <button
             type="button"
             className="primary"

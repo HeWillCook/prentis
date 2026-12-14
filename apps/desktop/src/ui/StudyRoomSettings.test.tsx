@@ -71,6 +71,38 @@ test('/settings opens the same panel without a teacher request', async () => {
   expect(teacher).not.toHaveBeenCalled()
 })
 
+test('saving packs is announced like every other saved change', async () => {
+  const user = userEvent.setup()
+  room(newSubject('s1', 'Differential equations'))
+  await user.keyboard('{Meta>},{/Meta}')
+  await user.click(screen.getByRole('checkbox', { name: 'Math & statistics' }))
+  await user.click(screen.getByRole('button', { name: 'Save packs' }))
+  expect(screen.getByText('Packs chosen. Undo is in History.')).toBeVisible()
+})
+
+test('saving core only inside the room warns first, then saves the empty list', async () => {
+  const user = userEvent.setup()
+  const { saved, teacher } = room({ ...newSubject('s1', 'Differential equations'), packs: ['chemistry'] })
+  await user.keyboard('{Meta>},{/Meta}')
+  await user.click(screen.getByRole('checkbox', { name: 'Chemistry' }))
+  await user.click(screen.getByRole('button', { name: 'Save packs' }))
+  expect(screen.getByRole('alert')).toHaveTextContent(/core only/i)
+  expect(saved).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Save core only' }))
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].packs).toEqual([]))
+  expect(teacher).not.toHaveBeenCalled()
+})
+
+test('⌘, does nothing while another dialog is open', async () => {
+  const user = userEvent.setup()
+  room(newSubject('s1', 'Differential equations'))
+  await user.keyboard('{Meta>}k{/Meta}')
+  expect(await screen.findByRole('dialog', { name: 'Commands' })).toBeVisible()
+  await user.keyboard('{Meta>},{/Meta}')
+  expect(screen.queryByRole('dialog', { name: 'Subject settings' })).not.toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Commands' })).toBeVisible()
+})
+
 test('saving packs is a local change whose Undo in History restores the legacy state', async () => {
   const user = userEvent.setup()
   const { teacher, saved } = room(newSubject('s1', 'Differential equations'))

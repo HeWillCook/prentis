@@ -29,7 +29,7 @@ export function setPacks(
     data: { ...data, packs: next },
     saved: {
       kind: 'packs',
-      label: next?.length ? 'Packs chosen' : 'Packs: core only',
+      label: next === undefined ? 'Packs: every tool' : next.length ? 'Packs chosen' : 'Packs: core only',
       // Callers merge the result, so an absent choice is restored as an explicit undefined.
       undo: (live) => ({ ...live, packs: data.packs }),
     },

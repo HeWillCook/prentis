@@ -5,10 +5,14 @@ test('the one command list has /settings on ⌘, and it only changes the subject
   const settings = commands.find((c) => c.id === 'settings')
   expect(settings).toMatchObject({
     slash: 'settings',
-    title: 'Subject settings',
+    title: 'Subject settings and packs',
     keys: '⌘,',
     uses: 'local',
   })
+})
+
+test('⌘K finds the packs settings by name', () => {
+  expect(matchCommands('packs').map((c) => c.id)).toContain('settings')
 })
 
 test('/settings is a command, not a message, and the composer can suggest it', () => {

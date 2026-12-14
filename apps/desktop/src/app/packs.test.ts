@@ -43,6 +43,22 @@ test('saving the same state is not a change and records nothing', () => {
   expect(legacy.data.packs).toBeUndefined()
 })
 
+test('going back to every tool is its own change, named honestly', () => {
+  const before: Subject = { ...newSubject('s1', 'Diff Eq'), packs: ['chemistry'] }
+  const { data, saved } = setPacks(before, undefined, clock)
+  expect(data.packs).toBeUndefined()
+  expect(saved?.label).toBe('Packs: every tool')
+  expect(saved!.undo!(data).packs).toEqual(['chemistry'])
+})
+
+test('Undo back to absent survives a JSON round trip without a packs key', () => {
+  const { data, saved } = setPacks(newSubject('s1', 'Diff Eq'), ['computing'], clock)
+  const undone = saved!.undo!(data)
+  const stored = JSON.parse(JSON.stringify(undone)) as Subject
+  expect('packs' in stored).toBe(false)
+  expect(stored.packs).toBeUndefined()
+})
+
 test('a list is stored once, in the order the checklist shows', () => {
   const { data } = setPacks(newSubject('s1', 'Spanish'), ['writing', 'languages', 'writing'], clock)
   expect(data.packs).toEqual(['writing', 'languages'])

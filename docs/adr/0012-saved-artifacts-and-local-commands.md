@@ -20,7 +20,7 @@ Since [ADR 11](0011-composable-beats-and-symbolic-checking.md), each teacher tur
 
 | Cost | Meaning | Commands |
 | --- | --- | --- |
-| `local` | Changes the desk or the saved list; sends nothing to the teacher and records no evidence | `/open` ⌘O, `/save` ⌘S, `/rename`, `/notebook`, `/close`, `/back`, `/help` ⌘K |
+| `local` | Changes the desk or the saved list; sends nothing to the teacher and records no evidence | `/open` ⌘O, `/save` ⌘S, `/rename`, `/notebook`, `/close`, `/back`, `/help` ⌘K, `/settings` ⌘, |
 | `teacher` | Sends exactly the same request as the matching Beat button | `/next`, `/similar` |
 | `compose` | Only puts text in the message box | `/topic` |
 
@@ -36,5 +36,5 @@ No command sets progress or marks work done. A message that starts with `/` is i
 - A saved item can outlive the card it came from: the workspace evicts old closed cards at 80, but `subject.saved` is separate.
 - The Notebook no longer surfaces Beats automatically. Learners who never press ⌘S see History, which still holds everything.
 - `/hint` and `/fresh` are not commands yet. Beat hint advancing, milestone hints and fresh variants are now pure functions in `app/beat.ts`, used by `BeatView`, so the second path this decision warned about no longer bypasses help recording (amended 2026-12-13). The commands themselves are still to come.
-- ⌘K, ⌘O and ⌘S (Control on Windows and Linux; macOS keeps Control+K and Control+O for text editing) are taken from the web view's defaults while a subject is open. They do nothing when another dialog is open. Card commands (save, rename, minimize, close) apply only in Learn, where the card is visible.
+- ⌘K, ⌘O, ⌘S and ⌘, (Control on Windows and Linux; macOS keeps Control+K and Control+O for text editing) are taken from the web view's defaults while a subject is open. They do nothing when another dialog is open. Card commands (save, rename, minimize, close) apply only in Learn, where the card is visible.
 - Slash commands work in the main message box only, not in the question bar inside a card.

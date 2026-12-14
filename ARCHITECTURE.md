@@ -92,7 +92,7 @@ The [canvas schema](apps/desktop/src/contracts/canvas.ts) describes bounded comb
 
 ## Saved items and local commands
 
-[saved.ts](apps/desktop/src/app/saved.ts) owns `subject.saved`: learner-named definitions with no work, and fresh practice copies (`savedId`) that record no evidence. [palette.ts](apps/desktop/src/app/palette.ts) is the one list of commands behind ⌘K, ⌘O and `/`, plus quick-open search and @mention matching. Each command declares whether it is `local`, `teacher` or `compose`. A new command adds one entry there and one case in the study room's `runCommand`; a `teacher` command must reuse the same request as its button. See [ADR 12](docs/adr/0012-saved-artifacts-and-local-commands.md).
+[saved.ts](apps/desktop/src/app/saved.ts) owns `subject.saved`: learner-named definitions with no work, and fresh practice copies (`savedId`) that record no evidence. [packs.ts](apps/desktop/src/app/packs.ts) owns `subject.packs` and its saved change: an absent list keeps every tool, an empty list is core only, and each choice records one Undo. [palette.ts](apps/desktop/src/app/palette.ts) is the one list of commands behind ⌘K, ⌘O and `/`, plus quick-open search and @mention matching. Each command declares whether it is `local`, `teacher` or `compose`. A new command adds one entry there and one case in the study room's `runCommand`; a `teacher` command must reuse the same request as its button. See [ADR 12](docs/adr/0012-saved-artifacts-and-local-commands.md).
 
 ## Performance decisions
 

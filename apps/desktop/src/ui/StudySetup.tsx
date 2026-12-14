@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CheckCircle2, Download, ExternalLink, X } from 'lucide-react'
 import {
   modelNames,
@@ -14,11 +14,17 @@ export function Modal({
   close,
   className,
   children,
+  initialFocus,
+  onCancel,
 }: {
   title: string
   close: () => void
   className?: string
   children: ReactNode
+  /** The control that should hold focus once the dialog is open, such as its first field. */
+  initialFocus?: RefObject<HTMLElement | null>
+  /** Escape or the dialog's own cancel. It defaults to closing. */
+  onCancel?: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -26,19 +32,29 @@ export function Modal({
     const before = document.activeElement
     if (element.showModal) element.showModal()
     else element.setAttribute('open', '')
-    element.querySelector<HTMLInputElement>('input[required]')?.focus()
+    const target = initialFocus?.current ?? element.querySelector<HTMLInputElement>('input[required]')
+    target?.focus()
     return () => {
       element.close?.()
       if (before instanceof HTMLElement && before.isConnected) before.focus()
     }
   }, [])
+  const cancel = onCancel ?? close
   return (
     <dialog
       aria-label={title}
       ref={ref}
       onCancel={(e) => {
         e.preventDefault()
-        close()
+        cancel()
+      }}
+      onKeyDown={(e) => {
+        // A web view may not turn Escape into a cancel event. Handle it inside the dialog, so a
+        // key pressed anywhere else never closes the panel, and let a field handle it first.
+        if (e.key === 'Escape' && !e.defaultPrevented) {
+          e.preventDefault()
+          cancel()
+        }
       }}
       className={className ? 'study-modal ' + className : 'study-modal'}
     >
