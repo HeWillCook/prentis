@@ -11,6 +11,7 @@
     "typecheck": "pnpm --filter desktop exec tsc --noEmit",
     "check:architecture": "node scripts/check-boundaries.mjs",
     "check:size": "node scripts/check-size.mjs",
+    "review:notes": "node apps/desktop/scripts/review-notes.mjs",
     "check": "pnpm typecheck && pnpm check:architecture && pnpm check:size && pnpm test && pnpm test:native"
   },
   "devDependencies": { "typescript": "5.9.3" }

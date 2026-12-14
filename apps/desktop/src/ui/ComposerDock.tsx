@@ -107,7 +107,7 @@ export function ComposerDock({
   const [dismissed, dismiss] = useState('')
   const before = draft.slice(0, caret)
   const mention = items && /(?:^|\s)@([^@\n]{0,40})$/.exec(before)
-  const slashName = runCommand && /^\/([a-zA-Z]*)$/.exec(draft)?.[1]
+  const slashName = runCommand && /^\/([a-zA-Z-]*)$/.exec(draft)?.[1]
   const context = slashName !== undefined ? 'slash:' + draft : mention ? 'at:' + (caret - mention[1]!.length) : ''
   const suggestions: Suggestion[] =
     !context || context === dismissed || locked

@@ -74,6 +74,22 @@ function measure(dir) {
 
 const kb = (bytes) => (bytes / 1000).toFixed(1) + ' kB'
 
+// The developer visual check harness must be completely absent from production output.
+const devOnlyStrings = ['Note for Claude', 'visual-check', 'Prentis visual check', 'VisualCheckPanel']
+function assertDevOnlyAbsent(dir) {
+  const textFiles = files(dir).filter((file) => /\.(?:m?js|css|html|json|txt)$/.test(file.name))
+  const leaks = []
+  for (const file of textFiles) {
+    const text = readFileSync(join(dir, file.name), 'utf8')
+    for (const needle of devOnlyStrings) {
+      if (text.includes(needle)) leaks.push(`"${needle}" in ${file.name}`)
+    }
+  }
+  if (leaks.length) {
+    throw new Error(`dev-only visual check leaked into the production build: ${leaks.join(', ')}`)
+  }
+}
+
 function report(result) {
   const rows = [
     ['initial JS', result.initial.measured, result.initial.limit],
@@ -106,6 +122,7 @@ try {
     process.stderr.write(build.stderr ?? '')
     throw new Error('production build failed, so the size budget was not measured')
   }
+  assertDevOnlyAbsent(out)
   report(measure(out))
 } finally {
   rmSync(out, { recursive: true, force: true })

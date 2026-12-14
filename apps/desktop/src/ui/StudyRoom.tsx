@@ -101,6 +101,7 @@ import {
   removeSaved,
   suggestSavedName,
   parseSlash,
+  commands,
   commandsFor,
   quickItems,
   searchWithPage,
@@ -275,6 +276,22 @@ export function StudyRoom({
   home,
 }: Props) {
   const { data, edit, flush, status, saveError, journal, addFiles, organize } = useSubject(initial, port, saves)
+  // Dev-only review harness: loaded lazily so production never carries its code or content.
+  const [visualCheckModule, setVisualCheckModule] = useState<typeof import('./VisualCheck')>()
+  useEffect(() => {
+    if (import.meta.env.DEV) {
+      let active = true
+      void import('./VisualCheck').then(
+        (module) => {
+          if (active) setVisualCheckModule(() => module)
+        },
+        () => {},
+      )
+      return () => {
+        active = false
+      }
+    }
+  }, [])
   // The subject as the room opened, kept only in memory so leaving can say what changed (LA28).
   const openedSession = useRef(initial.data)
   const [leaveUnsaved, confirmLeave] = useState(false)
@@ -1144,6 +1161,20 @@ export function StudyRoom({
       return
     }
     fail('')
+    if (
+      import.meta.env.DEV &&
+      visualCheckModule &&
+      command.id === visualCheckModule.VISUAL_CHECK_COMMAND_ID
+    ) {
+      void visualCheckModule.runVisualCheckCommand({
+        subject: journal.data,
+        port,
+        edit,
+        say,
+        fail,
+      })
+      return
+    }
     const card = focusedCard()
     switch (command.id) {
       case 'open': {
@@ -2677,6 +2708,7 @@ export function StudyRoom({
                     </div>
                   )
                 } else if (mod.kind === 'activity' && mod.tool.kind === 'beat') {
+                  const beatStageCount = mod.tool.stages.length
                   const latestPoint = [...mod.notes]
                     .reverse()
                     .find((n) => !n.dismissed && n.target !== undefined)
@@ -2872,6 +2904,44 @@ export function StudyRoom({
                                   saveKeyDispute(mod.entryIndex ?? thread.current, result)
                                   return result.reason
                                 }
+                          }
+                          stageFooter={
+                            import.meta.env.DEV &&
+                            visualCheckModule &&
+                            mod.id === visualCheckModule.VISUAL_CHECK_MODULE_ID
+                              ? (stage, stageIdx) => {
+                                  const Panel = visualCheckModule.VisualCheckPanel
+                                  return (
+                                    <Panel
+                                      pageId={stage.id}
+                                      stageIndex={stageIdx}
+                                      stageCount={beatStageCount}
+                                      review={data.visualCheck}
+                                      onChangeNote={(pageId, patch) =>
+                                        edit(
+                                          visualCheckModule.updateVisualCheckNote(
+                                            journal.data,
+                                            pageId,
+                                            patch,
+                                            Date.now(),
+                                          ),
+                                        )
+                                      }
+                                      onDone={() =>
+                                        edit(visualCheckModule.completeVisualCheck(journal.data, Date.now()))
+                                      }
+                                      onOpen={(commandId, arg) => {
+                                        const target = commands.find((candidate) => candidate.id === commandId)
+                                        if (!target) {
+                                          fail('That command is not available.')
+                                          return
+                                        }
+                                        runCommand(target, arg, true)
+                                      }}
+                                    />
+                                  )
+                                }
+                              : undefined
                           }
                         />
                       </PrivateCopy>

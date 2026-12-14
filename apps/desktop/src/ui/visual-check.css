@@ -1,0 +1,85 @@
+/* Developer-only per-page review panel. Never shipped in production. */
+.visual-check-panel {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 7px;
+  background: var(--nav);
+  font-size: 0.86rem;
+}
+
+.visual-check-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.visual-check-page-id {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.visual-check-error {
+  padding: 8px 10px;
+  border-left: 2px solid var(--clay);
+  color: var(--clay);
+}
+
+.visual-check-error ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.visual-check-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.visual-check-status button {
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--canvas);
+  font-size: 0.8rem;
+}
+
+.visual-check-status button[aria-pressed="true"][data-status="looks-right"] {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+
+.visual-check-status button[aria-pressed="true"][data-status="needs-work"] {
+  border-color: var(--ochre);
+  color: var(--ochre);
+}
+
+.visual-check-status button[aria-pressed="true"][data-status="broken"] {
+  border-color: var(--clay);
+  color: var(--clay);
+}
+
+.visual-check-note {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.visual-check-panel textarea {
+  margin-top: 0;
+  min-height: 58px;
+}
+
+.visual-check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.visual-check-done-at {
+  color: var(--muted);
+}
