@@ -94,7 +94,7 @@ A named mistake the local checker was confident about, such as a sign flip, a mi
 _Avoid_: Error score, weakness
 
 **Session summary**:
-One line on the Subjects screen after the learner leaves a subject, naming only what changed in that visit: entries confirmed, entries added, steps checked, any slip class seen twice, and the next review day. It compares the subject as the room opened with the subject now, is local and dismissible, and makes no judgement.
+One line on the Subjects screen after the learner leaves a subject, naming only what changed in that visit: entries confirmed, items added to review, any slip class seen twice, and the next due day. It compares the subject as the room opened with the subject now, is local and dismissible, and makes no judgement.
 _Avoid_: Report, scorecard, recap
 
 **Parked step**:

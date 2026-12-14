@@ -27,7 +27,7 @@ function subject(id: string, name: string, over: Partial<Subject> = {}): Subject
   return { ...newSubject(id, name), ...over }
 }
 
-function studio(rows: Subject[]) {
+function studio(rows: Subject[], failSave = false) {
   const user = userEvent.setup()
   const teach = vi.fn<StudioPort['teach']>(async () => {
     throw Error('The teacher must not be contacted.')
@@ -41,6 +41,7 @@ function studio(rows: Subject[]) {
       return { data: row, revision: 1 }
     },
     save: async (data, revision) => {
+      if (failSave) throw Error('The disk is busy.')
       const at = rows.findIndex((row) => row.id === data.id)
       if (at < 0) rows.push(data)
       else rows[at] = data
@@ -74,12 +75,29 @@ test('leaving after confirming an entry shows one line, and Dismiss removes it',
   ])
   await confirmAndLeave(user, 'Statistics')
   const line = await screen.findByText(/Last session/)
+  // The line is a polite live region, filled after the Subjects screen appears, so a screen
+  // reader hears it rather than finding it already silent.
+  expect(line).toHaveAttribute('role', 'status')
   expect(line).toHaveTextContent('1 entry confirmed')
   expect(line).toHaveTextContent(/next review/)
   expect(line.querySelector('[data-time]')).not.toBeNull()
   await user.click(screen.getByRole('button', { name: 'Dismiss last session' }))
   expect(screen.queryByText(/Last session/)).toBeNull()
   expect(teach).not.toHaveBeenCalled()
+})
+
+test('leaving without saving names only what reached the disk', async () => {
+  const { user } = studio([subject('s1', 'Statistics', { bank: [entry()] })], true)
+  await user.click(await screen.findByRole('button', { name: 'Statistics' }))
+  await user.click(screen.getByRole('button', { name: 'Artifacts' }))
+  await user.click(screen.getByRole('button', { name: /^Bank/ }))
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  // The save failed, so leaving asks first; giving up the unsaved work must not report it.
+  await user.click(screen.getByRole('button', { name: 'Subjects' }))
+  await user.click(await screen.findByRole('button', { name: 'Leave without saving' }))
+  await screen.findByRole('heading', { name: 'Your subjects' })
+  expect(screen.queryByText(/Last session/)).toBeNull()
+  expect(screen.queryByText(/entry confirmed/)).toBeNull()
 })
 
 test('opening another subject clears the line', async () => {

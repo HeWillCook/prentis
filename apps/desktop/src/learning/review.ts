@@ -292,11 +292,13 @@ export function planReview(
   }
 }
 
-// The soonest day the queue has anything for, from the same plans the queue itself serves.
-// The plan is asked with a far day so every item is in it, and its soonest due day is this
-// answer; a day already here stays the day it is, so the caller can tell "today" from a
-// later weekday. Never a count and never a judgement. A deferral more than ten years out is
-// the one thing left out, and it only ever shortens the line, never the queue.
+// The soonest day the queue has anything for, read from the same schedules the queue serves.
+// One pass and no plan: nothing is materialised, ordered or handed back, so a large subject
+// costs the same as a small one and no ceiling has to be raised to see everything. A
+// checkpoint with no success or miss yet is unscheduled — a park alone is a pause, not a day
+// to come back to — so a quiet subject never invents a far day for the caller to name. A day
+// already here stays the day it is, so the caller can tell "today" from a later weekday.
+// Never a count and never a judgement.
 export function nextDue(
   candidates: readonly ReviewCandidate[],
   evidence: readonly EvidenceRecord[],
@@ -305,10 +307,21 @@ export function nextDue(
   now: number,
   dayOf: (at: number) => string,
 ): string | undefined {
-  const plan = planReview(candidates, evidence, queue, addDays(today, 3650), now, dayOf, Number.MAX_SAFE_INTEGER)
+  const docs = byTask(evidence, now)
+  const deferred = new Map((queue?.deferred ?? []).map((entry) => [entry.item, entry.until]))
   let soonest: string | undefined
-  for (const item of plan.items) {
-    if (!soonest || dayNumber(item.due) < dayNumber(soonest)) soonest = item.due
+  for (const candidate of candidates) {
+    let due: string
+    if (candidate.ref.kind === 'checkpoint') {
+      const records = candidate.tasks.flatMap((task) => docs.get(task) ?? [])
+      if (!records.some((record) => record.result !== 'parked')) continue
+      due = scheduleFrom(records, today).due
+    } else {
+      due = drillSchedule(candidate, today, dayOf).due
+    }
+    const until = deferred.get(candidate.id)
+    if (until && dayNumber(until) > dayNumber(due)) due = until
+    if (!soonest || dayNumber(due) < dayNumber(soonest)) soonest = due
   }
   return soonest
 }

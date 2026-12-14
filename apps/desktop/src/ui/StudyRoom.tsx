@@ -118,7 +118,7 @@ import {
   addBankEntry,
   findBankDuplicate,
   saveSheet,
-  sessionSummary,
+  leavingSummary,
   type Command,
   type CommandId,
   type PaletteScope,
@@ -233,7 +233,7 @@ export function StudyRoom({
 }: Props) {
   const { data, edit, flush, status, saveError, journal, addFiles, organize } = useSubject(initial, port, saves)
   // The subject as the room opened, kept only in memory so leaving can say what changed (LA28).
-  const opened = useRef(initial.data)
+  const openedSession = useRef(initial.data)
   const [leaveUnsaved, confirmLeave] = useState(false)
   const [folderOpen, showFolder] = useState(false)
   const [root, link] = useState<string | null>(null)
@@ -626,10 +626,14 @@ export function StudyRoom({
 
   // Leaving hands the Subjects screen one line about this visit, derived from the subject as
   // it opened and now. It is local, dismissible there, and never sent to the teacher.
-  function leave() {
+  // `saved` reads the last persisted subject instead, for the leave that gives up on
+  // unsaved work: the line must name only what actually reached the disk. The line itself
+  // is loaded when a visit ends, so the room's first paint does not carry it (LA28).
+  async function leave(from: 'now' | 'saved' = 'now') {
     if (!busy) working(false)
+    const after = from === 'saved' ? journal.saved : journal.data
     const at = localClock()
-    home(sessionSummary(opened.current, journal.data, at.now, (stamp) => localDay(new Date(stamp))))
+    home(await leavingSummary(openedSession.current, after, at.now, (stamp) => localDay(new Date(stamp))))
   }
 
   const [reviewHelp, inspectHelp] = useState<{
@@ -3122,7 +3126,8 @@ export function StudyRoom({
             <button
               onClick={() => {
                 confirmLeave(false)
-                leave()
+                // The subject on disk is what the line may name: the rest was left here.
+                leave('saved')
               }}
             >
               Leave without saving

@@ -1,3 +1,6 @@
+import type { Subject } from '../contracts'
+import type { SessionSummary } from './session'
+
 export * from './lesson'
 export * from './history'
 export * from './summary'
@@ -33,4 +36,17 @@ export * from './access'
 export * from './moduleChat'
 export * from './contract'
 export * from './slips'
-export * from './session'
+
+// LA28's line is loaded when a visit ends, not with the room: the Subjects screen is its only
+// reader, so the lazy edge lives here and the room's first paint does not pay for it.
+// `sessionSummary` is deliberately not re-exported as a value, or the module would be part
+// of the initial chunk again; the type erases at build, so it can be.
+export type { SessionSummary } from './session'
+export function leavingSummary(
+  before: Subject,
+  after: Subject,
+  now: number,
+  dayOf: (at: number) => string,
+): Promise<SessionSummary | undefined> {
+  return import('./session').then(({ sessionSummary }) => sessionSummary(before, after, now, dayOf))
+}

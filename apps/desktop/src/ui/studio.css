@@ -16,9 +16,12 @@
 .study-line, .study-top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:space-between; }
 .studio-home .study-line { margin:14px 0 20px; justify-content:flex-start; gap:16px; }
 /* One line about what the last visit changed (LA28). It sits with the subjects, is
-   dismissible, and is styled as a quiet note rather than a result. */
-.studio-home .last-session {
-  display:flex; align-items:flex-start; gap:12px; margin:0 0 20px; padding:10px 14px;
+   dismissible, and is styled as a quiet note rather than a result. The row is always in
+   the tree so its live region can be filled after the screen appears; until the line
+   arrives it has no text, no border and no height. */
+.studio-home .last-session { display:flex; align-items:flex-start; gap:12px; margin:0; }
+.studio-home .last-session[data-shown='true'] {
+  margin:0 0 20px; padding:10px 14px;
   border:1px solid var(--line); border-radius:10px; background:var(--tint);
 }
 .studio-home .last-session p { flex:1; min-width:0; margin:0; color:var(--muted); font-size:.92rem; }
