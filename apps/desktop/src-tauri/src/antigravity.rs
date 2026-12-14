@@ -42,20 +42,22 @@ struct PromptSection {
     pack: Option<&'static str>,
     text: &'static str,
 }
-const PROMPT_SECTIONS: [PromptSection; 13] = [
+const PROMPT_SECTIONS: [PromptSection; 15] = [
     PromptSection { pack: None, text: include_str!("prompt/00__core__opening.txt") },
     PromptSection { pack: Some("math-stats"), text: include_str!("prompt/01__math-stats__phase-line.txt") },
     PromptSection { pack: None, text: include_str!("prompt/02__core__beats.txt") },
     PromptSection { pack: Some("math-stats"), text: include_str!("prompt/03__math-stats__examples.txt") },
     PromptSection { pack: None, text: include_str!("prompt/04__core__standalone.txt") },
     PromptSection { pack: Some("math-stats"), text: include_str!("prompt/05__math-stats__standalone.txt") },
-    PromptSection { pack: None, text: include_str!("prompt/06__core__guidance.txt") },
-    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/07__math-stats__guidance-point-params.txt") },
-    PromptSection { pack: None, text: include_str!("prompt/08__core__guidance-compare.txt") },
-    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/09__math-stats__guidance-compare-params.txt") },
-    PromptSection { pack: None, text: include_str!("prompt/10__core__guidance-demonstrate.txt") },
-    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/11__math-stats__guidance-demonstrate-kinds.txt") },
-    PromptSection { pack: None, text: include_str!("prompt/12__core__guidance-plan.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/06__core__guidance-canvas.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/07__math-stats__stats-figure.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/08__core__guidance.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/09__math-stats__guidance-point-params.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/10__core__guidance-compare.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/11__math-stats__guidance-compare-params.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/12__core__guidance-demonstrate.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/13__math-stats__guidance-demonstrate-kinds.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/14__core__guidance-plan.txt") },
 ];
 // Only these ids select text. An unknown id never selects a section, though the
 // payload still carries the list as data.
@@ -165,14 +167,14 @@ mod tests {
     // The exact bytes of the current whole prompt: core plus every pack section,
     // which is the prompt a subject saved before packs existed receives.
     const PROMPT_2026_12_14: [u8; 32] = [
-        0x4f, 0x38, 0xf0, 0x3b, 0x8e, 0xc1, 0xf8, 0x5c, 0x2b, 0x52, 0x39, 0x9e, 0x67, 0xb9, 0xf3,
-        0xf3, 0x60, 0xb0, 0x9d, 0x90, 0xe6, 0x1f, 0x76, 0xd6, 0x02, 0x57, 0x3f, 0x65, 0xf4, 0x6d,
-        0xcd, 0xa5,
+        0xf4, 0x33, 0xe5, 0xe9, 0x3d, 0x25, 0xd1, 0xae, 0x0a, 0xcb, 0xbf, 0x2c, 0x1a, 0x90, 0x13,
+        0x09, 0xfa, 0x53, 0x76, 0x6d, 0x76, 0x35, 0xac, 0x1e, 0x5d, 0xd0, 0xde, 0xdf, 0x9a, 0x1a,
+        0xd6, 0x30,
     ];
     #[test]
     fn no_packs_assembles_todays_whole_prompt_byte_for_byte() {
         let full = prompt_sections(None);
-        assert_eq!(full.len(), 29_657);
+        assert_eq!(full.len(), 30_212);
         assert_eq!(
             Sha256::digest(full.as_bytes()).as_slice(),
             PROMPT_2026_12_14.as_slice()
@@ -185,6 +187,7 @@ mod tests {
         assert!(core.contains(r#""kind":"quiz""#));
         assert!(!core.contains("phase-line"));
         assert!(!core.contains(r#""family":"normal""#));
+        assert!(!core.contains(r#""kind":"stats""#));
         // Core never teaches a kind only a pack defines, not even in prose.
         assert!(!core.contains("For a plot") && !core.contains("For an ODE"));
         assert!(!core.contains(r#""plot"/"ode""#));
@@ -192,7 +195,7 @@ mod tests {
         // the whole prompt and stands as the no-growth ratchet for every pack.
         assert_eq!(prompt_sections(Some(&["math-stats"])), prompt_sections(None));
         for pack in PROMPT_PACKS {
-            assert!(prompt_sections(Some(&[pack])).len() <= 29_661, "{pack} grew the prompt");
+            assert!(prompt_sections(Some(&[pack])).len() <= 30_212, "{pack} grew the prompt past the ADR 13 ceiling");
         }
     }
     #[test]

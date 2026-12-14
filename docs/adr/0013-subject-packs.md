@@ -16,7 +16,7 @@ The teacher prompt is one hand-edited file of about 29.6k characters, already ov
 - An explicit empty list is a choice: core only.
 - An unknown id selects no text, though the payload still carries it.
 
-The host only selects text. Which packs a subject has is an app decision ([ADR 1](0001-thin-native-host.md)). A budget test keeps core plus any single pack at or under 29,661 bytes, the prompt's size before the bank proposal field, so a pack can never grow it. Math & statistics is the only pack with sections today, so it restores the whole prompt and stands as the no-growth ratchet.
+The host only selects text. Which packs a subject has is an app decision ([ADR 1](0001-thin-native-host.md)). A budget test keeps core plus any single pack at or under a pinned ceiling, so a pack can never grow it without a recorded decision. The ceiling started at 29,661 bytes, the prompt's size before the bank proposal field, and is now 30,212 (see the 2026-12-14 note). Math & statistics is the only pack with sections today, so it restores the whole prompt and stands as the no-growth ratchet.
 
 **Packs will gate more than the prompt.** Per the spec, they also select block kinds, Bank entry types, engines and ⌘K commands together. The teacher proposes a subject's packs and the learner confirms them.
 
@@ -29,3 +29,5 @@ The cost is that a wrong pack choice hides tools from the teacher: a subject mis
 Splitting the prompt into sections is fiddly. Cut points sit at the exact byte where a pack's clause starts, so joining every file still reproduces one prompt. A future pack adds sections, not prose to core.
 
 Pack ids live in `contracts/packs.ts`; the host keeps a copy in `PROMPT_PACKS`, and a test fails if the two differ. Adding a pack means adding its id in both places and its sections.
+
+**2026-12-14. Stats figure guidance raises the ceiling to 30,212 bytes.** The teacher could not use the stats figure (normal areas, tests, α/β/power, intervals) because nothing told it the block exists, so it hand-placed sketches with mislabeled regions. One math-stats section, `07__math-stats__stats-figure.txt`, adds 555 bytes (about 140 tokens): when to use the block and one compact example that a test parses against the block contract. The learner chose this over cutting existing guidance to make room, asking that latency stay low, so the section is a single line and the ceiling moves only by its size. Core and every other pack are unchanged.
