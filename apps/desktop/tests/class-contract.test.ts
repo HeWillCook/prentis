@@ -264,6 +264,23 @@ test('the teacher’s copy trims constants from the end as a last resort', () =>
   expect(sent.constants).toEqual(constants.slice(0, sent.constants!.length))
 })
 
+test('twelve long notation entries give way before any constant does', () => {
+  const notation = Array.from({ length: 12 }, (_, i) => ({
+    ours: ('n' + i).padEnd(24, '常'),
+    means: '常'.repeat(60),
+    textbook: '常'.repeat(60),
+  }))
+  const constants = [constant(1), constant(2)]
+  expect(bytes({ notation, constants })).toBeGreaterThan(1500)
+  const { sent, omitted } = contractForTeacher({ notation, constants, rounding: { sigFigs: 3 } })
+  expect(bytes(sent)).toBeLessThanOrEqual(1500)
+  expect(sent.constants).toEqual(constants)
+  expect(sent.rounding).toEqual({ sigFigs: 3 })
+  expect(sent.notation!.length).toBeLessThan(12)
+  expect(sent.notation).toEqual(notation.slice(0, sent.notation!.length))
+  expect(omitted).toEqual(['extra notation'])
+})
+
 test('a contract with no conventions sends nothing', () => {
   const { sent, omitted } = contractForTeacher({ updatedAt: 1 })
   expect(sent).toEqual({})

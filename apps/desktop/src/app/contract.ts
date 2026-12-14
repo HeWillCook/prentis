@@ -185,10 +185,12 @@ export function contractForTeacher(contract: ClassContract): TeacherContract {
   }
   if (droppedStudy && fits()) return { sent, omitted }
   // 4. Notation beyond the twelve the teacher keeps in view, then down to none.
-  if (sent.notation && sent.notation.length > 12) {
+  // Long entries can overflow even at twelve or fewer, so notation always gives way
+  // before constants do.
+  if (sent.notation?.length) {
     const notation = sent.notation
     left('extra notation')
-    for (const keep of [12, 8, 4, 2, 0]) {
+    for (const keep of [12, 8, 4, 2, 0].filter((k) => k < notation.length)) {
       if (keep) sent.notation = notation.slice(0, keep)
       else delete sent.notation
       if (fits()) return { sent, omitted }
