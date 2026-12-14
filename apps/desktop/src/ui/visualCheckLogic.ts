@@ -10,6 +10,7 @@ import {
 import {
   beat,
   beatBlock,
+  sliderControl,
   blankWork,
   id,
   type Beat,
@@ -58,7 +59,13 @@ export type VisualCheckErrorPage = {
   issues: VisualCheckIssue[]
 }
 export type VisualCheckPage = VisualCheckOkPage | VisualCheckErrorPage
-export type VisualCheckSection = { id: string; title: string; pages: VisualCheckPage[] }
+export type VisualCheckSection = {
+  id: string
+  title: string
+  // One slider shared by the section's pages, for figures that move (stats, sketch, curve).
+  control?: z.infer<typeof sliderControl>
+  pages: VisualCheckPage[]
+}
 export type VisualCheckContent = { version: string; title: string; sections: VisualCheckSection[] }
 
 const localCommandId = z.string().refine(
@@ -99,6 +106,7 @@ const envelopeSchema = z
 const sectionSchema = z.strictObject({
   id: sectionId,
   title: z.string().trim().min(1).max(160),
+  control: sliderControl.optional(),
   pages: z.array(z.unknown()).min(1).max(VISUAL_CHECK_PAGES_PER_SECTION),
 })
 
@@ -337,6 +345,7 @@ export function parseVisualCheckContent(raw: unknown): VisualCheckContent {
     sections.push({
       id: section.id,
       title: section.title,
+      ...(section.control ? { control: section.control } : {}),
       pages: parsePages(section.pages, seenPages),
     })
   })
@@ -411,7 +420,14 @@ export function buildVisualCheckSectionBeat(section: VisualCheckSection): Beat {
     }
   }
   const title = clip(`Visual check · ${section.title.trim() || section.id}`, 300)
-  const draft = { kind: 'beat' as const, version: 1 as const, title, archetype: 'synthesis' as const, stages }
+  const draft = {
+    kind: 'beat' as const,
+    version: 1 as const,
+    title,
+    archetype: 'synthesis' as const,
+    ...(section.control ? { control: section.control } : {}),
+    stages,
+  }
   const parsed = beat.safeParse(draft)
   if (parsed.success) return parsed.data
   const issues = issuesOf(parsed.error)

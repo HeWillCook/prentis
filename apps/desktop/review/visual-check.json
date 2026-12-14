@@ -1,40 +1,165 @@
 {
-  "version": "1",
+  "version": "trial1-a",
   "title": "Prentis visual check",
   "sections": [
     {
-      "id": "core",
-      "title": "Core blocks",
+      "id": "start",
+      "title": "Start here + today's fixes",
       "pages": [
         {
-          "id": "formula-add-to-bank",
-          "title": "Formula · Add to bank",
-          "check": "Check the **formula card** and its `Add to bank` button.\n\nWhat right looks like: the equation renders cleanly, hovering or focusing a named symbol shows its role, and `Add to bank` pins a reference card on the desk.",
+          "id": "how-to",
+          "title": "How this works",
+          "check": "Each page is one thing to look at. Read what **right** looks like, try it, then pick **Looks right / Needs work / Broken** and leave a **Note for Claude** (it saves as you type). Use the page rail or Back/Next to move. Other sections are separate cards on this desk; open them from the desk or Artifacts. Tell Claude in chat when you're done.\n\n**Right:** you can type a note, leave this page, come back, and the note is still there."
+        },
+        {
+          "id": "isye-files",
+          "title": "ISYE files available",
+          "check": "Go back to **Subjects** → open **ISYE 3770**. Look at the chat bar's file badge.\n\n**Right:** it says **15 of 15 files available**, and asking about a lecture (e.g. Chapter 9 slides) uses the PDF."
+        },
+        {
+          "id": "no-hang",
+          "title": "No more 'Preparing message' hang",
+          "check": "In ISYE or Math, work on a Beat for **more than 2 minutes**, then press **Next beat** (or ask anything).\n\n**Right:** the status moves on to Connecting / Thinking within a few seconds and a reply arrives. Note how long it took."
+        }
+      ]
+    },
+    {
+      "id": "figures-intervals",
+      "title": "Figures · intervals",
+      "control": {
+        "label": "Sample size n",
+        "min": 4,
+        "max": 100,
+        "start": 16,
+        "step": 4
+      },
+      "pages": [
+        {
+          "id": "stats-intervals",
+          "title": "New stats figure: CI vs PI vs TI",
+          "check": "A designed figure the teacher fills with numbers. Drag the **Sample size n** slider.\n\n**Right:** one numbered x axis (60–140), three bars with end caps and numeric endpoints, a legend, live half-width tiles; CI shrinks much faster than PI/TI. No overlapping text, no grey blobs.",
           "blocks": [
             {
-              "kind": "formula",
-              "id": "decay-formula",
-              "title": "Exponential decay",
-              "latex": "y(t) = y_0 e^{-kt}",
-              "caption": "A starting amount decaying at rate $k > 0$.",
-              "parts": [
+              "kind": "stats",
+              "label": "95% CI for μ vs 95% PI vs 95% TI (approx.)",
+              "x": {
+                "label": "x",
+                "min": 60,
+                "max": 140
+              },
+              "intervals": [
                 {
-                  "symbol": "y_0",
-                  "label": "Initial amount",
-                  "role": "The value at $t = 0$.",
+                  "label": "95% CI for μ",
+                  "center": 100,
+                  "half": [
+                    1.96,
+                    10,
+                    "*",
+                    "t",
+                    "sqrt",
+                    "/"
+                  ],
                   "color": "mint"
                 },
                 {
-                  "symbol": "k",
-                  "label": "Decay rate",
-                  "role": "Larger $k$ means faster decay.",
-                  "color": "gold",
-                  "note": "Units are inverse time."
+                  "label": "95% PI for one future item",
+                  "center": 100,
+                  "half": [
+                    1.96,
+                    10,
+                    "*",
+                    1,
+                    1,
+                    "t",
+                    "/",
+                    "+",
+                    "sqrt",
+                    "*"
+                  ],
+                  "color": "gold"
                 },
                 {
-                  "symbol": "t",
-                  "label": "Time",
-                  "role": "Elapsed time since the start.",
+                  "label": "95% TI (approx.)",
+                  "center": 100,
+                  "half": [
+                    1.96,
+                    10,
+                    "*",
+                    1,
+                    1,
+                    "t",
+                    "/",
+                    "+",
+                    "sqrt",
+                    "*",
+                    1,
+                    2,
+                    "t",
+                    "/",
+                    "+",
+                    "*"
+                  ],
+                  "color": "violet"
+                }
+              ],
+              "readouts": [
+                {
+                  "label": "CI half-width",
+                  "of": {
+                    "formula": [
+                      1.96,
+                      10,
+                      "*",
+                      "t",
+                      "sqrt",
+                      "/"
+                    ]
+                  },
+                  "format": "number",
+                  "color": "mint"
+                },
+                {
+                  "label": "PI half-width",
+                  "of": {
+                    "formula": [
+                      1.96,
+                      10,
+                      "*",
+                      1,
+                      1,
+                      "t",
+                      "/",
+                      "+",
+                      "sqrt",
+                      "*"
+                    ]
+                  },
+                  "format": "number",
+                  "color": "gold"
+                },
+                {
+                  "label": "TI half-width",
+                  "of": {
+                    "formula": [
+                      1.96,
+                      10,
+                      "*",
+                      1,
+                      1,
+                      "t",
+                      "/",
+                      "+",
+                      "sqrt",
+                      "*",
+                      1,
+                      2,
+                      "t",
+                      "/",
+                      "+",
+                      "*"
+                    ]
+                  },
+                  "format": "number",
                   "color": "violet"
                 }
               ]
@@ -42,27 +167,639 @@
           ]
         },
         {
-          "id": "table-reference",
-          "title": "Table · Add to bank",
-          "check": "Check the **table block** and `Add to bank`.\n\nWhat right looks like: columns align, inline math renders, and `Add to bank` also works from this block.",
+          "id": "sketch-labels",
+          "title": "Old-style sketch: labels + handles",
+          "check": "This is the exact figure that looked broken before (the teacher still may draw sketches).\n\n**Right:** labels read **95%**, **x̄ = 100**, **floor** cleanly (no ç5%, no 1C0), no big grey discs; a faint ring only when you hover/focus a draggable part; arrow keys nudge it.",
           "blocks": [
             {
-              "kind": "table",
-              "id": "exponential-table",
-              "title": "Exponential families",
-              "columns": ["Model", "Formula", "Signal"],
-              "rows": [
-                { "cells": ["Decay", "$y_0 e^{-kt}$", "Falls toward zero"] },
-                { "cells": ["Growth", "$y_0 e^{kt}$", "Rises away from zero"] }
+              "kind": "sketch",
+              "label": "95% CI for μ vs 95% PI for one future item (x̄ = 100, σ = 10)",
+              "marks": [
+                {
+                  "color": "ink",
+                  "kind": "line",
+                  "x": 240,
+                  "y": 36,
+                  "toX": 240,
+                  "toY": 224
+                },
+                {
+                  "color": "ink",
+                  "kind": "text",
+                  "label": "x̄ = 100",
+                  "x": 240,
+                  "y": 24
+                },
+                {
+                  "color": "mint",
+                  "kind": "line",
+                  "x": [
+                    240,
+                    137.2,
+                    "t",
+                    "sqrt",
+                    "/",
+                    "-"
+                  ],
+                  "y": 98,
+                  "toX": [
+                    240,
+                    137.2,
+                    "t",
+                    "sqrt",
+                    "/",
+                    "+"
+                  ],
+                  "toY": 98
+                },
+                {
+                  "color": "mint",
+                  "kind": "dot",
+                  "radius": 4,
+                  "x": 240,
+                  "y": 98
+                },
+                {
+                  "color": "mint",
+                  "kind": "text",
+                  "label": "95% CI for μ (shrinks toward 0)",
+                  "x": 240,
+                  "y": 76
+                },
+                {
+                  "color": "gold",
+                  "kind": "line",
+                  "x": [
+                    240,
+                    137.2,
+                    1,
+                    1,
+                    "t",
+                    "/",
+                    "+",
+                    "sqrt",
+                    "*",
+                    "-"
+                  ],
+                  "y": 178,
+                  "toX": [
+                    240,
+                    137.2,
+                    1,
+                    1,
+                    "t",
+                    "/",
+                    "+",
+                    "sqrt",
+                    "*",
+                    "+"
+                  ],
+                  "toY": 178
+                },
+                {
+                  "color": "gold",
+                  "kind": "dot",
+                  "radius": 4,
+                  "x": 240,
+                  "y": 178
+                },
+                {
+                  "color": "gold",
+                  "kind": "text",
+                  "label": "95% PI for X_(n+1) (hits a floor)",
+                  "x": 240,
+                  "y": 156
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "figures-type2",
+      "title": "Figures · Type II error",
+      "control": {
+        "label": "True population mean",
+        "min": 100.5,
+        "max": 103,
+        "start": 101.7,
+        "step": 0.1
+      },
+      "pages": [
+        {
+          "id": "stats-type2",
+          "title": "New stats figure: Type II error",
+          "check": "Compare with the ChatGPT screenshot you sent. Drag **True population mean**.\n\n**Right:** two curves, dashed critical lines at 98.04 / 101.96 with values on the axis, red α tails, gold β region, legend, slider shows its value, tiles **Type I error 5.00% · Type II error 60.24% · Power 39.76%** at 101.7 and they update as you drag.",
+          "blocks": [
+            {
+              "kind": "stats",
+              "label": "Visualizing Type II error",
+              "curves": [
+                {
+                  "label": "H0: μ = 100",
+                  "mean": 100,
+                  "sd": 1,
+                  "color": "violet"
+                },
+                {
+                  "label": "True μ",
+                  "mean": [
+                    "t"
+                  ],
+                  "sd": 1,
+                  "color": "gold"
+                }
+              ],
+              "lines": [
+                {
+                  "label": "Critical value",
+                  "at": 98.04,
+                  "color": "ink"
+                },
+                {
+                  "label": "Critical value",
+                  "at": 101.96,
+                  "color": "ink"
+                }
+              ],
+              "shade": [
+                {
+                  "curve": 0,
+                  "from": null,
+                  "to": 98.04,
+                  "label": "α/2",
+                  "color": "clay"
+                },
+                {
+                  "curve": 0,
+                  "from": 101.96,
+                  "to": null,
+                  "label": "α/2",
+                  "color": "clay"
+                },
+                {
+                  "curve": 1,
+                  "from": 98.04,
+                  "to": 101.96,
+                  "label": "β",
+                  "color": "gold"
+                }
+              ],
+              "readouts": [
+                {
+                  "label": "Type I error",
+                  "of": {
+                    "shades": [
+                      0,
+                      1
+                    ]
+                  },
+                  "format": "percent",
+                  "color": "clay"
+                },
+                {
+                  "label": "Type II error",
+                  "of": {
+                    "shade": 2
+                  },
+                  "format": "percent",
+                  "color": "gold"
+                },
+                {
+                  "label": "Power",
+                  "of": {
+                    "complement": 2
+                  },
+                  "format": "percent",
+                  "color": "mint"
+                }
               ]
             }
           ]
         },
         {
-          "id": "open-review",
-          "title": "Open · /review",
-          "check": "Check that **Open it** behaves exactly as `⌘K` → *Start today’s review* would.",
-          "open": { "command": "review" }
+          "id": "stats-themes",
+          "title": "Same figure: themes + text size",
+          "check": "Switch **Paper ↔ Blueprint** (top right) and set **Settings → Accessibility → Text size: Larger**.\n\n**Right:** colors stay readable in both themes, text grows, nothing overlaps or clips.",
+          "blocks": [
+            {
+              "kind": "stats",
+              "label": "Visualizing Type II error",
+              "curves": [
+                {
+                  "label": "H0: μ = 100",
+                  "mean": 100,
+                  "sd": 1,
+                  "color": "violet"
+                },
+                {
+                  "label": "True μ",
+                  "mean": [
+                    "t"
+                  ],
+                  "sd": 1,
+                  "color": "gold"
+                }
+              ],
+              "lines": [
+                {
+                  "label": "Critical value",
+                  "at": 98.04,
+                  "color": "ink"
+                },
+                {
+                  "label": "Critical value",
+                  "at": 101.96,
+                  "color": "ink"
+                }
+              ],
+              "shade": [
+                {
+                  "curve": 0,
+                  "from": null,
+                  "to": 98.04,
+                  "label": "α/2",
+                  "color": "clay"
+                },
+                {
+                  "curve": 0,
+                  "from": 101.96,
+                  "to": null,
+                  "label": "α/2",
+                  "color": "clay"
+                },
+                {
+                  "curve": 1,
+                  "from": 98.04,
+                  "to": 101.96,
+                  "label": "β",
+                  "color": "gold"
+                }
+              ],
+              "readouts": [
+                {
+                  "label": "Type I error",
+                  "of": {
+                    "shades": [
+                      0,
+                      1
+                    ]
+                  },
+                  "format": "percent",
+                  "color": "clay"
+                },
+                {
+                  "label": "Type II error",
+                  "of": {
+                    "shade": 2
+                  },
+                  "format": "percent",
+                  "color": "gold"
+                },
+                {
+                  "label": "Power",
+                  "of": {
+                    "complement": 2
+                  },
+                  "format": "percent",
+                  "color": "mint"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beats",
+      "title": "Beats + formulas",
+      "pages": [
+        {
+          "id": "page-scroll",
+          "title": "Next page lands at its top",
+          "check": "Scroll to the **bottom** of this page, then press the next-page button (or the next item in the page rail).\n\n**Right:** the next page opens with its **top** just under the card header, not scrolled to the bottom. With Reduce motion on, it snaps instead of sliding.",
+          "blocks": [
+            {
+              "kind": "explain",
+              "id": "long",
+              "title": "A long page",
+              "steps": [
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                },
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                },
+                {
+                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. "
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "explain-ending",
+          "title": "Explanations just end",
+          "check": "Step through this explanation and answer the quick check.\n\n**Right:** no **✓ That's the idea** at the end; the explanation simply stops.",
+          "blocks": [
+            {
+              "kind": "explain",
+              "id": "why-round",
+              "title": "Why round up",
+              "steps": [
+                {
+                  "say": "A margin of error $E$ is the half-width of a confidence interval."
+                },
+                {
+                  "say": "Solving the margin inequality for $n$ gives the sample-size formula."
+                },
+                {
+                  "say": "If the algebra gives $39.04$, you cannot sample $0.04$ of a unit.",
+                  "ask": {
+                    "prompt": "What do you do with n = 39.04?",
+                    "choices": [
+                      "Round up to 40",
+                      "Round to 39"
+                    ],
+                    "answer": "Round up to 40",
+                    "why": "Rounding down would leave the margin slightly larger than E."
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "formula-terms",
+          "title": "Formula term highlights",
+          "check": "Hover each highlighted term; Tab to the formula and use ←/→ then Enter; press Esc.\n\n**Right:** thin colored underline/tint per term (no grey boxes), subscripts like $t_{\\alpha/2,n-1}$ not clipped, the fraction bar not covered, tooltip shows name + role, Esc closes only the tooltip.",
+          "blocks": [
+            {
+              "kind": "formula",
+              "id": "ci-t",
+              "title": "Two-sided 100(1 − α)% CI on μ (σ unknown)",
+              "latex": "\\bar{x} - t_{\\alpha/2,n-1}\\frac{s}{\\sqrt{n}} \\le \\mu \\le \\bar{x} + t_{\\alpha/2,n-1}\\frac{s}{\\sqrt{n}}",
+              "parts": [
+                {
+                  "symbol": "t_{\\alpha/2,n-1}",
+                  "label": "t critical value",
+                  "role": "Upper α/2 quantile with n − 1 degrees of freedom.",
+                  "color": "gold",
+                  "note": "Replaces z_{α/2} when σ is unknown."
+                },
+                {
+                  "symbol": "s",
+                  "label": "Sample standard deviation",
+                  "role": "Estimates σ from the data.",
+                  "color": "violet"
+                },
+                {
+                  "symbol": "\\bar{x}",
+                  "label": "Sample mean",
+                  "role": "The center of the interval.",
+                  "color": "mint"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "legend-chips",
+          "title": "Formula legend chips",
+          "check": "Look under the formula.\n\n**Right:** each legend item is one chip with the symbol and its label on the same line, including **⌈·⌉ Round up**; nothing floats on its own.",
+          "blocks": [
+            {
+              "kind": "formula",
+              "id": "sample-size",
+              "title": "Sample size for maximum error E (σ known)",
+              "latex": "n = \\left\\lceil \\left(\\frac{z_{\\alpha/2}\\,\\sigma}{E}\\right)^{2} \\right\\rceil",
+              "caption": "Always round up: rounding down leaves the margin of error slightly larger than E.",
+              "parts": [
+                {
+                  "symbol": "z_{\\alpha/2}",
+                  "label": "Critical z-value",
+                  "role": "About 1.96 for 95% confidence.",
+                  "color": "gold"
+                },
+                {
+                  "symbol": "\\sigma",
+                  "label": "Population SD",
+                  "role": "Known spread of the population.",
+                  "color": "violet"
+                },
+                {
+                  "symbol": "E",
+                  "label": "Margin of error",
+                  "role": "The half-width you will accept.",
+                  "color": "clay"
+                },
+                {
+                  "symbol": "\\left\\lceil \\cdot \\right\\rceil",
+                  "label": "Round up",
+                  "role": "Round a fractional sample size up to the next whole observation.",
+                  "color": "mint"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bank",
+      "title": "Bank",
+      "pages": [
+        {
+          "id": "bank-add-formula",
+          "title": "Add to bank → one Bank card",
+          "check": "Press **Add to bank** on this formula, then on the table on the next page.\n\n**Right:** one card titled **Bank** appears/expands, the new entry is scrolled to and briefly highlighted; adding again never creates a second card.",
+          "blocks": [
+            {
+              "kind": "formula",
+              "id": "sample-size",
+              "title": "Sample size for maximum error E (σ known)",
+              "latex": "n = \\left\\lceil \\left(\\frac{z_{\\alpha/2}\\,\\sigma}{E}\\right)^{2} \\right\\rceil",
+              "caption": "Always round up: rounding down leaves the margin of error slightly larger than E.",
+              "parts": [
+                {
+                  "symbol": "z_{\\alpha/2}",
+                  "label": "Critical z-value",
+                  "role": "About 1.96 for 95% confidence.",
+                  "color": "gold"
+                },
+                {
+                  "symbol": "\\sigma",
+                  "label": "Population SD",
+                  "role": "Known spread of the population.",
+                  "color": "violet"
+                },
+                {
+                  "symbol": "E",
+                  "label": "Margin of error",
+                  "role": "The half-width you will accept.",
+                  "color": "clay"
+                },
+                {
+                  "symbol": "\\left\\lceil \\cdot \\right\\rceil",
+                  "label": "Round up",
+                  "role": "Round a fractional sample size up to the next whole observation.",
+                  "color": "mint"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bank-add-table",
+          "title": "Tables render in the Bank",
+          "check": "Press **Add to bank** on this table, then look at it in the Bank card.\n\n**Right:** a real table with typeset math in the Bank card (no raw `|` pipes). It keeps the caption/term explanations for formulas too.",
+          "blocks": [
+            {
+              "kind": "table",
+              "id": "interval-table",
+              "title": "Chapter 8 interval comparison (normal population, σ unknown)",
+              "columns": [
+                "Interval",
+                "Target",
+                "Formula",
+                "As n → ∞"
+              ],
+              "rows": [
+                {
+                  "cells": [
+                    "Confidence (CI)",
+                    "Population mean $\\mu$",
+                    "$\\bar{x} \\pm t_{\\alpha/2,n-1}\\frac{s}{\\sqrt{n}}$",
+                    "Width $\\to 0$"
+                  ]
+                },
+                {
+                  "cells": [
+                    "Prediction (PI)",
+                    "One future item $X_{n+1}$",
+                    "$\\bar{x} \\pm t_{\\alpha/2,n-1}\\, s\\sqrt{1+\\frac{1}{n}}$",
+                    "Width $\\to 2z_{\\alpha/2}\\sigma$"
+                  ]
+                },
+                {
+                  "cells": [
+                    "Tolerance (TI)",
+                    "At least fraction $\\gamma$ of population",
+                    "$\\bar{x} \\pm k s$ ($k$ from table)",
+                    "Width $\\to 2z_{(1-\\gamma)/2}\\sigma$"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bank-search",
+          "title": "Search inside the Bank",
+          "check": "In the Bank card's search box type a word from deep inside an entry (e.g. **tolerance**), then a title word. Use ↑/↓, Enter, Esc, Esc.\n\n**Right:** results filter as you type, title hits first, matches highlighted, Enter expands, first Esc clears, second Esc closes and returns focus.",
+          "open": {
+            "command": "find",
+            "arg": "tolerance"
+          }
+        },
+        {
+          "id": "bank-old-cards",
+          "title": "Your old bank cards (ISYE)",
+          "check": "Open **ISYE 3770**. Your desk had 5 separate reference cards.\n\n**Right:** cards that exactly matched a bank entry are tucked away (still in Artifacts); cards with extra text, notes or chat are untouched. Nothing you wrote is missing. Tell me what you see."
+        }
+      ]
+    },
+    {
+      "id": "chat-bar",
+      "title": "Chat bar commands",
+      "pages": [
+        {
+          "id": "slash-list",
+          "title": "Type / for commands",
+          "check": "Click the chat bar and type **/** then **/re**.\n\n**Right:** a list above the chat bar with names, descriptions and shortcuts, same order as ⌘K; it narrows as you type; it doesn't cover the input."
+        },
+        {
+          "id": "slash-complete",
+          "title": "Enter / Tab complete",
+          "check": "Type **/**, use ↓ to **/notebook**, press Enter. Then type **/f** and press Tab.\n\n**Right:** Enter runs Notebook and clears the box; Tab turns **/f** into `/f ` with the caret ready for a search."
+        },
+        {
+          "id": "slash-bank",
+          "title": "/f shows bank matches",
+          "check": "After adding entries on the Bank pages, type **/f sample** (or any word in your bank).\n\n**Right:** up to 5 matching bank entries listed; Enter opens the highlighted one; nothing is sent to the teacher; no match → Enter opens the Bank with your search."
+        },
+        {
+          "id": "slash-esc",
+          "title": "Esc and odd input",
+          "check": "Type **/rev** and press Esc. Type **//hi**. Try Shift+Enter after **/f var**.\n\n**Right:** Esc closes the list but keeps your text; `//hi` shows no list; a newline hides the list."
+        }
+      ]
+    },
+    {
+      "id": "earlier",
+      "title": "Phase 1 + 2 features",
+      "pages": [
+        {
+          "id": "today",
+          "title": "Today card",
+          "check": "Opens today's lead step.\n\n**Right:** one clear lead action, already focused so Enter starts it; reads well in both themes.",
+          "open": {
+            "command": "today"
+          }
+        },
+        {
+          "id": "review",
+          "title": "Review (/review) + practice card",
+          "check": "Opens due review items.\n\n**Right:** items with fresh numbers, I had it / I didn't / lookup buttons, a done summary with the next review day.",
+          "open": {
+            "command": "review"
+          }
+        },
+        {
+          "id": "errors",
+          "title": "Named slips (/errors)",
+          "check": "Opens your mistake ledger.\n\n**Right:** slips grouped by name (sign flip, missing + C, units…) with counts; repeated slips offer one watch-for note.",
+          "open": {
+            "command": "errors"
+          }
+        },
+        {
+          "id": "sheet",
+          "title": "Exam sheet (/sheet)",
+          "check": "Opens the printable sheet.\n\n**Right:** entries laid out cleanly; nothing clipped.",
+          "open": {
+            "command": "sheet"
+          }
+        },
+        {
+          "id": "settings",
+          "title": "Accessibility settings",
+          "check": "Opens Settings. Try text size, spacing, line focus, reduced motion, hide clocks.\n\n**Right:** each setting visibly applies across cards and the chat bar.",
+          "open": {
+            "command": "settings"
+          }
+        },
+        {
+          "id": "palette",
+          "title": "⌘K palette",
+          "check": "Opens the command palette.\n\n**Right:** fast, keyboard-only use works; same commands as the chat bar list.",
+          "open": {
+            "command": "commands"
+          }
+        },
+        {
+          "id": "notebook",
+          "title": "Notebook",
+          "check": "Opens the Notebook.\n\n**Right:** your saved items are there and readable.",
+          "open": {
+            "command": "notebook"
+          }
+        },
+        {
+          "id": "session-line",
+          "title": "Last-session line",
+          "check": "Go **Back** to Subjects after doing something here.\n\n**Right:** one short line under the subject summarising the session, with a Dismiss button."
         }
       ]
     }

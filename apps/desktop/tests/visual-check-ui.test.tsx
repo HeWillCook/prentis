@@ -148,15 +148,26 @@ test('blurring the note textarea flushes the subject save before the autosave ti
 
 test('Open it runs the page command through the room command path', async () => {
   const user = userEvent.setup()
-  const openIndex = visualCheckPages(visualCheckContent).findIndex(
-    (page) => page.kind === 'ok' && !!page.open,
-  )
-  expect(openIndex).toBeGreaterThanOrEqual(0)
-  const room = makeRoom(visualCheckContent)
+  const content = parseVisualCheckContent({
+    version: '1',
+    title: 'Open check',
+    sections: [
+      {
+        id: 'open',
+        title: 'Open',
+        pages: [
+          { id: 'look', title: 'Look', check: 'Look first.' },
+          // The review panel reads `open` from the checked-in content by page id.
+          { id: 'review', title: 'Review', check: 'Open review.', open: { command: 'review' } },
+        ],
+      },
+    ],
+  })
+  const room = makeRoom(content)
   render(room.element())
   await screen.findByLabelText('Note for Claude')
   const rail = screen.getByRole('navigation', { name: 'Beat stages' })
-  await user.click(within(rail).getAllByRole('button')[openIndex]!)
+  await user.click(within(rail).getAllByRole('button')[1]!)
   await user.click(screen.getByRole('button', { name: 'Open it' }))
   expect(await screen.findByText('Nothing due today.')).toBeVisible()
 })
@@ -188,15 +199,6 @@ test('an invalid page renders an error page listing its zod issues', async () =>
   await user.click(screen.getByRole('button', { name: 'Stage 2: Invalid page: Bad' }))
   expect((await screen.findAllByText(/blocks\.0\.latex/)).length).toBeGreaterThan(0)
   expect(screen.getAllByText(/bad-page/).length).toBeGreaterThan(0)
-})
-
-test('the seed content is one section with the three example pages', () => {
-  expect(visualCheckContent.sections).toHaveLength(1)
-  expect(visualCheckPages(visualCheckContent).map((page) => page.id)).toEqual([
-    'formula-add-to-bank',
-    'table-reference',
-    'open-review',
-  ])
 })
 
 test('Done reviewing appears only on the final section last page', () => {
