@@ -756,7 +756,12 @@ export function StudyRoom({
     if (!busy) working(false)
     const after = from === 'saved' ? journal.saved : journal.data
     const at = localClock()
-    home(await leavingSummary(openedSession.current, after, at.now, (stamp) => localDay(new Date(stamp))))
+    // The summary is a courtesy: if its chunk fails to load or it throws, the learner still
+    // leaves, just without the line.
+    const summary = await leavingSummary(openedSession.current, after, at.now, (stamp) =>
+      localDay(new Date(stamp)),
+    ).catch(() => undefined)
+    home(summary)
   }
 
   const [reviewHelp, inspectHelp] = useState<{
