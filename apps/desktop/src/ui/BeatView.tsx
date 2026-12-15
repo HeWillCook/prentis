@@ -35,15 +35,21 @@ import {
   beatSummary,
   beatTaskKey,
   beatWorkPatchAdvances,
+  beatWalkthroughPatch,
   freshBeatVariant,
   interactiveBeatEntries,
   isBeatComplete,
   beatStageDone,
   nextBeatHint,
   nextMilestoneHint,
+  outsideSitting,
   reachBeatStage,
   touchBeatWork,
+  revealBeatAnswer,
+  revealBeatMilestone,
   isInteractiveBeatBlock,
+  type BeatHelpResult,
+  type SittingContext,
 } from '../app'
 import {
   calculate,
@@ -143,6 +149,8 @@ type Props = {
   onResolveKey?: (event: BeatDisputeResolution) => string | undefined
   /** Optional per-stage content rendered under the current stage (dev review tools). */
   stageFooter?: (stage: BeatStage, stageIndex: number) => ReactNode
+  /** The sitting context: during an active sitting help actions refuse with a reason. */
+  subject?: SittingContext
 }
 
 const fmt = (n?: number) => (n === undefined ? '—' : String(+n.toPrecision(5)))
@@ -279,7 +287,19 @@ export function BeatView({
   onDisputeKey,
   onResolveKey,
   stageFooter,
+  subject,
 }: Props) {
+  const sitting = subject ?? outsideSitting
+  const [helpNotice, setHelpNotice] = useState('')
+  const refuse = (reason: string | undefined) => {
+    if (reason) setHelpNotice(reason)
+    return !!reason
+  }
+  const applyHelp = (result: BeatHelpResult, apply: (patch: Partial<BeatWork>) => void) => {
+    if (refuse(result.reason) || !result.patch) return
+    setHelpNotice('')
+    apply(result.patch)
+  }
   const bw: BeatWork = work.beat ?? { stage: 0 }
   const stageIdx = Math.min(bw.stage, tool.stages.length - 1)
   const stage = tool.stages[stageIdx]!
@@ -542,16 +562,19 @@ export function BeatView({
 
   const startFreshVariant = (block: CheckpointBlock, key: string, stage: number) => {
     // app/beat decides when a fresh attempt is allowed and what it clears; the card only shows it.
-    const patch = freshBeatVariant(block, bw, key, stage)
-    if (!patch) return
-    setOpenMilestonesLocal((prev) => ({ ...prev, [key]: false }))
-    setReferenceOnly((prev) => {
-      if (!(key in prev)) return prev
-      const next = { ...prev }
-      delete next[key]
-      return next
+    let applied = false
+    applyHelp(freshBeatVariant(block, bw, key, stage, sitting), (patch) => {
+      applied = true
+      setOpenMilestonesLocal((prev) => ({ ...prev, [key]: false }))
+      setReferenceOnly((prev) => {
+        if (!(key in prev)) return prev
+        const next = { ...prev }
+        delete next[key]
+        return next
+      })
+      updateBeat(patch)
     })
-    updateBeat(patch)
+    if (!applied) return
     onFreshVariant?.()
     queueMicrotask(() => checkpointFields.current.get(key)?.focus())
   }
@@ -657,31 +680,23 @@ export function BeatView({
       })
     }
 
-    const revealHint = () => {
-      const patch = nextBeatHint(bw, key, hintCount, hints.length, !!status)
-      if (patch) updateBeat(patch)
-    }
+    const revealHint = () =>
+      applyHelp(nextBeatHint(bw, key, hintCount, hints.length, !!status, sitting), updateBeat)
 
     const toggleWalkthrough = () => {
       if (!block.walkthrough) return
-      if (walkPart === undefined) {
-        updateBeat({
-          walkthroughOpen: { ...walkthroughOpenMap, [key]: 0 },
-          walkthroughSeen: { ...walkthroughSeenMap, [key]: true },
-        })
-      } else {
-        const next = { ...walkthroughOpenMap }
-        delete next[key]
-        updateBeat({ walkthroughOpen: next })
-      }
+      applyHelp(beatWalkthroughPatch(bw, key, walkPart === undefined ? 0 : undefined, sitting), updateBeat)
     }
 
     const revealAnswer = () => {
       if (status) return
+      const result = revealBeatAnswer(bw, key, sitting)
+      if (refuse(result.reason) || !result.patch) return
+      setHelpNotice('')
       const taskKey = beatTaskKey(tool, stageIdx, idx, prompt)
       const milestoneHintUsed = milestones.some((_, mi) => (hintsMap[beatMilestoneKey(key, vIdx, mi)] ?? 0) > 0)
       const help = { ...beatBlockHelp(bw, key, { milestoneHintUsed, teacherHelp: helpFor(key) }), revealed: true }
-      updateBeat({ completed: { ...completedMap, [key]: 'revealed' } })
+      updateBeat(result.patch)
       emitEvidence({
         step: stageIdx,
         block: key,
@@ -888,7 +903,7 @@ export function BeatView({
                 <button
                   type="button"
                   className="outline"
-                  onClick={() => updateBeat({ walkthroughOpen: { ...walkthroughOpenMap, [key]: walkPart - 1 } })}
+                  onClick={() => applyHelp(beatWalkthroughPatch(bw, key, walkPart - 1, sitting), updateBeat)}
                 >
                   Previous
                 </button>
@@ -897,7 +912,7 @@ export function BeatView({
                 <button
                   type="button"
                   className="primary"
-                  onClick={() => updateBeat({ walkthroughOpen: { ...walkthroughOpenMap, [key]: walkPart + 1 } })}
+                  onClick={() => applyHelp(beatWalkthroughPatch(bw, key, walkPart + 1, sitting), updateBeat)}
                 >
                   Next part <ArrowRight aria-hidden="true" />
                 </button>
@@ -938,10 +953,9 @@ export function BeatView({
                       message: 'Compare your work with the step explanation below.',
                     },
                   }))
-                  updateBeat({
-                    completed: { ...completedMap, [mk]: 'revealed' },
-                    milestoneRevealed: { ...milestoneRevealedMap, [key]: true },
-                  })
+                  const reveal = revealBeatMilestone(bw, key, mk, sitting)
+                  if (refuse(reveal.reason)) return
+                  if (reveal.patch) updateBeat(reveal.patch)
                   return
                 }
                 setMilestoneFeedback((prev) => ({ ...prev, [mk]: res }))
@@ -990,8 +1004,10 @@ export function BeatView({
                         type="button"
                         className="text-link"
                         onClick={() => {
-                          const patch = nextMilestoneHint(bw, mk, mH, m.hints?.length ?? 0, mShow || !!status)
-                          if (patch) updateBeat(patch)
+                          applyHelp(
+                            nextMilestoneHint(bw, mk, mH, m.hints?.length ?? 0, mShow || !!status, sitting),
+                            updateBeat,
+                          )
                         }}
                       >
                         Hint
@@ -1001,12 +1017,7 @@ export function BeatView({
                       <button
                         type="button"
                         className="text-link"
-                        onClick={() =>
-                          updateBeat({
-                            completed: { ...completedMap, [mk]: 'revealed' },
-                            milestoneRevealed: { ...milestoneRevealedMap, [key]: true },
-                          })
-                        }
+                        onClick={() => applyHelp(revealBeatMilestone(bw, key, mk, sitting), updateBeat)}
                       >
                         Show
                       </button>
@@ -1702,6 +1713,11 @@ export function BeatView({
         <div className="beat-meta-strip">
           <small className="beat-topic-pill">{topic}</small>
         </div>
+      )}
+      {helpNotice && (
+        <p className="beat-help-notice" role="status">
+          {helpNotice}
+        </p>
       )}
 
       {tool.stages.length > 1 && (

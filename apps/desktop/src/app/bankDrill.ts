@@ -1,4 +1,5 @@
 import type { BankEntry, BankKind, BankSymbol } from '../contracts'
+import { sittingAllows, type SittingContext } from '../learning'
 import { checkSymbolic, parseMath, splitTopLevel } from '../teaching-tools'
 import { formulaText } from './bank'
 
@@ -18,7 +19,8 @@ export type DrillPrompt = {
 
 // A table is a lookup, not a recall item: its rows cannot be judged by the local engine,
 // and reading them back is not a drill. Tables are skipped here and in `startDrill`.
-export function drillPrompt(entry: BankEntry): DrillPrompt | undefined {
+export function drillPrompt(entry: BankEntry, subject: SittingContext): DrillPrompt | undefined {
+  if (!sittingAllows(subject, 'lookup', { entryId: entry.id }).allowed) return undefined
   if (entry.kind === 'table') return undefined
   const ask =
     entry.kind === 'formula'
@@ -64,14 +66,27 @@ export type DrillOptions = {
   random?: () => number
 }
 
+export type DrillResult = { entries: BankEntry[]; reason?: string }
+
 // The entries whose last drill was missed come first, so the summary's promise is true;
 // then never-drilled entries (the oldest of all), then entries recalled. Inside each group
 // the least recently drilled comes first, then a random tie-break. Without an injected RNG
 // ties keep the bank's own order.
+export function startDrill(entries: BankEntry[], sitting: SittingContext, options?: DrillOptions): DrillResult
 export function startDrill(
   entries: BankEntry[],
-  { topic, count = 10, random }: DrillOptions = {},
-): BankEntry[] {
+  options: DrillOptions & { subject: SittingContext },
+): DrillResult
+export function startDrill(
+  entries: BankEntry[],
+  sitting: SittingContext | (DrillOptions & { subject: SittingContext }),
+  options?: DrillOptions,
+): DrillResult {
+  const legacy = 'subject' in sitting && sitting.subject && !('sitting' in sitting) ? sitting : undefined
+  const context = legacy ? legacy.subject : (sitting as SittingContext)
+  const { topic, count = 10, random } = legacy ?? options ?? {}
+  const permission = sittingAllows(context, 'bank-open')
+  if (!permission.allowed) return { entries: [], reason: permission.refusal }
   const pool = drillableEntries(entries).filter((entry) => topic === undefined || entry.topic === topic)
   const picks = pool.map((entry) => ({
     entry,
@@ -80,14 +95,16 @@ export function startDrill(
     tie: random ? random() : 0,
   }))
   picks.sort((a, b) => a.missed - b.missed || a.at - b.at || a.tie - b.tie)
-  return picks.slice(0, Math.max(0, count)).map((pick) => pick.entry)
+  return { entries: picks.slice(0, Math.max(0, count)).map((pick) => pick.entry) }
 }
 
 export type RecallResult = { outcome: Recall; note?: string }
 
 // What the local checker can say about an answer. Anything it cannot parse or judge is
 // 'unchecked': the learner marks themselves rather than the app guessing.
-export function recallResult(entry: BankEntry, answer: string): RecallResult {
+export function recallResult(entry: BankEntry, answer: string, subject: SittingContext): RecallResult {
+  const permission = sittingAllows(subject, 'lookup', { entryId: entry.id })
+  if (!permission.allowed) return { outcome: 'unchecked', note: permission.refusal }
   const trimmed = answer.trim()
   if (entry.kind === 'definition' || entry.kind === 'rule' || entry.kind === 'table') {
     return { outcome: 'unchecked' }

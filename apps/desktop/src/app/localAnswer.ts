@@ -1,4 +1,5 @@
 import type { BankEntry } from '../contracts'
+import { sittingAllows, sittingEntries, type SittingContext } from '../learning'
 import { normalize, usableBankEntries } from './bank'
 
 // A lookup the bank can answer without the teacher. `matched` names why the entry
@@ -177,15 +178,25 @@ function answerFor(phrase: string, entries: BankEntry[]): Lookup {
 // The answer to a clearly lookup-shaped question, from confirmed bank entries only.
 // Undefined when the question asks more than a fact, when no entry names it, or when
 // two entries answer: the router errs towards the teacher.
-export function localAnswer(question: string, entries: BankEntry[]): BankLookupMatch | undefined {
+export type LocalAnswerResult = { match?: BankLookupMatch; reason?: string }
+
+export function localAnswer(
+  question: string,
+  entries: BankEntry[],
+  subject: SittingContext,
+): LocalAnswerResult {
   const ask = question
     .normalize('NFKC')
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/[?!.]+$/, '')
-  if (!ask || ask.length > maxQuestionLength) return
-  if (asksMore.test(ask)) return
+  if (!ask || ask.length > maxQuestionLength) return {}
+  if (asksMore.test(ask)) return {}
+  // During an active sitting only entries on the exam's reference-parity sheet are
+  // reachable; the one gate decides whether the matched entry may be served.
+  const pool = sittingEntries(subject, entries)
+  let match: BankLookupMatch | undefined
   // Frames are tried in order and the first one that names anything decides. A later,
   // plainer frame can be the right one: "what is the rule of 72" matches the "rule of"
   // frame as "72", which names nothing, but the whole question names "rule of 72".
@@ -193,11 +204,16 @@ export function localAnswer(question: string, entries: BankEntry[]): BankLookupM
     const found = frame.exec(ask)
     if (!found) continue
     for (const phrase of named(found[1]!)) {
-      const lookup = answerFor(phrase, entries)
-      // A name two entries share is a real question, not a miss to look past.
-      if (lookup.ambiguous) return
-      if (lookup.match) return lookup.match
+      const lookup = answerFor(phrase, pool)
+      if (lookup.ambiguous) return {}
+      if (lookup.match) {
+        match = lookup.match
+        break
+      }
     }
+    if (match) break
   }
-  return
+  const permission = sittingAllows(subject, 'local-answer', match ? { entryId: match.entry.id } : {})
+  if (!permission.allowed) return { reason: permission.refusal }
+  return match ? { match } : {}
 }

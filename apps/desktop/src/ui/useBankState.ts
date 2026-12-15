@@ -220,6 +220,10 @@ export function useBankState(room: Room): BankState {
     if (entryId && !(live.bank ?? []).some((item) => item.id === entryId)) return
     latest.current.noteOrigin(live)
     const opened = openBankModule(live, Date.now())
+    if (opened.reason || !opened.moduleId) {
+      latest.current.say(opened.reason ?? 'Your bank could not open.')
+      return
+    }
     latest.current.edit(opened.data)
     latest.current.showTiles([opened.moduleId])
     const nonce = ++revealNonce.current
@@ -234,6 +238,10 @@ export function useBankState(room: Room): BankState {
     const live = latest.current.live()
     latest.current.noteOrigin(live)
     const opened = openBankModule(live, Date.now())
+    if (opened.reason || !opened.moduleId) {
+      latest.current.say(opened.reason ?? 'Your bank could not open.')
+      return
+    }
     latest.current.edit(opened.data)
     latest.current.showTiles([opened.moduleId])
     latest.current.setTileArrivals((previous) => [...previous, opened.moduleId])
@@ -293,6 +301,10 @@ export function useBankState(room: Room): BankState {
     drill: (id, outcome) => {
       const current = latest.current.live()
       const result = recordDrillOutcome(current, id, outcome, localClock())
+      if (result.reason) {
+        latest.current.say(result.reason)
+        return
+      }
       if (result.data !== current) latest.current.edit(result.data)
     },
     finishDrill: (count) => {

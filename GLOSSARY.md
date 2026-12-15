@@ -93,6 +93,26 @@ _Avoid_: Flashcard, card, repetition
 The desk card that serves a day's review items one at a time, from `/review` or the count on Progress. A checkpoint is answered in the Beat's own field and checked by the same local checker, a bank entry as the recall drill, and **Later** puts one off until tomorrow without writing evidence. The learner's own "I had it" writes no evidence either — it holds the item for its current rung — while "I didn't" is a learner-reported miss. Its header is a stage rail, its end one line: what was done, what was right, what was self-marked, and the next day anything comes back. It never messages the teacher.
 _Avoid_: Review session, quiz card, flashcard deck
 
+**Item**:
+One question the local study system can serve: a stem, key, optional per-distractor reasons and a type tag, pointing at where it lives — a keyed Beat checkpoint and its fresh variants, or a kept bank entry as a recall prompt. Items come only from material the subject already holds, never from a teacher turn in this slice or a commercial question bank.
+_Avoid_: Question bank, flashcard, problem set
+
+**Mixed set**:
+A Practice card run of 6–10 items drawn from at least three topics (the minimum cannot go below three), interleaved with no topic labels so the learner picks the method first. It prefers due or weak items and fresh variants; a bank item's due preference comes from its drill due date on the review ladder. It sends a confusion between methods to the discrimination log, which keeps the newest 500 records, and refuses to build or record during an active sitting.
+_Avoid_: Quiz, worksheet, interleaved deck
+
+**Sitting**:
+The strictest practice mode, available only while the subject has an exam date and items (at most 200 items, with an explicit list over the cap refused). Starting one shelves every open card; while it is active the room shows only the sitting surface below the subject bar, and every other surface (desk, composer, chat, sheet, practice card, bank, palette, Today) is unmounted. App-layer functions still refuse help as a second line of defence: only a lookup of an entry on the learner's exam sheet is allowed, bank and sheet changes are frozen, and teacher and chat sends are refused before anything reaches the provider. On submit each answered, judged checkpoint item records ordinary evidence under exam conditions (the ladder, retention and progress treat it as any other evidence, and `retention: true` is set when earned as in review); an item whose checker spec changed or lacks a snapshot is refused as changed with no evidence, and a bank recall item keeps only its sitting result and writes no evidence. A bank item's seen flag is reveal-only, coming only from a previous self-wrong drill. Abandoning keeps all work, marks the sitting incomplete and writes no evidence. Post-sitting stages are blind review, miss tags and the three-question wrapper.
+_Avoid_: Mock exam score, proctored test, predicted score
+
+**Discrimination log**:
+The local record of method confusions met in mixed sets: which item exposed the confusion, which method was picked and which was right. It never writes evidence or moves the learning path.
+_Avoid_: Error score, misconception score
+
+**Miss tag**:
+A post-sitting label on one judged miss: the item's closed type tag plus a cause from misread, method choice, slip, timing or content gap. It never changes evidence, a path level or mastery.
+_Avoid_: Weakness, diagnosis, error score
+
 **Overview**:
 A subject's own page of what it's for: the kind of goal, dates, scores or materials that matter, and what's next. The teacher fills it through conversation, and the learner can edit it.
 _Avoid_: Dashboard, settings

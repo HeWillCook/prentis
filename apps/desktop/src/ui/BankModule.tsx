@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import katex from 'katex'
 import { Search } from 'lucide-react'
 import type { BankEntry, BankSymbol } from '../contracts'
-import { normalize, searchBank } from '../app'
+import { normalize, outsideSitting, searchBank, sittingAllows, type SittingContext } from '../app'
 import { AnnotatedEquation, formulaPigments } from './AnnotatedEquation'
 import { MarkdownText, MathText } from './MathText'
 import './bank-common.css'
@@ -263,12 +263,13 @@ function orderedEntries(
   query: string,
   confirmedEntries: readonly BankEntry[],
   unconfirmedEntries: readonly BankEntry[],
-  lookupOnly?: boolean,
+  lookupOnly: boolean | undefined,
+  subject: SittingContext,
 ): BankEntry[] {
   if (highlightTerms(query).length) {
-    const confirmed = searchBank([...confirmedEntries], query).map((match) => match.entry)
+    const confirmed = searchBank([...confirmedEntries], query, { subject }).map((match) => match.entry)
     if (lookupOnly) return confirmed
-    const unconfirmed = searchBank([...unconfirmedEntries], query).map((match) => match.entry)
+    const unconfirmed = searchBank([...unconfirmedEntries], query, { subject }).map((match) => match.entry)
     return [...confirmed, ...unconfirmed]
   }
   const byPinThenTime = (list: readonly BankEntry[]) =>
@@ -295,7 +296,7 @@ function pagedShown(
 }
 
 export function BankModule({
-  entries,
+  entries: rawEntries,
   request,
   highlight,
   onClose,
@@ -309,8 +310,11 @@ export function BankModule({
   onRevealHandled,
   onHighlightHandled,
   lookupOnly,
+  subject,
 }: {
   entries: readonly BankEntry[]
+  /** The sitting context: during a sitting only entries on the saved sheet are readable. */
+  subject?: SittingContext
   request?: BankModuleRequest
   highlight?: BankModuleHighlight
   onClose: () => void
@@ -335,6 +339,11 @@ export function BankModule({
   /** During an open attempt the bank's search answers lookups from kept entries only. */
   lookupOnly?: boolean
 }) {
+  const sitting = subject ?? outsideSitting
+  const entries = useMemo(
+    () => rawEntries.filter((entry) => sittingAllows(sitting, 'lookup', { entryId: entry.id }).allowed),
+    [rawEntries, sitting],
+  )
   const [query, setQuery] = useState(request?.query ?? '')
   const [appliedQuery, setAppliedQuery] = useState(request?.query ?? '')
   const [active, setActive] = useState(0)
@@ -377,8 +386,8 @@ export function BankModule({
   const confirmedEntries = useMemo(() => entries.filter((entry) => entry.status === 'confirmed'), [entries])
   const unconfirmedEntries = useMemo(() => entries.filter((entry) => entry.status !== 'confirmed'), [entries])
   const ordered = useMemo(
-    () => orderedEntries(appliedQuery, confirmedEntries, unconfirmedEntries, lookupOnly),
-    [appliedQuery, confirmedEntries, lookupOnly, unconfirmedEntries],
+    () => orderedEntries(appliedQuery, confirmedEntries, unconfirmedEntries, lookupOnly, sitting),
+    [appliedQuery, confirmedEntries, lookupOnly, sitting, unconfirmedEntries],
   )
   // Keep the module responsive on a full 2,000-entry bank: show up to 200 of each group,
   // so kept entries can never bury the suggested section. A revealed entry is always kept
@@ -451,7 +460,7 @@ export function BankModule({
     setExpanded((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
     setUndoRow(undefined)
     // The cleared ordering, not the searched one, decides the active row this render.
-    const cleared = pagedShown(orderedEntries('', confirmedEntries, unconfirmedEntries, lookupOnly), id)
+    const cleared = pagedShown(orderedEntries('', confirmedEntries, unconfirmedEntries, lookupOnly, sitting), id)
     const index = cleared.shown.findIndex((entry) => entry.id === id)
     setActive(Math.max(0, index))
     setFlash({ id, nonce: highlight.nonce })
@@ -542,15 +551,17 @@ export function BankModule({
     }
   }
 
+  const lookupPermission = sittingAllows(sitting, 'lookup')
+  const refusal = !lookupPermission.allowed ? lookupPermission.refusal : undefined
   const status = searching
     ? ordered.length
       ? `${ordered.length} ${ordered.length === 1 ? 'match' : 'matches'} of ${entries.length}` +
         (ordered.length > shown.length ? ` · showing ${shown.length}` : '')
-      : `No matches of ${entries.length}`
+      : refusal ?? `No matches of ${entries.length}`
     : entries.length
       ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'} · ${entries.filter((entry) => entry.pinned && entry.status === 'confirmed').length} pinned` +
         (ordered.length > shown.length ? ` · showing ${shown.length}` : '')
-      : ''
+      : refusal ?? ''
 
   function escapeOutsideInput(event: ReactKeyboardEvent<HTMLElement>) {
     if (event.key !== 'Escape' || event.defaultPrevented || event.target === input.current) return

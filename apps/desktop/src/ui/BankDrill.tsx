@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { BankEntry, DrillOutcome } from '../contracts'
-import { drillPrompt, recallResult, startDrill, type Recall } from '../app'
+import { drillPrompt, outsideSitting, recallResult, startDrill, type Recall, type SittingContext } from '../app'
 import { MathEntry } from './MathEntry'
 import { MathText } from './MathText'
 import { formulaPigments } from './AnnotatedEquation'
@@ -13,6 +13,8 @@ import './bankDrill.css'
 // never contacts the teacher, records evidence or moves the path.
 export type DrillActions = {
   entries: BankEntry[]
+  /** The sitting context; an active sitting refuses to serve any bank entry. */
+  subject?: SittingContext
   record(entryId: string, outcome: DrillOutcome): void
   finish(count: number): void
   close(): void
@@ -27,10 +29,13 @@ const statusCopy: Record<Recall, string> = {
   unchecked: 'Did you have it?',
 }
 
-export function BankDrill({ entries, record, finish, close }: DrillActions) {
+export function BankDrill({ entries, subject, record, finish, close }: DrillActions) {
   // The session is fixed when the drill opens: recording an outcome must not reshuffle
-  // the items under the learner's hands.
-  const [session] = useState(() => startDrill(entries, { random: Math.random }))
+  // the items under the learner's hands. The room unmounts the drill during a sitting, and
+  // the passed sitting context keeps startDrill's own refusal as the second line of defence.
+  const [opened] = useState(() => startDrill(entries, subject ?? outsideSitting, { random: Math.random }))
+  const session = opened.entries
+  const blocked = opened.reason
   const [index, setIndex] = useState(0)
   const [phase, setPhase] = useState<Phase>('asking')
   const [answer, setAnswer] = useState('')
@@ -45,7 +50,8 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
   const field = useRef<HTMLTextAreaElement>(null)
   const primary = useRef<HTMLButtonElement>(null)
   const item = session[index]
-  const current = item ? drillPrompt(item) : undefined
+  const sitting = subject ?? outsideSitting
+  const current = item ? drillPrompt(item, sitting) : undefined
 
   useEffect(() => {
     field.current?.focus()
@@ -75,7 +81,7 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
 
   function check() {
     if (!item) return
-    const result = recallResult(item, answer)
+    const result = recallResult(item, answer, sitting)
     setOutcome(result.outcome)
     setNote(result.note)
     setPhase('result')
@@ -157,14 +163,18 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
         <div>
           <h2>Recall drill</h2>
           <p className="bank-drill-progress" role="status">
-            {phase === 'summary' ? 'Finished' : `Item ${index + 1} of ${session.length}`}
+            {blocked ?? (phase === 'summary' ? 'Finished' : `Item ${index + 1} of ${session.length}`)}
           </p>
         </div>
         <button className="outline" onClick={end}>
           End
         </button>
       </header>
-      {phase === 'summary' ? (
+      {blocked ? (
+        <p className="bank-note" role="status">
+          {blocked}
+        </p>
+      ) : phase === 'summary' ? (
         <div className="bank-drill-summary">
           <p role="status">{summary}</p>
           <button className="primary" ref={primary} onClick={close}>

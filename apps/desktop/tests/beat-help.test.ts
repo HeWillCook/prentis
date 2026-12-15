@@ -4,9 +4,10 @@ import {
   beatBlockKey,
   beatHelpUsed,
   beatMilestoneKey,
-  freshBeatVariant,
-  nextBeatHint,
-  nextMilestoneHint,
+  freshBeatVariant as freshBeatVariantResult,
+  nextBeatHint as nextBeatHintResult,
+  nextMilestoneHint as nextMilestoneHintResult,
+  outsideSitting,
 } from '../src/app'
 import { beatWork, type BeatWork, type CheckpointBlock } from '../src/contracts'
 
@@ -31,6 +32,27 @@ const checkpoint: CheckpointBlock = {
     { prompt: 'Fresh two', answerExpr: '3x', why: 'Variant why two.' },
   ],
 }
+
+const nextBeatHint = (
+  bw: BeatWork,
+  key: string,
+  hintCount: number,
+  available: number,
+  answered: boolean,
+) => nextBeatHintResult(bw, key, hintCount, available, answered, outsideSitting).patch ?? null
+const nextMilestoneHint = (
+  bw: BeatWork,
+  key: string,
+  hintCount: number,
+  available: number,
+  answered: boolean,
+) => nextMilestoneHintResult(bw, key, hintCount, available, answered, outsideSitting).patch ?? null
+const freshBeatVariant = (
+  block: CheckpointBlock,
+  bw: BeatWork,
+  key: string,
+  stage: number,
+) => freshBeatVariantResult(block, bw, key, stage, outsideSitting).patch ?? null
 
 const key = beatBlockKey(0, 0)
 const milestoneKey = beatMilestoneKey(key, 0, 0)

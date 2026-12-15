@@ -1,11 +1,12 @@
 import { Lightbulb, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, X } from 'lucide-react'
 import type { SavedHelp, Work } from '../contracts'
 import { useCheckpoint } from './Practice'
-import { comparisonCheckpoint } from '../app'
+import { comparisonCheckpoint, type SittingContext } from '../app'
 import { Illustration } from './Illustration'
 import { HaloText } from './HaloText'
 import { comparison } from '../teaching-tools'
 import { MathBench, MathText, NumberField } from './MathBench'
+import { anotherWay } from './anotherWay'
 
 type Edit = (patch: Partial<Work>) => void
 const fmt = (n: number) => +n.toPrecision(7)
@@ -128,9 +129,6 @@ function Comparison({
   )
 }
 
-export const anotherWay =
-  'Try another way. Please use a different example or representation to explain what I just asked.'
-
 function DiscussComparison({ help, review }: { help: SavedHelp; review: boolean }) {
   return useCheckpoint(comparisonCheckpoint(help, review), help, false, true).controls
 }
@@ -150,8 +148,10 @@ export function ExplanationView({
   hideStops,
   expanded,
   toggleExpand,
+  subject,
 }: {
   review?: boolean
+  subject?: SittingContext
   identity: string
   help: SavedHelp
   work: Work
@@ -212,6 +212,7 @@ export function ExplanationView({
       {action.kind === 'demonstrate' && (
         <MathBench
           review={review}
+          subject={subject}
           identity={identity}
           tool={action.tool}
           ask={ask}

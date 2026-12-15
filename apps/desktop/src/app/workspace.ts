@@ -24,6 +24,7 @@ import {
   type WorkspaceModule,
 } from '../contracts'
 import { shareFocus } from '../agent'
+import { sittingAllows } from '../learning'
 import { beatBlockKey, focusChecks } from './beat'
 import { activeExplanation, targets } from './explanation'
 
@@ -472,8 +473,16 @@ export function dismissModuleIntro(data: Subject, moduleId: string): Subject {
   }))
 }
 
-export function revealModuleIntroSpoiler(data: Subject, moduleId: string): Subject {
-  return withWorkspace(data, (ws) => ({
+function gatedReveal(
+  data: Subject,
+  update: (ws: Workspace) => Workspace,
+): { data: Subject; reason?: string } {
+  const permission = sittingAllows(data, 'reveal')
+  return permission.allowed ? { data: withWorkspace(data, update) } : { data, reason: permission.refusal }
+}
+
+export function revealModuleIntroSpoiler(data: Subject, moduleId: string) {
+  return gatedReveal(data, (ws) => ({
     ...ws,
     modules: ws.modules.map((m) =>
       m.id === moduleId && m.intro?.spoiler
@@ -533,8 +542,30 @@ export function setWorkspaceStatus(data: Subject, status: string | undefined): S
   return withWorkspace(data, (ws) => ({ ...ws, status }))
 }
 
+// A Beat work change that pastes a help state in (hint, walkthrough, reveal, variant) is a
+// help write. The desk itself is never locked; only these writes are gated during a sitting.
+function beatWorkAddsHelp(before: Work, after: Work): boolean {
+  if (!before.shown && after.shown) return true
+  const a = before.beat ?? { stage: 0 }
+  const b = after.beat ?? { stage: 0 }
+  const help = ['hints', 'walkthroughOpen', 'walkthroughSeen', 'milestoneRevealed', 'variantIndex'] as const
+  if (help.some((field) => JSON.stringify(a[field] ?? null) !== JSON.stringify(b[field] ?? null))) return true
+  return Object.entries(b.completed ?? {}).some(
+    ([key, status]) => a.completed?.[key] !== status && (status === 'revealed' || status === 'assisted'),
+  )
+}
+
 // Per-module state updates: strictly isolated to the addressed moduleId.
 export function updateModuleWork(data: Subject, moduleId: string, work: Work): Subject {
+  const current = ensureWorkspace(data).modules.find((m) => m.id === moduleId)
+  if (
+    current?.kind === 'activity' &&
+    current.tool.kind === 'beat' &&
+    beatWorkAddsHelp(current.work, work) &&
+    !sittingAllows(data, 'evidence').allowed
+  ) {
+    return data
+  }
   return withWorkspace(data, (ws) => ({
     ...ws,
     modules: ws.modules.map((m) => (m.id === moduleId && m.kind === 'activity' ? { ...m, work } : m)),
@@ -612,8 +643,8 @@ export function dismissModuleNote(data: Subject, moduleId: string, noteId: strin
   }))
 }
 
-export function revealModuleNoteSpoiler(data: Subject, moduleId: string, noteId: string): Subject {
-  return withWorkspace(data, (ws) => ({
+export function revealModuleNoteSpoiler(data: Subject, moduleId: string, noteId: string) {
+  return gatedReveal(data, (ws) => ({
     ...ws,
     modules: ws.modules.map((m) =>
       m.id === moduleId
@@ -670,7 +701,9 @@ function editBeatBlocks(
 export function applyModuleUpdate(
   data: Subject,
   patch: ModuleUpdate,
-): { data: Subject; updated: boolean; undo?: (live: Subject) => Subject } {
+): { data: Subject; updated: boolean; undo?: (live: Subject) => Subject; reason?: string } {
+  const permission = sittingAllows(data, 'teacher-check')
+  if (!permission.allowed) return { data, updated: false, reason: permission.refusal }
   const ws = ensureWorkspace(data)
   const before = ws.modules.find((m) => m.id === patch.moduleId)
   if (!before) return { data, updated: false }
@@ -719,7 +752,7 @@ export function applyModuleUpdate(
     if (page !== before.page || title !== before.title) next = { ...before, title, page }
   }
 
-  if (next === before) return { data, updated: false }
+  if (next === before || JSON.stringify(next) === JSON.stringify(before)) return { data, updated: false }
   const after = next
   // An activity that is also a thread entry keeps the entry's tool and work in step with the tile.
   const syncEntry = (d: Subject, from: WorkspaceModule, to: WorkspaceModule): Subject => {

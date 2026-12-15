@@ -144,8 +144,8 @@ export function SubjectLibrary({
     .filter((m) => matches(m.title, m.kind))
   const visibleChanges = changes.filter((change) => matches(change.label))
   const bankEntries = useMemo(
-    () => searchBank(data.bank ?? [], query).map((match) => match.entry),
-    [data.bank, query],
+    () => searchBank(data.bank ?? [], query, { subject: data }).map((match) => match.entry),
+    [data, query],
   )
   const orderedBank = useMemo(() => {
     if (query.trim()) return bankEntries
@@ -451,7 +451,7 @@ export function SubjectLibrary({
           {managingBank && (
             <SurfaceBoundary close={() => showBankManager(false)}>
               <Suspense fallback={<p className="viewer-loading" role="status">Opening bank…</p>}>
-                <BankView {...bank} />
+                <BankView {...bank} subject={data} />
               </Suspense>
             </SurfaceBoundary>
           )}

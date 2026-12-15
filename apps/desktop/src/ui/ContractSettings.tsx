@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { contractForTeacher, contractSummary } from '../app'
-import { contractLimits, type ClassContract } from '../contracts'
+import { contractLimits, isCalendarDay, type ClassContract } from '../contracts'
 
 // What the learner can change. The timestamp is bookkeeping, so the form never shows it.
 type Editable = Omit<ClassContract, 'updatedAt'>
@@ -25,6 +25,7 @@ type Draft = {
   examSheet: string
   calculator: Calculator
   examNotes: string
+  examDate: string
 }
 
 // What the room reports back: a refusal word for word, or whether anything was kept.
@@ -62,6 +63,7 @@ function clean(draft: Draft): Editable {
     ...(draft.examSheet.trim() ? { sheet: draft.examSheet.trim() } : {}),
     ...(draft.calculator === undefined ? {} : { calculator: draft.calculator }),
     ...(draft.examNotes.trim() ? { notes: draft.examNotes.trim() } : {}),
+    ...(draft.examDate.trim() ? { date: draft.examDate.trim() } : {}),
   }
   return {
     ...(notation.length ? { notation } : {}),
@@ -102,6 +104,7 @@ function draftOf(contract: ClassContract | undefined, id: () => number): Draft {
     examSheet: contract?.exam?.sheet ?? '',
     calculator: contract?.exam?.calculator,
     examNotes: contract?.exam?.notes ?? '',
+    examDate: contract?.exam?.date ?? '',
   }
 }
 
@@ -160,6 +163,8 @@ function problemsOf(draft: Draft): Record<string, string> {
   if (sig) found.sigFigs = sig
   const dec = roundingProblem(draft.decimals, contractLimits.decimalsMin, contractLimits.decimalsMax)
   if (dec) found.decimals = dec
+  const date = draft.examDate.trim()
+  if (date && !isCalendarDay(date)) found.examDate = 'Use a real date like 2026-12-20.'
   return found
 }
 
@@ -523,6 +528,16 @@ export function ContractSettings({
             value={draft.examSheet}
             maxLength={contractLimits.text}
             set={(examSheet) => change((d) => ({ ...d, examSheet }))}
+          />
+        </div>
+        <div className="settings-row settings-row-text">
+          <Field
+            label="Exam date"
+            value={draft.examDate}
+            maxLength={10}
+            placeholder="YYYY-MM-DD"
+            problem={problems.examDate}
+            set={(examDate) => change((d) => ({ ...d, examDate }))}
           />
         </div>
         <div className="settings-choice" role="radiogroup" aria-label="Calculator">

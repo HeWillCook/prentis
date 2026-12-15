@@ -4,11 +4,13 @@ import {
   bankEntryDetail,
   bankLookupItems,
   matchCommands,
+  outsideSitting,
   parseSlash,
   searchQuick,
   type Command,
   type CommandId,
   type QuickItem,
+  type SittingContext,
 } from '../app'
 import type { BankEntry, Reference } from '../contracts'
 import { MathText } from './MathText'
@@ -68,6 +70,8 @@ type Props = {
   notice?: string
   // A persistent room notice that stays visible even while the learner has a draft.
   deskNotice?: string
+  /** The subject's sitting context gates bank lookups, including the empty /f list. */
+  subject?: SittingContext
 }
 
 // Names for an @mention. Every typed word must appear in the name, and once the text after @
@@ -131,6 +135,7 @@ export function ComposerDock({
   bankUnavailable,
   notice,
   deskNotice,
+  subject,
 }: Props) {
   const list = useId()
   const [caret, setCaret] = useState(0)
@@ -150,29 +155,29 @@ export function ComposerDock({
       ? slash.command
       : undefined
   const findQuery = findCommand && slash?.kind === 'command' ? slash.arg : undefined
-  const bankMatches = useMemo(
-    () =>
-      findQuery === undefined || !bank
-        ? []
-        : findQuery
-          ? bankLookupItems(bank, findQuery)
-              // Working-set entries come first, keeping the bank's relevance order inside each.
-              .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
-              .slice(0, 5)
-          : bank
-              .map((entry, index) => ({ entry, index }))
-              .filter(({ entry }) => entry.status === 'confirmed')
-              .sort(
-                (a, b) =>
-                  Number(!!b.entry.pinned) - Number(!!a.entry.pinned) ||
-                  b.entry.updatedAt - a.entry.updatedAt ||
-                  b.entry.createdAt - a.entry.createdAt ||
-                  b.index - a.index,
-              )
-              .slice(0, 5)
-              .map(({ entry }) => entry),
-    [bank, findQuery],
-  )
+  const bankLookup = useMemo(() => {
+    if (findQuery === undefined || !bank) return { entries: [] as BankEntry[] }
+    const found = bankLookupItems(bank, findQuery, subject ?? outsideSitting)
+    if (found.reason) return found
+    const order = new Map(bank.map((entry, index) => [entry.id, index]))
+    if (findQuery) {
+      // Working-set entries come first, keeping the bank's relevance order inside each.
+      return { entries: [...found.entries].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)) }
+    }
+    return {
+      entries: [...found.entries]
+        .filter((entry) => entry.status === 'confirmed')
+        .sort(
+          (a, b) =>
+            Number(!!b.pinned) - Number(!!a.pinned) ||
+            b.updatedAt - a.updatedAt ||
+            b.createdAt - a.createdAt ||
+            (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0),
+        ),
+    }
+  }, [bank, findQuery, subject])
+  const bankMatches = bankLookup.entries.slice(0, 5)
+  const bankReason = findQuery !== undefined ? bankLookup.reason : undefined
   const context =
     findQuery !== undefined
       ? 'find:' + draft
@@ -185,10 +190,12 @@ export function ComposerDock({
     !focused || !context || context === dismissed || locked || /[\r\n]/.test(draft)
       ? []
       : findQuery !== undefined
-        ? [
-            ...bankMatches.map((entry) => ({ key: 'b:' + entry.id, entry, disabled: bankUnavailable })),
-            { key: 'bank-search', search: { command: findCommand!, query: findQuery } },
-          ]
+        ? bankReason
+          ? []
+          : [
+              ...bankMatches.map((entry) => ({ key: 'b:' + entry.id, entry, disabled: bankUnavailable })),
+              { key: 'bank-search', search: { command: findCommand!, query: findQuery } },
+            ]
         : slashName !== undefined
           ? matchCommands(slashName, commands).map((c) => ({
               key: c.id,
@@ -207,7 +214,7 @@ export function ComposerDock({
         : `${suggestions.length} ${suggestions.length === 1 ? 'suggestion' : 'suggestions'} shown.`
     : ''
   // A local command's result stays until the learner starts typing again.
-  const note = commandNote(draft, unavailableCommand) ?? (draft.trim() ? undefined : notice || undefined)
+  const note = bankReason || commandNote(draft, unavailableCommand) || (draft.trim() ? undefined : notice || undefined)
   const placeholder =
     (sending
       ? 'Steer your teacher…'

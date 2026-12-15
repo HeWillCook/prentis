@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowRight, FileText, GraduationCap, Route } from 'lucide-react'
 import { blankWork, type Proposal, type Work } from '../contracts'
-import type { SavedItem } from '../app'
+import type { SavedItem, SittingContext } from '../app'
 import { MathBench, MathText } from './MathBench'
 import { PracticeMode } from './Practice'
 import { Modal } from './StudySetup'
@@ -91,11 +91,13 @@ export function ReviewItem({
   item,
   close,
   reuse,
+  subject,
 }: {
   subjectId: string
   item: SavedItem
   close: () => void
   reuse?: () => void
+  subject?: SittingContext
 }) {
   const [work, change] = useState<Work>(blankWork)
   return (
@@ -104,6 +106,7 @@ export function ReviewItem({
       <PracticeMode />
       <MathBench
         review
+        subject={subject}
         identity={'review:' + subjectId + ':' + item.key}
         tool={item.entry.tool!}
         work={work}

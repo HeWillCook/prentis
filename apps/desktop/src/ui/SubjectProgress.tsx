@@ -161,7 +161,7 @@ export function SubjectProgress({
       {section === 'Bank' && bank ? (
         <SurfaceBoundary close={() => setSection('Created in Prentis')}>
           <Suspense fallback={<p className="viewer-loading" role="status">Opening bank…</p>}>
-            <BankView {...bank} />
+            <BankView {...bank} subject={data} />
           </Suspense>
         </SurfaceBoundary>
       ) : (

@@ -1,4 +1,5 @@
 import type { BankEntry, BankKind, Subject } from '../contracts'
+import { activeSitting, sittingAllows } from '../learning'
 import { usableBankEntries } from './bank'
 import type { SavedChange, SheetRefusal } from './change'
 import type { Clock } from './memory'
@@ -295,7 +296,13 @@ function wantedEntries(subject: Subject, topic: string | undefined, picked: read
 // what is shown; the learner's saved picks always keep the rest of the sheet.
 export function buildSheet(subject: Subject, options: { topic?: string; picked?: readonly string[] } = {}): Sheet {
   const rule = sheetRule(subject)
-  const wanted = wantedEntries(subject, options.topic, options.picked)
+  // During an active sitting the only readable bank is the parity sheet. Restrict the
+  // loaded sheet to the learner's saved entries even if a caller omits picks.
+  const allowed = activeSitting(subject) ? new Set(subject.sheet?.entryIds ?? []) : undefined
+  const picked = allowed
+    ? (options.picked ?? [...allowed]).filter((entryId) => allowed.has(entryId))
+    : options.picked
+  const wanted = wantedEntries(subject, options.topic, picked)
   const groups = group(wanted.entries)
   const entries = groups.flatMap((group) => group.entries)
   const fill = estimate(groups, rule)
@@ -322,6 +329,8 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 // existed), and refuses when a later save moved it on. A save that would write the same
 // picks again returns no change, so the caller can say "Nothing changed."
 export function saveSheet(data: Subject, entryIds: readonly string[], clock: Clock): SheetResult {
+  const permission = sittingAllows(data, 'sheet')
+  if (!permission.allowed) return { data, reason: permission.refusal }
   const picked: string[] = []
   const seen = new Set<string>()
   for (const id of entryIds) {

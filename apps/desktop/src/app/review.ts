@@ -15,6 +15,7 @@ import {
   parkReturned,
   planReview,
   reviewCeiling,
+  sittingAllows,
   reviewItemSeconds,
   reviewLadder,
   taskHash,
@@ -22,7 +23,6 @@ import {
   type ReviewItem,
 } from '../learning'
 import { recordDrillOutcome } from './bank'
-import { drillableEntries } from './bankDrill'
 import { beatBlockKey, beatTaskKey } from './beat'
 import { daysBetween } from './brief'
 import type { SavedChange } from './change'
@@ -76,7 +76,9 @@ export function reviewCandidates(data: Subject): ReviewCandidate[] {
       })
     })
   }
-  for (const entry of drillableEntries(data.bank ?? [])) {
+  // Same rule as bankDrill.drillableEntries, kept inline so this eager module does not pull
+  // the lazy drill and checker chunk into first paint.
+  for (const entry of (data.bank ?? []).filter((candidate) => candidate.status === 'confirmed' && candidate.kind !== 'table')) {
     candidates.push({
       id: `bank:${entry.id}`,
       ref: { kind: 'bank', entry: entry.id },
@@ -211,6 +213,8 @@ export function deferReview(
   untilDay: string,
   clock: Clock,
 ): { data: Subject; saved?: SavedChange; reason?: string } {
+  const permission = sittingAllows(data, 'review')
+  if (!permission.allowed) return { data, reason: permission.refusal }
   const item = itemId.trim()
   if (!item) return { data, reason: 'There is nothing to put off.' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(untilDay) || daysBetween(clock.day, untilDay) < 0) {
@@ -268,6 +272,8 @@ export function recordReviewResult(
   attempt: ReviewAttempt,
   clock: Clock,
 ): { data: Subject; saved?: SavedChange; reason?: string; retention?: boolean } {
+  const permission = sittingAllows(data, 'review')
+  if (!permission.allowed) return { data, reason: permission.refusal }
   if (item.ref.kind === 'bank') {
     if (attempt.kind !== 'bank') {
       return { data, reason: 'That review item is a bank entry, so it needs a drill outcome.' }
@@ -358,6 +364,7 @@ export function reviewCheckpoint(
   data: Subject,
   item: ReviewItem,
 ): { block: CheckpointBlock; variant: number; keyed: boolean } | undefined {
+  if (!sittingAllows(data, 'review').allowed) return undefined
   const found = locate(data, item)
   if (!found) return undefined
   const variant = item.variant ?? 0

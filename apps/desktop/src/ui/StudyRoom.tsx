@@ -11,10 +11,10 @@ import { BeatView, type BeatBankBlock, type BeatBankOutcome } from './BeatView'
 import { ComposerDock } from './ComposerDock'
 import { ModuleTile } from './ModuleTile'
 import { ChatBubble, ModuleChat } from './ModuleChat'
-import { ReferenceView } from './ReferenceView'
 import { TeacherStatus } from './TeacherStatus'
 import { TiledWorkspace, type PulseTarget } from './TiledWorkspace'
 import { SurfaceBoundary } from './SurfaceBoundary'
+import { SittingBoundary, SittingFallback } from './SittingBoundary'
 import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectTabs, ProposalView, ReviewItem, type Page } from './SubjectViews'
@@ -39,7 +39,14 @@ import {
   stepAt,
   noteHelp,
   activeExplanation,
+  activeSitting,
+  answer as answerSitting,
+  abandon as abandonSitting,
   fitsWork,
+  flag as flagSitting,
+  submit as submitSitting,
+  toggleSittingClock,
+  sittingAllows,
   canShareEntry,
   steerQuestion,
   acceptPlan,
@@ -164,7 +171,7 @@ import type { ContractSaveOutcome } from './ContractSettings'
 import { useBankState, type SuggestionOffer } from './useBankState'
 import './access.css'
 import { Modal } from './StudySetup'
-import { ExplanationView, anotherWay } from './Explanation'
+import { anotherWay } from './anotherWay'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { useSubject } from './useSubject'
@@ -201,6 +208,9 @@ const hintAsk = (level: number) => 'Give me a level ' + level + ' hint (of 3) fo
 
 // The exam sheet is its own lazy chunk: the Bank, MathText and print styles are already
 // loaded, but a learner who never opens it never pays for its panel.
+const SittingSurface = lazy(() =>
+  import('./SittingSurface').then((module) => ({ default: module.SittingSurface })),
+)
 const SheetPanel = lazy(() => import('./SheetPanel').then((module) => ({ default: module.SheetPanel })))
 // The Practice card is its own lazy chunk for the same reason: a subject with nothing due
 // never loads the queue's card.
@@ -230,6 +240,9 @@ const ProfileView = lazy(() => import('./ProfileView').then((module) => ({ defau
 const SubjectFolder = lazy(() => import('./SubjectFolder').then((module) => ({ default: module.SubjectFolder })))
 const FileViewer = lazy(() => import('./FileViewer').then((module) => ({ default: module.FileViewer })))
 const MethodGuide = lazy(() => import('./MethodGuide').then((module) => ({ default: module.MethodGuide })))
+// The earlier-explanation viewer is only needed when a past reply is reopened.
+const ExplanationView = lazy(() => import('./Explanation').then((module) => ({ default: module.ExplanationView })))
+const ReferenceView = lazy(() => import('./ReferenceView').then((module) => ({ default: module.ReferenceView })))
 
 // ⌘K and ⌘, should paint their first field in the frame of the keypress, not the one after a
 // chunk lands, so warm those chunks while the desk is idle. The network cost is on the idle
@@ -725,6 +738,10 @@ export function StudyRoom({
       }
       say('Already in your bank.')
       const pinned = pinBankEntry(live, duplicate.id)
+      if (pinned.reason) {
+        say(pinned.reason)
+        return { data: live, outcome: 'refused' }
+      }
       if (pinned.data !== live && pinned.saved?.undo) {
         recordSaved(thread.current, pinned.data, {
           label: pinned.saved.label,
@@ -1400,7 +1417,7 @@ export function StudyRoom({
   }
   function showHelp(index: number) {
     const reply = thread.entries[index]!
-    if (!reply.help) return
+    if (!reply.help || revealBlocked()) return
     if (!fitsWork(thread, reply.help)) {
       inspectHelp({
         entry: reply,
@@ -1529,6 +1546,12 @@ export function StudyRoom({
     fail('')
     setDeskNotice('')
     setNotice(text)
+  }
+  function revealBlocked() {
+    const permission = sittingAllows(journal.data, 'reveal')
+    if (permission.allowed) return false
+    say(permission.refusal)
+    return true
   }
   function finishSave(moduleId: string, name: string) {
     const result = saveModule(journal.data, moduleId, Date.now(), name, localDay())
@@ -1710,6 +1733,7 @@ export function StudyRoom({
   // A second draft can also survive a stop, failure or app restart.
   const draft = thread.nextDraft ?? (sending ? '' : thread.draft)
   function compose(value: string) {
+    if (notice) setNotice('')
     update(
       sending || thread.nextDraft !== undefined
         ? { nextDraft: sending && !value ? undefined : value }
@@ -1723,6 +1747,8 @@ export function StudyRoom({
       draft.includes('My response was “' + entry.work.input + '”'))
   const full = thread.entries.length >= (busy ? 499 : 500)
   const locked = busy && !sending && !checking
+  // A sitting's own status line, separate from the desk's command notice.
+  const [sittingNotice, setSittingNotice] = useState('')
   // Today opens as the full card when no card is open on the desk, or as the slim bar above
   // open cards. It stays while the learner types in the composer, and closes for the visit on
   // Close, Esc, an action or a message. A running turn, the Practice card's own slot, a
@@ -1959,11 +1985,20 @@ export function StudyRoom({
     // A clearly lookup-shaped question with a confirmed entry behind it is answered
     // here, without preparing or sending anything.
     if (!checkpoint && !directQuestion && mode === 'send' && !targetModuleId) {
-      const answer = localAnswer(question, journal.data.bank ?? [])
-      if (answer) {
-        answerLocally(question, answer.entry)
+      const answer = localAnswer(question, journal.data.bank ?? [], journal.data)
+      if (answer.reason) {
+        say(answer.reason)
         return
       }
+      if (answer.match) {
+        answerLocally(question, answer.match.entry)
+        return
+      }
+    }
+    const teacherPermission = sittingAllows(journal.data, checkpoint ? 'teacher-check' : 'composer')
+    if (!teacherPermission.allowed) {
+      say(teacherPermission.refusal)
+      return
     }
     if (!checkpoint && (question !== thread.draft || thread.nextDraft !== undefined)) {
       const keepDraft =
@@ -2045,6 +2080,10 @@ export function StudyRoom({
       const unchanged = mainThread(snapshot).entries[thread.current]?.work===mainThread(journal.data).entries[thread.current]?.work&&mainThread(journal.data).current===thread.current
       const liveWithWs = journal.data.workspace ? journal.data : { ...journal.data, workspace: ensureWorkspace(journal.data) }
       const turn = finishTurn(snapshot, liveWithWs, reply, share, localClock())
+      if (turn.reason) {
+        say(turn.reason)
+        return undefined
+      }
       edit(turn.data)
       // The reply is on the desk: the teacher may perform now, even while a profile note is still saving.
       setReplyLanded(true)
@@ -2255,13 +2294,29 @@ export function StudyRoom({
   // ⌘K commands, ⌘O open, ⌘S save, ⌘, settings. Local only: none of these sends anything to the teacher.
   useEffect(() => {
     if (!visible) return
+    const sitting = activeSitting(journal.data)
     const keys = (e: KeyboardEvent) => {
       const mac = isMac()
-      if (!(e.metaKey || (!mac && e.ctrlKey)) || e.altKey || e.shiftKey || e.isComposing) return
+      const chord = (e.metaKey || (!mac && e.ctrlKey)) && !e.altKey && !e.shiftKey && !e.isComposing
       const key = e.key.toLowerCase()
+      // Slash commands belong to the composer, which is unmounted in a sitting. A bare slash
+      // from the sitting surface says why instead of opening anything.
+      if (sitting && !chord && e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const target = e.target
+        if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable="true"], dialog[open]')) return
+        e.preventDefault()
+        setSittingNotice('Help is off during the sitting.')
+        return
+      }
+      if (!chord) return
       if (key !== 'k' && key !== 'o' && key !== 's' && key !== ',') return
       e.preventDefault()
       if (document.querySelector('dialog[open]')) return
+      if (sitting) {
+        if (key === ',') showSubjectSettings(true)
+        else setSittingNotice('Help is off during the sitting.')
+        return
+      }
       if (key === ',') showSubjectSettings(true)
       else if (key === 's') saveFocused()
       else if (key === 'k') {
@@ -2279,14 +2334,158 @@ export function StudyRoom({
     return () => window.removeEventListener('keydown', keys)
   })
   if (!visible) return null
+  // A sitting takes over the whole room below the subject bar: this is the one early branch,
+  // so no desk, composer, chat, sheet, practice card, bank, palette, Today or overlay mounts.
+  const sitting = activeSitting(data)
+  if (sitting) {
+    const finishSitting = (kind: 'submit' | 'abandon') => {
+      const result =
+        kind === 'submit'
+          ? submitSitting(journal.data, localClock(), (at) => localDay(new Date(at)))
+          : abandonSitting(journal.data, localClock())
+      if (result.reason) {
+        setSittingNotice(result.reason)
+        return
+      }
+      setSittingNotice('')
+      edit(result.data)
+    }
+    const answerSittingItem = (itemId: string, input: string) => {
+      const result = answerSitting(journal.data, itemId, input, localClock().now)
+      if (result.reason) {
+        setSittingNotice(result.reason)
+        return
+      }
+      edit(result.data)
+    }
+    const flagSittingItem = (itemId: string, flagged = true) => {
+      const result = flagSitting(journal.data, itemId, flagged, localClock().now)
+      if (result.reason) {
+        setSittingNotice(result.reason)
+        return
+      }
+      edit(result.data)
+    }
+    const toggleSitting = () => {
+      const result = toggleSittingClock(journal.data)
+      if (result.reason) {
+        setSittingNotice(result.reason)
+        return
+      }
+      edit(result.data)
+    }
+    return (
+      <AccessScaleProvider scale={typeScale}>
+        <main ref={roomRoot} className="study-room" data-folder={folderColor(data.id)} {...accessData(data.access)}>
+          <div className="study-top">
+            <button
+              className="subjects-back"
+              onClick={async () => {
+                if (await flush()) {
+                  leave()
+                } else {
+                  confirmLeave(true)
+                }
+              }}
+            >
+              <ArrowLeft /> Subjects
+            </button>
+            <strong title={data.name}>
+              <BookOpen aria-hidden="true" />
+              {data.name}
+            </strong>
+            <small className="save-status" data-save={status} title={saveError || undefined}>
+              {root && status === 'Saved locally' ? 'Saved to folder' : status}
+            </small>
+            {status === 'Not saved' && (
+              <button className="retry-save" onClick={() => void release(generation.current)}>
+                Retry save
+              </button>
+            )}
+            <span className="top-spacer" aria-hidden="true" />
+            <button className="book-open" onClick={() => showSubjectSettings(true)}>
+              Settings
+            </button>
+          </div>
+          <p className="sitting-notice" role="status" aria-live="polite">
+            {sittingNotice}
+          </p>
+          <SittingBoundary onAbandon={() => finishSitting('abandon')}>
+            <Suspense fallback={<SittingFallback onAbandon={() => finishSitting('abandon')} />}>
+              <SittingSurface
+                data={data}
+                sitting={sitting}
+                answer={answerSittingItem}
+                flag={flagSittingItem}
+                toggleClock={toggleSitting}
+                onSubmit={() => finishSitting('submit')}
+                onAbandon={() => finishSitting('abandon')}
+              />
+            </Suspense>
+          </SittingBoundary>
+          {subjectSettings && (
+            <SurfaceBoundary close={() => showSubjectSettings(false)}>
+              <Suspense fallback={null}>
+                <SubjectSettings
+                  data={data}
+                  close={() => showSubjectSettings(false)}
+                  save={savePacks}
+                  saveContract={saveContract}
+                  saveAccess={saveAccess}
+                />
+              </Suspense>
+            </SurfaceBoundary>
+          )}
+          {leaveUnsaved && (
+            <Modal title="Couldn’t save recent changes" close={() => confirmLeave(false)}>
+              <p>{saveError || 'Your latest edit couldn’t be saved yet.'}</p>
+              <div className="study-line">
+                <button
+                  className="primary"
+                  onClick={async () => {
+                    if (await flush()) {
+                      confirmLeave(false)
+                      leave()
+                    }
+                  }}
+                >
+                  Retry save
+                </button>
+                <button
+                  onClick={() => {
+                    confirmLeave(false)
+                    leave()
+                  }}
+                >
+                  Leave without saving
+                </button>
+              </div>
+            </Modal>
+          )}
+        </main>
+      </AccessScaleProvider>
+    )
+  }
   const provider = providerName(model)
   // A quick question in one module's chat: the fast lane, beside any lesson turn, never touching the desk.
   async function sendChat(moduleId: string, text: string) {
     if (chatBusyId || !port.chat || !port.previewChat) return
+    const permission = sittingAllows(journal.data, 'chat')
+    if (!permission.allowed) {
+      setChatErrors((e) => ({ ...e, [moduleId]: permission.refusal }))
+      say(permission.refusal)
+      return
+    }
     const about = chatAbouts[moduleId]
     const before = ensureWorkspace(journal.data).modules.find((m) => m.id === moduleId)
     if (!before) return
-    edit(addChatMessage(journal.data, moduleId, { from: 'learner', text, ...(about ? { about } : {}), at: Date.now() }))
+    const added = addChatMessage(journal.data, moduleId, { from: 'learner', text, ...(about ? { about } : {}), at: Date.now() })
+    if (added.reason) {
+      setChatErrors((e) => ({ ...e, [moduleId]: added.reason! }))
+      say(added.reason)
+      return
+    }
+    edit(added.data)
     setAskDrafts((d) => ({ ...d, [moduleId]: '' }))
     setChatAbouts((a) => ({ ...a, [moduleId]: undefined }))
     setChatErrors((e) => ({ ...e, [moduleId]: '' }))
@@ -2330,14 +2529,18 @@ export function StudyRoom({
         setChatStream((c) => ({ ...c, [moduleId]: holdBackText(soFar, board, true).text })),
       )
       const held = holdBackText(raw.trim(), board)
-      edit(
-        addChatMessage(journal.data, moduleId, {
-          from: 'teacher',
-          text: held.text.slice(0, 8000),
-          ...(held.spoiler ? { spoiler: held.spoiler.slice(0, 8000) } : {}),
-          at: Date.now(),
-        }),
-      )
+      const stored = addChatMessage(journal.data, moduleId, {
+        from: 'teacher',
+        text: held.text.slice(0, 8000),
+        ...(held.spoiler ? { spoiler: held.spoiler.slice(0, 8000) } : {}),
+        at: Date.now(),
+      })
+      if (stored.reason) {
+        setChatErrors((e) => ({ ...e, [moduleId]: stored.reason! }))
+        say(stored.reason)
+        return
+      }
+      edit(stored.data)
     } catch (problem) {
       if (problem !== 'Stopped.' && problem !== 'Cancelled') {
         setChatErrors((e) => ({ ...e, [moduleId]: typeof problem === 'string' ? problem : 'The answer didn’t arrive. Try again.' }))
@@ -2406,6 +2609,11 @@ export function StudyRoom({
   function pickBankEntry(chosen: BankEntry, query = '') {
     const target = answerTarget.current
     const live = journal.data
+    const permission = sittingAllows(live, 'lookup', { entryId: chosen.id })
+    if (!permission.allowed) {
+      say(permission.refusal)
+      return
+    }
     const sheetEntryIds = live.sheet?.entryIds ?? []
     // No answer field open: reveal the entry in the Bank module itself.
     if (!target?.isConnected) {
@@ -2500,6 +2708,7 @@ export function StudyRoom({
   }
   function showSpoiler(index: number) {
     const live = journal.data
+    if (revealBlocked()) return
     const current = mainThread(live)
     const reply = current.entries[index]
     if (!reply?.spoiler) return
@@ -2514,6 +2723,7 @@ export function StudyRoom({
   function showHeldPart(part: number) {
     if (!method?.walkthrough) return
     const live = journal.data
+    if (revealBlocked()) return
     const current = mainThread(live)
     const at = current.entries.indexOf(method)
     if (at < 0) return
@@ -3230,6 +3440,7 @@ export function StudyRoom({
                       <Suspense fallback={<p className="viewer-loading" role="status">Opening your bank…</p>}>
                         <DeskBankModule
                           entries={data.bank ?? []}
+                          subject={data}
                           request={bankState.request}
                           highlight={bankState.highlight}
                           lookupOnly={!!openBeatAttemptForReference(journal.data)}
@@ -3251,14 +3462,23 @@ export function StudyRoom({
                       </Suspense>
                     </SurfaceBoundary>
                   ) : (
-                    <ReferenceView
-                      sections={mod.sections}
-                      notes={mod.notes}
-                      highlightedTarget={pulse?.moduleId === mod.id ? pulse.target : undefined}
-                      onAskSection={(num, heading) => openChat(mod.id, heading ? `About "${heading}": ` : `About section ${num}: `)}
-                      onDismissNote={(noteId) => edit(dismissModuleNote(journal.data, mod.id, noteId))}
-                      onRevealSpoiler={(noteId) => edit(revealModuleNoteSpoiler(journal.data, mod.id, noteId))}
-                    />
+                    <Suspense fallback={null}>
+                      <ReferenceView
+                        sections={mod.sections}
+                        notes={mod.notes}
+                        highlightedTarget={pulse?.moduleId === mod.id ? pulse.target : undefined}
+                        onAskSection={(num, heading) => openChat(mod.id, heading ? `About "${heading}": ` : `About section ${num}: `)}
+                        onDismissNote={(noteId) => edit(dismissModuleNote(journal.data, mod.id, noteId))}
+                        onRevealSpoiler={(noteId) => {
+                          const result = revealModuleNoteSpoiler(journal.data, mod.id, noteId)
+                          if (result.reason) {
+                            say(result.reason)
+                            return
+                          }
+                          edit(result.data)
+                        }}
+                      />
+                    </Suspense>
                   )
                 } else if (mod.kind === 'document') {
                   const source = data.sources.find((s) => s.id === mod.sourceId)
@@ -3396,6 +3616,7 @@ export function StudyRoom({
                           <fieldset disabled={locked}>
                             <PrivateCopy value={!shareable}>
                               <MathBench
+                                subject={data}
                                 spatial
                                 separateWalkthrough
                                 hideTitle
@@ -3454,6 +3675,7 @@ export function StudyRoom({
                         <BeatView
                           key={mod.id}
                           identity={data.id + ':' + mod.id}
+                          subject={data}
                           tool={mod.tool}
                           work={mod.work}
                           topic={beatTopic}
@@ -3499,6 +3721,10 @@ export function StudyRoom({
                             rememberBankReturnFocus()
                             bankOriginModuleId.current = mod.id
                             const opened = openBankModule(result.data, Date.now(), true, mod)
+                            if (opened.reason || !opened.moduleId) {
+                              say(opened.reason ?? 'Your bank could not open.')
+                              return result.outcome
+                            }
                             edit(opened.data)
                             setTileArrivals((prev) => [...prev, opened.moduleId])
                             showTiles([opened.moduleId])
@@ -3717,6 +3943,7 @@ export function StudyRoom({
                     <fieldset disabled={locked}>
                       <PrivateCopy value={!shareable}>
                         <MathBench
+                          subject={data}
                           spatial
                           separateWalkthrough
                           hideTitle
@@ -3875,7 +4102,12 @@ export function StudyRoom({
                           onReveal={(index) => {
                             const live = journal.data
                             const msg = mod.chat?.[index]
-                            let next = revealChatSpoiler(live, mod.id, index)
+                            const revealed = revealChatSpoiler(live, mod.id, index)
+                            if (revealed.reason) {
+                              say(revealed.reason)
+                              return
+                            }
+                            let next = revealed.data
                             if (msg?.spoiler) {
                               const act =
                                 mod.kind === 'activity'
@@ -3913,7 +4145,12 @@ export function StudyRoom({
                     onDismissIntro={() => edit(dismissModuleIntro(journal.data, mod.id))}
                     onRevealIntroSpoiler={() => {
                       const live = journal.data
-                      let next = revealModuleIntroSpoiler(live, mod.id)
+                      const revealed = revealModuleIntroSpoiler(live, mod.id)
+                      if (revealed.reason) {
+                        say(revealed.reason)
+                        return
+                      }
+                      let next = revealed.data
                       if (mod.intro?.spoiler && mod.kind === 'activity') {
                         const boardIdx = mod.entryIndex ?? mainThread(live).current
                         const board = mainThread(live).entries[boardIdx]
@@ -3926,7 +4163,12 @@ export function StudyRoom({
                     onRevealSpoiler={(noteId) => {
                       const live = journal.data
                       const noteItem = mod.notes.find((n) => n.id === noteId)
-                      let next = revealModuleNoteSpoiler(live, mod.id, noteId)
+                      const revealed = revealModuleNoteSpoiler(live, mod.id, noteId)
+                      if (revealed.reason) {
+                        say(revealed.reason)
+                        return
+                      }
+                      let next = revealed.data
                       if (noteItem?.spoiler && mod.kind === 'activity') {
                         const boardIdx = mod.entryIndex ?? mainThread(live).current
                         const board = mainThread(live).entries[boardIdx]
@@ -3984,6 +4226,7 @@ export function StudyRoom({
                 commands={commandsFor(data)}
                 runCommand={runAfterClear}
                 bank={data.bank}
+                subject={data}
                 openBankEntry={openBankEntryFromComposer}
                 bankUnavailable={bankEntryBlocked()}
                 notice={notice}
@@ -4032,6 +4275,7 @@ export function StudyRoom({
                   commands={commandsFor(data)}
                   runCommand={runAfterClear}
                   bank={data.bank}
+                  subject={data}
                   openBankEntry={openBankEntryFromComposer}
                   bankUnavailable={bankEntryBlocked()}
                 notice={notice}
@@ -4167,14 +4411,17 @@ export function StudyRoom({
           )}
           <PracticeMode />
           <PrivateCopy value={!canShareEntry(data, reviewHelp.entry, refs)}>
-            <ExplanationView
-              review
-              identity={reviewHelp.identity}
-              help={reviewHelp.help}
-              work={reviewHelp.work}
-              change={(patch) => inspectHelp({ ...reviewHelp, work: { ...reviewHelp.work, ...patch } })}
-              vary={(n) => inspectHelp({ ...reviewHelp, help: { ...reviewHelp.help, variation: n } })}
-            />
+            <Suspense fallback={null}>
+              <ExplanationView
+                review
+                subject={data}
+                identity={reviewHelp.identity}
+                help={reviewHelp.help}
+                work={reviewHelp.work}
+                change={(patch) => inspectHelp({ ...reviewHelp, work: { ...reviewHelp.work, ...patch } })}
+                vary={(n) => inspectHelp({ ...reviewHelp, help: { ...reviewHelp.help, variation: n } })}
+              />
+            </Suspense>
           </PrivateCopy>
         </Modal>
       )}
@@ -4182,6 +4429,7 @@ export function StudyRoom({
         <PrivateCopy value={!canShareEntry(data, item.entry, refs)}>
           <ReviewItem
             subjectId={data.id}
+            subject={data}
             item={item}
             close={() => open(undefined)}
             reuse={

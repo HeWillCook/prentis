@@ -6,6 +6,7 @@ import {
   evidenceTaskId,
   learnerBrief,
   localAnswer,
+  outsideSitting,
   localEntry,
   pathLevels,
   reviewCheckpoint,
@@ -247,8 +248,8 @@ test('parsing and serialising the whole subject costs 150 ms or less', () => {
 
 test('searching the full bank for two words costs 10 ms or less', () => {
   // The first lookup builds each entry's index; later runs measure what a learner feels.
-  searchBank(bank, 'integrating factor')
-  const ms = fastest(() => searchBank(bank, 'integrating factor'))
+  searchBank(bank, 'integrating factor', { subject: outsideSitting })
+  const ms = fastest(() => searchBank(bank, 'integrating factor', { subject: outsideSitting }))
   console.info(`searchBank (2,000 entries, 2 words): ${ms.toFixed(2)} ms`)
   expect(ms).toBeLessThanOrEqual(10)
 })
@@ -263,14 +264,14 @@ test('answering a lookup costs 2 ms or less at the 2,000-entry cap', () => {
   const ms = fastestCold(
     () => lookupBank.map((item) => ({ ...item })),
     (entries) => {
-      expect(localAnswer('what is the formula for MSE', entries)?.entry.title).toBe('MSE')
+      expect(localAnswer('what is the formula for MSE', entries, outsideSitting).match?.entry.title).toBe('MSE')
     },
   )
   console.info(`localAnswer (2,000 entries, cold): ${ms.toFixed(2)} ms`)
   expect(ms).toBeLessThanOrEqual(2)
   // A later render reuses the names it has already parsed.
-  expect(localAnswer('what is the formula for MSE', lookupBank)?.entry.title).toBe('MSE')
-  const warm = fastest(() => localAnswer('what is the formula for MSE', lookupBank))
+  expect(localAnswer('what is the formula for MSE', lookupBank, outsideSitting).match?.entry.title).toBe('MSE')
+  const warm = fastest(() => localAnswer('what is the formula for MSE', lookupBank, outsideSitting))
   console.info(`localAnswer (2,000 entries, warm): ${warm.toFixed(2)} ms`)
   expect(warm).toBeLessThanOrEqual(2)
 })
@@ -305,7 +306,7 @@ test('a cold search over 2,000 realistic entries costs 25 ms or less', () => {
   expect(realisticBank.every((item) => item.body.length >= 100 && item.body.length <= 2200)).toBe(true)
   const ms = fastestCold(
     () => realisticBank.map((item) => ({ ...item })),
-    (entries) => searchBank(entries, 'integrating factor'),
+    (entries) => searchBank(entries, 'integrating factor', { subject: outsideSitting }),
   )
   console.info(`cold searchBank (2,000 entries, 100–2,200-char bodies): ${ms.toFixed(2)} ms`)
   expect(ms).toBeLessThanOrEqual(25)
@@ -324,7 +325,7 @@ test('the first query over 2,000 entries with 2,000-character bodies completes w
   const ms = fastestCold(
     () => longBodyBank.map((item) => ({ ...item })),
     (entries) => {
-      const hits = searchBank(entries, 'residual')
+      const hits = searchBank(entries, 'residual', { subject: outsideSitting })
       expect(hits.length).toBeGreaterThan(0)
     },
   )

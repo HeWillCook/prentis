@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import {
-  addChatMessage,
+  addChatMessage as addChatMessageResult,
   chatAbout,
   chatFocus,
   createWalkthroughModule,
@@ -8,13 +8,18 @@ import {
   addModule,
   hasLearnerState,
   holdBackText,
-  revealChatSpoiler,
+  revealChatSpoiler as revealChatSpoilerResult,
   saveModule,
   openSaved,
   newSubject,
   ensureWorkspace,
 } from '../src/app'
-import { activity, blankWork } from '../src/contracts'
+import { activity, blankWork, type ChatMessage, type Subject } from '../src/contracts'
+
+const addChatMessage = (data: Subject, moduleId: string, message: ChatMessage) =>
+  addChatMessageResult(data, moduleId, message).data
+const revealChatSpoiler = (data: Subject, moduleId: string, index: number) =>
+  revealChatSpoilerResult(data, moduleId, index).data
 
 const walk = { title: 'Why it works', steps: [{ how: 'Multiply by the factor.', why: 'It makes one derivative.' }] }
 

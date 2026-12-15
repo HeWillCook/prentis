@@ -147,6 +147,17 @@ test('choosing Not allowed saves calculator: false instead of an absent field', 
   expect(save).toHaveBeenCalledWith({ exam: { calculator: false } })
 })
 
+test('the exam date is an optional field that saves with the exam group', async () => {
+  const user = userEvent.setup()
+  const save = panel({ exam: { date: '2026-12-21' } })
+  await user.click(screen.getByText('Exam'))
+  expect(screen.getByLabelText('Exam date')).toHaveValue('2026-12-21')
+  await user.clear(screen.getByLabelText('Exam date'))
+  await user.type(screen.getByLabelText('Exam date'), '2026-12-20')
+  await user.click(screen.getByRole('button', { name: 'Save contract' }))
+  expect(save).toHaveBeenCalledWith({ exam: { date: '2026-12-20' } })
+})
+
 test('a contract with nothing the teacher can receive says so, not “Nothing saved yet”', () => {
   panel({})
   expect(screen.getByText('Nothing of this contract fits what the teacher receives.')).toBeVisible()
@@ -228,4 +239,21 @@ test('a saved change with nothing unsaved refills the boxes', () => {
   rerender(show({ constants: [{ name: 'g', value: '9.81' }] }))
   expect(screen.getByLabelText('Value')).toHaveValue('9.81')
   expect(screen.queryByText('The saved contract changed. Your edits are still here.')).not.toBeInTheDocument()
+})
+
+
+test('an impossible calendar date is flagged inline and blocks Save', async () => {
+  const user = userEvent.setup()
+  const save = panel({ exam: { date: '2026-12-21' } })
+  await user.click(screen.getByText('Exam'))
+  await user.clear(screen.getByLabelText('Exam date'))
+  await user.type(screen.getByLabelText('Exam date'), '2026-02-30')
+  expect(screen.getByText('Use a real date like 2026-12-20.')).toBeVisible()
+  expect(screen.getByLabelText('Exam date')).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByRole('button', { name: 'Save contract' })).toBeDisabled()
+  await user.clear(screen.getByLabelText('Exam date'))
+  await user.type(screen.getByLabelText('Exam date'), '2024-02-29')
+  expect(screen.queryByText('Use a real date like 2026-12-20.')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Save contract' }))
+  expect(save).toHaveBeenCalledWith({ exam: { date: '2024-02-29' } })
 })
