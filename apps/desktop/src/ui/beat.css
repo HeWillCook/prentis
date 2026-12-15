@@ -231,15 +231,14 @@
   background-color: color-mix(in srgb, var(--term-line, var(--term)) 7%, transparent);
   background-image: linear-gradient(var(--term-line, var(--term)), var(--term-line, var(--term)));
   background-repeat: no-repeat;
-  /* The underline band lives entirely inside the bottom padding, below descenders and
-     subscripts; the top position keeps a fraction numerator's bar clear. */
-  background-position: 0 calc(100% - 0.11em);
+  /* Each term's hit box is exactly its own glyph box. No padding or negative margin: an
+     expanded hit area on adjacent inline spans overlaps the next term's glyph and steals
+     its hover. The underline stays inside the box, at its bottom edge. */
+  background-position: 0 100%;
   background-size: 100% 2.5px;
-  border-radius: 3px;
-  /* Painted padding is cancelled by negative margin: a soft hit area and underline clearance
-     without shifting the surrounding KaTeX. */
-  padding: 0.18em 0.14em 0.38em;
-  margin: -0.18em -0.14em -0.38em;
+  border-radius: 2px;
+  padding: 0;
+  margin: 0;
   transition: background-color 0.15s ease, background-size 0.15s ease;
 }
 .eq-math .eq-term.active,

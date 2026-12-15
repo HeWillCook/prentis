@@ -149,7 +149,11 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
             </p>
           )}
           <div className="sheet-layout">
-            <section className="sheet-check" aria-label="Kept bank entries">
+            <section className="sheet-check" aria-label="Your kept Bank entries">
+              <h2 className="sheet-check-title">
+                Your kept Bank entries
+                <small>{confirmed.length} kept</small>
+              </h2>
               <label className="sheet-search">
                 <Search aria-hidden="true" />
                 <input
@@ -171,8 +175,8 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
                 </p>
               ) : (
                 topics.map(([name, entries]) => (
-                  <section key={name} className="sheet-topic" aria-label={name}>
-                    <h3>{name}</h3>
+                  <section key={name} className="sheet-topic" aria-label={name === 'No topic' ? 'Kept entries' : name}>
+                    {name !== 'No topic' && <h3>{name}</h3>}
                     {entries.map((entry) => {
                       const checked = picked.includes(entry.id)
                       const title = plainText(entry.title) || entry.title
@@ -218,7 +222,9 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
               <div className="sheet-page">
                 {!view.entries.length ? (
                   <p className="sheet-empty">
-                    {topic ? 'Nothing under “' + topic + '” is on the sheet yet.' : 'Tick an entry on the left to start the sheet.'}
+                    {topic
+                      ? 'Nothing under “' + topic + '” is on the sheet yet.'
+                      : 'Nothing on the sheet yet — tick entries to add them'}
                   </p>
                 ) : (
                   view.groups.map((group) => (

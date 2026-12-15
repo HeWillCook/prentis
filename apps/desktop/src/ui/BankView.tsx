@@ -23,11 +23,24 @@ export type BankActions = {
   confirm(entryId: string): string | undefined
   edit(entryId: string, patch: BankEdit): string | undefined
   remove(entryId: string): string | undefined
+  pin?: (entryId: string, pinned: boolean) => string | undefined
+  undo?: (entryId: string) => string | undefined
   // A drill writes only the last-drill hint on an entry: it is not evidence and never
   // moves a level. The room announces one chip when the session ends.
   drill(entryId: string, outcome: DrillOutcome): void
   finishDrill(count: number): void
 }
+
+type UndoRow = {
+  entryId: string
+  title: string
+  verb: 'Removed' | 'Kept'
+  group: 'working' | BankKind
+  index: number
+  nonce: number
+}
+
+const inlineUndoMs = 10_000
 
 const groups: readonly { kind: BankKind; label: string; one: string }[] = [
   { kind: 'formula', label: 'Formulas', one: 'Formula' },
@@ -151,6 +164,8 @@ export function BankView({
   confirm,
   edit,
   remove,
+  pin: pinEntry,
+  undo: undoEntry,
   drill,
   finishDrill,
 }: BankActions) {
@@ -159,6 +174,11 @@ export function BankView({
   const [unverifiedOnly, setUnverifiedOnly] = useState(false)
   const [form, setForm] = useState<{ id: string; draft: Draft }>()
   const [notice, setNotice] = useState<{ id: string; message: string }>()
+  const [actionError, setActionError] = useState<string>()
+  const [undoRow, setUndoRow] = useState<UndoRow>()
+  const undoNonce = useRef(0)
+  const undoButton = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef<string | undefined>(undefined)
   const [drilling, setDrilling] = useState(false)
   const searchBox = useRef<HTMLInputElement>(null)
   const drillButton = useRef<HTMLButtonElement>(null)
@@ -181,16 +201,35 @@ export function BankView({
   const matches = searchBank(scoped, query, { unverifiedOnly })
   const total = matches.length
   const shown = matches.slice(0, bankPageSize).map((match) => match.entry)
+  const removedRow = undoRow?.verb === 'Removed' ? undoRow : undefined
+  const hiddenId = removedRow?.entryId
+  const visibleShown = hiddenId ? shown.filter((entry) => entry.id !== hiddenId) : shown
   const editing = form && entries.some((entry) => entry.id === form.id) ? form : undefined
   useEffect(() => {
-    order.current = shown.map((entry) => entry.id)
+    order.current = visibleShown.map((entry) => entry.id)
   })
-  // After a change the learner's next move should be the next entry, not the body of the
-  // page. The heading is focused before the change is applied, so it survives the update.
+  useEffect(() => {
+    if (!undoRow) return
+    const timer = window.setTimeout(() => setUndoRow(undefined), inlineUndoMs)
+    return () => window.clearTimeout(timer)
+  }, [undoRow?.nonce])
+  useEffect(() => {
+    if (!undoRow) return
+    undoButton.current?.focus()
+  }, [undoRow?.nonce])
+  useEffect(() => {
+    const id = restoreFocus.current
+    if (!id || undoRow) return
+    if (!visibleShown.some((entry) => entry.id === id)) return
+    restoreFocus.current = undefined
+    headings.current.get(id)?.focus()
+  }, [entries, undoRow, visibleShown])
+  // After Save the learner's next move should be the next entry, not the body of the page.
+  // Keep and Remove replace the row in place with its Undo notice and focus that Undo.
   function focusAfter(entryId: string) {
     const ids = order.current
     const at = ids.indexOf(entryId)
-    const next = at >= 0 ? ids[at + 1] : undefined
+    const next = at >= 0 ? (ids[at + 1] ?? ids[at - 1]) : undefined
     const heading = next ? headings.current.get(next) : undefined
     if (heading) heading.focus()
     else searchBox.current?.focus()
@@ -198,6 +237,56 @@ export function BankView({
   function say(id: string, message: string | undefined) {
     setNotice(message ? { id, message } : undefined)
   }
+  function placementFor(entry: BankEntry): Pick<UndoRow, 'group' | 'index'> {
+    const working = entry.pinned && entry.status === 'confirmed'
+    const list = shown.filter(
+      (item) =>
+        item.id !== hiddenId &&
+        (working ? item.pinned && item.status === 'confirmed' : item.kind === entry.kind),
+    )
+    return {
+      group: working ? 'working' : entry.kind,
+      index: Math.max(0, list.findIndex((item) => item.id === entry.id)),
+    }
+  }
+  function rememberUndo(entry: BankEntry, verb: 'Removed' | 'Kept') {
+    const placement = placementFor(entry)
+    setActionError(undefined)
+    setUndoRow({
+      entryId: entry.id,
+      title: entry.title,
+      verb,
+      ...placement,
+      nonce: ++undoNonce.current,
+    })
+  }
+  function undoLast() {
+    if (!undoRow) return
+    const refusal = undoEntry?.(undoRow.entryId)
+    if (refusal) {
+      setUndoRow(undefined)
+      setActionError(refusal)
+      return
+    }
+    restoreFocus.current = undoRow.entryId
+    setUndoRow(undefined)
+  }
+  const undoLine = (undo: UndoRow) => (
+    <p className="bank-inline-undo" role="status">
+      <span>
+        {undo.verb} <MathText bareMath>{undo.title}</MathText>
+      </span>
+      {' · '}
+      <button type="button" ref={undoButton} className="bank-undo-btn" onClick={undoLast}>
+        Undo
+      </button>
+    </p>
+  )
+  const renderUndoRow = (undo: UndoRow) => (
+    <article key={'undo-' + undo.entryId + '-' + undo.nonce} className="bank-entry bank-entry-undo">
+      {undoLine(undo)}
+    </article>
+  )
   function save(event: FormEvent, entryId: string, draft: Draft) {
     event.preventDefault()
     const title = draft.title.trim()
@@ -239,8 +328,194 @@ export function BankView({
       return
     }
     setNotice(undefined)
+    setActionError(undefined)
+    setUndoRow(undefined)
     setForm(undefined)
     focusAfter(entryId)
+  }
+  const renderVisibleEntry = (entry: BankEntry) => {
+    const draft = editing?.id === entry.id ? editing.draft : undefined
+    const warnings = verificationWarnings(entry)
+    const titleId = 'bank-entry-' + entry.id
+    const keep = () => {
+      const refusal = confirm(entry.id)
+      say(entry.id, refusal)
+      if (!refusal) rememberUndo(entry, 'Kept')
+    }
+    const removeEntry = () => {
+      const refusal = remove(entry.id)
+      say(entry.id, refusal)
+      if (!refusal) rememberUndo(entry, 'Removed')
+    }
+    const togglePin = () => {
+      const refusal = pinEntry?.(entry.id, !entry.pinned)
+      say(entry.id, refusal)
+      if (!refusal) {
+        setUndoRow(undefined)
+        setActionError(undefined)
+      }
+    }
+    return (
+      <article key={entry.id} className="bank-entry" aria-labelledby={titleId}>
+        {draft ? (
+          <form className="bank-form" onSubmit={(event) => save(event, entry.id, draft)}>
+            <label>
+              Kind
+              <select
+                value={draft.kind}
+                onChange={(event) =>
+                  setForm({ id: entry.id, draft: { ...draft, kind: event.target.value as BankKind } })
+                }
+              >
+                {groups.map((choice) => (
+                  <option key={choice.kind} value={choice.kind}>
+                    {choice.one}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Title
+              <input
+                required
+                maxLength={120}
+                value={draft.title}
+                onChange={(event) => setForm({ id: entry.id, draft: { ...draft, title: event.target.value } })}
+              />
+            </label>
+            <label>
+              The fact itself
+              <textarea
+                required
+                rows={3}
+                maxLength={4000}
+                value={draft.body}
+                onChange={(event) => setForm({ id: entry.id, draft: { ...draft, body: event.target.value } })}
+              />
+            </label>
+            <label>
+              Symbols, one per line as symbol — meaning
+              <textarea
+                rows={3}
+                maxLength={symbolsTextLimit}
+                value={draft.symbols}
+                placeholder={'μ(x) — integrating factor'}
+                onChange={(event) => setForm({ id: entry.id, draft: { ...draft, symbols: event.target.value } })}
+              />
+            </label>
+            <label>
+              Applies when
+              <input
+                maxLength={300}
+                value={draft.appliesWhen}
+                onChange={(event) => setForm({ id: entry.id, draft: { ...draft, appliesWhen: event.target.value } })}
+              />
+            </label>
+            <label>
+              Mistake I made
+              <input
+                maxLength={300}
+                value={draft.mistake}
+                onChange={(event) => setForm({ id: entry.id, draft: { ...draft, mistake: event.target.value } })}
+              />
+            </label>
+            <label>
+              Topic
+              <input
+                maxLength={300}
+                value={draft.topic}
+                onChange={(event) => setForm({ id: entry.id, draft: { ...draft, topic: event.target.value } })}
+              />
+            </label>
+            {notice?.id === entry.id && <p role="alert">{notice.message}</p>}
+            <div className="bank-actions">
+              <button type="button" onClick={() => { setForm(undefined); setNotice(undefined) }}>
+                Cancel
+              </button>
+              <button className="primary" type="submit">Save</button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <header>
+              <h3
+                id={titleId}
+                tabIndex={-1}
+                ref={(node) => {
+                  if (node) headings.current.set(entry.id, node)
+                  else headings.current.delete(entry.id)
+                }}
+              >
+                <MathText bareMath>{entry.title}</MathText>
+              </h3>
+              {entry.status === 'unverified' && (
+                <span className="bank-status" data-status={entry.status}>
+                  Suggested
+                </span>
+              )}
+              {entry.pinned && <span className="bank-module-pinned">Pinned</span>}
+            </header>
+            {undoRow?.verb === 'Kept' && undoRow.entryId === entry.id && undoLine(undoRow)}
+            <MarkdownText bareMath className="bank-fact">{entry.body}</MarkdownText>
+            {!!entry.symbols?.length && (
+              <ul className="bank-symbols">
+                {entry.symbols.map((symbol, index) => (
+                  <li key={index} className="symbol-card">
+                    <span className="symbol-term">
+                      <MathText bareMath>{symbol.symbol}</MathText>
+                    </span>
+                    <span className="symbol-meaning">
+                      <MathText bareMath>{symbol.meaning}</MathText>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {entry.appliesWhen && (
+              <p className="bank-note">
+                <strong>Applies when</strong> <MathText bareMath>{entry.appliesWhen}</MathText>
+              </p>
+            )}
+            {entry.mistake && (
+              <p className="bank-note bank-mistake">
+                <strong>Mistake I made</strong> <MathText bareMath>{entry.mistake}</MathText>
+              </p>
+            )}
+            {!!warnings.length && (
+              <div className="bank-warnings">
+                {warnings.map((warning) => (
+                  <p key={warning.kind}>{warning.message}</p>
+                ))}
+              </div>
+            )}
+            {notice?.id === entry.id && <p role="alert">{notice.message}</p>}
+            <footer>
+              <SourceChip
+                source={entry.source}
+                moduleExists={moduleExists}
+                uploadExists={uploadExists}
+                openUpload={openUpload}
+                openModule={openModule}
+              />
+              <div className="bank-actions">
+                {entry.status === 'unverified' && (
+                  <button className="primary" onClick={keep}>
+                    Keep
+                  </button>
+                )}
+                <button onClick={togglePin}>{entry.pinned ? 'Unpin' : 'Pin'}</button>
+                <button onClick={() => { setNotice(undefined); setForm({ id: entry.id, draft: draftOf(entry) }) }}>
+                  <Pencil />Edit
+                </button>
+                <button onClick={removeEntry}>
+                  <Trash2 />Remove
+                </button>
+              </div>
+            </footer>
+          </>
+        )}
+      </article>
+    )
   }
   const drillable = drillableEntries(entries).length
   if (drilling) {
@@ -322,219 +597,81 @@ export function BankView({
           Keep an entry to drill it.
         </p>
       )}
+      {actionError && <p role="alert">{actionError}</p>}
       {total > shown.length && (
         <p className="bank-more" role="status">
           Showing {shown.length} of {total}. Keep typing to narrow.
         </p>
       )}
       {!entries.length ? (
-        <div className="bank-empty">
-          <h2>Nothing in your bank yet</h2>
-          <p>Add a formula from a Beat with Add to bank, or keep a definition your teacher suggests.</p>
-        </div>
+        removedRow ? (
+          <div className="bank-entries">{renderUndoRow(removedRow)}</div>
+        ) : (
+          <div className="bank-empty">
+            <h2>Nothing in your bank yet</h2>
+            <p>Add a formula from a Beat with Add to bank, or keep a definition your teacher suggests.</p>
+          </div>
+        )
       ) : !shown.length ? (
-        <div className="bank-empty">
-          <h2>No matching entries</h2>
-          {unverifiedOnly && !waiting ? (
-            <p>No suggestions waiting.</p>
-          ) : (
-            <button
-              className="outline"
-              onClick={() => {
-                setQuery('')
-                setKind('')
-                setUnverifiedOnly(false)
-              }}
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
+        <>
+          {removedRow && <div className="bank-entries">{renderUndoRow(removedRow)}</div>}
+          <div className="bank-empty">
+            <h2>No matching entries</h2>
+            {unverifiedOnly && !waiting ? (
+              <p>No suggestions waiting.</p>
+            ) : (
+              <button
+                className="outline"
+                onClick={() => {
+                  setQuery('')
+                  setKind('')
+                  setUnverifiedOnly(false)
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        </>
       ) : (
-        groups.map((group) => {
-          const items = shown.filter((entry) => entry.kind === group.kind)
-          if (!items.length) return null
-          return (
-            <section key={group.kind} className="bank-group" aria-label={group.label}>
-              <h2>{group.label}</h2>
-              <div className="bank-entries">
-                {items.map((entry) => {
-                  const draft = editing?.id === entry.id ? editing.draft : undefined
-                  const warnings = verificationWarnings(entry)
-                  const titleId = 'bank-entry-' + entry.id
-                  return (
-                    <article key={entry.id} className="bank-entry" aria-labelledby={titleId}>
-                      {draft ? (
-                        <form className="bank-form" onSubmit={(event) => save(event, entry.id, draft)}>
-                          <label>
-                            Kind
-                            <select
-                              value={draft.kind}
-                              onChange={(event) =>
-                                setForm({ id: entry.id, draft: { ...draft, kind: event.target.value as BankKind } })
-                              }
-                            >
-                              {groups.map((choice) => (
-                                <option key={choice.kind} value={choice.kind}>
-                                  {choice.one}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            Title
-                            <input
-                              required
-                              maxLength={120}
-                              value={draft.title}
-                              onChange={(event) => setForm({ id: entry.id, draft: { ...draft, title: event.target.value } })}
-                            />
-                          </label>
-                          <label>
-                            The fact itself
-                            <textarea
-                              required
-                              rows={3}
-                              maxLength={4000}
-                              value={draft.body}
-                              onChange={(event) => setForm({ id: entry.id, draft: { ...draft, body: event.target.value } })}
-                            />
-                          </label>
-                          <label>
-                            Symbols, one per line as symbol — meaning
-                            <textarea
-                              rows={3}
-                              maxLength={symbolsTextLimit}
-                              value={draft.symbols}
-                              placeholder={'μ(x) — integrating factor'}
-                              onChange={(event) => setForm({ id: entry.id, draft: { ...draft, symbols: event.target.value } })}
-                            />
-                          </label>
-                          <label>
-                            Applies when
-                            <input
-                              maxLength={300}
-                              value={draft.appliesWhen}
-                              onChange={(event) => setForm({ id: entry.id, draft: { ...draft, appliesWhen: event.target.value } })}
-                            />
-                          </label>
-                          <label>
-                            Mistake I made
-                            <input
-                              maxLength={300}
-                              value={draft.mistake}
-                              onChange={(event) => setForm({ id: entry.id, draft: { ...draft, mistake: event.target.value } })}
-                            />
-                          </label>
-                          <label>
-                            Topic
-                            <input
-                              maxLength={300}
-                              value={draft.topic}
-                              onChange={(event) => setForm({ id: entry.id, draft: { ...draft, topic: event.target.value } })}
-                            />
-                          </label>
-                          {notice?.id === entry.id && <p role="alert">{notice.message}</p>}
-                          <div className="bank-actions">
-                            <button type="button" onClick={() => { setForm(undefined); setNotice(undefined) }}>
-                              Cancel
-                            </button>
-                            <button className="primary" type="submit">Save</button>
-                          </div>
-                        </form>
-                      ) : (
-                        <>
-                          <header>
-                            <h3
-                              id={titleId}
-                              tabIndex={-1}
-                              ref={(node) => {
-                                if (node) headings.current.set(entry.id, node)
-                                else headings.current.delete(entry.id)
-                              }}
-                            >
-                              <MathText bareMath>{entry.title}</MathText>
-                            </h3>
-                            {entry.status === 'unverified' && (
-                              <span className="bank-status" data-status={entry.status}>
-                                Suggested
-                              </span>
-                            )}
-                          </header>
-                          <MarkdownText bareMath className="bank-fact">{entry.body}</MarkdownText>
-                          {!!entry.symbols?.length && (
-                            <ul className="bank-symbols">
-                              {entry.symbols.map((symbol, index) => (
-                                <li key={index}>
-                                  <MathText bareMath>{symbol.symbol}</MathText>
-                                  {'\u00a0— '}
-                                  <MathText bareMath>{symbol.meaning}</MathText>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                          {entry.appliesWhen && (
-                            <p className="bank-note">
-                              <strong>Applies when</strong> <MathText bareMath>{entry.appliesWhen}</MathText>
-                            </p>
-                          )}
-                          {entry.mistake && (
-                            <p className="bank-note bank-mistake">
-                              <strong>Mistake I made</strong> <MathText bareMath>{entry.mistake}</MathText>
-                            </p>
-                          )}
-                          {!!warnings.length && (
-                            <div className="bank-warnings">
-                              {warnings.map((warning) => (
-                                <p key={warning.kind}>{warning.message}</p>
-                              ))}
-                            </div>
-                          )}
-                          {notice?.id === entry.id && <p role="alert">{notice.message}</p>}
-                          <footer>
-                            <SourceChip
-                              source={entry.source}
-                              moduleExists={moduleExists}
-                              uploadExists={uploadExists}
-                              openUpload={openUpload}
-                              openModule={openModule}
-                            />
-                            <div className="bank-actions">
-                              {entry.status === 'unverified' && (
-                                <button
-                                  className="primary"
-                                  onClick={() => {
-                                    const refusal = confirm(entry.id)
-                                    say(entry.id, refusal)
-                                    if (!refusal) focusAfter(entry.id)
-                                  }}
-                                >
-                                  Keep
-                                </button>
-                              )}
-                              <button onClick={() => { setNotice(undefined); setForm({ id: entry.id, draft: draftOf(entry) }) }}>
-                                <Pencil />Edit
-                              </button>
-                              <button
-                                onClick={() => {
-                                  const refusal = remove(entry.id)
-                                  say(entry.id, refusal)
-                                  if (!refusal) focusAfter(entry.id)
-                                }}
-                              >
-                                <Trash2 />Remove
-                              </button>
-                            </div>
-                          </footer>
-                        </>
-                      )}
-                    </article>
-                  )
-                })}
-              </div>
-            </section>
-          )
-        })
+        <>
+          {(() => {
+            const workingItems = visibleShown.filter(
+              (entry) => entry.pinned && entry.status === 'confirmed',
+            )
+            if (!workingItems.length && removedRow?.group !== 'working') return null
+            const nodes = workingItems.map((entry) => renderVisibleEntry(entry))
+            if (removedRow?.group === 'working') {
+              nodes.splice(Math.min(removedRow.index, nodes.length), 0, renderUndoRow(removedRow))
+            }
+            return (
+              <section className="bank-group bank-working" aria-label="Working set">
+                <h2>Working set</h2>
+                <div className="bank-entries">{nodes}</div>
+              </section>
+            )
+          })()}
+          {groups.map((group) => {
+            const items = visibleShown.filter(
+              (entry) =>
+                entry.kind === group.kind && !(entry.pinned && entry.status === 'confirmed'),
+            )
+            const undoHere = removedRow?.group === group.kind
+            if (!items.length && !undoHere) return null
+            const nodes = items.map((entry) => renderVisibleEntry(entry))
+            if (removedRow && undoHere) {
+              nodes.splice(Math.min(removedRow.index, nodes.length), 0, renderUndoRow(removedRow))
+            }
+            return (
+              <section key={group.kind} className="bank-group" aria-label={group.label}>
+                <h2>{group.label}</h2>
+                <div className="bank-entries">
+                  {nodes}
+                </div>
+              </section>
+            )
+          })}
+        </>
       )}
     </section>
   )

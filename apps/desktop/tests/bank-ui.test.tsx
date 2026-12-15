@@ -105,7 +105,7 @@ describe('the bank inside Artifacts', () => {
     expect(screen.getByText('Showing 200 of 2000. Keep typing to narrow.')).toBeVisible()
   })
 
-  test('moves focus to the next entry after Keep, Remove and Save, and to the search box when none', async () => {
+  test('moves focus to the inline Undo after Keep and Remove, and to the next entry after Save', async () => {
     const user = userEvent.setup()
     const pair = [
       entry({ status: 'unverified', createdAt: 2 }),
@@ -114,12 +114,14 @@ describe('the bank inside Artifacts', () => {
 
     const confirmed = render(<BankView {...actions(pair)} />)
     await user.click(screen.getByRole('button', { name: 'Keep' }))
-    expect(screen.getByRole('heading', { name: 'Integrating factor' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus()
+    expect(screen.getByText(/Kept/).textContent).toContain('Kept MSE')
     confirmed.unmount()
 
     const removed = render(<BankView {...actions(pair)} />)
     await user.click(within(screen.getByRole('article', { name: 'MSE' })).getByRole('button', { name: 'Remove' }))
-    expect(screen.getByRole('heading', { name: 'Integrating factor' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus()
+    expect(screen.getByText(/Removed/).textContent).toContain('Removed MSE')
     removed.unmount()
 
     const saved = render(<BankView {...actions(pair)} />)
@@ -134,7 +136,7 @@ describe('the bank inside Artifacts', () => {
 
     render(<BankView {...actions([entry({ status: 'unverified' })])} />)
     await user.click(screen.getByRole('button', { name: 'Keep' }))
-    expect(screen.getByLabelText('Search the bank')).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus()
   })
 
   test('the queue button clears the search and kind so the count matches what is shown', async () => {
@@ -499,4 +501,27 @@ test('undoing a confirm after the entry changed refuses and leaves the bank alon
   expect(saved.mock.calls.length).toBe(writes)
   expect(saved.mock.calls.at(-1)?.[0].bank?.[0]).toMatchObject({ title: 'MSE, corrected' })
   expect(teacher).not.toHaveBeenCalled()
+})
+
+test('removing in the Artifacts Bank replaces the row with Removed … Undo and calls the existing undo', async () => {
+  const user = userEvent.setup()
+  const undo = vi.fn(() => undefined)
+  render(<BankView {...actions([entry()], { undo })} />)
+  await user.click(within(screen.getByRole('article', { name: 'MSE' })).getByRole('button', { name: 'Remove' }))
+  expect(screen.queryByRole('article', { name: 'MSE' })).not.toBeInTheDocument()
+  const notice = screen.getByText(/Removed/).closest('article')!
+  expect(notice.textContent).toContain('Removed MSE')
+  const button = screen.getByRole('button', { name: 'Undo' })
+  expect(button).toHaveFocus()
+  await user.click(button)
+  expect(undo).toHaveBeenCalledWith('e1')
+  expect(screen.getByRole('article', { name: 'MSE' })).toBeVisible()
+})
+
+test('the Artifacts Bank symbols are term-over-definition cards without an em dash', () => {
+  render(<BankView {...actions([entry()])} />)
+  const symbols = screen.getByRole('region', { name: 'Formulas' }).querySelector('.bank-symbols')!
+  expect(symbols.textContent).not.toContain('—')
+  expect(symbols.querySelector('.symbol-term')?.textContent).toContain('MSE')
+  expect(symbols.querySelector('.symbol-meaning')?.textContent).toContain('mean squared error')
 })

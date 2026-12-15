@@ -71,7 +71,7 @@ function room(data: Subject, reply?: () => Promise<string>) {
   return { teach, cancel, preview }
 }
 
-test('/f variance opens the highlighted confirmed bank entry from the chat bar and never asks the teacher', async () => {
+test('/f variance opens the highlighted confirmed bank entry in the Bank module and never asks the teacher', async () => {
   const user = userEvent.setup()
   const { teach, preview } = room({ ...newSubject('stats', 'Statistics'), bank: [unconfirmed, variance] })
   await screen.findByRole('region', { name: 'Today' })
@@ -81,11 +81,14 @@ test('/f variance opens the highlighted confirmed bank entry from the chat bar a
   expect(within(list).getByRole('option', { name: /Variance/ })).toBeVisible()
   expect(within(list).queryByText('Variance rule of thumb')).toBeNull()
   await user.keyboard('{Enter}')
-  const card = await screen.findByRole('region', { name: 'From your bank' })
-  expect(within(card).getByRole('heading', { name: 'Variance' })).toBeVisible()
-  expect(within(card).getByText('Var(X) = E[X²] − (E[X])²')).toBeVisible()
-  expect(within(card).getByText('Answered from your bank. Nothing was sent.')).toBeVisible()
-  expect(box).toHaveValue('')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'Variance' })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await waitFor(() => expect(toggle).toHaveFocus())
+  expect(article.textContent).toContain('Var(X) = E[X²] − (E[X])²')
+  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('')
   expect(teach).not.toHaveBeenCalled()
   expect(preview).not.toHaveBeenCalled()
 })
@@ -145,9 +148,13 @@ test('a /f match chosen after stopping a reply clears both draft and nextDraft',
   const list = await screen.findByRole('listbox', { name: 'Bank matches' })
   expect(within(list).getByRole('option', { name: /Variance/ })).toBeVisible()
   await user.keyboard('{Enter}')
-  const card = await screen.findByRole('region', { name: 'From your bank' })
-  expect(within(card).getByRole('heading', { name: 'Variance' })).toBeVisible()
-  expect(box).toHaveValue('')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'Variance' })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await waitFor(() => expect(toggle).toHaveFocus())
+  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('')
   expect(screen.queryByRole('listbox', { name: 'Bank matches' })).toBeNull()
   expect(teach).toHaveBeenCalledTimes(1)
   expect(preview).toHaveBeenCalledTimes(1)

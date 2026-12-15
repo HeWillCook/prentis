@@ -110,6 +110,36 @@ test('Escape closes the tooltip from a legend chip or Ask without reaching the w
   }
 })
 
+test('adjacent annotated terms each keep their own separate hit box and hover target', () => {
+  const adjacent = [
+    { symbol: 't', label: 'Critical value', role: 'From the t table', color: 'clay' },
+    { symbol: 's', label: 'Sample standard deviation', role: 'Spread of the sample', color: 'sky' },
+    { symbol: '\\sqrt{1+1/n}', label: 'Prediction spread', role: 'One future item', color: 'violet' },
+  ]
+  const view = render(
+    <AnnotatedEquation
+      latex={'\\bar{x} \\pm t_{\\alpha/2,n-1}\\,s\\sqrt{1+1/n}'}
+      parts={adjacent}
+      label="Prediction interval"
+    />,
+  )
+  const terms = [...view.container.querySelectorAll<HTMLElement>('.katex-html .eq-term[data-part]')]
+  expect(terms).toHaveLength(3)
+  // No term is nested inside another, and adjacent terms are distinct spans.
+  for (const term of terms) {
+    expect(term.querySelector('[data-part]')).toBeNull()
+    for (const other of terms) if (other !== term) expect(term.contains(other)).toBe(false)
+  }
+  for (const [index, expected] of [
+    [0, 'Critical value'],
+    [1, 'Sample standard deviation'],
+    [2, 'Prediction spread'],
+  ] as const) {
+    fireEvent.pointerOver(terms[index]!)
+    expect(view.container.querySelector('.eq-tip')?.textContent).toContain(expected)
+  }
+})
+
 test('tabbing from the equation to a chip clears an unpinned tooltip', async () => {
   const view = render(<AnnotatedEquation latex="y''+c\,y'+4y=0" parts={parts} label="Spring" onAsk={() => {}} />)
   const user = userEvent.setup()

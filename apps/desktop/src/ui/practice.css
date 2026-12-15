@@ -85,7 +85,18 @@
   overflow-wrap: anywhere;
 }
 
-.practice-symbols { margin: 0; padding-left: 18px; font-size: 0.9rem; }
+.practice-symbols {
+  list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px;
+  font-size: 0.86rem; color: var(--ink);
+}
+.practice-symbols .symbol-card {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--canvas);
+  color: var(--ink);
+}
+.practice-symbols .symbol-term { font-weight: 620; }
+.practice-symbols .symbol-meaning { overflow-wrap: anywhere; }
 
 .practice-summary { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 8px 0; }
 .practice-summary p { margin: 0; font-size: 1rem; }

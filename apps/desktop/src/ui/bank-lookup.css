@@ -36,6 +36,15 @@
 .bank-lookup-head .icon {
   flex: none;
 }
+.bank-lookup-open {
+  align-self: flex-start;
+  min-height: 30px;
+  padding: 3px 8px;
+  font-size: 0.82rem;
+  color: var(--accent);
+  border: 1px solid var(--accent-line);
+}
+.bank-lookup-open:hover { background: var(--tint); }
 .bank-lookup-scroll {
   min-height: 0;
   overflow-y: auto;

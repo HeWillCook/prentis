@@ -16,7 +16,22 @@ export type BankModuleRequest = {
 export type BankModuleHighlight = {
   entryId: string
   nonce: number
+  /** Scroll, expand and move keyboard focus to the entry (every way of reaching it in the Bank). */
+  focus?: boolean
+  /** Expanding it is reading it, so a confirmed entry records reference help like a click. */
+  read?: boolean
 }
+
+type UndoRow = {
+  entryId: string
+  title: string
+  verb: 'Removed' | 'Kept'
+  group: 'suggested' | 'working' | 'kept'
+  index: number
+  nonce: number
+}
+
+const inlineUndoMs = 10_000
 
 type Folded = { folded: string; start: number[]; end: number[] }
 
@@ -250,6 +265,8 @@ export function BankModule({
   onEntryRead,
   onRemove,
   onConfirm,
+  onPin,
+  onUndo,
   lookupOnly,
 }: {
   entries: readonly BankEntry[]
@@ -262,6 +279,10 @@ export function BankModule({
   onRemove?: (entryId: string) => string | undefined
   /** Keeps a suggestion through the room's saved-change plumbing; returns a refusal in words. */
   onConfirm?: (entryId: string) => string | undefined
+  /** Pins or unpins a working-set entry; returns a refusal in words. */
+  onPin?: (entryId: string, pinned: boolean) => string | undefined
+  /** Undoes the last removal or keep through the room's saved change; returns a refusal in words. */
+  onUndo?: (entryId: string) => string | undefined
   /** During an open attempt the bank's search answers lookups from kept entries only. */
   lookupOnly?: boolean
 }) {
@@ -269,8 +290,14 @@ export function BankModule({
   const [appliedQuery, setAppliedQuery] = useState(request?.query ?? '')
   const [active, setActive] = useState(0)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
-  const [flash, setFlash] = useState<string>()
+  const [flash, setFlash] = useState<{ id: string; nonce: number }>()
   const [notice, setNotice] = useState<{ id: string; message: string }>()
+  const [actionError, setActionError] = useState<string>()
+  const [undoRow, setUndoRow] = useState<UndoRow>()
+  const undoNonce = useRef(0)
+  const undoButton = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef<string | undefined>(undefined)
+  const revealFocus = useRef<string | undefined>(undefined)
   const input = useRef<HTMLInputElement>(null)
   const items = useRef(new Map<string, HTMLElement>())
   const controls = useRef(new Map<string, HTMLButtonElement>())
@@ -307,24 +334,49 @@ export function BankModule({
     return [...byPinThenTime(confirmedEntries), ...byPinThenTime(unconfirmedEntries)]
   }, [appliedQuery, confirmedEntries, lookupOnly, searching, unconfirmedEntries])
   // Keep the module responsive on a full 2,000-entry bank: show up to 200 of each group,
-  // so kept entries can never bury the suggested section.
+  // so kept entries can never bury the suggested section. A revealed entry is always kept
+  // in view even when it sits past that page.
   const confirmedShown = ordered.filter((entry) => entry.status === 'confirmed').slice(0, 200)
   const unconfirmedShown = ordered.filter((entry) => entry.status !== 'confirmed').slice(0, 200)
+  if (highlight?.entryId) {
+    const target = ordered.find((entry) => entry.id === highlight.entryId)
+    if (target?.status === 'confirmed' && !confirmedShown.some((entry) => entry.id === target.id)) {
+      confirmedShown.push(target)
+    }
+    if (target?.status !== 'confirmed' && target && !unconfirmedShown.some((entry) => entry.id === target.id)) {
+      unconfirmedShown.push(target)
+    }
+  }
   const shown = [...confirmedShown, ...unconfirmedShown]
+  const removedRow = undoRow?.verb === 'Removed' ? undoRow : undefined
+  const hiddenId = removedRow?.entryId
+  const visibleShown = hiddenId ? shown.filter((entry) => entry.id !== hiddenId) : shown
+  const visibleConfirmed = visibleShown.filter((entry) => entry.status === 'confirmed')
+  const workingEntries = visibleConfirmed.filter((entry) => entry.pinned)
+  const keptEntries = visibleConfirmed.filter((entry) => !entry.pinned)
+  const suggestedEntries = visibleShown.filter((entry) => entry.status !== 'confirmed')
   useEffect(() => {
-    order.current = shown.map((entry) => entry.id)
+    order.current = visibleShown.map((entry) => entry.id)
   })
 
-  // After Keep or Remove the learner's next stop is the next entry's control, then the
-  // previous one, then the search field when the list has emptied.
-  function focusAfter(entryId: string) {
-    const ids = order.current
-    const at = ids.indexOf(entryId)
-    const next = at >= 0 ? (ids[at + 1] ?? ids[at - 1]) : undefined
-    const target = next ? controls.current.get(next) : undefined
-    if (target?.isConnected) target.focus()
-    else input.current?.focus()
-  }
+  // After Keep or Remove the row is replaced in place by an Undo row. Focus moves to that
+  // Undo button; the next Bank action or ten seconds later the row clears.
+  useEffect(() => {
+    if (!undoRow) return
+    const timer = window.setTimeout(() => setUndoRow(undefined), inlineUndoMs)
+    return () => window.clearTimeout(timer)
+  }, [undoRow?.nonce])
+  useEffect(() => {
+    if (!undoRow) return
+    undoButton.current?.focus()
+  }, [undoRow?.nonce])
+  useEffect(() => {
+    const id = restoreFocus.current
+    if (!id || undoRow) return
+    if (!visibleShown.some((entry) => entry.id === id)) return
+    restoreFocus.current = undefined
+    controls.current.get(id)?.focus({ preventScroll: true })
+  }, [entries, undoRow, visibleShown])
 
   useEffect(() => {
     if (!request || lastRequest.current === request.nonce) return
@@ -334,9 +386,9 @@ export function BankModule({
   }, [request])
 
   useEffect(() => {
-    if (active < shown.length) return
-    setActive(shown.length ? shown.length - 1 : 0)
-  }, [active, shown.length])
+    if (active < visibleShown.length) return
+    setActive(visibleShown.length ? visibleShown.length - 1 : 0)
+  }, [active, visibleShown.length])
 
   useEffect(() => {
     if (!highlight || lastHighlight.current === highlight.nonce) return
@@ -344,22 +396,33 @@ export function BankModule({
     const id = highlight.entryId
     commitQuery('')
     setExpanded((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
-    setFlash(id)
+    setUndoRow(undefined)
+    setActive(0)
+    setFlash({ id, nonce: highlight.nonce })
+    if (highlight.focus) revealFocus.current = id
+    if (highlight.read) {
+      const target = entries.find((entry) => entry.id === id)
+      if (target?.status === 'confirmed') onEntryRead?.(target)
+    }
     const timer = window.setTimeout(() => {
-      setFlash((current) => (current === id ? undefined : current))
+      setFlash((current) => (current?.id === id && current.nonce === highlight.nonce ? undefined : current))
     }, 1800)
     return () => window.clearTimeout(timer)
   }, [highlight])
 
   useEffect(() => {
     if (!flash) return
-    const node = items.current.get(flash)
+    const node = items.current.get(flash.id)
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
     node?.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
+    if (revealFocus.current === flash.id) {
+      revealFocus.current = undefined
+      controls.current.get(flash.id)?.focus({ preventScroll: true })
+    }
   }, [flash])
 
   useEffect(() => {
-    const current = shown[active]
+    const current = visibleShown[active]
     if (current) items.current.get(current.id)?.scrollIntoView?.({ block: 'nearest' })
   }, [active])
 
@@ -377,7 +440,7 @@ export function BankModule({
   function keyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      setActive((current) => (shown.length ? Math.min(shown.length - 1, current + 1) : 0))
+      setActive((current) => (visibleShown.length ? Math.min(visibleShown.length - 1, current + 1) : 0))
       return
     }
     if (event.key === 'ArrowUp') {
@@ -387,7 +450,7 @@ export function BankModule({
     }
     if (event.key === 'Enter') {
       event.preventDefault()
-      const current = shown[active]
+      const current = visibleShown[active]
       if (!current) return
       toggle(current)
       return
@@ -418,6 +481,60 @@ export function BankModule({
     else onClose()
   }
 
+  function placementFor(entry: BankEntry, action: 'remove' | 'keep'): Pick<UndoRow, 'group' | 'index'> {
+    const suggested = action === 'keep' || entry.status !== 'confirmed'
+    if (suggested) {
+      const list = unconfirmedShown.filter((item) => item.id !== hiddenId)
+      return { group: 'suggested', index: Math.max(0, list.findIndex((item) => item.id === entry.id)) }
+    }
+    const group = entry.pinned ? 'working' : 'kept'
+    const list = confirmedShown.filter(
+      (item) => item.id !== hiddenId && (group === 'working') === !!item.pinned,
+    )
+    return { group, index: Math.max(0, list.findIndex((item) => item.id === entry.id)) }
+  }
+
+  function rememberUndo(entry: BankEntry, verb: 'Removed' | 'Kept', placement: Pick<UndoRow, 'group' | 'index'>) {
+    setActionError(undefined)
+    setUndoRow({
+      entryId: entry.id,
+      title: entry.title,
+      verb,
+      ...placement,
+      nonce: ++undoNonce.current,
+    })
+  }
+
+  function undoLast() {
+    if (!undoRow) return
+    const refusal = onUndo?.(undoRow.entryId)
+    if (refusal) {
+      setUndoRow(undefined)
+      setActionError(refusal)
+      return
+    }
+    restoreFocus.current = undoRow.entryId
+    setUndoRow(undefined)
+  }
+
+  const undoLine = (undo: UndoRow) => (
+    <p className="bank-inline-undo" role="status">
+      <span>
+        {undo.verb} <MathText bareMath>{undo.title}</MathText>
+      </span>
+      {' · '}
+      <button type="button" ref={undoButton} className="bank-undo-btn" onClick={undoLast}>
+        Undo
+      </button>
+    </p>
+  )
+
+  const renderUndoRow = (undo: UndoRow) => (
+    <article key={'undo-' + undo.entryId + '-' + undo.nonce} className="bank-module-entry bank-module-undo">
+      {undoLine(undo)}
+    </article>
+  )
+
   const renderEntry = (entry: BankEntry, index: number) => {
     const open = expanded.has(entry.id)
     const titleId = 'bank-module-title-' + entry.id
@@ -436,19 +553,30 @@ export function BankModule({
     }))
     const remove = () => {
       if (!onRemove) return
+      const placement = placementFor(entry, 'remove')
       const refusal = onRemove(entry.id)
       setNotice(refusal ? { id: entry.id, message: refusal } : undefined)
-      if (!refusal) focusAfter(entry.id)
+      if (!refusal) rememberUndo(entry, 'Removed', placement)
     }
     const keep = () => {
       if (!onConfirm) return
+      const placement = placementFor(entry, 'keep')
       const refusal = onConfirm(entry.id)
       setNotice(refusal ? { id: entry.id, message: refusal } : undefined)
       if (refusal) return
       // Keeping an entry that is already open is still reading it as a reference for an
       // open attempt; the room applies the same lookup rule as expanding a kept entry.
       if (expanded.has(entry.id)) onEntryRead?.({ ...entry, status: 'confirmed' })
-      focusAfter(entry.id)
+      rememberUndo(entry, 'Kept', placement)
+    }
+    const pin = () => {
+      if (!onPin) return
+      const refusal = onPin(entry.id, !entry.pinned)
+      setNotice(refusal ? { id: entry.id, message: refusal } : undefined)
+      if (!refusal) {
+        setUndoRow(undefined)
+        setActionError(undefined)
+      }
     }
     return (
       <article
@@ -463,7 +591,7 @@ export function BankModule({
         className={
           'bank-module-entry' +
           (index === active ? ' is-active' : '') +
-          (flash === entry.id ? ' is-flash' : '')
+          (flash?.id === entry.id ? ' is-flash' : '')
         }
       >
         <header>
@@ -497,12 +625,16 @@ export function BankModule({
                   Keep
                 </button>
               )}
+              <button type="button" className="bank-module-action" onClick={pin}>
+                {entry.pinned ? 'Unpin' : 'Pin'}
+              </button>
               <button type="button" className="bank-module-action" onClick={remove}>
                 Remove
               </button>
             </div>
           </div>
         </header>
+        {undoRow?.verb === 'Kept' && undoRow.entryId === entry.id && undoLine(undoRow)}
         {notice?.id === entry.id && (
           <p className="bank-module-notice" role="alert">
             {notice.message}
@@ -536,15 +668,17 @@ export function BankModule({
                   const detail = partDetail(formula.rest, symbol)
                   return (
                     <li key={i} className={'bank-formula-symbol pigment-' + symbolColor(symbol, i)}>
-                      <MathText bareMath>{symbol.symbol}</MathText>
-                      {'\u00a0— '}
-                      <MathText bareMath>{symbol.meaning}</MathText>
-                      {detail && (
-                        <>
-                          {' · '}
-                          <MathText bareMath>{detail}</MathText>
-                        </>
-                      )}
+                      <span className="symbol-term">
+                        <MathText bareMath>{symbol.symbol}</MathText>
+                      </span>
+                      <span className="symbol-meaning">
+                        <MathText bareMath>{symbol.meaning}</MathText>
+                        {detail && (
+                          <small>
+                            <MathText bareMath>{detail}</MathText>
+                          </small>
+                        )}
+                      </span>
                     </li>
                   )
                 })}
@@ -554,10 +688,13 @@ export function BankModule({
               !duplicateSymbols && (
                 <ul className="bank-symbols">
                   {entry.symbols.map((symbol, i) => (
-                    <li key={i}>
-                      <MathText bareMath>{symbol.symbol}</MathText>
-                      {'\u00a0— '}
-                      <MathText bareMath>{symbol.meaning}</MathText>
+                    <li key={i} className="symbol-card">
+                      <span className="symbol-term">
+                        <MathText bareMath>{symbol.symbol}</MathText>
+                      </span>
+                      <span className="symbol-meaning">
+                        <MathText bareMath>{symbol.meaning}</MathText>
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -585,7 +722,16 @@ export function BankModule({
     )
   }
 
-  const activeId = shown[active] ? 'bank-module-entry-' + shown[active]!.id : undefined
+  const activeId = visibleShown[active] ? 'bank-module-entry-' + visibleShown[active]!.id : undefined
+  function withUndo(
+    group: UndoRow['group'],
+    nodes: ReactNode[],
+  ): ReactNode[] {
+    if (!removedRow || removedRow.group !== group) return nodes
+    const next = [...nodes]
+    next.splice(Math.min(removedRow.index, next.length), 0, renderUndoRow(removedRow))
+    return next
+  }
 
   return (
     <section className="bank-module" aria-label="Bank entries" onKeyDown={escapeOutsideInput}>
@@ -622,43 +768,69 @@ export function BankModule({
         )}
       </div>
       {status && <p className="bank-module-status" role="status">{status}</p>}
+      {actionError && <p className="bank-module-notice" role="alert">{actionError}</p>}
       {!entries.length ? (
-        <div className="bank-module-empty">
-          <h2>Nothing in your bank yet</h2>
-          <p>Add a formula or table from a Beat with Add to bank. It will appear here, and you can search it by name or by words inside it.</p>
-        </div>
+        removedRow ? (
+          <div className="bank-module-list">{renderUndoRow(removedRow)}</div>
+        ) : (
+          <div className="bank-module-empty">
+            <h2>Nothing in your bank yet</h2>
+            <p>Add a formula or table from a Beat with Add to bank. It will appear here, and you can search it by name or by words inside it.</p>
+          </div>
+        )
       ) : !ordered.length ? (
-        <div className="bank-module-empty">
-          <h2>No entries match “{appliedQuery.trim()}”</h2>
-          <p>Try fewer words, a different spelling, or a symbol from the body. Nothing was sent to the teacher.</p>
-          <button
-            type="button"
-            className="outline"
-            onClick={() => {
-              commitQuery('')
-              input.current?.focus()
-            }}
-          >
-            Clear search
-          </button>
-        </div>
+        <>
+          {removedRow && <div className="bank-module-list">{renderUndoRow(removedRow)}</div>}
+          <div className="bank-module-empty">
+            <h2>No entries match “{appliedQuery.trim()}”</h2>
+            <p>Try fewer words, a different spelling, or a symbol from the body. Nothing was sent to the teacher.</p>
+            <button
+              type="button"
+              className="outline"
+              onClick={() => {
+                commitQuery('')
+                input.current?.focus()
+              }}
+            >
+              Clear search
+            </button>
+          </div>
+        </>
       ) : (
         <>
-          {!!confirmedShown.length && (
-            <div className="bank-module-list">
-              {confirmedShown.map((entry) => renderEntry(entry, shown.indexOf(entry)))}
-            </div>
-          )}
-          {!!unconfirmedShown.length && (
+          {(!!suggestedEntries.length || removedRow?.group === 'suggested') && (
             <section className="bank-module-suggested" aria-label="Suggested — keep or remove">
               <h2>Suggested — keep or remove</h2>
               <p className="bank-module-suggested-note">
                 Suggested by your teacher or an import. They are not used to check your answers until you keep them.
               </p>
               <div className="bank-module-list">
-                {unconfirmedShown.map((entry) => renderEntry(entry, shown.indexOf(entry)))}
+                {withUndo(
+                  'suggested',
+                  suggestedEntries.map((entry) => renderEntry(entry, visibleShown.indexOf(entry))),
+                )}
               </div>
             </section>
+          )}
+          {(!!workingEntries.length || removedRow?.group === 'working') && (
+            <section className="bank-module-working" aria-label="Working set">
+              <h2>Working set</h2>
+              <p className="bank-module-suggested-note">Pinned entries you are working with now.</p>
+              <div className="bank-module-list">
+                {withUndo(
+                  'working',
+                  workingEntries.map((entry) => renderEntry(entry, visibleShown.indexOf(entry))),
+                )}
+              </div>
+            </section>
+          )}
+          {(!!keptEntries.length || removedRow?.group === 'kept') && (
+            <div className="bank-module-list">
+              {withUndo(
+                'kept',
+                keptEntries.map((entry) => renderEntry(entry, visibleShown.indexOf(entry))),
+              )}
+            </div>
           )}
         </>
       )}

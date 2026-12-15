@@ -34,7 +34,31 @@
 .bank-status[data-status=confirmed] { color: var(--mint); border-color: color-mix(in srgb, var(--mint) 45%, var(--line)); }
 .bank-status[data-status=unverified] { color: var(--ochre); border-color: color-mix(in srgb, var(--ochre) 45%, var(--line)); }
 .bank-fact { font-size: .95rem; overflow-wrap: anywhere; }
-.bank-symbols { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .86rem; color: var(--muted); }
+.bank-symbols {
+  list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px;
+  font-size: .86rem; color: var(--ink);
+}
+.bank-symbols .symbol-card {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--canvas);
+  color: var(--ink);
+}
+.bank-symbols .symbol-term { font-weight: 620; }
+.bank-symbols .symbol-meaning { overflow-wrap: anywhere; }
+.bank-inline-undo {
+  margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
+  font-size: .86rem; color: var(--muted);
+}
+.bank-inline-undo .math-copy { color: var(--ink); font-weight: 550; }
+.bank-inline-undo button,
+.bank-undo-btn {
+  min-height: 28px; padding: 2px 7px; border: 0; background: transparent;
+  color: var(--accent); font-size: .86rem; font-weight: 600; text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.bank-inline-undo button:hover { background: var(--hover); }
+.bank-entry-undo { border-style: dashed; }
 .bank-note { font-size: .86rem; color: var(--muted); overflow-wrap: anywhere; }
 .bank-note strong { color: var(--ink); font-weight: 560; margin-right: 4px; }
 .bank-warnings { border-left: 3px solid var(--ochre); padding: 2px 0 2px 10px; }

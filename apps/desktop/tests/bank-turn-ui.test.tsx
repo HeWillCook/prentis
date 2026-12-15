@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { changeMain, localEntry, newSubject, starter } from '../src/app'
@@ -69,4 +69,62 @@ test('a turn that kept no proposal still says so and promises no Undo', async ()
   expect(notes.some((node) => !!node.closest('.saved-chip'))).toBe(true)
   expect(screen.queryByText(/Undo is in History/)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+})
+
+const teacherSuggestion = JSON.stringify({
+  text: 'Here is a formula to keep.',
+  bankCandidates: [
+    {
+      kind: 'formula',
+      title: 'Standard error of the mean',
+      body: '\\sigma_{\\bar{x}} = \\frac{\\sigma}{\\sqrt{n}}',
+    },
+  ],
+})
+
+test('a teacher turn offers its bank suggestions inline on the reply, and Not now leaves it as a suggestion', async () => {
+  const user = userEvent.setup()
+  const { teach, click, ask, saved } = room(desk())
+  await click('Diff Eq')
+  teach.mockResolvedValueOnce(teacherSuggestion)
+  await ask('What is the standard error?')
+  const offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  expect(within(offer).getByText('The teacher suggests keeping:')).toBeVisible()
+  expect(within(offer).getByRole('button', { name: 'Standard error of the mean' })).toBeVisible()
+  expect(within(offer).getByRole('button', { name: 'Keep' })).toBeVisible()
+  await user.click(within(offer).getByRole('button', { name: 'Not now' }))
+  await waitFor(() => expect(screen.queryByRole('group', { name: 'Teacher suggestions' })).not.toBeInTheDocument())
+  expect(saved().bank?.[0]).toMatchObject({ title: 'Standard error of the mean', status: 'unverified' })
+})
+
+test('Keep on the inline suggestion confirms it with an inline Undo, and Undo makes it a suggestion again', async () => {
+  const user = userEvent.setup()
+  const { teach, click, ask, saved } = room(desk())
+  await click('Diff Eq')
+  teach.mockResolvedValueOnce(teacherSuggestion)
+  await ask('What is the standard error?')
+  const offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  await user.click(within(offer).getByRole('button', { name: 'Keep' }))
+  await waitFor(() => expect(saved().bank?.[0]?.status).toBe('confirmed'))
+  await waitFor(() => expect(within(offer).getByRole('button', { name: 'Undo' })).toHaveFocus())
+  expect(offer.textContent).toContain('Kept Standard error of the mean')
+  await user.click(within(offer).getByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(saved().bank?.[0]?.status).toBe('unverified'))
+  await waitFor(() => expect(within(offer).getByRole('button', { name: 'Keep' })).toBeVisible())
+})
+
+test('choosing a suggested entry opens it in the Bank module expanded and focused', async () => {
+  const user = userEvent.setup()
+  const { teach, click, ask } = room(desk())
+  await click('Diff Eq')
+  teach.mockResolvedValueOnce(teacherSuggestion)
+  await ask('What is the standard error?')
+  const offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  await user.click(within(offer).getByRole('button', { name: 'Standard error of the mean' }))
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'Standard error of the mean' })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await waitFor(() => expect(toggle).toHaveFocus())
 })

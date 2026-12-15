@@ -395,3 +395,18 @@ test('Escape closes the lookup card while a reply runs and never cancels the req
   expect(cancel).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
 })
+
+test('Open in Bank reveals the looked-up entry in the desk Bank module, expanded and focused', async () => {
+  const user = userEvent.setup()
+  room(subjectWithBeat())
+  const answer = screen.getByLabelText('Final answer')
+  const card = await lookUpMse(user, answer)
+  await user.click(within(card).getByRole('button', { name: 'Open in Bank' }))
+  await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Bank · MSE' })).not.toBeInTheDocument())
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'MSE' })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await waitFor(() => expect(toggle).toHaveFocus())
+})

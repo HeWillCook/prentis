@@ -254,14 +254,11 @@ test('every formula term colour has an equally strong underline token in both th
   expect(decl(term, 'cursor')).toBe('pointer')
   expect(decl(term, 'background-image')).toContain('linear-gradient(var(--term-line, var(--term)), var(--term-line, var(--term)))')
   expect(decl(term, 'background-size')).toBe('100% 2.5px')
-  const position = decl(term, 'background-position')
-  expect(position).toMatch(/^0 calc\(100% - ([\d.]+)em\)$/)
-  const bottomOffsetEm = Number(/calc\(100% - ([\d.]+)em\)/.exec(position)?.[1] ?? NaN)
-  const padding = decl(term, 'padding').split(/\s+/)
-  const bottomPaddingEm = Number((padding[2] ?? '0').replace('em', ''))
-  // The 2.5px band (and the 3.5px active band) must sit fully inside the bottom padding even
-  // at a conservative 14px term font size.
-  expect(bottomPaddingEm * 14).toBeGreaterThanOrEqual(bottomOffsetEm * 14 + 3.5)
+  // The hit box is the term's own glyph box: no padded/negative-margin halo that would
+  // overlap an adjacent term. The underline band sits inside the box at its bottom edge.
+  expect(decl(term, 'background-position')).toBe('0 100%')
+  expect(decl(term, 'padding')).toBe('0')
+  expect(decl(term, 'margin')).toBe('0')
   const active = cssBody(beat, /\.eq-math \.eq-term\.active,\s*\.eq-math \.eq-term:hover\s*\{([^}]*)\}/)
   expect(decl(active, 'background-size')).toBe('100% 3.5px')
   expect(decl(active, 'background-color')).toBeTruthy()
@@ -316,6 +313,21 @@ test('document and PDF accents use a non-error accent token in both themes', () 
   }
 })
 
+test('formula legend cards use normal ink text, a pigment outline and the term-over-definition layout', () => {
+  const bank = read('bank.css')
+  const practice = read('practice.css')
+  const formulaCard = cssBody(bankModule, /\.bank-formula-symbol\s*\{([^}]*)\}/)
+  expect(decl(formulaCard, 'color')).toBe('var(--ink)')
+  expect(decl(formulaCard, 'border')).toContain('var(--term')
+  expect(decl(formulaCard, 'flex-direction')).toBe('column')
+  const plainCard = cssBody(bank, /\.bank-symbols \.symbol-card\s*\{([^}]*)\}/)
+  expect(decl(plainCard, 'color')).toBe('var(--ink)')
+  expect(decl(plainCard, 'flex-direction')).toBe('column')
+  const practiceCard = cssBody(practice, /\.practice-symbols \.symbol-card\s*\{([^}]*)\}/)
+  expect(decl(practiceCard, 'color')).toBe('var(--ink)')
+  expect(decl(practiceCard, 'flex-direction')).toBe('column')
+})
+
 function cssBody(css: string, selector: RegExp): Record<string, string> {
   const body = (selector.exec(css)?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '')
   const props: Record<string, string> = {}
@@ -328,10 +340,11 @@ function decl(props: Record<string, string>, name: string): string {
 }
 
 
-test('bank search marks use a soft theme tint and keep normal ink readable over it', () => {
+test('bank search marks are clearly visible in both themes and keep normal ink readable over them', () => {
   const mark = cssBody(bankModule, /\.bank-module mark\s*\{([^}]*)\}/)
   expect(decl(mark, 'color')).toBe('inherit')
   expect(decl(mark, 'background')).toBe('var(--search-tint)')
+  expect(decl(mark, 'box-shadow')).toContain('var(--accent)')
   const rawBlueprint = declarations(blueprintBlock)
   const rawPaper = declarations(paperBlock)
   for (const [theme, vars, raw] of [
@@ -346,5 +359,12 @@ test('bank search marks use a soft theme tint and keep normal ink readable over 
     const entryBg = mix(vars.canvas!, vars.nav!, 0.94)
     const marked = composite(fill!, entryBg, Number(tint![2]) / 100)
     expect(contrast(vars.ink!, marked), `${theme} search mark`).toBeGreaterThanOrEqual(4.5)
+    // The mark must stand apart from the entry background at a glance, not merely tint it.
+    const [light, dark] = [luminance(marked), luminance(entryBg)].sort((a, b) => b - a)
+    const visibleRatio = (light! + 0.05) / (dark! + 0.05)
+    expect(
+      visibleRatio >= 1.3 || deltaE(marked, entryBg) >= 10,
+      `${theme} search mark visible against entry background (ratio ${visibleRatio.toFixed(2)}, ΔE ${deltaE(marked, entryBg).toFixed(1)})`,
+    ).toBe(true)
   }
 })

@@ -199,6 +199,34 @@ test('bank matches stop at five and hover or click selects a row', async () => {
   expect(open).toHaveBeenCalledWith(bank[2], 'variance')
 })
 
+test('/f lists working-set (pinned) entries first, then the rest in recency order', async () => {
+  const user = userEvent.setup()
+  const pinnedOld = entry({
+    id: 'b-pinned',
+    title: 'Pinned variance',
+    body: 'Var(X) = 2',
+    pinned: true,
+    createdAt: 1,
+    updatedAt: 1,
+  })
+  const newer = entry({
+    id: 'b-new',
+    title: 'Newer variance',
+    body: 'Var(X) = 3',
+    createdAt: 9,
+    updatedAt: 9,
+  })
+  render(<Harness bank={[newer, pinnedOld]} />)
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, '/f ')
+  let list = screen.getByRole('listbox', { name: 'Bank matches' })
+  expect(within(list).getAllByRole('option')[0]).toHaveTextContent('Pinned variance')
+  await user.clear(box)
+  await user.type(box, '/f var')
+  list = screen.getByRole('listbox', { name: 'Bank matches' })
+  expect(within(list).getAllByRole('option')[0]).toHaveTextContent('Pinned variance')
+})
+
 test('Esc closes the list without clearing the draft and the live region stays mounted', async () => {
   const user = userEvent.setup()
   const run = vi.fn()

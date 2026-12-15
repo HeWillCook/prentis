@@ -185,8 +185,13 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
           {!!current.symbols.length && (
             <ul className="bank-symbols">
               {current.symbols.map((symbol, at) => (
-                <li key={at}>
-                  <MathText bareMath>{symbol.symbol}</MathText>{'\u00a0— '}<MathText bareMath>{symbol.meaning}</MathText>
+                <li key={at} className="symbol-card">
+                  <span className="symbol-term">
+                    <MathText bareMath>{symbol.symbol}</MathText>
+                  </span>
+                  <span className="symbol-meaning">
+                    <MathText bareMath>{symbol.meaning}</MathText>
+                  </span>
                 </li>
               ))}
             </ul>

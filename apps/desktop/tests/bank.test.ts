@@ -9,6 +9,7 @@ import {
   maxBankEntries,
   migrateLearnerBankEntries,
   newSubject,
+  pinBankEntry,
   proposeBankEntries,
   removeBankEntry,
   searchBank,
@@ -732,4 +733,20 @@ test('a bank answer’s id and snapshot are optional thread data', () => {
   const parsed = subject.parse(JSON.parse(JSON.stringify(answered)))
   expect(parsed.threads[0]!.entries[0]!.bankId).toBe('b1')
   expect(parsed.threads[0]!.entries[0]!.bankAnswer?.title).toBe('MSE')
+})
+
+test('pinning and unpinning move an entry in and out of the working set with Undo', () => {
+  const start = withBank([entry({ id: 'work', status: 'confirmed' }), entry({ id: 'other', status: 'confirmed' })])
+  const pinned = pinBankEntry(start, 'work')
+  expect(pinned.data.bank!.find((item) => item.id === 'work')?.pinned).toBe(true)
+  expect(pinned.saved?.undo).toBeTruthy()
+  // Undoing the pin clears the flag again.
+  expect(pinned.saved!.undo!(pinned.data).bank!.find((item) => item.id === 'work')?.pinned).toBeUndefined()
+  const unpinned = pinBankEntry(pinned.data, 'work', false)
+  expect(unpinned.data.bank!.find((item) => item.id === 'work')?.pinned).toBeUndefined()
+  expect(unpinned.saved?.undo).toBeTruthy()
+  const undone = unpinned.saved!.undo!(unpinned.data)
+  expect(undone.bank!.find((item) => item.id === 'work')?.pinned).toBe(true)
+  // A missing entry is refused in words and changes nothing.
+  expect(pinBankEntry(start, 'gone', false).reason).toMatch(/no longer in the bank/i)
 })

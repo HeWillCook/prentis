@@ -8,13 +8,14 @@ type Props = {
   stale?: boolean
   disabled: boolean
   askTeacher: () => void
+  openInBank?: () => void
   // Whether this answer was consulted while a checkpoint was open, so it counts as help.
   counted?: boolean
 }
 
 // What a lookup gets instead of a teacher turn: the confirmed entry itself, where it
 // came from, and the way back to the teacher. It sits in the thread where a reply would.
-export function BankAnswer({ entry, stale, disabled, askTeacher, counted }: Props) {
+export function BankAnswer({ entry, stale, disabled, askTeacher, openInBank, counted }: Props) {
   return (
     <section className="bank-answer" aria-label="From your bank" tabIndex={-1} data-bank-id={entry.id}>
       <small className="bank-answer-from">From your bank · {entry.source.label}</small>
@@ -47,6 +48,11 @@ export function BankAnswer({ entry, stale, disabled, askTeacher, counted }: Prop
         <small className="bank-answer-counted">
           You have a question open, so this counts as with reference for it.
         </small>
+      )}
+      {openInBank && (
+        <button className="suggestion" onClick={openInBank}>
+          Open in Bank
+        </button>
       )}
       <button className="suggestion" disabled={disabled} onClick={askTeacher}>
         Ask the teacher instead

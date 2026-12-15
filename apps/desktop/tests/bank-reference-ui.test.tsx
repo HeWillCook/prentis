@@ -705,7 +705,7 @@ test('/f while a reply is pending: an entry waits, but the Bank row still opens 
   expect(screen.queryByRole('region', { name: 'From your bank' })).toBeNull()
 })
 
-test('/f mse lists confirmed bank matches and Enter answers with the highlighted entry in the thread', async () => {
+test('/f mse opens the Bank module with the highlighted entry expanded and focused', async () => {
   const user = userEvent.setup()
   const { flush, teach, preview } = room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
   // Let the lazy Today card take its opening focus before the learner starts typing.
@@ -718,11 +718,15 @@ test('/f mse lists confirmed bank matches and Enter answers with the highlighted
   expect(within(matches).queryByText('MSE rule of thumb')).not.toBeInTheDocument()
 
   await user.keyboard('{Enter}')
-  const card = await screen.findByRole('region', { name: 'From your bank' })
-  expect(within(card).getByText('MSE = SSE / (n - p)')).toBeVisible()
-  expect(box).toHaveValue('')
-  // No Beat was open, so the answer is a card, not a reference on an attempt.
-  expect(within(card).queryByText(countedLine)).toBeNull()
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveValue('')
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'MSE' })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await waitFor(() => expect(toggle).toHaveFocus())
+  expect(article.textContent).toContain('MSE=SSE/(n−p)')
+  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('')
   expect(teach).not.toHaveBeenCalled()
   expect(preview).not.toHaveBeenCalled()
 
@@ -731,20 +735,25 @@ test('/f mse lists confirmed bank matches and Enter answers with the highlighted
   expect(data?.evidence).toBeUndefined()
 })
 
-test('/f from the message box answers with a card that counts while a checkpoint is open', async () => {
+test('/f from the message box reveals a kept entry and counts as reference help while a checkpoint is open', async () => {
   const user = userEvent.setup()
   const { flush, teach } = room(subjectWithBeat())
   await user.type(screen.getByLabelText('Ask the teacher'), '/f MSE SSE{Enter}')
 
-  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
-  const card = await screen.findByRole('region', { name: 'From your bank' })
-  expect(within(card).getByText(countedLine)).toBeVisible()
-  expect(screen.getAllByText('MSE SSE')[0]).toBeVisible()
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'MSE' })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'))
+  await waitFor(() => expect(toggle).toHaveFocus())
+  expect(within(article).getByText('residual degrees of freedom')).toBeVisible()
   expect(teach).not.toHaveBeenCalled()
 
-  const data = await flush()
-  expect(data?.pendingHelp?.reference).toBe(true)
-  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+  await waitFor(async () => {
+    const data = await flush()
+    expect(data?.pendingHelp?.reference).toBe(true)
+    expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+  })
 })
 
 test('/f suggestions close on Escape and a later ⌘K opens with an empty box', async () => {

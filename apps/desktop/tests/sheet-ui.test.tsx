@@ -54,11 +54,11 @@ describe('the exam sheet panel', () => {
     expect(screen.getByText(/Your class allows:/)).toHaveTextContent('One side, handwritten')
     expect(screen.getByText('Your class wants it handwritten. Print this as a guide and copy it out.')).toBeVisible()
 
-    const check = screen.getByRole('region', { name: 'Kept bank entries' })
+    const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
     expect(within(check).getByText('Integrating factor')).toBeVisible()
     expect(within(check).queryByText('Maybe this')).not.toBeInTheDocument()
     // Nothing is on the sheet until the learner ticks it.
-    expect(screen.getByText('Tick an entry on the left to start the sheet.')).toBeVisible()
+    expect(screen.getByText('Nothing on the sheet yet — tick entries to add them')).toBeVisible()
 
     await user.click(within(check).getByRole('checkbox', { name: 'Integrating factor' }))
     await user.click(within(check).getByRole('checkbox', { name: 'Always state the interval' }))
@@ -78,7 +78,7 @@ describe('the exam sheet panel', () => {
     const user = userEvent.setup()
     const subjectData = data({ bank: [entry({ id: 'z', title: 'Critical value', body: 'Use z_{\\alpha/2} when σ is known' })] })
     render(<SheetPanel data={subjectData} close={vi.fn()} save={vi.fn(() => undefined)} />)
-    const check = screen.getByRole('region', { name: 'Kept bank entries' })
+    const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
     await user.click(within(check).getByRole('checkbox', { name: 'Critical value' }))
     const preview = screen.getByRole('region', { name: 'Sheet preview' })
     expect(preview.querySelector('.katex')).toBeTruthy()
@@ -161,7 +161,7 @@ describe('the exam sheet panel', () => {
       sheet: { entryIds: ['b'], updatedAt: 1 },
     }
     render(<SheetPanel data={subjectData} topic="phase" close={vi.fn()} save={save} />)
-    const check = screen.getByRole('region', { name: 'Kept bank entries' })
+    const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
     // The topic narrows both views, but the saved pick outside it is still the learner's.
     expect(within(check).queryByText('Lots of roots')).not.toBeInTheDocument()
     expect(within(check).getByText('Integrating factor')).toBeVisible()
@@ -172,13 +172,42 @@ describe('the exam sheet panel', () => {
     expect(save).toHaveBeenCalledWith(['b', 'a'])
   })
 
+  test('five kept entries with no topic, packs or exam contract are listed and pickable at once', async () => {
+    const user = userEvent.setup()
+    const kept = Array.from({ length: 5 }, (_, index) =>
+      entry({
+        id: 'kept-' + index,
+        title: 'Kept fact ' + (index + 1),
+        body: 'Formula ' + (index + 1) + ' = x',
+        topic: undefined,
+      }),
+    )
+    const legacy: Subject = {
+      ...newSubject('legacy', 'Statistics'),
+      bank: kept,
+    }
+    render(<SheetPanel data={legacy} close={vi.fn()} save={vi.fn(() => undefined)} />)
+    const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
+    expect(within(check).getByRole('heading', { name: /Your kept Bank entries/ })).toBeVisible()
+    expect(within(check).getByText('5 kept')).toBeVisible()
+    for (let index = 1; index <= 5; index++) {
+      const box = within(check).getByRole('checkbox', { name: 'Kept fact ' + index })
+      expect(box).toBeVisible()
+      expect(box).not.toBeChecked()
+    }
+    expect(screen.getByText('Nothing on the sheet yet — tick entries to add them')).toBeVisible()
+    await user.click(within(check).getByRole('checkbox', { name: 'Kept fact 3' }))
+    const preview = screen.getByRole('region', { name: 'Sheet preview' })
+    expect(within(preview).getByText('Kept fact 3')).toBeVisible()
+  })
+
   test('a topic opens empty when there is no saved sheet', () => {
     const subjectData: Subject = {
       ...data(),
       bank: [entry({ id: 'p1', title: 'Saddle', topic: 'Phase portraits' }), entry({ id: 'p2', title: 'Lots of roots', topic: 'Repeated roots' })],
     }
     render(<SheetPanel data={subjectData} topic="phase" close={vi.fn()} save={vi.fn(() => undefined)} />)
-    const check = screen.getByRole('region', { name: 'Kept bank entries' })
+    const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
     expect(within(check).getByRole('checkbox', { name: 'Saddle' })).not.toBeChecked()
     expect(within(check).queryByText('Lots of roots')).not.toBeInTheDocument()
     expect(screen.getByText('Nothing under “phase” is on the sheet yet.')).toBeVisible()
@@ -195,7 +224,7 @@ describe('the exam sheet panel', () => {
     expect(screen.getByText('No sheet allowed.')).toBeVisible()
     expect(screen.getByText('Your class doesn’t allow a sheet.')).toBeVisible()
     expect(screen.queryByRole('meter')).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Kept bank entries' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Your kept Bank entries' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save sheet' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Print the sheet' })).not.toBeInTheDocument()
   })
@@ -304,7 +333,7 @@ test('/sheet opens the sheet, saves locally with Undo in History, and never asks
   const box = await screen.findByLabelText('Ask the teacher')
   await user.type(box, '/sheet {Enter}')
   const dialog = await screen.findByRole('dialog', { name: 'Exam sheet' })
-  const check = within(dialog).getByRole('region', { name: 'Kept bank entries' })
+  const check = within(dialog).getByRole('region', { name: 'Your kept Bank entries' })
   await user.click(within(check).getByRole('checkbox', { name: /Always state the interval/ }))
   await user.click(within(dialog).getByRole('button', { name: 'Save sheet' }))
   await waitFor(() => expect(saved().sheet?.entryIds).toEqual(['b']))
