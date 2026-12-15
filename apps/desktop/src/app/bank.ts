@@ -86,6 +86,7 @@ export const greek: Record<string, string> = {
 
 export function normalize(text: string): string {
   return text
+    .replace(/\u00a0/g, ' ')
     .normalize('NFKC')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -118,6 +119,7 @@ function titleKey(text: string): string {
 // which is what lets a card block meet the bare formula a teacher or the learner stored.
 export function bankBodyKey(text: string): string {
   return text
+    .replace(/\u00a0/g, ' ')
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[−–—]/g, '-')
@@ -252,10 +254,9 @@ function matches(target: Field, word: string): boolean {
 }
 
 function queryWords(query: string): string[] {
-  const accentless = query.replace(
-    /\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/gi,
-    '$1',
-  )
+  const accentless = query
+    .replace(/\u00a0/g, ' ')
+    .replace(/\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/gi, '$1')
   const parts = accentless
     .trim()
     .split(/\s+/)
@@ -543,7 +544,7 @@ export function addBankEntry(
   data: Subject,
   candidate: BankCandidate,
   clock: Clock,
-  confirm = true,
+  confirm: boolean,
 ): BankResult {
   const bank = data.bank ?? []
   if (bank.length >= maxBankEntries) {
@@ -589,13 +590,13 @@ export function confirmBankEntry(data: Subject, entryId: string, clock: Clock): 
   const bank = data.bank ?? []
   const current = bank.find((entry) => entry.id === entryId)
   if (!current) return { data, reason: 'That entry is no longer in the bank.' }
-  if (current.status === 'confirmed') return { data, reason: 'That entry is already confirmed.' }
+  if (current.status === 'confirmed') return { data, reason: 'That entry is already kept.' }
   const next: BankEntry = { ...current, status: 'confirmed', updatedAt: clock.now }
   return {
     data: { ...data, bank: bank.map((entry) => (entry.id === entryId ? next : entry)) },
     saved: {
       kind: 'bank',
-      label: 'Bank entry confirmed',
+      label: 'Bank entry kept',
       ...undoChange(entryId, next, current),
     },
   }
@@ -675,7 +676,7 @@ export function recordDrillOutcome(
   const current = bank.find((entry) => entry.id === entryId)
   if (!current) return { data, reason: 'That entry is no longer in the bank.' }
   if (current.status !== 'confirmed') {
-    return { data, reason: 'That entry is not confirmed yet, so it cannot be drilled.' }
+    return { data, reason: 'That entry is not kept yet, so it cannot be drilled.' }
   }
   if (current.kind === 'table') return { data, reason: 'A table is not a recall item, so it cannot be drilled.' }
   const parsed = bankEntrySchema.safeParse({

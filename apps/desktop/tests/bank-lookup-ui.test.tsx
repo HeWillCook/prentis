@@ -356,9 +356,26 @@ test('with nothing confirmed the bank scope says so and still reaches everything
   await user.click(answer)
   await user.keyboard('{Meta>}k{/Meta}')
   const dialog = await screen.findByRole('dialog', { name: 'Look up in your bank' })
-  expect(within(dialog).getByText('Nothing confirmed in your bank yet.')).toBeInTheDocument()
+  expect(within(dialog).getByText('Nothing kept in your bank yet.')).toBeInTheDocument()
   await user.click(within(dialog).getByRole('option', { name: /Search everything instead/i }))
   expect(await screen.findByRole('dialog', { name: 'Commands' })).toBeVisible()
+})
+
+test('keeping an expanded suggestion during an open checkpoint records the read as reference', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat(mseBeat, [unconfirmed]))
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.type(composer, '/f {Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'MSE rule of thumb' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect((await flush())?.pendingHelp).toBeUndefined()
+  await user.click(within(article).getByRole('button', { name: 'Keep' }))
+  await waitFor(async () => {
+    const data = await flush()
+    expect(data?.pendingHelp).toMatchObject({ reference: true, block: '0:0' })
+  })
 })
 
 test('Escape closes the lookup card while a reply runs and never cancels the request', async () => {

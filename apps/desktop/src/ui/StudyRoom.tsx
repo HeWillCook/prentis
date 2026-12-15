@@ -317,8 +317,9 @@ export function StudyRoom({
       }
     }
   }, [])
-  // The subject as the room opened, kept only in memory so leaving can say what changed (LA28).
-  const openedSession = useRef(initial.data)
+  // The subject as the room opened, after the load migration, kept only in memory so
+  // leaving can say what changed in this visit (LA28) and never report old migrations.
+  const openedSession = useRef(data)
   const [leaveUnsaved, confirmLeave] = useState(false)
   const [folderOpen, showFolder] = useState(false)
   const [root, link] = useState<string | null>(null)
@@ -601,6 +602,39 @@ export function StudyRoom({
       ...(baseBody ? { baseBody } : {}),
     })
     if (duplicate) {
+      if (duplicate.status !== 'confirmed') {
+        // The learner's add is the deliberate act that keeps a matching suggestion too.
+        const kept = confirmBankEntry(live, duplicate.id, localClock())
+        if (kept.reason) {
+          say(kept.reason)
+          return { data: live, outcome: 'refused' }
+        }
+        const pinned = pinBankEntry(kept.data, duplicate.id)
+        const confirmChange = kept.saved
+        const pinChange = pinned.saved
+        const data = pinned.data
+        let change = confirmChange
+        if (confirmChange?.undo && pinChange?.undo && pinned.data !== kept.data) {
+          const undoPin = pinChange.undo
+          const undoKeep = confirmChange.undo
+          change = {
+            kind: confirmChange.kind,
+            label: confirmChange.label,
+            refusal: (current) =>
+              pinChange.refusal?.(current) ?? confirmChange.refusal?.(undoPin(current)),
+            undo: (current) => undoKeep(undoPin(current)),
+          }
+        }
+        if (change?.undo) {
+          recordSaved(thread.current, data, {
+            label: change.label,
+            undo: change.undo,
+            refusal: change.refusal,
+          })
+        }
+        say('Already in your bank. It is now kept.')
+        return { data, outcome: 'already', entryId: duplicate.id }
+      }
       say('Already in your bank.')
       const pinned = pinBankEntry(live, duplicate.id)
       if (pinned.data !== live && pinned.saved?.undo) {

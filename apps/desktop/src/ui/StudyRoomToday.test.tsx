@@ -12,6 +12,7 @@ import {
   type Subject,
 } from '../contracts'
 import { StudyRoom } from './StudyRoom'
+import { localDay } from './clock'
 
 // The Today card in the room: an empty desk shows it, work on the desk only gets a line on
 // Progress, /today never takes that work over, and one offer per session is shared with
@@ -288,7 +289,7 @@ test('reopening Today over a saved draft keeps the composer, and Enter sends tha
 test('a board with no card open still counts as work: no Today card, and the offer stays unspent', async () => {
   const user = userEvent.setup()
   const at = Date.now()
-  const day = (offset: number) => new Date(at - offset * dayMs).toISOString().slice(0, 10)
+  const day = (offset: number) => localDay(new Date(at - offset * dayMs))
   // An entry with a tool but no module left on the desk, as after deleting the card.
   const data: Subject = {
     ...withBeat(),
@@ -311,7 +312,7 @@ test('a board with no card open still counts as work: no Today card, and the off
 
 test('a card closed into the tray still keeps its desk, and the teacher bubble is not suppressed', async () => {
   const at = Date.now()
-  const day = (offset: number) => new Date(at - offset * dayMs).toISOString().slice(0, 10)
+  const day = (offset: number) => localDay(new Date(at - offset * dayMs))
   const base = withBeat()
   const ws = ensureWorkspace(base)
   const closed = closeModule({ ...base, workspace: ws }, ws.modules[0]!.id)
@@ -390,7 +391,7 @@ test('Escape inside a dialog closes the dialog, never the Today card', async () 
 test('one offer per session is shared by Today and Progress', async () => {
   const user = userEvent.setup()
   const at = Date.now()
-  const day = (offset: number) => new Date(at - offset * dayMs).toISOString().slice(0, 10)
+  const day = (offset: number) => localDay(new Date(at - offset * dayMs))
   const data = subject({
     evidence: [
       // The sign class is the newer of the two, so it is this session's offer.

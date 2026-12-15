@@ -61,7 +61,7 @@ export function BankLookup({
       <div className="bank-lookup-head">
         <BookOpen aria-hidden="true" />
         <h2 className="bank-lookup-title" tabIndex={-1} ref={title}>
-          <MathText>{entry.title}</MathText>
+          <MathText bareMath>{entry.title}</MathText>
         </h2>
         <button type="button" className="icon" aria-label="Close reference" onClick={close}>
           <X aria-hidden="true" />
@@ -73,16 +73,16 @@ export function BankLookup({
           : "Already checked: this lookup doesn't count."}
       </small>
       <div className="bank-lookup-scroll">
-        <MarkdownText className="bank-lookup-body">{entry.body}</MarkdownText>
+        <MarkdownText bareMath className="bank-lookup-body">{entry.body}</MarkdownText>
         {!!entry.symbols?.length && (
           <dl className="bank-lookup-symbols">
             {entry.symbols.map((symbol) => (
               <div key={symbol.symbol}>
                 <dt>
-                  <MathText>{symbol.symbol}</MathText>
+                  <MathText bareMath>{symbol.symbol}</MathText>
                 </dt>
                 <dd>
-                  <MathText>{symbol.meaning}</MathText>
+                  <MathText bareMath>{symbol.meaning}</MathText>
                 </dd>
               </div>
             ))}
@@ -90,7 +90,7 @@ export function BankLookup({
         )}
         {entry.appliesWhen && (
           <p className="bank-lookup-when">
-            <span>Applies when</span> <MathText>{entry.appliesWhen}</MathText>
+            <span>Applies when</span> <MathText bareMath>{entry.appliesWhen}</MathText>
           </p>
         )}
         <small className="bank-lookup-source">{entry.source.label}</small>

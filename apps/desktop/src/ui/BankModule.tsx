@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import katex from 'katex'
 import { Search } from 'lucide-react'
-import type { BankEntry } from '../contracts'
-import { formulaText, normalize, searchBank } from '../app'
+import type { BankEntry, BankSymbol } from '../contracts'
+import { normalize, searchBank } from '../app'
 import { AnnotatedEquation, formulaPigments } from './AnnotatedEquation'
 import { MarkdownText, MathText } from './MathText'
 import './bank-module.css'
@@ -134,6 +135,105 @@ function snippetOf(entry: BankEntry, terms: string[]): string {
   return (from > 0 ? '…' : '') + text.slice(from, to) + (to < text.length ? '…' : '')
 }
 
+function parsesAsDisplayLatex(source: string): boolean {
+  try {
+    if (source.length > 2400) return false
+    katex.renderToString(source, {
+      trust: false,
+      strict: 'ignore',
+      maxSize: 10,
+      maxExpand: 300,
+      throwOnError: true,
+      displayMode: true,
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// A body with no delimiters is only one formula when it looks like LaTeX/plain math and
+// KaTeX can actually set it. Prose sentences and markdown lists stay with MarkdownText.
+function isPureFormula(body: string): boolean {
+  const trimmed = body.trim()
+  if (!trimmed || trimmed.includes('$')) return false
+  if (/^\s*(?:[-*+]|\d+\.|#|>|`)/m.test(trimmed)) return false
+  if (!/[\\=^_{}\d+\-*/<>]/.test(trimmed)) return false
+  if (!/\\[a-zA-Z]{2,}/.test(trimmed)) {
+    if (/\n/.test(trimmed)) return false
+    const words = trimmed.match(/[A-Za-z]{3,}/g) ?? []
+    if (
+      words.some(
+        (word) => word === word.toLowerCase() && !/^(sin|cos|tan|cot|sec|csc|log|ln|exp|min|max|det|lim)$/.test(word),
+      )
+    )
+      return false
+  }
+  return parsesAsDisplayLatex(trimmed)
+}
+
+type FormulaBody =
+  | { annotated: true; latex: string; rest: string }
+  | { annotated: false }
+
+function formulaBody(entry: BankEntry, open: boolean): FormulaBody {
+  if (!open || entry.kind !== 'formula' || !entry.symbols?.length) return { annotated: false }
+  const trimmed = entry.body.trim()
+  const display = /^\$\$([\s\S]*?)\$\$/.exec(trimmed)
+  if (display) {
+    const latex = display[1]!.trim()
+    const rest = trimmed.slice(display[0].length)
+    if (!latex || rest.includes('$$') || !parsesAsDisplayLatex(latex)) return { annotated: false }
+    return { annotated: true, latex, rest: rest.trim() }
+  }
+  if (!isPureFormula(trimmed)) return { annotated: false }
+  return { annotated: true, latex: trimmed, rest: '' }
+}
+
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+// Beat-added bodies repeat each symbol meaning in a part bullet. The coloured legend
+// covers those meanings, so the annotated view shows the legend instead of the duplicate
+// and keeps the part's role/note there rather than dropping it.
+function bulletListsSymbol(line: string, symbol: BankSymbol): boolean {
+  if (!/^\s*[-*]\s+/.test(line)) return false
+  return new RegExp(`\\$\\s*${escapeRegex(symbol.symbol)}\\s*\\$`).test(line) && line.includes(symbol.meaning)
+}
+
+function partBulletDetail(line: string, symbol: BankSymbol): string | undefined {
+  if (!bulletListsSymbol(line, symbol)) return undefined
+  const colon = line.indexOf('**:')
+  if (colon < 0) return undefined
+  const detail = line.slice(colon + 3).trim()
+  return detail || undefined
+}
+
+function bodyListsSymbols(body: string, symbols: readonly BankSymbol[]): boolean {
+  return body.split('\n').some((line) => symbols.some((symbol) => bulletListsSymbol(line, symbol)))
+}
+
+function withoutPartBullets(rest: string, symbols: readonly BankSymbol[]): string {
+  if (!rest) return ''
+  const lines = rest.split('\n')
+  const kept = lines.filter((line) => !symbols.some((symbol) => bulletListsSymbol(line, symbol)))
+  if (kept.length === lines.length) return rest
+  return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+function partDetail(body: string, symbol: BankSymbol): string | undefined {
+  for (const line of body.split('\n')) {
+    const detail = partBulletDetail(line, symbol)
+    if (detail) return detail
+  }
+  return undefined
+}
+
+function symbolColor(symbol: BankSymbol, index: number) {
+  return symbol.color ?? formulaPigments[index % formulaPigments.length]!
+}
+
 export function BankModule({
   entries,
   request,
@@ -148,13 +248,13 @@ export function BankModule({
   request?: BankModuleRequest
   highlight?: BankModuleHighlight
   onClose: () => void
-  /** Called when the learner actually expands a confirmed entry: that is reading a reference. */
+  /** Called when the learner reads a kept entry: expanding it, or keeping it while expanded. */
   onEntryRead?: (entry: BankEntry) => void
   /** Removes an entry through the room's saved-change plumbing; returns a refusal in words. */
   onRemove?: (entryId: string) => string | undefined
   /** Keeps a suggestion through the room's saved-change plumbing; returns a refusal in words. */
   onConfirm?: (entryId: string) => string | undefined
-  /** During an open attempt the bank's search answers lookups from confirmed entries only. */
+  /** During an open attempt the bank's search answers lookups from kept entries only. */
   lookupOnly?: boolean
 }) {
   const [query, setQuery] = useState(request?.query ?? '')
@@ -165,6 +265,8 @@ export function BankModule({
   const [notice, setNotice] = useState<{ id: string; message: string }>()
   const input = useRef<HTMLInputElement>(null)
   const items = useRef(new Map<string, HTMLElement>())
+  const controls = useRef(new Map<string, HTMLButtonElement>())
+  const order = useRef<string[]>([])
   const lastRequest = useRef<number | undefined>(undefined)
   const lastHighlight = useRef<number | undefined>(undefined)
 
@@ -201,6 +303,20 @@ export function BankModule({
   const confirmedShown = ordered.filter((entry) => entry.status === 'confirmed').slice(0, 200)
   const unconfirmedShown = ordered.filter((entry) => entry.status !== 'confirmed').slice(0, 200)
   const shown = [...confirmedShown, ...unconfirmedShown]
+  useEffect(() => {
+    order.current = shown.map((entry) => entry.id)
+  })
+
+  // After Keep or Remove the learner's next stop is the next entry's control, then the
+  // previous one, then the search field when the list has emptied.
+  function focusAfter(entryId: string) {
+    const ids = order.current
+    const at = ids.indexOf(entryId)
+    const next = at >= 0 ? (ids[at + 1] ?? ids[at - 1]) : undefined
+    const target = next ? controls.current.get(next) : undefined
+    if (target?.isConnected) target.focus()
+    else input.current?.focus()
+  }
 
   useEffect(() => {
     if (!request || lastRequest.current === request.nonce) return
@@ -298,24 +414,33 @@ export function BankModule({
     const open = expanded.has(entry.id)
     const titleId = 'bank-module-title-' + entry.id
     const bodyId = 'bank-module-body-' + entry.id
-    const titleIsMath = /[$\\]/.test(entry.title)
+    const titleIsMath = /[$\\]|[_^]\{/.test(entry.title)
     const suggested = entry.status !== 'confirmed'
-    const formulaSymbols = entry.kind === 'formula' ? entry.symbols ?? [] : []
-    const annotated = open && formulaSymbols.length > 0
-    const trimmedBody = entry.body.trim()
-    const display = annotated ? /^\$\$([\s\S]*?)\$\$/.exec(trimmedBody) : null
-    const formulaRest =
-      annotated && display && !trimmedBody.slice(display[0].length).includes('$$')
-        ? trimmedBody.slice(display[0].length).trim()
-        : ''
+    const formula = formulaBody(entry, open)
+    const formulaSymbols = formula.annotated ? entry.symbols ?? [] : []
+    const formulaRest = formula.annotated ? withoutPartBullets(formula.rest, formulaSymbols) : ''
+    const duplicateSymbols =
+      !!entry.symbols?.length && !formula.annotated && bodyListsSymbols(entry.body, entry.symbols)
     const parts = formulaSymbols.map((symbol, i) => ({
       symbol: symbol.symbol,
       label: symbol.meaning,
-      color: formulaPigments[i % formulaPigments.length]!,
+      color: symbolColor(symbol, i),
     }))
-    const act = (run: ((id: string) => string | undefined) | undefined) => {
-      const refusal = run?.(entry.id)
+    const remove = () => {
+      if (!onRemove) return
+      const refusal = onRemove(entry.id)
       setNotice(refusal ? { id: entry.id, message: refusal } : undefined)
+      if (!refusal) focusAfter(entry.id)
+    }
+    const keep = () => {
+      if (!onConfirm) return
+      const refusal = onConfirm(entry.id)
+      setNotice(refusal ? { id: entry.id, message: refusal } : undefined)
+      if (refusal) return
+      // Keeping an entry that is already open is still reading it as a reference for an
+      // open attempt; the room applies the same lookup rule as expanding a kept entry.
+      if (expanded.has(entry.id)) onEntryRead?.({ ...entry, status: 'confirmed' })
+      focusAfter(entry.id)
     }
     return (
       <article
@@ -337,12 +462,16 @@ export function BankModule({
           <h3 id={titleId}>
             <button
               type="button"
+              ref={(node) => {
+                if (node) controls.current.set(entry.id, node)
+                else controls.current.delete(entry.id)
+              }}
               className="bank-module-toggle"
               aria-expanded={open}
               aria-controls={bodyId}
               onClick={() => toggle(entry)}
             >
-              {titleIsMath ? <MathText>{entry.title}</MathText> : <HighlightedText text={entry.title} terms={terms} />}
+              {titleIsMath ? <MathText bareMath>{entry.title}</MathText> : <HighlightedText text={entry.title} terms={terms} />}
             </button>
           </h3>
           <div className="bank-module-end">
@@ -356,11 +485,11 @@ export function BankModule({
             </div>
             <div className="bank-module-actions">
               {suggested && (
-                <button type="button" className="bank-module-action" onClick={() => act(onConfirm)}>
+                <button type="button" className="bank-module-action" onClick={keep}>
                   Keep
                 </button>
               )}
-              <button type="button" className="bank-module-action" onClick={() => act(onRemove)}>
+              <button type="button" className="bank-module-action" onClick={remove}>
                 Remove
               </button>
             </div>
@@ -378,39 +507,49 @@ export function BankModule({
         )}
         {open && (
           <div id={bodyId} className="bank-module-body">
-            {annotated ? (
+            {formula.annotated ? (
               <>
                 <div className="bank-formula">
                   <AnnotatedEquation
-                    latex={formulaText(entry.body)}
+                    latex={formula.latex}
                     parts={parts}
                     label={entry.title}
                     showMissing={false}
                   />
                 </div>
-                {formulaRest && <MarkdownText>{formulaRest}</MarkdownText>}
+                {formulaRest && <MarkdownText bareMath>{formulaRest}</MarkdownText>}
               </>
             ) : (
-              <MarkdownText>{entry.body}</MarkdownText>
+              <MarkdownText bareMath>{entry.body}</MarkdownText>
             )}
-            {annotated ? (
+            {formula.annotated ? (
               <ul className="bank-formula-symbols" aria-label="Symbols in this formula">
-                {formulaSymbols.map((symbol, i) => (
-                  <li key={i} className={'bank-formula-symbol pigment-' + formulaPigments[i % formulaPigments.length]}>
-                    <MathText>{symbol.symbol}</MathText>
-                    {'\u00a0— '}
-                    <MathText>{symbol.meaning}</MathText>
-                  </li>
-                ))}
+                {formulaSymbols.map((symbol, i) => {
+                  const detail = partDetail(formula.rest, symbol)
+                  return (
+                    <li key={i} className={'bank-formula-symbol pigment-' + symbolColor(symbol, i)}>
+                      <MathText bareMath>{symbol.symbol}</MathText>
+                      {'\u00a0— '}
+                      <MathText bareMath>{symbol.meaning}</MathText>
+                      {detail && (
+                        <>
+                          {' · '}
+                          <MathText bareMath>{detail}</MathText>
+                        </>
+                      )}
+                    </li>
+                  )
+                })}
               </ul>
             ) : (
-              !!entry.symbols?.length && (
+              !!entry.symbols?.length &&
+              !duplicateSymbols && (
                 <ul className="bank-symbols">
                   {entry.symbols.map((symbol, i) => (
                     <li key={i}>
-                      <MathText>{symbol.symbol}</MathText>
+                      <MathText bareMath>{symbol.symbol}</MathText>
                       {'\u00a0— '}
-                      <MathText>{symbol.meaning}</MathText>
+                      <MathText bareMath>{symbol.meaning}</MathText>
                     </li>
                   ))}
                 </ul>
@@ -418,17 +557,17 @@ export function BankModule({
             )}
             {entry.appliesWhen && (
               <p className="bank-note">
-                <strong>Applies when</strong> <MathText>{entry.appliesWhen}</MathText>
+                <strong>Applies when</strong> <MathText bareMath>{entry.appliesWhen}</MathText>
               </p>
             )}
             {entry.mistake && (
               <p className="bank-note bank-mistake">
-                <strong>Mistake I made</strong> <MathText>{entry.mistake}</MathText>
+                <strong>Mistake I made</strong> <MathText bareMath>{entry.mistake}</MathText>
               </p>
             )}
             {entry.topic && (
               <p className="bank-note">
-                <strong>Topic</strong> <MathText>{entry.topic}</MathText>
+                <strong>Topic</strong> <MathText bareMath>{entry.topic}</MathText>
               </p>
             )}
             <small className="bank-module-source">{entry.source.label}</small>

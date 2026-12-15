@@ -164,7 +164,7 @@ describe('the bank inside Artifacts', () => {
   test('confirms, edits and removes through the room and shows its refusals verbatim', async () => {
     const user = userEvent.setup()
     const on = actions([entry({ status: 'unverified' })], {
-      confirm: vi.fn(() => 'That entry is already confirmed.'),
+      confirm: vi.fn(() => 'That entry is already kept.'),
       edit: vi.fn(() => undefined),
       remove: vi.fn(() => 'That entry is no longer in the bank.'),
     })
@@ -172,7 +172,7 @@ describe('the bank inside Artifacts', () => {
     const article = screen.getByRole('article', { name: 'MSE' })
     await user.click(within(article).getByRole('button', { name: 'Keep' }))
     expect(on.confirm).toHaveBeenCalledWith('e1')
-    expect(screen.getByRole('alert')).toHaveTextContent('That entry is already confirmed.')
+    expect(screen.getByRole('alert')).toHaveTextContent('That entry is already kept.')
 
     await user.click(within(article).getByRole('button', { name: 'Edit' }))
     const title = within(article).getByLabelText('Title')
@@ -407,7 +407,7 @@ test('the Artifacts Bank keeps a suggestion, announces it and keeps an Undo in H
   expect(screen.getByText('1 suggestion to keep or remove')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Keep' }))
   await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].bank?.[0]?.status).toBe('confirmed'))
-  expect(screen.getByText('Bank entry confirmed. Undo is in History.')).toBeVisible()
+  expect(screen.getByText('Bank entry kept. Undo is in History.')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Learn' }))
   await user.click(await screen.findByRole('button', { name: 'Undo' }))
   await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].bank?.[0]?.status).toBe('unverified'))

@@ -107,7 +107,15 @@ function readSymbols(text: string): SymbolsRead {
 function sameSymbols(left: BankSymbol[] | undefined, right: BankSymbol[] | undefined): boolean {
   const a = left ?? []
   const b = right ?? []
-  return a.length === b.length && a.every((symbol, i) => symbol.symbol === b[i]!.symbol && symbol.meaning === b[i]!.meaning)
+  return (
+    a.length === b.length &&
+    a.every(
+      (symbol, i) =>
+        symbol.symbol === b[i]!.symbol &&
+        symbol.meaning === b[i]!.meaning &&
+        symbol.color === b[i]!.color,
+    )
+  )
 }
 
 // What Save would write, and whether the entry already says exactly that. An unchanged
@@ -203,16 +211,24 @@ export function BankView({
       say(entryId, read.problem)
       return
     }
+    const current = entries.find((entry) => entry.id === entryId)
+    // The edit form describes symbols as text, so keep each unchanged term's stored colour.
+    const symbols = read.symbols.map((symbol, index) => {
+      const prior =
+        current?.symbols?.[index]?.symbol === symbol.symbol
+          ? current.symbols[index]
+          : current?.symbols?.find((item) => item.symbol === symbol.symbol)
+      return prior?.color ? { ...symbol, color: prior.color } : symbol
+    })
     const next: Edit = {
       kind: draft.kind,
       title,
       body,
-      symbols: read.symbols.length ? read.symbols : null,
+      symbols: symbols.length ? symbols : null,
       appliesWhen: draft.appliesWhen.trim() || null,
       mistake: draft.mistake.trim() || null,
       topic: draft.topic.trim() || null,
     }
-    const current = entries.find((entry) => entry.id === entryId)
     if (current && unchanged(current, next)) {
       say(entryId, 'Nothing changed.')
       return
@@ -437,7 +453,7 @@ export function BankView({
                                 else headings.current.delete(entry.id)
                               }}
                             >
-                              <MathText>{entry.title}</MathText>
+                              <MathText bareMath>{entry.title}</MathText>
                             </h3>
                             {entry.status === 'unverified' && (
                               <span className="bank-status" data-status={entry.status}>
@@ -445,26 +461,26 @@ export function BankView({
                               </span>
                             )}
                           </header>
-                          <MarkdownText className="bank-fact">{entry.body}</MarkdownText>
+                          <MarkdownText bareMath className="bank-fact">{entry.body}</MarkdownText>
                           {!!entry.symbols?.length && (
                             <ul className="bank-symbols">
                               {entry.symbols.map((symbol, index) => (
                                 <li key={index}>
-                                  <MathText>{symbol.symbol}</MathText>
+                                  <MathText bareMath>{symbol.symbol}</MathText>
                                   {'\u00a0— '}
-                                  <MathText>{symbol.meaning}</MathText>
+                                  <MathText bareMath>{symbol.meaning}</MathText>
                                 </li>
                               ))}
                             </ul>
                           )}
                           {entry.appliesWhen && (
                             <p className="bank-note">
-                              <strong>Applies when</strong> <MathText>{entry.appliesWhen}</MathText>
+                              <strong>Applies when</strong> <MathText bareMath>{entry.appliesWhen}</MathText>
                             </p>
                           )}
                           {entry.mistake && (
                             <p className="bank-note bank-mistake">
-                              <strong>Mistake I made</strong> <MathText>{entry.mistake}</MathText>
+                              <strong>Mistake I made</strong> <MathText bareMath>{entry.mistake}</MathText>
                             </p>
                           )}
                           {!!warnings.length && (

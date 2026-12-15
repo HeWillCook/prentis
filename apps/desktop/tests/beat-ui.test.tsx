@@ -1081,6 +1081,77 @@ describe('Add to bank from a formula or table block', () => {
     expect(pinnedReference(saved(), 'Earlier wording')).toBe(true)
   })
 
+  it('keeps a matching suggestion when Add to bank is pressed, announcing it is kept with Undo', async () => {
+    const user = userEvent.setup()
+    const existing = storedEntry({
+      id: 'suggested-1',
+      title: 'Earlier wording',
+      body: "m y'' + c y' + k y = 0",
+      status: 'unverified',
+      by: 'teacher',
+      source: { kind: 'teacher', label: 'From the teacher' },
+    })
+    const data = { ...bankSubject(), bank: [existing] }
+    const { saved } = drawRoom(data)
+    await user.click(screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' }))
+    expect(await screen.findByText('Already in your bank. It is now kept.')).toBeInTheDocument()
+    await waitFor(() => expect(saved()?.bank?.[0]).toMatchObject({ id: 'suggested-1', status: 'confirmed', pinned: true }))
+    expect(saved()!.bank).toHaveLength(1)
+    expect(pinnedReference(saved(), 'Earlier wording')).toBe(true)
+    await user.click(screen.getByRole('button', { name: /Hide workbench|Back to chat/ }))
+    const chip = screen.getByText('Bank entry kept').closest('.saved-chip') as HTMLElement
+    await user.click(within(chip).getByRole('button', { name: 'Undo' }))
+    await waitFor(() =>
+      expect(saved()!.bank?.[0]).toMatchObject({ id: 'suggested-1', status: 'unverified' }),
+    )
+    expect(saved()!.bank?.[0]?.pinned).toBeFalsy()
+  })
+
+  it('keeps clay and sky part colours from a Beat formula in the Bank', async () => {
+    const user = userEvent.setup()
+    const tool = activity.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Coloured formula bench',
+      archetype: 'intuition',
+      stages: [
+        {
+          id: 's1',
+          label: 'Colour terms',
+          blocks: [
+            {
+              kind: 'formula',
+              id: 'f1',
+              title: 'Coloured relation',
+              latex: 'a + b = 0',
+              parts: [
+                { symbol: 'a', label: 'First term', role: 'starts the sum', color: 'clay' },
+                { symbol: 'b', label: 'Second term', role: 'ends the sum', color: 'sky' },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    if (tool.kind !== 'beat') throw new Error('expected a beat')
+    const { saved } = drawRoom(benchSubject(tool))
+    await user.click(screen.getByRole('button', { name: 'Add to bank: Coloured relation' }))
+    await waitFor(() => expect(saved()?.bank).toHaveLength(1))
+    const entry = saved()!.bank![0]!
+    expect(entry.symbols).toEqual([
+      { symbol: 'a', meaning: 'First term', color: 'clay' },
+      { symbol: 'b', meaning: 'Second term', color: 'sky' },
+    ])
+    const article = await waitFor(() => {
+      const node = document.querySelector<HTMLElement>(`[data-bank-entry-id="${entry.id}"]`)
+      expect(node).toBeTruthy()
+      return node!
+    })
+    await waitFor(() => expect(article.querySelector('.eq-term[data-part="0"]')).toBeTruthy())
+    expect(article.querySelector('.eq-term[data-part="0"]')!.className).toContain('pigment-clay')
+    expect(article.querySelector('.eq-term[data-part="1"]')!.className).toContain('pigment-sky')
+  })
+
   it('Undo in History removes the entry and leaves the Bank module on the desk', async () => {
     const user = userEvent.setup()
     const { saved } = drawRoom(bankSubject())

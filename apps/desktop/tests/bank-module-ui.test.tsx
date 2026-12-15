@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, expect, test, vi } from 'vitest'
@@ -503,7 +504,7 @@ test('keeping a suggestion from the Desk Bank saves it as confirmed with Undo in
     const saved = await flush()
     expect(saved?.bank?.[0]).toMatchObject({ status: 'confirmed', updatedAt: expect.any(Number) })
   })
-  expect(screen.getByText('Bank entry confirmed. Undo is in History.')).toBeVisible()
+  expect(screen.getByText('Bank entry kept. Undo is in History.')).toBeVisible()
   await waitFor(() => expect(within(module).queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument())
   expect(within(module).queryByRole('region', { name: 'Suggested — keep or remove' })).not.toBeInTheDocument()
   expect(teach).not.toHaveBeenCalled()
@@ -582,6 +583,243 @@ test('expanding a formula shows colour-coded terms with always-visible meanings,
   expect(bullet.textContent).toContain('known\u00a0— otherwise')
   // Stored data keeps an ordinary space before the dash.
   expect(formula.body).toContain(' — ')
+})
+
+test('a formula entry with prose and inline math, or two display blocks, falls back to MarkdownText without dropping text', async () => {
+  const user = userEvent.setup()
+  const inline = entry({
+    id: 'prose',
+    kind: 'formula',
+    title: 'Prose formula',
+    status: 'confirmed',
+    body: 'The critical value is $z_{\\alpha/2}$ when the variance is known — otherwise use $t$.',
+    symbols: [{ symbol: 'z_{\\alpha/2}', meaning: 'critical value' }],
+  })
+  const two = entry({
+    id: 'two',
+    kind: 'formula',
+    title: 'Two displays',
+    status: 'confirmed',
+    body: '$$a = b$$\n\nFirst caption.\n\n$$c = d$$\n\nA trailing note.',
+    symbols: [{ symbol: 'a', meaning: 'first term' }],
+  })
+  render(<BankModule entries={[inline, two]} onClose={() => {}} />)
+  const inlineArticle = screen.getByRole('article', { name: 'Prose formula' })
+  await user.click(inlineArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(inlineArticle.querySelector('.eq-annotated')).toBeNull()
+  expect(inlineArticle.querySelector('.bank-module-body > .markdown-body')!.querySelectorAll('.formula')).toHaveLength(2)
+  expect(inlineArticle.textContent).toContain('The critical value is')
+  expect(inlineArticle.textContent).toContain('when the variance is known')
+  expect(inlineArticle.textContent).toContain('otherwise use')
+
+  const twoArticle = screen.getByRole('article', { name: 'Two displays' })
+  await user.click(twoArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(twoArticle.querySelector('.eq-annotated')).toBeNull()
+  expect(twoArticle.querySelector('.bank-module-body > .markdown-body')!.querySelectorAll('.formula')).toHaveLength(2)
+  expect(twoArticle.textContent).toContain('First caption.')
+  expect(twoArticle.textContent).toContain('A trailing note.')
+  expect(twoArticle.textContent).not.toContain('$$')
+})
+
+test('a Beat-added formula body keeps its caption and shows the coloured legend instead of duplicate part bullets', async () => {
+  const user = userEvent.setup()
+  const formula = entry({
+    id: 'beat-formula',
+    kind: 'formula',
+    title: 'Damping relation',
+    status: 'confirmed',
+    body:
+      "$$m y'' + c y' + k y = 0$$\n\n" +
+      'Damping relation.\n\n' +
+      '- **$c$ (Damping)**: Opposes velocity — Controls decay vs oscillation.',
+    symbols: [{ symbol: 'c', meaning: 'Damping', color: 'gold' }],
+  })
+  render(<BankModule entries={[formula]} onClose={() => {}} />)
+  const article = screen.getByRole('article', { name: 'Damping relation' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(article.querySelector('.eq-annotated')).toBeTruthy()
+  expect(article.textContent).toContain('Damping relation.')
+  expect(article.textContent).not.toContain('**$c$')
+  const legend = within(article).getByRole('list', { name: 'Symbols in this formula' })
+  const items = within(legend).getAllByRole('listitem')
+  expect(items).toHaveLength(1)
+  expect(items[0]).toHaveTextContent('Damping')
+  expect(items[0]).toHaveTextContent('Opposes velocity')
+  expect(items[0]).toHaveTextContent('Controls decay vs oscillation.')
+  expect(items[0]!.className).toContain('pigment-gold')
+  expect(article.querySelectorAll('.md-list li')).toHaveLength(0)
+})
+
+test('a formula keeps Beat-chosen symbol colours, while old entries still use the positional order', async () => {
+  const user = userEvent.setup()
+  const colored = entry({
+    id: 'colored',
+    kind: 'formula',
+    title: 'Coloured choices',
+    status: 'confirmed',
+    body: '$$a = b$$',
+    symbols: [
+      { symbol: 'a', meaning: 'first term', color: 'clay' },
+      { symbol: 'b', meaning: 'second term', color: 'sky' },
+    ],
+  })
+  const old = entry({
+    id: 'old',
+    kind: 'formula',
+    title: 'Old colours',
+    status: 'confirmed',
+    body: '$$c = d$$',
+    symbols: [
+      { symbol: 'c', meaning: 'third term' },
+      { symbol: 'd', meaning: 'fourth term' },
+    ],
+  })
+  render(<BankModule entries={[colored, old]} onClose={() => {}} />)
+  const coloredArticle = screen.getByRole('article', { name: 'Coloured choices' })
+  await user.click(coloredArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(coloredArticle.querySelector('.eq-term[data-part="0"]')!.className).toContain('pigment-clay')
+  expect(coloredArticle.querySelector('.eq-term[data-part="1"]')!.className).toContain('pigment-sky')
+  const coloredLegend = within(coloredArticle).getByRole('list', { name: 'Symbols in this formula' })
+  const coloredItems = within(coloredLegend).getAllByRole('listitem')
+  expect(coloredItems[0]!.className).toContain('pigment-clay')
+  expect(coloredItems[1]!.className).toContain('pigment-sky')
+
+  const oldArticle = screen.getByRole('article', { name: 'Old colours' })
+  await user.click(oldArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(oldArticle.querySelector('.eq-term[data-part="0"]')!.className).toContain('pigment-mint')
+  expect(oldArticle.querySelector('.eq-term[data-part="1"]')!.className).toContain('pigment-gold')
+})
+
+test('keeping an expanded suggestion reports the kept entry as read; collapsed or refused keeps do not', async () => {
+  const user = userEvent.setup()
+  const onEntryRead = vi.fn()
+  const onConfirm = vi.fn<(id: string) => string | undefined>(() => undefined)
+  const suggestion = entry({
+    id: 's1',
+    title: 'Suggestion',
+    body: 'x = y',
+    status: 'unverified',
+    by: 'teacher',
+    source: { kind: 'teacher', label: 'From the teacher' },
+  })
+  const first = render(
+    <BankModule entries={[suggestion]} onClose={() => {}} onConfirm={onConfirm} onEntryRead={onEntryRead} />,
+  )
+  const article = screen.getByRole('article', { name: 'Suggestion' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(onEntryRead).not.toHaveBeenCalled()
+  await user.click(within(article).getByRole('button', { name: 'Keep' }))
+  expect(onConfirm).toHaveBeenCalledWith('s1')
+  expect(onEntryRead).toHaveBeenCalledWith(expect.objectContaining({ id: 's1', status: 'confirmed' }))
+  first.unmount()
+
+  onEntryRead.mockClear()
+  onConfirm.mockClear()
+  const collapsed = render(
+    <BankModule entries={[suggestion]} onClose={() => {}} onConfirm={onConfirm} onEntryRead={onEntryRead} />,
+  )
+  await user.click(within(screen.getByRole('article', { name: 'Suggestion' })).getByRole('button', { name: 'Keep' }))
+  expect(onEntryRead).not.toHaveBeenCalled()
+  collapsed.unmount()
+
+  onEntryRead.mockClear()
+  onConfirm.mockReturnValueOnce('That entry is already kept.')
+  render(
+    <BankModule entries={[suggestion]} onClose={() => {}} onConfirm={onConfirm} onEntryRead={onEntryRead} />,
+  )
+  const refused = screen.getByRole('article', { name: 'Suggestion' })
+  await user.click(refused.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  await user.click(within(refused).getByRole('button', { name: 'Keep' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('That entry is already kept.')
+  expect(onEntryRead).not.toHaveBeenCalled()
+})
+
+test('the Desk Bank moves keyboard focus to the next or previous entry control, and to search when empty', async () => {
+  const user = userEvent.setup()
+  function Harness({ initial }: { initial: BankEntry[] }) {
+    const [entries, setEntries] = useState(initial)
+    return (
+      <BankModule
+        entries={entries}
+        onClose={() => {}}
+        onRemove={(id) => {
+          setEntries((current) => current.filter((item) => item.id !== id))
+          return undefined
+        }}
+        onConfirm={(id) => {
+          setEntries((current) =>
+            current.map((item) => (item.id === id ? { ...item, status: 'confirmed' as const, pinned: true } : item)),
+          )
+          return undefined
+        }}
+      />
+    )
+  }
+  const newest = entry({ id: 'newest', title: 'Newest', body: 'x = 3', status: 'confirmed', createdAt: 3 })
+  const middle = entry({ id: 'middle', title: 'Middle', body: 'x = 2', status: 'confirmed', createdAt: 2 })
+  const oldest = entry({ id: 'oldest', title: 'Oldest', body: 'x = 1', status: 'confirmed', createdAt: 1 })
+  render(<Harness initial={[oldest, middle, newest]} />)
+
+  const newestRemove = within(screen.getByRole('article', { name: 'Newest' })).getByRole('button', { name: 'Remove' })
+  newestRemove.focus()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(screen.queryByRole('article', { name: 'Newest' })).toBeNull())
+  expect(screen.getByRole('article', { name: 'Middle' }).querySelector('button.bank-module-toggle')).toHaveFocus()
+
+  const oldestRemove = within(screen.getByRole('article', { name: 'Oldest' })).getByRole('button', { name: 'Remove' })
+  oldestRemove.focus()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(screen.queryByRole('article', { name: 'Oldest' })).toBeNull())
+  expect(screen.getByRole('article', { name: 'Middle' }).querySelector('button.bank-module-toggle')).toHaveFocus()
+
+  const lastRemove = within(screen.getByRole('article', { name: 'Middle' })).getByRole('button', { name: 'Remove' })
+  lastRemove.focus()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(screen.queryByRole('article')).toBeNull())
+  expect(screen.getByRole('searchbox', { name: 'Search the bank' })).toHaveFocus()
+})
+
+test('keeping a suggestion with the keyboard moves focus to the next entry control', async () => {
+  const user = userEvent.setup()
+  function Harness({ initial }: { initial: BankEntry[] }) {
+    const [entries, setEntries] = useState(initial)
+    return (
+      <BankModule
+        entries={entries}
+        onClose={() => {}}
+        onConfirm={(id) => {
+          setEntries((current) =>
+            current.map((item) => (item.id === id ? { ...item, status: 'confirmed' as const, pinned: true } : item)),
+          )
+          return undefined
+        }}
+      />
+    )
+  }
+  const first = entry({
+    id: 's1',
+    title: 'Suggested one',
+    body: 'x = 1',
+    status: 'unverified',
+    by: 'teacher',
+    source: { kind: 'teacher', label: 'From the teacher' },
+    createdAt: 2,
+  })
+  const second = entry({
+    id: 's2',
+    title: 'Suggested two',
+    body: 'x = 2',
+    status: 'unverified',
+    by: 'teacher',
+    source: { kind: 'teacher', label: 'From the teacher' },
+    createdAt: 1,
+  })
+  render(<Harness initial={[first, second]} />)
+  const keep = within(screen.getByRole('article', { name: 'Suggested one' })).getByRole('button', { name: 'Keep' })
+  keep.focus()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Keep' })).toBeTruthy())
+  expect(screen.getByRole('article', { name: 'Suggested two' }).querySelector('button.bank-module-toggle')).toHaveFocus()
 })
 
 test('a formula with no symbols renders its body plainly, and symbol notes render bare LaTeX', async () => {

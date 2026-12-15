@@ -144,30 +144,30 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
           )}
           {!!sheet.dropped.length && (
             <p className="sheet-dropped" role="status">
-              {sheet.dropped.length} picked {sheet.dropped.length === 1 ? 'entry is' : 'entries are'} no longer confirmed or
+              {sheet.dropped.length} picked {sheet.dropped.length === 1 ? 'entry is' : 'entries are'} no longer kept or
               in your bank, so {sheet.dropped.length === 1 ? 'it is' : 'they are'} not on the sheet.
             </p>
           )}
           <div className="sheet-layout">
-            <section className="sheet-check" aria-label="Confirmed bank entries">
+            <section className="sheet-check" aria-label="Kept bank entries">
               <label className="sheet-search">
                 <Search aria-hidden="true" />
                 <input
                   ref={search}
                   type="search"
-                  aria-label="Search confirmed entries"
-                  placeholder="Search your confirmed entries"
+                  aria-label="Search kept entries"
+                  placeholder="Search your kept entries"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </label>
               {!confirmed.length ? (
                 <p className="sheet-empty">
-                  Nothing confirmed in your bank yet. Confirm a formula there first, and it can go on the sheet.
+                  Nothing kept in your bank yet. Keep a formula there first, and it can go on the sheet.
                 </p>
               ) : !listed.length ? (
                 <p className="sheet-empty">
-                  {query.trim() ? <>No confirmed entry matches “{query.trim()}”.</> : <>No confirmed entry is under “{topic}”.</>}
+                  {query.trim() ? <>No kept entry matches “{query.trim()}”.</> : <>No kept entry is under “{topic}”.</>}
                 </p>
               ) : (
                 topics.map(([name, entries]) => (

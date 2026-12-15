@@ -130,7 +130,7 @@ test('a turn with candidates adds unverified teacher entries and one chip', () =
   }
   const chips = turn.saved.filter((change) => change.kind === 'bank')
   expect(chips).toHaveLength(1)
-  expect(chips[0]!.label).toBe('Bank: 2 added, not yet confirmed')
+  expect(chips[0]!.label).toBe('Bank: 2 added, not yet kept')
   expect(subject.safeParse(turn.data).success).toBe(true)
   // The proposals are bank data, never part of the conversation entry.
   expect(mainThread(turn.data).entries.at(-1)).not.toHaveProperty('bank')
@@ -149,7 +149,7 @@ test('Undo removes exactly the entries this turn proposed', () => {
   )
   expect(turn.data.bank).toHaveLength(3)
   const chip = turn.saved.find((change) => change.kind === 'bank' && change.undo)!
-  expect(chip.label).toBe('Bank: 2 added, not yet confirmed')
+  expect(chip.label).toBe('Bank: 2 added, not yet kept')
   expect(chip.undo!(turn.data).bank).toEqual([existing])
 })
 
@@ -175,8 +175,8 @@ test('a refusal keeps the chip and leaves the bank alone', () => {
 })
 
 test('the whole turn says Undo is in History only when a change has one', () => {
-  expect(changesNote([{ label: 'Bank: 2 added, not yet confirmed', undo: () => {} }])).toBe(
-    'Bank: 2 added, not yet confirmed. Undo is in History.',
+  expect(changesNote([{ label: 'Bank: 2 added, not yet kept', undo: () => {} }])).toBe(
+    'Bank: 2 added, not yet kept. Undo is in History.',
   )
   expect(changesNote([{ label: 'Bank: nothing added · 1 left out' }])).toBe('Bank: nothing added · 1 left out')
 })
@@ -193,7 +193,7 @@ test('a duplicate of the bank is skipped and the turn says which', () => {
   expect(turn.data.bank).toHaveLength(2)
   const chips = turn.saved.filter((change) => change.kind === 'bank')
   expect(chips).toHaveLength(1)
-  expect(chips[0]!.label).toBe('Bank: 1 added, not yet confirmed · 1 already in your bank')
+  expect(chips[0]!.label).toBe('Bank: 1 added, not yet kept · 1 already in your bank')
 })
 
 test('two of the same proposal in one turn say already there, not already in your bank', () => {
@@ -201,7 +201,7 @@ test('two of the same proposal in one turn say already there, not already in you
   const turn = finishTurn(sent, sent, reply([candidate(), candidate()]), share(sent), clock())
   expect(turn.data.bank).toHaveLength(1)
   const label = turn.saved.find((change) => change.kind === 'bank')!.label
-  expect(label).toBe('Bank: 1 added, not yet confirmed · 1 already there')
+  expect(label).toBe('Bank: 1 added, not yet kept · 1 already there')
   expect(label).not.toMatch(/already in your bank/)
 })
 
@@ -216,7 +216,7 @@ test('a fourth complete proposal says it is over the per-turn limit', () => {
   )
   expect(turn.data.bank).toHaveLength(3)
   expect(turn.saved.find((change) => change.kind === 'bank')!.label).toBe(
-    'Bank: 3 added, not yet confirmed · 1 over the 3-per-turn limit',
+    'Bank: 3 added, not yet kept · 1 over the 3-per-turn limit',
   )
 })
 

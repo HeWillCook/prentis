@@ -68,6 +68,13 @@ test('a bank entry keeps its documented fields and refuses an unknown one', () =
   })
   expect(bankEntry.parse(valid)).toEqual(valid)
   expect(bankEntry.safeParse({ ...valid, colour: 'blue' }).success).toBe(false)
+  // An optional term colour from a Beat parses, and old symbols without one still parse.
+  const colored = entry({ symbols: [{ symbol: 'c', meaning: 'Damping', color: 'clay' }] })
+  expect(bankEntry.parse(colored).symbols?.[0]?.color).toBe('clay')
+  expect(bankEntry.parse(entry({ symbols: [{ symbol: 'c', meaning: 'Damping' }] })).symbols?.[0]?.color).toBeUndefined()
+  expect(
+    bankEntry.safeParse(entry({ symbols: [{ symbol: 'c', meaning: 'Damping', color: 'blue' as never }] })).success,
+  ).toBe(false)
 })
 
 test('a bank entry refuses values past its limits', () => {
@@ -336,10 +343,23 @@ test('the learner adds a confirmed entry and can undo it', () => {
       by: 'learner',
     },
     at(42),
+    true,
   )
   expect(result.data.bank![0]).toMatchObject({ status: 'confirmed', by: 'learner', createdAt: 42 })
   expect(result.saved?.label).toBe('Bank entry added')
   expect(result.saved!.undo!(result.data).bank).toEqual([])
+})
+
+test('addBankEntry states whether the new entry is kept or left as a suggestion', () => {
+  const candidate: BankCandidate = {
+    kind: 'formula',
+    title: 'MSE',
+    body: 'MSE = SSE / (n - p)',
+    source: { kind: 'learner', label: 'Typed it in' },
+    by: 'learner',
+  }
+  expect(addBankEntry(withBank([]), candidate, at(44), false).data.bank![0]?.status).toBe('unverified')
+  expect(addBankEntry(withBank([]), candidate, at(45), true).data.bank![0]?.status).toBe('confirmed')
 })
 
 test('a learner entry added through the real path is immediately usable by checkers, hints and lookups', () => {
@@ -353,6 +373,7 @@ test('a learner entry added through the real path is immediately usable by check
       by: 'learner',
     },
     at(43),
+    true,
   )
   expect(usableBankEntries(result.data.bank!).map((item) => item.title)).toEqual(['MSE'])
   expect(searchBank(result.data.bank!, 'mse').map((hit) => hit.id)).toEqual([result.data.bank![0]!.id])
@@ -363,11 +384,11 @@ test('an entry the learner confirms is confirmed, and undo takes it back', () =>
   const result = confirmBankEntry(start, 'e1', at(30))
   expect(result.data.bank![0]).toMatchObject({ status: 'confirmed', updatedAt: 30 })
   expect(result.data.bank![0]!.createdAt).toBe(1)
-  expect(result.saved?.label).toBe('Bank entry confirmed')
+  expect(result.saved?.label).toBe('Bank entry kept')
   expect(result.saved!.undo!(result.data).bank![0]).toMatchObject({ status: 'unverified', updatedAt: 1 })
 
   expect(confirmBankEntry(start, 'missing', at(30)).reason).toBeTruthy()
-  expect(confirmBankEntry(result.data, 'e1', at(31)).reason).toMatch(/already confirmed/)
+  expect(confirmBankEntry(result.data, 'e1', at(31)).reason).toMatch(/already kept/)
 })
 
 test('an edit can be undone, and an optional line can be cleared', () => {
@@ -464,6 +485,7 @@ test('undoing a removal into a full bank is refused in plain words', () => {
       by: 'learner',
     },
     at(),
+    true,
   )
   expect(refilled.data.bank).toHaveLength(maxBankEntries)
   const change = removed.saved!
@@ -479,6 +501,7 @@ test('the bank never writes evidence and never moves the path', () => {
     start,
     { ...importCandidate, by: 'learner', source: { kind: 'learner', label: 'Typed it in' } },
     at(10),
+    true,
   )
   const confirmed = confirmBankEntry(added.data, added.data.bank![0]!.id, at(20))
   expect(confirmed.data.evidence).toBeUndefined()
@@ -584,6 +607,26 @@ test('search tolerates accents and LaTeX accents like \\bar{x} and x̄', () => {
   expect(searchBank([bar], 'SAMPLE').map((hit) => hit.id)).toEqual(['bar'])
 })
 
+test('search treats a non-breaking space like an ordinary space in stored text and queries', () => {
+  const stored = entry({
+    id: 'nbsp-title',
+    title: 'Critical\u00a0value',
+    body: 'The cutoff for the\u00a0test.',
+    status: 'confirmed',
+  })
+  expect(searchBank([stored], 'critical value').map((hit) => hit.id)).toEqual(['nbsp-title'])
+  expect(searchBank([stored], 'critical\u00a0value').map((hit) => hit.id)).toEqual(['nbsp-title'])
+  expect(searchBank([stored], 'for the test').map((hit) => hit.id)).toEqual(['nbsp-title'])
+  const normal = entry({
+    id: 'normal-space',
+    title: 'Critical value',
+    body: 'The cutoff for the test.',
+    status: 'confirmed',
+  })
+  expect(searchBank([normal], 'critical\u00a0value').map((hit) => hit.id)).toEqual(['normal-space'])
+  expect(searchBank([normal], 'for the\u00a0test').map((hit) => hit.id)).toEqual(['normal-space'])
+})
+
 test('search finds the learner’s note about a mistake, below a formula match', () => {
   const bodyHit = entry({ id: 'body', title: 'Slope', body: 'the gradient of a line', status: 'confirmed' })
   const mistakeHit = entry({
@@ -617,6 +660,7 @@ test('a malformed formula warns without blocking the save', () => {
       by: 'learner',
     },
     at(),
+    true,
   )
   expect(kept.data.bank).toHaveLength(1)
 })

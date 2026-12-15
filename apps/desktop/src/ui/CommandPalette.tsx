@@ -90,8 +90,8 @@ export function CommandPalette({
           {
             key: 'none',
             note: confirmed.length
-              ? 'No confirmed entry matches. Only entries you have confirmed appear here.'
-              : 'Nothing confirmed in your bank yet.',
+              ? 'No kept entry matches. Only entries you have kept appear here.'
+              : 'Nothing kept in your bank yet.',
           },
         ]
       : []),
@@ -233,7 +233,7 @@ export function CommandPalette({
         {!rows.length && (
           <li className="palette-empty">
             {scope === 'bank'
-              ? 'No confirmed entry matches. Only entries you have confirmed appear here.'
+              ? 'No kept entry matches. Only entries you have kept appear here.'
               : 'Nothing matches. Saved items, files and cards on your desk appear here.'}
           </li>
         )}

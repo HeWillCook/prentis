@@ -4,7 +4,7 @@ import { nextReviewDay, reviewCandidates } from './review'
 
 // What one visit to a subject changed, said once when the learner leaves it (LA28). It
 // compares the subject as the room opened with the subject at leave and names the four
-// facts the study-system spec lists, in its order: entries confirmed, items added to
+// facts the study-system spec lists, in its order: entries kept, items added to
 // review, a slip class seen twice, the next due day. No score, no streak, no praise, and no
 // new storage. The line is local and dismissible; nothing here reaches the teacher.
 
@@ -25,8 +25,8 @@ function weekdayName(day: string): string {
 
 const count = (n: number, one: string, many: string) => n + ' ' + (n === 1 ? one : many)
 
-// A kept fact counts once it is confirmed and stays confirmed at leave. An entry added and
-// confirmed in the same visit counts, and a confirm taken back with Undo counts nothing,
+// A kept fact counts once it is kept and stays kept at leave. An entry added and
+// kept in the same visit counts, and a keep taken back with Undo counts nothing,
 // because the comparison is with the bank as it was when the room opened.
 function confirmedEntries(before: Subject, after: Subject): number {
   const earlier = new Map((before.bank ?? []).map((entry) => [entry.id, entry.status]))
@@ -76,8 +76,8 @@ export function sessionSummary(
   dayOf: (at: number) => string,
 ): SessionSummary | undefined {
   const parts: string[] = []
-  const confirmed = confirmedEntries(before, after)
-  if (confirmed) parts.push(count(confirmed, 'entry', 'entries') + ' confirmed')
+  const kept = confirmedEntries(before, after)
+  if (kept) parts.push(count(kept, 'entry', 'entries') + ' kept')
   const added = addedItems(before, after)
   if (added) parts.push(count(added, 'item', 'items') + ' added to review')
   // One slip is noise; the second of its class is the shape worth naming.

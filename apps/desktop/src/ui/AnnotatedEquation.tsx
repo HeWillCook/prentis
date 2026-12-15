@@ -6,8 +6,8 @@ import { MathText } from './MathText'
 
 export type EquationPart = { symbol: string; label: string; role?: string; note?: string; color?: string }
 
-// The shared pigment order formula terms use. Bank entries have no stored colour, so
-// their symbols take these in order and the equation and legend always match.
+// The shared pigment order formula terms use. Beat entries keep their chosen colour;
+// older Bank entries without one take these in order so equation and legend still match.
 export const formulaPigments = ['mint', 'gold', 'clay', 'violet', 'ink', 'sky'] as const
 
 type Shown = { part: number; pinned: boolean; x: number; y: number }

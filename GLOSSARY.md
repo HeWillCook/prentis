@@ -102,7 +102,7 @@ The one recommended next step when a subject opens on an empty desk, or after `/
 _Avoid_: Dashboard, daily plan, agenda
 
 **Session summary**:
-One line on the Subjects screen after the learner leaves a subject, naming only what changed in that visit: entries confirmed, items added to review, any slip class seen twice, and the next due day. It compares the subject as the room opened with the subject now, is local and dismissible, and makes no judgement.
+One line on the Subjects screen after the learner leaves a subject, naming only what changed in that visit: entries kept, items added to review, any slip class seen twice, and the next due day. It compares the subject as the room opened with the subject now, is local and dismissible, and makes no judgement.
 _Avoid_: Report, scorecard, recap
 
 **Parked step**:
