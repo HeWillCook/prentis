@@ -47,37 +47,57 @@ export function useSubject(
   }
   function adoptFiling(row: { data: Subject; revision: number }) {
     if (row.data.id !== journal.data.id || row.revision !== journal.revision + 1) throw Error()
-    // Only the source paths belong to this native operation. Never replace newer answers
-    // or a follow-up typed while the filesystem was busy.
+    // Only the source paths belong to this native operation. Never replace newer answers,
+    // a follow-up typed, or a source removed or added while the filesystem was busy.
+    const prior = new Map(journal.saved.sources.map((source) => [source.id, source]))
+    const filed = new Map(row.data.sources.map((source) => [source.id, source]))
+    const sources = journal.data.sources.map((source) => {
+      const next = filed.get(source.id)
+      const before = prior.get(source.id)
+      if (!next || !before || JSON.stringify(next.disk) === JSON.stringify(before.disk)) return source
+      return { ...source, disk: next.disk }
+    })
     const saved = { ...journal.saved, sources: row.data.sources }
-    journal.data = journal.data === journal.saved ? saved : { ...journal.data, sources: row.data.sources }
+    const unchanged = journal.data === journal.saved
     journal.saved = saved
     journal.revision = row.revision
+    journal.data = unchanged ? saved : { ...journal.data, sources }
     render(journal.data)
   }
   async function drain() {
     while (true) {
-      const op = journal.ops[0]
-      if (op?.kind === 'organize') {
-        const file = port.folder?.organize
-        if (file) await runOrganize(file, op.groups)
-        journal.ops.shift()
-        continue
-      }
-      if (op?.kind === 'addFiles') {
-        journal.ops.shift()
+      // Learner edits and newly added files are saved before any native filing runs.
+      let added = false
+      for (let index = 0; index < journal.ops.length; ) {
+        const op = journal.ops[index]!
+        if (op.kind !== 'addFiles') {
+          index++
+          continue
+        }
+        journal.ops.splice(index, 1)
         const sources = registerFiles(journal.data.sources, op.files, () => crypto.randomUUID())
         journal.data = { ...journal.data, sources }
         render(journal.data)
         setStatus(journal.error === undefined ? 'Saving…' : 'Not saved')
-        continue
+        added = true
       }
+      if (added) continue
       if (journal.data !== journal.saved) {
         const next = journal.data
         const revision = await port.save(next, journal.revision)
         if (revision !== journal.revision + 1) throw Error('Save out of sync.')
         journal.revision = revision
         journal.saved = next
+        continue
+      }
+      const index = journal.ops.findIndex((op) => op.kind === 'organize')
+      if (index >= 0) {
+        const op = journal.ops[index] as Extract<PendingOp, { kind: 'organize' }>
+        // Take the filing off the queue before awaiting it, so a permanent failure never
+        // sits at the head and blocks the learner's next edit, upload or folder sync.
+        journal.ops.splice(index, 1)
+        const file = port.folder?.organize
+        if (file) await runOrganize(file, op.groups)
         continue
       }
       return

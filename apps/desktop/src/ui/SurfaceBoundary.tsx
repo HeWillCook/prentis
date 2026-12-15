@@ -37,7 +37,8 @@ export class SurfaceBoundary extends Component<Props, State> {
   }
 
   retry = () => {
-    this.retried = true
+    // A failed import is fetched again on every try; only a render retry spends the one allowance.
+    if (!failedImport(this.state.error)) this.retried = true
     this.props.retry?.()
     this.setState({ failed: false, error: undefined })
   }

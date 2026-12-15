@@ -2030,6 +2030,10 @@ export function StudyRoom({
             const afterProfile = applied.profile
             profileItems.push({
               label: 'Saved to your profile',
+              refusal: () =>
+                JSON.stringify(profileNow.current) !== JSON.stringify(afterProfile)
+                  ? 'This changed again since. Undo the newer change first.'
+                  : undefined,
               undo: () => {
                 if (JSON.stringify(profileNow.current) !== JSON.stringify(afterProfile)) {
                   announceChanges('This changed again since. Undo the newer change first.')

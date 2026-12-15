@@ -15,6 +15,7 @@ import {
 import { activity, bankEntry, blankWork, subject, teacherModels, type BankEntry, type StudioPort, type Subject } from '../src/contracts'
 import { StudyRoom } from '../src/ui/StudyRoom'
 import { Shell } from '../src/ui/Shell'
+import { SubjectFolder } from '../src/ui/SubjectFolder'
 import { useSubject } from '../src/ui/useSubject'
 
 const platform = Object.getOwnPropertyDescriptor(window.navigator, 'platform')
@@ -487,26 +488,12 @@ test('a failed save while adding files raises the save alert and Retry save clea
   await waitFor(() => expect(screen.queryByText(/Not saved/)).toBeNull())
 })
 
-test('a failed folder organize keeps its failure through typing and Retry performs it', async () => {
+test('a failed folder organize keeps its failure through typing and the next save succeeds without retrying it', async () => {
   const initial = newSubject('hook', 'Hook')
   initial.sources = [
     { id: 'n', name: 'Notes.md', disk: { path: 'Prentis/Uploads/Notes.md', size: 1, stamp: 'x' } },
   ]
-  const organize = vi
-    .fn()
-    .mockRejectedValueOnce(Error('The folder moved.'))
-    .mockImplementationOnce(async (_id: string, revision: number) => ({
-      revision: revision + 1,
-      data: {
-        ...initial,
-        sources: [
-          {
-            ...initial.sources[0]!,
-            disk: { ...initial.sources[0]!.disk!, path: 'Prentis/Uploads/Lectures/Notes.md' },
-          },
-        ],
-      },
-    }))
+  const organize = vi.fn().mockRejectedValueOnce(Error('The folder moved.'))
   const save = vi.fn(async (_data: Subject, revision: number) => revision + 1)
   const port: StudioPort = {
     list: async () => [],
@@ -548,13 +535,215 @@ test('a failed folder organize keeps its failure through typing and Retry perfor
   expect(result.current.status).toBe('Not saved')
   expect(result.current.saveError).toBe('The folder moved.')
   await act(async () => {
-    expect(await result.current.flush()).toBe(3)
+    expect(await result.current.flush()).toBe(2)
+  })
+  expect(organize).toHaveBeenCalledTimes(1)
+  expect(result.current.status).toBe('Saved locally')
+  expect(result.current.saveError).toBe('')
+  expect(result.current.data.sources[0]?.disk?.path).toBe('Prentis/Uploads/Notes.md')
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(save.mock.calls[0]?.[0].name).toBe('Typing')
+})
+
+test('a permanently failing organize does not block later edits, uploads or folder manage', async () => {
+  const initial = newSubject('blocked', 'Blocked')
+  initial.sources = [
+    { id: 'n', name: 'Notes.md', disk: { path: 'Prentis/Uploads/Notes.md', size: 1, stamp: 'x' } },
+  ]
+  const organize = vi.fn().mockRejectedValue(Error('The folder is gone.'))
+  const manage = vi.fn(async () => ({ root: '/course', revision: 1, files: [], edits: [], warnings: [] }))
+  const save = vi.fn(async (_data: Subject, revision: number) => revision + 1)
+  const folder: NonNullable<StudioPort['folder']> = {
+    status: async () => '/course',
+    manage,
+    stage: vi.fn(async () => {}),
+    copy: vi.fn(async () => ({ path: 'x', size: 1, stamp: 'x' })),
+    organize,
+    warning: () => undefined,
+  }
+  const port: StudioPort = {
+    list: async () => [],
+    load: async () => ({ data: initial, revision: 1 }),
+    save,
+    findMaterials: async () => [],
+    readMaterial: async () => [],
+    setup: async () => 'ready' as const,
+    preview: async () => '',
+    teach: async () => '',
+    cancel: async () => {},
+    folder,
+  }
+  const { result } = renderHook(() =>
+    useSubject({ data: initial, revision: 1 }, port, new Map()),
+  )
+  let caught: unknown
+  await act(async () => {
+    try {
+      await result.current.organize([{ folder: 'Lectures', files: [0] }])
+    } catch (error) {
+      caught = error
+    }
+  })
+  expect(caught).toBeInstanceOf(Error)
+  expect(result.current.status).toBe('Not saved')
+  expect(result.current.saveError).toBe('The folder is gone.')
+  await act(async () => {
+    result.current.edit({ name: 'Typing' })
+    expect(await result.current.flush()).toBe(2)
+  })
+  expect(save.mock.calls[0]?.[0].name).toBe('Typing')
+  expect(result.current.status).toBe('Saved locally')
+  expect(result.current.saveError).toBe('')
+  await act(async () => {
+    await result.current.addFiles([{ path: 'Prentis/Uploads/Second.md', size: 2, stamp: 'y' }])
+  })
+  expect(result.current.status).toBe('Saved locally')
+  expect(result.current.data.sources).toHaveLength(2)
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(save.mock.calls[1]?.[0].sources).toHaveLength(2)
+  render(
+    <SubjectFolder
+      data={result.current.data}
+      folder={folder}
+      root="/course"
+      setRoot={() => {}}
+      flush={result.current.flush}
+      apply={async () => {}}
+      addFiles={result.current.addFiles}
+      close={() => {}}
+    />,
+  )
+  await waitFor(() => expect(manage).toHaveBeenCalledWith('blocked', 'refresh'))
+  expect(await screen.findByText(/Up to date · 2 files/)).toBeVisible()
+  expect(save).toHaveBeenCalledTimes(2)
+})
+
+test('calling organize again after the folder recovers files the uploads', async () => {
+  const initial = newSubject('recover', 'Recover')
+  initial.sources = [
+    { id: 'n', name: 'Notes.md', disk: { path: 'Prentis/Uploads/Notes.md', size: 1, stamp: 'x' } },
+  ]
+  const organize = vi
+    .fn()
+    .mockRejectedValueOnce(Error('The folder moved.'))
+    .mockImplementationOnce(async (_id: string, revision: number) => ({
+      revision: revision + 1,
+      data: {
+        ...initial,
+        sources: [
+          {
+            ...initial.sources[0]!,
+            disk: { ...initial.sources[0]!.disk!, path: 'Prentis/Uploads/Lectures/Notes.md' },
+          },
+        ],
+      },
+    }))
+  const save = vi.fn(async (_data: Subject, revision: number) => revision + 1)
+  const port: StudioPort = {
+    list: async () => [],
+    load: async () => ({ data: initial, revision: 1 }),
+    save,
+    findMaterials: async () => [],
+    readMaterial: async () => [],
+    setup: async () => 'ready' as const,
+    preview: async () => '',
+    teach: async () => '',
+    cancel: async () => {},
+    folder: {
+      status: async () => '/course',
+      manage: vi.fn(async () => null),
+      stage: vi.fn(async () => {}),
+      copy: vi.fn(async () => ({ path: 'x', size: 1, stamp: 'x' })),
+      organize,
+      warning: () => undefined,
+    },
+  }
+  const { result } = renderHook(() =>
+    useSubject({ data: initial, revision: 1 }, port, new Map()),
+  )
+  await act(async () => {
+    await expect(result.current.organize([{ folder: 'Lectures', files: [0] }])).rejects.toThrow('The folder moved.')
+  })
+  expect(result.current.status).toBe('Not saved')
+  await act(async () => {
+    await result.current.organize([{ folder: 'Lectures', files: [0] }])
   })
   expect(organize).toHaveBeenCalledTimes(2)
   expect(result.current.status).toBe('Saved locally')
   expect(result.current.saveError).toBe('')
+  expect(result.current.journal.revision).toBe(2)
   expect(result.current.data.sources[0]?.disk?.path).toBe('Prentis/Uploads/Lectures/Notes.md')
+  expect(save).not.toHaveBeenCalled()
+})
+
+test('removing a source while organize is in flight preserves and saves the removal', async () => {
+  const initial = newSubject('flight', 'In flight')
+  initial.sources = [
+    { id: 'n', name: 'Notes.md', disk: { path: 'Prentis/Uploads/Notes.md', size: 1, stamp: 'x' } },
+  ]
+  let finish!: () => void
+  const organize = vi.fn(
+    (_id: string, revision: number) =>
+      new Promise<{ data: Subject; revision: number }>((resolve) => {
+        finish = () =>
+          resolve({
+            revision: revision + 1,
+            data: {
+              ...initial,
+              sources: [
+                {
+                  ...initial.sources[0]!,
+                  disk: { ...initial.sources[0]!.disk!, path: 'Prentis/Uploads/Lectures/Notes.md' },
+                },
+              ],
+            },
+          })
+      }),
+  )
+  const save = vi.fn(async (_data: Subject, revision: number) => revision + 1)
+  const port: StudioPort = {
+    list: async () => [],
+    load: async () => ({ data: initial, revision: 1 }),
+    save,
+    findMaterials: async () => [],
+    readMaterial: async () => [],
+    setup: async () => 'ready' as const,
+    preview: async () => '',
+    teach: async () => '',
+    cancel: async () => {},
+    folder: {
+      status: async () => '/course',
+      manage: vi.fn(async () => null),
+      stage: vi.fn(async () => {}),
+      copy: vi.fn(async () => ({ path: 'x', size: 1, stamp: 'x' })),
+      organize,
+      warning: () => undefined,
+    },
+  }
+  const { result } = renderHook(() =>
+    useSubject({ data: initial, revision: 1 }, port, new Map()),
+  )
+  let pending!: Promise<void>
+  await act(async () => {
+    pending = result.current.organize([{ folder: 'Lectures', files: [0] }])
+    await Promise.resolve()
+  })
+  expect(organize).toHaveBeenCalledWith('flight', 1, [{ folder: 'Lectures', files: [0] }])
+  await act(async () => {
+    result.current.edit({ sources: [] })
+  })
+  await act(async () => {
+    finish()
+    await pending
+  })
+  expect(result.current.data.sources).toEqual([])
+  expect(result.current.journal.saved.sources).toEqual([])
+  expect(result.current.data).toBe(result.current.journal.saved)
   expect(save).toHaveBeenCalledTimes(1)
+  expect(save.mock.calls[0]?.[0].sources).toEqual([])
+  expect(save.mock.calls[0]?.[1]).toBe(2)
+  expect(result.current.journal.revision).toBe(3)
+  expect(result.current.status).toBe('Saved locally')
 })
 
 test('failed addFiles keeps the files pending in memory and Retry saves them', async () => {
