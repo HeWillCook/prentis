@@ -34,6 +34,23 @@ test('every checked-in page explains the change in five parts, in order', () => 
   expect(missing).toEqual([])
 })
 
+test('every checked-in trial4 page is tagged, says where to test, and carries a checklist', () => {
+  expect(visualCheckContent.version.startsWith('trial4')).toBe(true)
+  const pages = visualCheckContent.sections.flatMap((section) => section.pages)
+  const incomplete = pages.flatMap((page) => {
+    if (page.kind !== 'ok') return [`${page.id}: invalid`]
+    const missing = [
+      page.area ? '' : 'area',
+      page.where ? '' : 'where',
+      page.steps && page.steps.length >= 3 ? '' : 'steps',
+    ].filter(Boolean)
+    return missing.length ? [`${page.id}: ${missing.join(', ')}`] : []
+  })
+  expect(incomplete).toEqual([])
+  expect(pages.some((page) => page.kind === 'ok' && (page.opens?.length ?? 0) > 1)).toBe(true)
+  expect(visualCheckContent.sections.every((section) => section.pages.length <= 8)).toBe(true)
+})
+
 test('a section slider drives its Beat', () => {
   const control = { label: 'Sample size n', min: 4, max: 100, start: 16, step: 4 }
   const content = parseVisualCheckContent({
