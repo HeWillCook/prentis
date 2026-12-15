@@ -601,3 +601,36 @@ test('new content starts a clean pass and puts away anything the teacher left on
   expect(after.focused).toBe(visualCheckModuleId('alpha'))
   expect(after.modules.some((m) => m.id === 'teacher-beat')).toBe(true)
 })
+
+test('seeded bank entries arrive once per version and never replace or revive an entry', () => {
+  const suggestion = {
+    id: 'vc-suggested',
+    kind: 'formula' as const,
+    title: 'Standard error of the mean',
+    body: '$$\\sigma_{\\bar{x}} = \\frac{\\sigma}{\\sqrt{n}}$$',
+    source: { kind: 'teacher' as const, label: 'Suggested by the teacher' },
+    status: 'unverified' as const,
+    by: 'teacher' as const,
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  const seeded = (version: string) => parseVisualCheckContent({ ...content(version), seed: { bank: [suggestion] } })
+  const first = buildVisualCheckSubject(seeded('1'), 1000)
+  expect(first.bank).toEqual([suggestion])
+  expect(subjectSchema.safeParse(first).success).toBe(true)
+
+  // Same version: a removed seed stays removed.
+  const removed = { ...first, bank: [] }
+  expect(reconcileVisualCheckSubject(removed, seeded('1'), 2000).bank).toEqual([])
+
+  // A kept seed is never reset to a suggestion by a new version.
+  const kept = { ...first, bank: [{ ...suggestion, status: 'confirmed' as const }] }
+  expect(reconcileVisualCheckSubject(kept, seeded('2'), 3000).bank).toEqual(kept.bank)
+
+  // A new version brings a removed seed back for the fresh pass.
+  expect(reconcileVisualCheckSubject(removed, seeded('2'), 3000).bank).toEqual([suggestion])
+
+  // A bad seed makes the whole envelope invalid rather than slipping into the bank.
+  const bad = parseVisualCheckContent({ ...content('3'), seed: { bank: [{ ...suggestion, status: 'trusted' }] } })
+  expect(bad.seedBank).toBeUndefined()
+})

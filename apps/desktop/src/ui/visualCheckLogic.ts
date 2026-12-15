@@ -10,6 +10,7 @@ import {
   type CommandId,
 } from '../app'
 import {
+  bankEntry,
   beat,
   beatBlock,
   sliderControl,
@@ -17,6 +18,7 @@ import {
   id,
   type Beat,
   type BeatBlock,
+  type BankEntry,
   type BeatStage,
   type StudioPort,
   type Subject,
@@ -68,7 +70,14 @@ export type VisualCheckSection = {
   control?: z.infer<typeof sliderControl>
   pages: VisualCheckPage[]
 }
-export type VisualCheckContent = { version: string; title: string; sections: VisualCheckSection[] }
+// `seedBank` holds entries a page needs, such as a teacher suggestion to keep. They are added
+// once per run of a version, only when no entry with that id is in the bank yet.
+export type VisualCheckContent = {
+  version: string
+  title: string
+  sections: VisualCheckSection[]
+  seedBank?: BankEntry[]
+}
 
 const localCommandId = z.string().refine(
   (value): value is CommandId =>
@@ -100,6 +109,7 @@ const envelopeSchema = z
     title: z.string().trim().min(1).max(300),
     sections: z.array(z.unknown()).min(1).max(VISUAL_CHECK_MAX_SECTIONS).optional(),
     pages: z.array(z.unknown()).min(1).max(VISUAL_CHECK_PAGES_PER_SECTION).optional(),
+    seed: z.strictObject({ bank: z.array(bankEntry).min(1).max(10) }).optional(),
   })
   .refine((value) => (value.sections !== undefined) !== (value.pages !== undefined), {
     message: 'Provide either sections or legacy pages.',
@@ -283,11 +293,14 @@ export function parseVisualCheckContent(raw: unknown): VisualCheckContent {
   }
   const seenPages = new Set<string>()
   const seenSections = new Set<string>()
+  const seedBank = envelope.data.seed?.bank
+  const seed = seedBank ? { seedBank } : {}
   if (!envelope.data.sections) {
     const pages = parsePages(envelope.data.pages ?? [], seenPages)
     return {
       version: envelope.data.version,
       title: envelope.data.title,
+      ...seed,
       sections: [
         {
           id: VISUAL_CHECK_DEFAULT_SECTION_ID,
@@ -351,7 +364,7 @@ export function parseVisualCheckContent(raw: unknown): VisualCheckContent {
       pages: parsePages(section.pages, seenPages),
     })
   })
-  return { version: envelope.data.version, title: envelope.data.title, sections }
+  return { version: envelope.data.version, title: envelope.data.title, sections, ...seed }
 }
 
 export function parseVisualCheckJson(raw: string): VisualCheckContent {
@@ -601,6 +614,14 @@ export function reconcileVisualCheckSubject(
     const modules = [...others.slice(0, insertAt), ...desired, ...others.slice(insertAt)]
     next = withWorkspace(next, (workspace) => ({ ...workspace, modules }))
     changed = true
+  }
+  if ((freshRun || !data.visualCheck) && content.seedBank?.length) {
+    const bank = next.bank ?? []
+    const missing = content.seedBank.filter((seed) => !bank.some((entry) => entry.id === seed.id))
+    if (missing.length) {
+      next = { ...next, bank: [...bank, ...missing] }
+      changed = true
+    }
   }
   if (freshRun) {
     // New content starts a clean pass: only the first section on the desk, anything else that
