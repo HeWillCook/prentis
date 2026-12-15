@@ -403,7 +403,7 @@ export function SubjectLibrary({
       </div>
       {orderedBank.length > shownBank.length && (
         <p className="library-note" role="status">
-          Showing {shownBank.length} of {orderedBank.length} — search to find the rest
+          Showing {shownBank.length} of {orderedBank.length}. Search to find the rest.
         </p>
       )}
       {shownBank.length > 0 ? (

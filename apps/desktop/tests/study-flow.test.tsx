@@ -70,7 +70,7 @@ test('connect, calibrate, start one lesson, and ask a side question without reve
   await click('Set up my teacher')
   await user.selectOptions(screen.getByLabelText('Model'), 'gemini-4-carbon-medium')
   await click('Check connection')
-  await click('Continue', { timeout: 3000 })
+  await click('Continue')
   await create()
   expect(screen.queryByText(/What factor turns/)).toBeNull()
   expect(screen.queryByLabelText('New thread')).toBeNull()
@@ -117,7 +117,7 @@ test('legacy activity, old thread, uploads, draft and step survive review withou
   })
   const { user, click, teach } = enter(initial)
   await click('Legacy subject')
-  await click('Continue', { timeout: 3000 })
+  await click('Continue')
   await user.type(screen.getByLabelText('Your reasoning'), 'product rule')
   await click('Show step')
   await click('Next')
@@ -966,7 +966,7 @@ test('leaving Add materials cannot redirect the next Enter from Subjects to Send
   const frames: FrameRequestCallback[] = []
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback))
   try {
-    await click('Close', { timeout: 3000 })
+    await click('Close')
     expect(draft).toHaveFocus()
     const subjects = screen.getByRole('button', { name: 'Subjects' })
     subjects.focus()
@@ -1331,7 +1331,7 @@ test('a scratch copy sends only its current setting and cannot redirect the main
     parameters: [-2, 6, 5],
   })
   expect(JSON.stringify(teach.mock.calls[0])).not.toMatch(/private|product derivative/)
-  await click('Close', { timeout: 3000 })
+  await click('Close')
   await click('Learn')
   expect(screen.getByLabelText('Ask the teacher')).toHaveValue('keep this private')
   expect(screen.getByText('Step 1 of 3')).toBeVisible()

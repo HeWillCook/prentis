@@ -788,3 +788,40 @@ test('typing /f and a space lists the newest confirmed entries before any query'
   expect(within(list).queryByText('MSE rule of thumb')).toBeNull()
   expect(within(list).getByRole('option', { name: /Open the Bank/ })).toBeVisible()
 })
+
+test('opening a confirmed Bank entry from Library during an open checkpoint records reference help once', async () => {
+  const user = userEvent.setup()
+  const { flush, teach, preview } = room(subjectWithBeat())
+  await user.click(screen.getByRole('button', { name: 'Library' }))
+  await user.click(await screen.findByRole('button', { name: 'Bank' }))
+  const row = await screen.findByRole('button', { name: 'Open MSE in Bank' })
+  await user.click(row)
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  await waitFor(() =>
+    expect(within(module).getByRole('article', { name: 'MSE' }).querySelector('button.bank-module-toggle')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    ),
+  )
+  await user.type(await screen.findByLabelText('Final answer'), '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  const data = await flush()
+  expect(data?.evidence?.at(-1)?.help.reference).toBe(true)
+  expect(data?.pendingHelp).toBeUndefined()
+  expect(teach).not.toHaveBeenCalled()
+  expect(preview).not.toHaveBeenCalled()
+})
+
+test('opening a confirmed Bank entry from Library outside a checkpoint records nothing', async () => {
+  const user = userEvent.setup()
+  const { flush, teach } = room(checkedBeat())
+  await user.click(screen.getByRole('button', { name: 'Library' }))
+  await user.click(await screen.findByRole('button', { name: 'Bank' }))
+  await user.click(await screen.findByRole('button', { name: 'Open MSE in Bank' }))
+  await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+  expect(data?.evidence).toBeUndefined()
+  expect(teach).not.toHaveBeenCalled()
+})

@@ -487,11 +487,31 @@ test('a failed save while adding files raises the save alert and Retry save clea
   await waitFor(() => expect(screen.queryByText(/Not saved/)).toBeNull())
 })
 
-test('a failed folder organize sets the save failure and keeps it through typing until a later save succeeds', async () => {
+test('a failed folder organize keeps its failure through typing and Retry performs it', async () => {
+  const initial = newSubject('hook', 'Hook')
+  initial.sources = [
+    { id: 'n', name: 'Notes.md', disk: { path: 'Prentis/Uploads/Notes.md', size: 1, stamp: 'x' } },
+  ]
+  const organize = vi
+    .fn()
+    .mockRejectedValueOnce(Error('The folder moved.'))
+    .mockImplementationOnce(async (_id: string, revision: number) => ({
+      revision: revision + 1,
+      data: {
+        ...initial,
+        sources: [
+          {
+            ...initial.sources[0]!,
+            disk: { ...initial.sources[0]!.disk!, path: 'Prentis/Uploads/Lectures/Notes.md' },
+          },
+        ],
+      },
+    }))
+  const save = vi.fn(async (_data: Subject, revision: number) => revision + 1)
   const port: StudioPort = {
     list: async () => [],
-    load: async () => ({ data: newSubject('hook', 'Hook'), revision: 1 }),
-    save: async (_data, revision) => revision + 1,
+    load: async () => ({ data: initial, revision: 1 }),
+    save,
     findMaterials: async () => [],
     readMaterial: async () => [],
     setup: async () => 'ready' as const,
@@ -503,14 +523,12 @@ test('a failed folder organize sets the save failure and keeps it through typing
       manage: vi.fn(async () => null),
       stage: vi.fn(async () => {}),
       copy: vi.fn(async () => ({ path: 'x', size: 1, stamp: 'x' })),
-      organize: vi.fn(async () => {
-        throw Error('The folder moved.')
-      }),
+      organize,
       warning: () => undefined,
     },
   }
   const { result } = renderHook(() =>
-    useSubject({ data: newSubject('hook', 'Hook'), revision: 1 }, port, new Map()),
+    useSubject({ data: initial, revision: 1 }, port, new Map()),
   )
   let caught: unknown
   await act(async () => {
@@ -523,16 +541,156 @@ test('a failed folder organize sets the save failure and keeps it through typing
   expect(caught).toBeInstanceOf(Error)
   expect(result.current.status).toBe('Not saved')
   expect(result.current.saveError).toBe('The folder moved.')
+  expect(result.current.data.sources[0]?.disk?.path).toBe('Prentis/Uploads/Notes.md')
   await act(async () => {
     result.current.edit({ name: 'Typing' })
   })
   expect(result.current.status).toBe('Not saved')
   expect(result.current.saveError).toBe('The folder moved.')
   await act(async () => {
+    expect(await result.current.flush()).toBe(3)
+  })
+  expect(organize).toHaveBeenCalledTimes(2)
+  expect(result.current.status).toBe('Saved locally')
+  expect(result.current.saveError).toBe('')
+  expect(result.current.data.sources[0]?.disk?.path).toBe('Prentis/Uploads/Lectures/Notes.md')
+  expect(save).toHaveBeenCalledTimes(1)
+})
+
+test('failed addFiles keeps the files pending in memory and Retry saves them', async () => {
+  const initial = newSubject('uploads', 'Uploads')
+  let fail = true
+  let saved: Subject | undefined
+  const save = vi.fn(async (next: Subject, revision: number) => {
+    if (fail) throw Error('The disk is busy.')
+    saved = next
+    return revision + 1
+  })
+  const port: StudioPort = {
+    list: async () => [],
+    load: async () => ({ data: initial, revision: 1 }),
+    save,
+    findMaterials: async () => [],
+    readMaterial: async () => [],
+    setup: async () => 'ready' as const,
+    preview: async () => '',
+    teach: async () => '',
+    cancel: async () => {},
+  }
+  const { result } = renderHook(() => useSubject({ data: initial, revision: 1 }, port, new Map()))
+  const file = { path: 'Prentis/Uploads/Notes.md', size: 5, stamp: 'x' }
+  let caught: unknown
+  await act(async () => {
+    try {
+      await result.current.addFiles([file])
+    } catch (error) {
+      caught = error
+    }
+  })
+  expect(caught).toBeInstanceOf(Error)
+  expect(result.current.status).toBe('Not saved')
+  expect(result.current.saveError).toBe('The disk is busy.')
+  expect(result.current.data.sources).toHaveLength(1)
+  expect(result.current.data.sources[0]?.disk?.path).toBe(file.path)
+  fail = false
+  await act(async () => {
+    expect(await result.current.flush()).toBe(2)
+  })
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(saved?.sources).toHaveLength(1)
+  expect(saved?.sources[0]?.disk?.path).toBe(file.path)
+  expect(result.current.status).toBe('Saved locally')
+  expect(result.current.saveError).toBe('')
+  expect(result.current.data.sources).toHaveLength(1)
+})
+
+test('a failed Retry keeps the alert, updates its detail and never shows a stale one', async () => {
+  const initial = newSubject('retry', 'Retry')
+  const save = vi
+    .fn()
+    .mockRejectedValueOnce(Error('The disk is busy.'))
+    .mockRejectedValueOnce(new Error())
+    .mockImplementationOnce(async (_data: Subject, revision: number) => revision + 1)
+  const port: StudioPort = {
+    list: async () => [],
+    load: async () => ({ data: initial, revision: 1 }),
+    save,
+    findMaterials: async () => [],
+    readMaterial: async () => [],
+    setup: async () => 'ready' as const,
+    preview: async () => '',
+    teach: async () => '',
+    cancel: async () => {},
+  }
+  const { result } = renderHook(() => useSubject({ data: initial, revision: 1 }, port, new Map()))
+  await act(async () => {
+    result.current.edit({ name: 'Pending' })
     await result.current.flush()
+  })
+  expect(result.current.status).toBe('Not saved')
+  expect(result.current.saveError).toBe('The disk is busy.')
+  await act(async () => {
+    expect(await result.current.flush()).toBeNull()
+  })
+  expect(result.current.status).toBe('Not saved')
+  expect(result.current.saveError).toBe('Save failed.')
+  await act(async () => {
+    expect(await result.current.flush()).toBe(2)
   })
   expect(result.current.status).toBe('Saved locally')
   expect(result.current.saveError).toBe('')
+})
+
+test('overlapping writes run one at a time and later edits settle into the latest save', async () => {
+  const initial = newSubject('queue', 'Queue')
+  const pending: Array<{ data: Subject; revision: number; resolve: (n: number) => void }> = []
+  const save = vi.fn(
+    (data: Subject, revision: number) =>
+      new Promise<number>((resolve) => {
+        pending.push({ data, revision, resolve })
+      }),
+  )
+  const port: StudioPort = {
+    list: async () => [],
+    load: async () => ({ data: initial, revision: 1 }),
+    save,
+    findMaterials: async () => [],
+    readMaterial: async () => [],
+    setup: async () => 'ready' as const,
+    preview: async () => '',
+    teach: async () => '',
+    cancel: async () => {},
+  }
+  const { result } = renderHook(() => useSubject({ data: initial, revision: 1 }, port, new Map()))
+  let first!: Promise<number | null>
+  let second!: Promise<number | null>
+  act(() => {
+    result.current.edit({ name: 'First' })
+    first = result.current.flush()
+  })
+  expect(save).toHaveBeenCalledTimes(1)
+  act(() => {
+    result.current.edit({ name: 'Second' })
+    second = result.current.flush()
+  })
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(pending[0]?.data.name).toBe('First')
+  await act(async () => {
+    pending[0]!.resolve(2)
+    await Promise.resolve()
+  })
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(pending[1]?.data.name).toBe('Second')
+  expect(pending[1]?.revision).toBe(2)
+  await act(async () => {
+    pending[1]!.resolve(3)
+    await Promise.all([first, second])
+  })
+  expect(result.current.status).toBe('Saved locally')
+  expect(result.current.saveError).toBe('')
+  expect(result.current.journal.revision).toBe(3)
+  expect(result.current.data.name).toBe('Second')
+  expect(result.current.journal.saved.name).toBe('Second')
 })
 
 const checkpointBeat = activity.parse({
@@ -675,6 +833,69 @@ test('Undo on a chat chip removes the same change from Library History', async (
   expect(screen.queryByText('Saved to overview')).toBeNull()
 })
 
+test('an older overview Undo is refused after a later overview change, then newer and older undo in order', async () => {
+  const user = userEvent.setup()
+  const data = changeMain(newSubject('s1', 'Calculus'), {
+    entries: [localEntry(starter(true)[0])],
+    current: 0,
+  })
+  const teach = vi
+    .fn<StudioPort['teach']>()
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        text: 'Noted the first final.',
+        overview: { kind: 'exam', title: 'First final', dates: [{ label: 'Final', date: '2026-12-18' }] },
+      }),
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        text: 'Moved the final.',
+        overview: { kind: 'exam', title: 'Second final', dates: [{ label: 'Final', date: '2026-12-20' }] },
+      }),
+    )
+  const { saved } = room(data, { preview: async (share) => share.focus, teach })
+  await openChatLog(user)
+  const box = screen.getByLabelText('Ask the teacher')
+  await user.type(box, 'My final is Friday{Enter}')
+  await screen.findByText('Noted the first final.')
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].overview?.title).toBe('First final'))
+  await user.type(box, 'Move my final to Sunday{Enter}')
+  await screen.findByText('Moved the final.')
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].overview?.title).toBe('Second final'))
+
+  await user.click(screen.getByRole('button', { name: 'Library' }))
+  await user.click(await screen.findByRole('button', { name: 'History' }, { timeout: 3000 }))
+  const rows = await screen.findAllByText('Saved to overview')
+  expect(rows).toHaveLength(2)
+  // History lists the newest change first; the older Undo must not overwrite the newer final.
+  const olderUndo = within(rows[1]!.closest('.module-history-row') as HTMLElement).getByRole('button', { name: 'Undo' })
+  await user.click(olderUndo)
+  expect(await screen.findByText('This changed again since. Undo the newer change first.')).toBeVisible()
+  expect(saved.mock.calls.at(-1)?.[0].overview?.title).toBe('Second final')
+  // Undoing the newer change leaves the first final in place, so both can be undone in order.
+  const newerUndo = within(rows[0]!.closest('.module-history-row') as HTMLElement).getByRole('button', { name: 'Undo' })
+  await user.click(newerUndo)
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].overview?.title).toBe('First final'))
+  const remaining = await screen.findByText('Saved to overview')
+  await user.click(within(remaining.closest('.module-history-row') as HTMLElement).getByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].overview).toBeUndefined())
+})
+
+test('closing a Bank card opened from Library focuses the board heading', async () => {
+  const user = userEvent.setup()
+  room(librarySubject())
+  await user.click(screen.getByRole('button', { name: 'Library' }))
+  await user.click(await screen.findByRole('button', { name: 'Bank' }, { timeout: 3000 }))
+  await user.click(await screen.findByRole('button', { name: 'Open MSE in Bank' }))
+  const bankSearch = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = bankSearch.closest('[data-tile-id]') as HTMLElement
+  await user.keyboard('{Escape}{Escape}')
+  await waitFor(() => expect(screen.queryByRole('searchbox', { name: 'Search the bank' })).toBeNull())
+  expect(module.isConnected).toBe(false)
+  const heading = await screen.findByRole('heading', { name: 'Differential equations' })
+  await waitFor(() => expect(heading).toHaveFocus())
+})
+
 function scrollSubject(): Subject {
   const data = changeMain(newSubject('s1', 'Calculus'), {
     entries: [localEntry(starter(true)[0])],
@@ -722,7 +943,7 @@ test('the Bank tells the learner when the list is truncated and search narrows i
   room({ ...newSubject('s1', 'Statistics'), bank })
   await user.click(screen.getByRole('button', { name: 'Library' }))
   await user.click(await screen.findByRole('button', { name: 'Bank' }, { timeout: 3000 }))
-  expect(await screen.findByText('Showing 200 of 201 — search to find the rest', undefined, { timeout: 3000 })).toBeVisible()
+  expect(await screen.findByText('Showing 200 of 201. Search to find the rest.', undefined, { timeout: 3000 })).toBeVisible()
   const search = screen.getByRole('searchbox', { name: 'Search library' })
   await user.type(search, 'Entry 200')
   expect(screen.queryByText(/Showing 200 of 201/)).toBeNull()

@@ -1,6 +1,7 @@
 import { workMatchesTool, type AnchorTarget, type ModuleNote, type Share, type Subject, type TeacherReply } from '../contracts'
 import { changeMain, mainThread } from './guidance'
 import type { Clock, SavedChange } from './memory'
+import { guardedUndo } from './change'
 import { settleCorrectedKeys } from './memory'
 import { addChatMessage } from './moduleChat'
 import {
@@ -73,11 +74,15 @@ export function applyWorkspaceTurn(
       if (corrected) next = corrected.data
       const title = updatedModule?.title ?? 'module'
       const undo = res.undo
-      saved.push({
-        kind: 'module',
-        label: corrected ? 'Key corrected in ' + title : 'Updated ' + title,
-        undo: corrected && undo ? (live) => corrected.undo(undo(live)) : undo,
-      })
+      if (undo) {
+        const changeUndo = corrected ? (live: Subject) => corrected.undo(undo(live)) : undo
+        const guarded = guardedUndo('module:' + patch.moduleId, updatedModule, changeUndo)
+        saved.push({
+          kind: 'module',
+          label: corrected ? 'Key corrected in ' + title : 'Updated ' + title,
+          ...guarded,
+        })
+      }
     }
   }
 

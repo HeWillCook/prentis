@@ -101,3 +101,25 @@ test('a lazy chunk that never loads shows the same calm fallback', async () => {
   await user.click(screen.getByRole('button', { name: 'Close' }))
   expect(close).toHaveBeenCalledTimes(1)
 })
+
+test('a render error offers a way out and Try again at most once', async () => {
+  const user = userEvent.setup()
+  const close = vi.fn()
+  function Broken(): never {
+    throw new Error('The panel failed to render.')
+  }
+  render(
+    <SurfaceBoundary close={close} closeLabel="Back to subjects" retry={() => {}}>
+      <Broken />
+    </SurfaceBoundary>,
+  )
+  expect(await screen.findByRole('alert')).toHaveTextContent('This panel couldn’t open. Your work is saved.')
+  expect(screen.getByRole('button', { name: 'Back to subjects' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Back to subjects' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Back to subjects' }))
+  expect(close).toHaveBeenCalledTimes(1)
+})

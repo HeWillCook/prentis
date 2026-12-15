@@ -3,6 +3,10 @@ import type { DiskFile, StudioPort, Subject, FilingPlan } from '../contracts'
 
 import { migrateBankModules, migrateLearnerBankEntries, registerFiles } from '../app'
 
+type PendingOp =
+  | { kind: 'addFiles'; files: DiskFile[] }
+  | { kind: 'organize'; groups: FilingPlan }
+
 export function useSubject(
   initial: { data: Subject; revision: number },
   port: StudioPort,
@@ -12,12 +16,15 @@ export function useSubject(
   const [data, render] = useState(boot)
   const [status, setStatus] = useState('Saved locally')
   const [saveError, setSaveError] = useState('')
-  const failed = useRef('')
   const state = useRef({
     revision: initial.revision,
     data: boot,
     saved: initial.data,
-    writing: undefined as Promise<void> | undefined,
+    ops: [] as PendingOp[],
+    // One worker drains every write, one at a time. A failure stops it with the failed
+    // operation and pending data still here, so the next flush or Retry performs it.
+    running: undefined as Promise<boolean> | undefined,
+    error: undefined as unknown,
     timer: 0,
   })
   const journal = state.current
@@ -27,97 +34,100 @@ export function useSubject(
     return ''
   }
   function markFailed(err: unknown) {
-    const detail = failureDetail(err)
-    if (detail) failed.current = detail
-    if (!failed.current) failed.current = 'Save failed.'
-    setSaveError(failed.current)
+    // Always replace the detail: an empty newer failure must not show an older message.
+    const detail = failureDetail(err) || 'Save failed.'
+    journal.error = err instanceof Error ? err : typeof err === 'string' && err ? err : Error(detail)
+    setSaveError(detail)
     setStatus('Not saved')
   }
   function markSaved() {
-    failed.current = ''
+    journal.error = undefined
     setSaveError('')
     setStatus('Saved locally')
   }
-  async function drain() {
-    while (journal.data !== journal.saved) {
-      const next = journal.data
-      const revision = await port.save(next, journal.revision)
-      if (revision !== journal.revision + 1) throw Error('Save out of sync.')
-      journal.revision = revision
-      journal.saved = next
-    }
-  }
-  async function flush() {
-    window.clearTimeout(journal.timer)
-    try {
-      while (journal.writing || journal.data !== journal.saved) {
-        journal.writing ??= drain().finally(() => {
-          journal.writing = undefined
-        })
-        await journal.writing
-      }
-      markSaved()
-      return journal.revision
-    } catch (err) {
-      markFailed(err)
-      return null
-    }
-  }
-  async function addFiles(files: DiskFile[]) {
-    try {
-      const revision = await flush()
-      if (revision === null) throw Error()
-      const next = {
-        ...journal.data,
-        sources: registerFiles(journal.data.sources, files, () => crypto.randomUUID()),
-      }
-      journal.writing = port
-        .save(next, revision)
-        .then((updated) => adoptFiling({ data: next, revision: updated }))
-        .finally(() => {
-          journal.writing = undefined
-        })
-      await journal.writing
-      if (journal.data === journal.saved) markSaved()
-    } catch (err) {
-      markFailed(err)
-      throw err
-    }
-  }
   function adoptFiling(row: { data: Subject; revision: number }) {
     if (row.data.id !== journal.data.id || row.revision !== journal.revision + 1) throw Error()
-    // Only the source paths belong to this native operation. Never replace
-    // newer answers or a follow-up typed while the filesystem was busy.
+    // Only the source paths belong to this native operation. Never replace newer answers
+    // or a follow-up typed while the filesystem was busy.
     const saved = { ...journal.saved, sources: row.data.sources }
     journal.data = journal.data === journal.saved ? saved : { ...journal.data, sources: row.data.sources }
     journal.saved = saved
     journal.revision = row.revision
     render(journal.data)
   }
-  async function organize(groups: FilingPlan) {
-    const file = port.folder?.organize
-    if (!file) return
-    try {
-      if (journal.writing) await journal.writing
-      journal.writing = file(journal.data.id, journal.revision, groups)
-        .then(adoptFiling)
-        .finally(() => {
-          journal.writing = undefined
-        })
-      await journal.writing
-      if (journal.data === journal.saved) markSaved()
-    } catch (err) {
-      markFailed(err)
-      throw err
+  async function drain() {
+    while (true) {
+      const op = journal.ops[0]
+      if (op?.kind === 'organize') {
+        const file = port.folder?.organize
+        if (file) await runOrganize(file, op.groups)
+        journal.ops.shift()
+        continue
+      }
+      if (op?.kind === 'addFiles') {
+        journal.ops.shift()
+        const sources = registerFiles(journal.data.sources, op.files, () => crypto.randomUUID())
+        journal.data = { ...journal.data, sources }
+        render(journal.data)
+        setStatus(journal.error === undefined ? 'Saving…' : 'Not saved')
+        continue
+      }
+      if (journal.data !== journal.saved) {
+        const next = journal.data
+        const revision = await port.save(next, journal.revision)
+        if (revision !== journal.revision + 1) throw Error('Save out of sync.')
+        journal.revision = revision
+        journal.saved = next
+        continue
+      }
+      return
     }
+  }
+  async function runOrganize(file: NonNullable<StudioPort['folder']>['organize'], groups: FilingPlan) {
+    if (!file) return
+    const row = await file(journal.data.id, journal.revision, groups)
+    adoptFiling(row)
+  }
+  function run(): Promise<boolean> {
+    window.clearTimeout(journal.timer)
+    if (!journal.running) {
+      journal.running = (async () => {
+        try {
+          await drain()
+          markSaved()
+          return true
+        } catch (err) {
+          markFailed(err)
+          return false
+        } finally {
+          journal.running = undefined
+        }
+      })()
+    }
+    return journal.running
+  }
+  async function flush() {
+    const saved = await run()
+    return saved ? journal.revision : null
+  }
+  async function addFiles(files: DiskFile[]) {
+    journal.ops.push({ kind: 'addFiles', files })
+    const saved = await run()
+    if (!saved) throw journal.error ?? Error('Save failed.')
   }
   function edit(patch: Partial<Subject>) {
     journal.data = { ...journal.data, ...patch }
     render(journal.data)
     // A failed save stays in view while the learner types; only a successful save clears it.
-    setStatus(failed.current ? 'Not saved' : 'Saving…')
+    setStatus(journal.error === undefined ? 'Saving…' : 'Not saved')
     window.clearTimeout(journal.timer)
-    journal.timer = window.setTimeout(flush, 300)
+    journal.timer = window.setTimeout(() => void flush(), 300)
+  }
+  async function organize(groups: FilingPlan) {
+    if (!port.folder?.organize) return
+    journal.ops.push({ kind: 'organize', groups })
+    const saved = await run()
+    if (!saved) throw journal.error ?? Error('Save failed.')
   }
   useEffect(() => {
     saves.set(initial.data.id, flush)
@@ -125,7 +135,7 @@ export function useSubject(
     // runs once and the next open finds the already-migrated desk.
     if (boot !== initial.data) {
       window.clearTimeout(journal.timer)
-      journal.timer = window.setTimeout(flush, 0)
+      journal.timer = window.setTimeout(() => void flush(), 0)
     }
     return () => {
       saves.delete(initial.data.id)

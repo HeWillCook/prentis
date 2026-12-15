@@ -1,5 +1,6 @@
 import type { Access, Subject } from '../contracts'
 import type { SavedChange } from './memory'
+import { guardedUndo } from './change'
 
 // The six choices this subject can make live in the contract. Absent fields mean the room as
 // it was before accessibility existed: standard size, spacing and measure, no line focus, the
@@ -60,13 +61,14 @@ export function sameChoice(a: Access | undefined, b: Access | undefined) {
 export function setAccess(data: Subject, access: Access | undefined): { data: Subject; saved?: SavedChange } {
   const next = accessChoice(access)
   if (sameChoice(next, data.access)) return { data }
+  const guarded = guardedUndo('access', next, (live) => ({ ...live, access: data.access }))
   return {
     data: { ...data, access: next },
     saved: {
       kind: 'access',
       label: next ? 'Accessibility changed' : 'Accessibility: standard',
       // Undo puts back exactly the earlier choice, including an absent one.
-      undo: (live) => ({ ...live, access: data.access }),
+      ...guarded,
     },
   }
 }

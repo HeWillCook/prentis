@@ -22,6 +22,13 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
   const [threadAttempt, retryThread] = useState(0)
   const Thread = useMemo(() => lazy(loadThread), [threadAttempt])
   const retrySurface = () => retryThread((attempt) => attempt + 1)
+  const backToSubjects = () => {
+    retryThread((attempt) => attempt + 1)
+    setPractice(undefined)
+    setFailed(false)
+    setLoading(false)
+    setDemo(false)
+  }
 
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
@@ -52,7 +59,7 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
   }
 
   const demoThread = (
-    <SurfaceBoundary retry={retrySurface}>
+    <SurfaceBoundary retry={retrySurface} close={backToSubjects} closeLabel="Back to subjects">
       <Suspense fallback={<p role="status">Opening the demo…</p>}>
         <Thread teacher={teacher ?? ({ stream: async function* () {} } as TeacherPort)} />
       </Suspense>
@@ -65,7 +72,7 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
       {(demo || practice) && <span className="mode"><Radio size={15} />{practice ? 'Local practice' : 'Demo'} · simulated teacher</span>}
     </header>
     {practice && teacher ? (
-      <SurfaceBoundary retry={retrySurface}>
+      <SurfaceBoundary retry={retrySurface} close={backToSubjects} closeLabel="Back to subjects">
         <Suspense fallback={<p role="status">Opening saved practice…</p>}>
           <Thread teacher={teacher} practice={practice} />
         </Suspense>

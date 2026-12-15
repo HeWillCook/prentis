@@ -48,7 +48,7 @@ Added as `kind: 'beat'` in `activity`:
 - **Pin to Desk:** `formula` and `table` blocks offer a `Pin to desk` button that spawns an independent persistent `reference` card.
 - **Primary / Sidecar Desk Roles:**
   - `role: 'primary'` opens centered at ~76% width when solo.
-  - A `demonstrate` reply spawns `role: 'detour'` with `originModuleId` and `originLabel`, shifting the primary Beat to Left 60% and placing the detour at Right 38% with `Save to Notebook` and `Done — back to work`.
+  - A `demonstrate` reply spawns `role: 'detour'` with `originModuleId` and `originLabel`, shifting the primary Beat to Left 60% and placing the detour at Right 38% with `Save to Library` and `Done — back to work`.
   - Closing the detour restores the lone primary Beat to its centerpiece frame.
   - Opening a new `primary` Beat automatically tucks the prior `primary` Beat into the minimized Shelf tray and closes its temporary detours while preserving pinned `reference` and `document` tiles.
 - **Beat Wrap-Up Footer:** Appears locally inside the Beat card once interactive stages finish, summarizing honest evidence and offering `Next beat →` (or `Try a fresh one unaided` when hints were used), `Practice another like this`, or `Change topic`.

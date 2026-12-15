@@ -1,5 +1,6 @@
 import { packId, type PackId, type Subject } from '../contracts'
 import type { Clock, SavedChange } from './memory'
+import { guardedUndo } from './change'
 
 // Every pack, in the order the checklist shows them. The ids are fixed by the contract;
 // this list only stops a stored list from carrying an id twice or out of order.
@@ -25,13 +26,14 @@ export function setPacks(
 ): { data: Subject; saved?: SavedChange } {
   const next = packs === undefined ? undefined : normalise(packs)
   if (samePacks(next, data.packs)) return { data }
+  const guarded = guardedUndo('packs', next, (live) => ({ ...live, packs: data.packs }))
   return {
     data: { ...data, packs: next },
     saved: {
       kind: 'packs',
       label: next === undefined ? 'Packs: every tool' : next.length ? 'Packs chosen' : 'Packs: core only',
       // Callers merge the result, so an absent choice is restored as an explicit undefined.
-      undo: (live) => ({ ...live, packs: data.packs }),
+      ...guarded,
     },
   }
 }

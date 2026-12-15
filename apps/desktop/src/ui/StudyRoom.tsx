@@ -137,6 +137,8 @@ import {
   type PaletteScope,
   type QuickItem,
   type Refusal,
+  type ChangeItem,
+  changedSince,
 } from '../app'
 import {
   blankWork,
@@ -260,13 +262,18 @@ export function changesNote(items: { label: string; undo?: () => void }[]): stri
 
 // A chip's Undo asks the change first: when the record has moved past it, the refusal
 // is announced and the chip stays instead of vanishing with nothing undone.
-export type SavedChip = { label: string; undo?: () => void; refusal?: (data: Subject) => Refusal | undefined }
+export type SavedChip = {
+  label: string
+  undo?: () => void
+  refusal?: (data: Subject) => Refusal | undefined
+  item?: ChangeItem
+}
 type LoggedChip = SavedChip & { id: string }
 
 export type LibrarySection = 'all' | 'files' | 'saved' | 'history' | 'bank'
 export function undoChip(chip: SavedChip, data: Subject, announce: (note: string) => void): boolean {
   if (!chip.undo) return true
-  const refusal = chip.refusal?.(data)
+  const refusal = chip.refusal?.(data) ?? (chip.item ? changedSince(chip.item, data) : undefined)
   if (refusal) {
     announce(refusal)
     return false
@@ -416,9 +423,19 @@ export function StudyRoom({
   function restoreBankReturnFocus() {
     const target = bankReturnFocus.current
     bankReturnFocus.current = null
-    if (!target) return
     window.setTimeout(() => {
-      if (target.isConnected) target.focus({ preventScroll: true })
+      if (target?.isConnected) {
+        target.focus({ preventScroll: true })
+        return
+      }
+      // The Library row that opened the Bank is gone now; land on the board's main
+      // heading when there is one, else the composer, rather than losing focus.
+      const heading = roomRoot.current?.querySelector<HTMLElement>('.study-board h1, .pane-head h1')
+      if (heading) {
+        heading.focus({ preventScroll: true })
+        return
+      }
+      roomRoot.current?.querySelector<HTMLElement>('textarea[aria-label="Ask the teacher"]')?.focus({ preventScroll: true })
     }, 0)
   }
   // Remember the last control focused outside the Bank module, whether that was the
@@ -512,6 +529,8 @@ export function StudyRoom({
     edit(result.data)
     const item = {
       label: saved.label,
+      ...(saved.refusal ? { refusal: saved.refusal } : {}),
+      ...(saved.item ? { item: saved.item } : {}),
       undo: () => {
         // A claim settled since was withdrawn or corrected; its old Undo must say so, never
         // un-correct a key.
@@ -538,7 +557,12 @@ export function StudyRoom({
     if (!change) return
     const undo = change.undo
     edit(result.data)
-    const item = { label: change.label, ...(undo ? { undo: () => edit(undo(journal.data)) } : {}) }
+    const item = {
+      label: change.label,
+      ...(change.refusal ? { refusal: change.refusal } : {}),
+      ...(change.item ? { item: change.item } : {}),
+      ...(undo ? { undo: () => edit(undo(journal.data)) } : {}),
+    }
     pushChip(item)
   }
   // Accessibility belongs to this subject like packs: one saved change, Undo in History,
@@ -549,7 +573,12 @@ export function StudyRoom({
     if (!change) return false
     const undo = change.undo
     edit(result.data)
-    const item = { label: change.label, ...(undo ? { undo: () => edit(undo(journal.data)) } : {}) }
+    const item = {
+      label: change.label,
+      ...(change.refusal ? { refusal: change.refusal } : {}),
+      ...(change.item ? { item: change.item } : {}),
+      ...(undo ? { undo: () => edit(undo(journal.data)) } : {}),
+    }
     pushChip(item)
     return true
   }
@@ -565,6 +594,8 @@ export function StudyRoom({
     edit(result.data)
     const item = {
       label: change.label,
+      ...(change.item ? { item: change.item } : {}),
+      ...(change.refusal ? { refusal: change.refusal } : {}),
       ...(undo
         ? {
             undo: () => {
@@ -652,6 +683,7 @@ export function StudyRoom({
             label: change.label,
             undo: change.undo,
             refusal: change.refusal,
+            ...(confirmChange?.item ?? pinChange?.item ? { item: confirmChange?.item ?? pinChange?.item } : {}),
           })
         }
         say('Already in your bank. It is now kept.')
@@ -664,6 +696,7 @@ export function StudyRoom({
           label: pinned.saved.label,
           undo: pinned.saved.undo,
           refusal: pinned.saved.refusal,
+          item: pinned.saved.item,
         })
       }
       return { data: pinned.data, outcome: 'already', entryId: duplicate.id }
@@ -698,6 +731,8 @@ export function StudyRoom({
     const entry = mod.entryIndex ?? thread.current
     const item = {
       label: 'Added to bank: ' + title,
+      ...(change.refusal ? { refusal: change.refusal } : {}),
+      ...(change.item ? { item: change.item } : {}),
       undo: () => {
         const refusal = change.refusal?.(journal.data)
         if (refusal) {
@@ -717,11 +752,18 @@ export function StudyRoom({
   function recordSaved(
     entry: number,
     next: Subject,
-    change: { label: string; undo: (live: Subject) => Subject; refusal?: (live: Subject) => string | undefined },
+    change: {
+      label: string
+      undo: (live: Subject) => Subject
+      refusal?: (live: Subject) => Refusal | undefined
+      item?: ChangeItem
+    },
   ) {
     edit(next)
     const item = {
       label: change.label,
+      ...(change.refusal ? { refusal: change.refusal } : {}),
+      ...(change.item ? { item: change.item } : {}),
       undo: () => {
         // A later save moved it on: the old Undo says so rather than reverting newer work.
         const refusal = change.refusal?.(journal.data)
@@ -739,7 +781,7 @@ export function StudyRoom({
   function saveBank(result: BankResult) {
     const change = result.saved
     if (!change?.undo) return result.reason
-    recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal })
+    recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal, item: change.item })
     return undefined
   }
   // Keeping a slip draft is the ordinary watch-for note: one saved change, one Undo in History.
@@ -752,7 +794,7 @@ export function StudyRoom({
     }
     const change = result.saved
     if (!change?.undo) return
-    recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal })
+    recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal, item: change.item })
   }
   // One offer per session: the first class offered stays offered, later ones wait.
   const draftOffer: DraftOffer = { slip: sessionOffer, offer: (slip) => markOffer((seen) => seen ?? slip) }
@@ -797,7 +839,7 @@ export function StudyRoom({
     if (result.reason) return result.reason
     const change = result.saved
     if (!change?.undo) return 'Nothing changed.'
-    recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal })
+    recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal, item: change.item })
     return undefined
   }
   // The day's review queue, opened from /review or Progress. Everything in it is local: the
@@ -939,6 +981,10 @@ export function StudyRoom({
       return
     }
     rememberBankReturnFocus()
+    // Opening a kept entry from the Library is reading it, exactly like expanding it in
+    // the Bank module; suggestions never count. bankEntryRead records it only once for
+    // the open checkpoint and ignores entries on the exam parity sheet.
+    bankEntryRead(entry)
     const opened = openBankModule(journal.data, Date.now())
     edit(opened.data)
     showTiles([opened.moduleId])
@@ -1028,12 +1074,20 @@ export function StudyRoom({
   const [sessionStart, resetContext] = useState(mainThread(initial.data).entries.length)
   const [unavailable, setUnavailable] = useState(0)
   const [profile, setProfile] = useState<LearnerProfile>()
+  const profileNow = useRef<LearnerProfile | undefined>(undefined)
+  profileNow.current = profile
   // What the last reply saved, shown once under it with Undo. Cleared by the next reply.
   const [chips, setChips] = useState<{ entry: number; items: LoggedChip[] }>()
   // Every saved change this visit, kept for Library → History with its Undo.
   const [changeLog, setChangeLog] = useState<LoggedChip[]>([])
   const changeSeq = useRef(0)
   const undoneChanges = useRef(new Set<string>())
+  // Only ids still present in the log need remembering; completed undos are pruned so the
+  // set cannot grow for the whole visit.
+  useEffect(() => {
+    const live = new Set(changeLog.map((change) => change.id))
+    for (const id of undoneChanges.current) if (!live.has(id)) undoneChanges.current.delete(id)
+  }, [changeLog])
   const [offerClosed, closeOffer] = useState(false)
   const [profileView, showProfileView] = useState(false)
   useEffect(() => {
@@ -1080,6 +1134,9 @@ export function StudyRoom({
     const introduction = thread.entries.length === 1 && !busy && !error && !entry.tool && pending < 0
     log.current.scrollTop = introduction ? 0 : log.current.scrollHeight
   }, [thread.entries.length, thread.id, busy, page, pending, error, visible, showChat, entry.tool])
+  useEffect(() => {
+    if (!hasBoard) boardScroll.current = 0
+  }, [hasBoard])
   useEffect(() => {
     const scroller = panel.current ?? roomRoot.current?.querySelector<HTMLElement>('.study-board')
     if(restoring.current!==undefined){
@@ -1877,6 +1934,7 @@ export function StudyRoom({
           label: change.label,
           undo: change.undo && (() => edit(change.undo!(journal.data))),
           refusal: change.refusal,
+          item: change.item,
         }))
       pushChip(items, landed)
       const modChange = turn.saved.find((c) => c.kind === 'module')
@@ -1888,6 +1946,13 @@ export function StudyRoom({
           [modId]: {
             label: modChange.label,
             undo: () => {
+              const refusal =
+                modChange.refusal?.(journal.data) ??
+                (modChange.item ? changedSince(modChange.item, journal.data) : undefined)
+              if (refusal) {
+                announceChanges(refusal)
+                return
+              }
               edit(undoFn(journal.data))
               setTileUndo((curr) => {
                 const copy = { ...curr }
@@ -1962,9 +2027,14 @@ export function StudyRoom({
           try {
             await save(applied.profile)
             setProfile(applied.profile)
+            const afterProfile = applied.profile
             profileItems.push({
               label: 'Saved to your profile',
               undo: () => {
+                if (JSON.stringify(profileNow.current) !== JSON.stringify(afterProfile)) {
+                  announceChanges('This changed again since. Undo the newer change first.')
+                  return
+                }
                 setProfile(previous)
                 void save(previous).catch(() => fail('Couldn’t undo the profile change. Open your profile to edit it.'))
               },
@@ -2897,7 +2967,7 @@ export function StudyRoom({
               teacherAutoOpenKey={[showGlobalStatusText ? (ws.status ?? '') : '', error, offer?.text ?? '', unavailable].join('|')}
               emptyState={
                 <div className="desk-empty">
-                  <h1><MathText>{data.name}</MathText></h1>
+                  <h1 tabIndex={-1}><MathText>{data.name}</MathText></h1>
                   <p>Your desk is clear. Ask your teacher for formulas, a PDF from your files, a visual, or practice—or reopen any module from Library.</p>
                   <div className="desk-empty-actions">
                     <button type="button" className="outline" onClick={() => openLibrary('history')}>
@@ -3711,7 +3781,7 @@ export function StudyRoom({
           <section ref={view.panes} className={'guide-panes panes '+(showBench?'whiteboard':hasBoard?'chat-only':'chat-only planning')}>
               <div className="study-chat">
                 {hasBoard&&!showBench&&<div className="pane-head">
-                   <h1><MathText>{next?.topic??data.name}</MathText></h1>
+                   <h1 tabIndex={-1}><MathText>{next?.topic??data.name}</MathText></h1>
                 </div>}
                 {!showBench&&todayOpen&&todayView}
                 {!showBench&&lessonLog}
@@ -3766,7 +3836,7 @@ export function StudyRoom({
                 <section className="note-board">
                   {note?<>
                     <small>Library</small>
-                    <h1><MathText>{note.title}</MathText></h1>
+                    <h1 tabIndex={-1}><MathText>{note.title}</MathText></h1>
                     {focusIndex!==thread.current&&<MathText>{note.body}</MathText>}
                     {lessonLog}
                     {method?.walkthrough&&<SurfaceBoundary close={()=>showMethod(method.methodPart??0,true)}><Suspense fallback={null}><MethodGuide method={method} retry={false} busy={busy||!!otherTeacher||full}
