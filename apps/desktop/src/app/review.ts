@@ -8,7 +8,6 @@ import type {
   WorkspaceModule,
 } from '../contracts'
 import {
-  activeSitting,
   addDays,
   earnsRetention,
   effectiveEvidence,
@@ -17,6 +16,7 @@ import {
   parkReturned,
   planReview,
   reviewCeiling,
+  sittingAllows,
   reviewItemSeconds,
   reviewLadder,
   taskHash,
@@ -234,7 +234,8 @@ export function deferReview(
   untilDay: string,
   clock: Clock,
 ): { data: Subject; saved?: SavedChange; reason?: string } {
-  if (activeSitting(data)) return { data, reason: 'Review is off during a sitting.' }
+  const permission = sittingAllows(data, 'review')
+  if (!permission.allowed) return { data, reason: permission.refusal }
   const item = itemId.trim()
   if (!item) return { data, reason: 'There is nothing to put off.' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(untilDay) || daysBetween(clock.day, untilDay) < 0) {
@@ -292,7 +293,8 @@ export function recordReviewResult(
   attempt: ReviewAttempt,
   clock: Clock,
 ): { data: Subject; saved?: SavedChange; reason?: string; retention?: boolean } {
-  if (activeSitting(data)) return { data, reason: 'Review is off during a sitting.' }
+  const permission = sittingAllows(data, 'review')
+  if (!permission.allowed) return { data, reason: permission.refusal }
   if (item.ref.kind === 'bank') {
     if (attempt.kind !== 'bank') {
       return { data, reason: 'That review item is a bank entry, so it needs a drill outcome.' }
@@ -383,7 +385,7 @@ export function reviewCheckpoint(
   data: Subject,
   item: ReviewItem,
 ): { block: CheckpointBlock; variant: number; keyed: boolean } | undefined {
-  if (activeSitting(data)) return undefined
+  if (!sittingAllows(data, 'review').allowed) return undefined
   const found = locate(data, item)
   if (!found) return undefined
   const variant = item.variant ?? 0

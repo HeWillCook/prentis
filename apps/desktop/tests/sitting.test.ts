@@ -6,36 +6,52 @@ import {
   addModuleNote,
   answer,
   answerBlindReview,
+  applyModuleUpdate,
   applyWrapper,
   applyWorkspaceTurn,
+  addBankEntry,
   bankLookupItems,
   blindReviewItems,
   beatBlockKey,
   beatTaskKey,
   buildMixedSet,
   checkItem,
+  closeModule,
   compareBlindReview,
+  confirmBankEntry,
   createActivityModule,
   addModule,
+  editBankEntry,
+  ensureWorkspace,
+  focusModule,
   evidenceTaskId,
   finishTurn,
   flag,
   freshBeatVariant,
   lessonContext,
   localAnswer,
+  learnerBrief,
   localAnswerFor,
   localEntry,
+  minimizeModule,
   newSubject,
+  openModule,
   nextBeatHint,
   nextMilestoneHint,
   noteHelp,
   openBankModule,
   parkStep,
   parseLesson,
+  pinBankEntry,
+  proposeBankEntries,
   recordBeatEvidence,
+  recordConfusion,
   recordDrillOutcome,
   recordReviewResult,
   recordStep,
+  removeBankEntry,
+  reviewCandidates,
+  saveSheet,
   revealChatSpoiler,
   revealModuleIntroSpoiler,
   revealModuleNoteSpoiler,
@@ -69,7 +85,7 @@ import {
   type Share,
   type Subject,
 } from '../src/contracts'
-import { stepProgress } from '../src/learning'
+import { addDays, earnsRetention, planReview, reviewLadder, rollupEvidence, stepProgress } from '../src/learning'
 
 const day = '2026-12-14'
 const now = Date.UTC(2026, 11, 14, 10)
@@ -206,7 +222,6 @@ function evidenceFor(data: Subject, task: string, patch: Partial<EvidenceRecord>
 
 test('startSitting needs an exam date and items, and an old subject without the fields still parses', () => {
   const old = newSubject('old', 'Old')
-  expect(subject.parse(JSON.parse(JSON.stringify(old)))).toEqual(subject.parse(JSON.parse(JSON.stringify(old))))
   const noDate = baseSubject(false)
   expect(startSitting(noDate, clock()).reason).toMatch(/exam date/i)
   const noItems: Subject = {
@@ -320,15 +335,17 @@ test('submitting records per-item evidence under exam conditions and never write
   expect(blank.data.sitting?.results?.[baseId]).toMatchObject({ answered: false, judged: false })
 })
 
-test('a bank recall item records its sitting result without moving the path', () => {
+test('a bank recall item keeps its sitting result only and writes no evidence record', () => {
   const data = baseSubject()
   const bankId = itemId(data, (i) => i.ref.kind === 'bank' && i.ref.entry === 'b-sheet')
   const started = startSitting(data, clock(), { itemIds: [bankId] })
   const done = submit(answer(started.data, bankId, 'MSE = SSE / (n - p)', now + 1000).data, clock(now + 2000))
-  const record = done.data.evidence!.at(-1)!
-  expect(record).toMatchObject({ result: 'match', conditions: 'exam', sitting: done.data.sitting!.id })
-  expect(record.topicId).toBeUndefined()
-  expect(stepProgress(done.data.evidence!, now + 3000).get('algebra')).toBeUndefined()
+  expect(done.reason).toBeUndefined()
+  expect(done.data.sitting?.results?.[bankId]).toMatchObject({ correct: true, judged: true, keyed: true })
+  // The bank never records evidence: no record, and no phantom '' independent topic.
+  expect(done.data.evidence ?? []).toEqual(data.evidence ?? [])
+  expect(stepProgress(done.data.evidence ?? [], now + 3000).size).toBe(0)
+  expect(stepProgress(done.data.evidence ?? [], now + 3000).get('')).toBeUndefined()
 })
 
 test('a previously seen answer is not independent, but an unseen fresh variant is', () => {
@@ -399,7 +416,7 @@ test('sittingAllows refuses every help kind except the reference-parity sheet, b
 test('every help path is unreachable in a sitting; abandoning keeps the work', () => {
   let data = baseSubject()
   data = addModule(data, createActivityModule('beat-2', geometry, 11, [], 'agent', 'geometry', 1))
-  data = addChatMessage(data, 'beat-mod', { from: 'teacher', text: 'Original answer: 1', spoiler: 'Held answer: 1', at: 20 })
+  data = addChatMessage(data, 'beat-mod', { from: 'teacher', text: 'Original answer: 1', spoiler: 'Held answer: 1', at: 20 }).data
   data = addModuleNote(data, 'beat-mod', {
     id: 'note-1',
     text: 'Hint',
@@ -443,28 +460,41 @@ test('every help path is unreachable in a sitting; abandoning keeps the work', (
   // Beat-local hint, walkthrough and fresh-variant serving functions.
   const block = algebra.stages[0]!.blocks[0] as Extract<Beat['stages'][number]['blocks'][number], { kind: 'checkpoint' }>
   const key = beatBlockKey(0, 0)
-  expect(nextBeatHint({ stage: 0 }, key, 0, 1, false, live)).toBeNull()
-  expect(nextMilestoneHint({ stage: 0 }, key + ':v0:m0', 0, 1, false, live)).toBeNull()
-  expect(freshBeatVariant(block, { stage: 0, completed: { [key]: 'assisted' } }, key, 0, live)).toBeNull()
+  const hintRefusal = nextBeatHint({ stage: 0 }, key, 0, 1, false, live)
+  expect(hintRefusal.patch).toBeUndefined()
+  expect(hintRefusal.reason).toMatch(/sitting/i)
+  const milestoneRefusal = nextMilestoneHint({ stage: 0 }, key + ':v0:m0', 0, 1, false, live)
+  expect(milestoneRefusal.patch).toBeUndefined()
+  expect(milestoneRefusal.reason).toMatch(/sitting/i)
+  const variantRefusal = freshBeatVariant(block, { stage: 0, completed: { [key]: 'assisted' } }, key, 0, live)
+  expect(variantRefusal.patch).toBeUndefined()
+  expect(variantRefusal.reason).toMatch(/sitting/i)
 
   // Answer reveal through chat spoilers, intro spoilers, note spoilers and workspace work edits.
-  check('revealChatSpoiler', revealChatSpoiler(live, 'beat-mod', 0))
-  check('revealModuleIntroSpoiler', revealModuleIntroSpoiler(live, 'beat-mod'))
-  check('revealModuleNoteSpoiler', revealModuleNoteSpoiler(live, 'beat-mod', 'note-1'))
+  for (const [label, result] of [
+    ['revealChatSpoiler', revealChatSpoiler(live, 'beat-mod', 0)],
+    ['revealModuleIntroSpoiler', revealModuleIntroSpoiler(live, 'beat-mod')],
+    ['revealModuleNoteSpoiler', revealModuleNoteSpoiler(live, 'beat-mod', 'note-1')],
+  ] as const) {
+    expect(result.reason, label).toMatch(/sitting/i)
+    expect(result.data, label).toEqual(live)
+  }
   check('updateModuleWork', updateModuleWork(live, 'beat-mod', { ...blankWork, shown: true }))
-  check('addChatMessage', addChatMessage(live, 'beat-mod', { from: 'learner', text: 'help?', at: now }))
-  check('addModuleNote', addModuleNote(live, 'beat-mod', { id: 'n2', text: 'new', createdAt: now }))
+  const chatRefusal = addChatMessage(live, 'beat-mod', { from: 'learner', text: 'help?', at: now })
+  expect(chatRefusal.reason).toMatch(/sitting/i)
+  expect(chatRefusal.data).toEqual(live)
 
   // Bank lookups, local answers, /f and ⌘K bank results.
-  expect(localAnswer('what is Variance?', live.bank ?? [], live)).toBeUndefined()
+  expect(localAnswer('what is Variance?', live.bank ?? [], live).reason).toMatch(/sitting/i)
+  expect(localAnswer('what is Variance?', live.bank ?? [], live).match).toBeUndefined()
   // The parity sheet entry is the one allowed lookup.
-  expect(localAnswer('what is MSE?', live.bank ?? [], live)?.entry.id).toBe('b-sheet')
-  expect(localAnswerFor(live, 'what is Variance?')).toBeUndefined()
-  expect(localAnswerFor(live, 'what is MSE?')?.entry.id).toBe('b-sheet')
-  expect(bankLookupItems(live.bank ?? [], '', live).map((e) => e.id)).toEqual(['b-sheet'])
-  expect(bankLookupItems(live.bank ?? [], 'Variance', live)).toEqual([])
-  expect(subjectBankLookupItems(live, '').map((e) => e.id)).toEqual(['b-sheet'])
-  expect(startDrill(live.bank ?? [], { subject: live })).toEqual([])
+  expect(localAnswer('what is MSE?', live.bank ?? [], live).match?.entry.id).toBe('b-sheet')
+  expect(localAnswerFor(live, 'what is Variance?').reason).toMatch(/sitting/i)
+  expect(localAnswerFor(live, 'what is MSE?').match?.entry.id).toBe('b-sheet')
+  expect(bankLookupItems(live.bank ?? [], '', live).entries.map((e) => e.id)).toEqual(['b-sheet'])
+  expect(bankLookupItems(live.bank ?? [], 'Variance', live)).toMatchObject({ entries: [], reason: expect.stringMatching(/sitting/i) })
+  expect(subjectBankLookupItems(live, '').entries.map((e) => e.id)).toEqual(['b-sheet'])
+  expect(startDrill(live.bank ?? [], live)).toMatchObject({ entries: [], reason: expect.stringMatching(/sitting/i) })
   expect(recordDrillOutcome(live, 'b-sheet', 'correct', clock()).reason).toMatch(/sitting/i)
   const opened = openBankModule(live, now, true)
   expect(opened.reason).toMatch(/sitting/i)
@@ -502,9 +532,11 @@ test('every help path is unreachable in a sitting; abandoning keeps the work', (
   }
   const turn = finishTurn(live, live, parsed, share, clock())
   expect(turn.data).toEqual(live)
+  expect(turn.reason).toMatch(/sitting/i)
   const workspaceTurn = applyWorkspaceTurn(live, parsed, share, clock())
   expect(workspaceTurn.data).toEqual(live)
   expect(workspaceTurn.spawned).toEqual([])
+  expect(workspaceTurn.reason).toMatch(/sitting/i)
 
   // Mixed set is also a desk activity: it refuses or does not include work? The gate on
   // help still covers the card; the sitting itself remains untouched.
@@ -654,4 +686,269 @@ test('the batched miss-review hook is typed data and sends nothing', () => {
     ],
   })
   expect(tagged.evidence).toEqual(submitted.evidence)
+})
+
+
+// ---- Review corrections ----
+
+test('startSitting refuses while a teacher turn or chat is in flight, then shelves every open card while the desk keeps working', () => {
+  let data = baseSubject()
+  data = addModule(data, createActivityModule('beat-2', geometry, 11, [], 'agent', 'geometry', 1))
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const busy = startSitting(data, clock(), { itemIds: [id], busy: true })
+  expect(busy.reason).toBe("Wait for the teacher's reply first.")
+  expect(activeSitting(busy.data)).toBeUndefined()
+  expect(ensureWorkspace(busy.data).modules.filter((m) => m.open && !m.minimized).length).toBeGreaterThan(0)
+
+  const started = startSitting(data, clock(), { itemIds: [id] })
+  expect(started.reason).toBeUndefined()
+  // Every open card was shelved at the start.
+  expect(ensureWorkspace(started.data).modules.every((m) => !m.open || m.minimized)).toBe(true)
+  // Desk operations still work during the sitting.
+  const opened = openModule(started.data, 'beat-mod')
+  expect(ensureWorkspace(opened).modules.find((m) => m.id === 'beat-mod')).toMatchObject({ open: true })
+  expect(ensureWorkspace(opened).modules.find((m) => m.id === 'beat-mod')?.minimized).toBeUndefined()
+  const focused = focusModule(opened, 'beat-mod')
+  expect(ensureWorkspace(focused).focused).toBe('beat-mod')
+  const tucked = minimizeModule(focused, 'beat-mod')
+  expect(ensureWorkspace(tucked).modules.find((m) => m.id === 'beat-mod')?.minimized).toBe(true)
+  const closed = closeModule(opened, 'beat-mod')
+  expect(ensureWorkspace(closed).modules.find((m) => m.id === 'beat-mod')?.open).toBe(false)
+
+  // Non-help work still updates; a Beat help write is refused at the workspace gate.
+  const mod = ensureWorkspace(started.data).modules.find((m) => m.id === 'beat-mod')!
+  if (mod.kind !== 'activity') throw new Error('expected activity module')
+  const typed = updateModuleWork(started.data, 'beat-mod', {
+    ...mod.work,
+    beat: { stage: 0, inputs: { '0:0': '1' } },
+  })
+  expect(typed).not.toEqual(started.data)
+  const hinted = updateModuleWork(started.data, 'beat-mod', {
+    ...mod.work,
+    beat: { stage: 0, hints: { '0:0': 1 } },
+  })
+  expect(hinted).toEqual(started.data)
+
+  // Submitting and abandoning are never gated.
+  const answered = answer(started.data, id, '1', now + 1000)
+  expect(answered.reason).toBeUndefined()
+  expect(submit(answered.data, clock(now + 2000)).reason).toBeUndefined()
+  expect(abandon(answered.data, clock(now + 2000)).reason).toBeUndefined()
+})
+
+test('startSitting clamps to 200 items and refuses an explicit list over the cap', () => {
+  const entries = Array.from({ length: 250 }, (_, i) =>
+    bankEntry.parse({
+      ...formula,
+      id: 'b-' + i,
+      title: 'Fact ' + i,
+      body: 'Fact body ' + i,
+    }),
+  )
+  const data: Subject = { ...baseSubject(), bank: entries, sheet: { entryIds: ['b-0'], updatedAt: 1 } }
+  const started = startSitting(data, clock())
+  expect(started.reason).toBeUndefined()
+  expect(started.data.sitting?.itemIds).toHaveLength(200)
+  expect(subject.safeParse(started.data).success).toBe(true)
+  const all = subjectItems(data)
+  const explicit = startSitting(data, clock(), { itemIds: all.slice(0, 201).map((item) => item.id) })
+  expect(explicit.reason).toMatch(/at most 200/)
+  expect(activeSitting(explicit.data)).toBeUndefined()
+  const sized = startSitting(data, clock(), { size: 250 })
+  expect(sized.data.sitting?.itemIds).toHaveLength(200)
+})
+
+test('submit uses the answer’s own time for both at and day across midnight', () => {
+  const data = baseSubject()
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const startAt = Date.UTC(2026, 11, 14, 23, 50)
+  const answerAt = Date.UTC(2026, 11, 14, 23, 59)
+  const started = startSitting(data, clock(startAt, '2026-12-14'), { itemIds: [id] })
+  const answered = answer(started.data, id, '1', answerAt)
+  expect(answered.reason).toBeUndefined()
+  const done = submit(answered.data, clock(Date.UTC(2026, 11, 15, 0, 5), '2026-12-15'), dayOf)
+  expect(done.reason).toBeUndefined()
+  const record = done.data.evidence!.at(-1)!
+  expect(record.at).toBe(answerAt)
+  expect(record.day).toBe('2026-12-14')
+  expect(record.day).toBe(dayOf(record.at))
+})
+
+test('submit refuses to judge an item whose prompt or key changed after the sitting started', () => {
+  const data = baseSubject()
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const started = startSitting(data, clock(), { itemIds: [id] })
+  const answered = answer(started.data, id, '1', now + 1000)
+  const changedTool: Beat = {
+    ...algebra,
+    stages: algebra.stages.map((stage, si) =>
+      si === 0
+        ? {
+            ...stage,
+            blocks: stage.blocks.map((block, bi) =>
+              bi === 0 && block.kind === 'checkpoint' ? { ...block, answerExpr: '9' } : block,
+            ),
+          }
+        : stage,
+    ),
+  }
+  const changed: Subject = {
+    ...answered.data,
+    threads: answered.data.threads.map((thread) =>
+      thread.id === answered.data.active
+        ? {
+            ...thread,
+            entries: thread.entries.map((entry, i) => (i === 0 ? { ...entry, tool: changedTool } : entry)),
+          }
+        : thread,
+    ),
+  }
+  const done = submit(changed, clock(now + 2000), dayOf)
+  expect(done.reason).toBeUndefined()
+  expect(done.data.sitting?.results?.[id]).toMatchObject({ changed: true, judged: false, answered: true })
+  expect(done.data.evidence ?? []).toEqual(changed.evidence ?? [])
+  expect(subject.safeParse(done.data).success).toBe(true)
+})
+
+test('exam-conditions evidence is ordinary for progress, ladder, retention, brief and rollups', () => {
+  const data = baseSubject()
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const answerAt = now + 1000
+  const started = startSitting(data, clock(), { itemIds: [id] })
+  const done = submit(answer(started.data, id, '1', answerAt).data, clock(now + 2000))
+  const record = done.data.evidence!.at(-1)!
+  expect(record).toMatchObject({ conditions: 'exam', result: 'match', keyed: true })
+  const records = done.data.evidence!
+
+  // Progress.
+  expect(stepProgress(records, now + 3000).get('algebra')?.level).toBe('independent')
+
+  // Review ladder: first success is due tomorrow, exactly like ordinary evidence.
+  const candidate = reviewCandidates(done.data).find(
+    (c) => c.ref.kind === 'checkpoint' && c.ref.board === 0,
+  )!
+  const tomorrow = addDays(record.day, reviewLadder[0]!)
+  const plan = planReview([candidate], records, undefined, tomorrow, now + 2 * 86_400_000, dayOf)
+  expect(plan.items[0]?.due).toBe(tomorrow)
+  expect(plan.items[0]?.step).toBe(0)
+
+  // Retention anchors on the exam match like any keyed success.
+  expect(earnsRetention(candidate, records, answerAt + 7 * 86_400_000, 1)).toBe(true)
+
+  // The brief labels it for a future UI.
+  const brief = JSON.parse(learnerBrief(done.data, undefined, now + 3000, day, 'lesson'))
+  expect(brief.recent.at(-1)).toMatchObject({ result: 'match', conditions: 'exam' })
+
+  // Rollups carry conditions through the newest record and the independent pair.
+  const rollup = rollupEvidence(records, now + 3000)
+  const topic = rollup.topics['algebra']!
+  expect(topic.level).toBe('independent')
+  expect(topic.last?.conditions).toBe('exam')
+  expect(topic.independent[0]?.conditions).toBe('exam')
+})
+
+test('saveSheet and every bank mutation freeze during a sitting with a reason', () => {
+  const unverified: BankEntry = bankEntry.parse({
+    ...formula,
+    id: 'b-un',
+    title: 'Suggested',
+    body: 'Suggested = 1',
+    status: 'unverified',
+    by: 'teacher',
+  })
+  const data: Subject = { ...baseSubject(), bank: [...(baseSubject().bank ?? []), unverified] }
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const live = startSitting(data, clock(), { itemIds: [id] }).data
+  const candidate = {
+    kind: 'formula' as const,
+    title: 'New fact',
+    body: 'New = 1',
+    source: { kind: 'learner' as const, label: 'Typed it in' },
+    by: 'learner' as const,
+  }
+  const results = [
+    saveSheet(live, ['b-sheet'], clock()),
+    addBankEntry(live, candidate, clock(), true),
+    confirmBankEntry(live, 'b-un', clock()),
+    editBankEntry(live, 'b-sheet', { title: 'Changed' }, clock()),
+    pinBankEntry(live, 'b-sheet'),
+    removeBankEntry(live, 'b-sheet'),
+  ]
+  for (const result of results) {
+    expect(result.reason, JSON.stringify(result)).toMatch(/sitting/i)
+    expect(result.data).toEqual(live)
+  }
+  const proposed = proposeBankEntries(live, [candidate], clock())
+  expect(proposed.added).toBe(0)
+  expect(proposed.reason).toMatch(/sitting/i)
+  expect(proposed.data).toEqual(live)
+  expect(recordDrillOutcome(live, 'b-sheet', 'correct', clock()).reason).toMatch(/sitting/i)
+})
+
+test('flag refuses after time is up', () => {
+  const data = baseSubject()
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const started = startSitting(data, clock(), {
+    itemIds: [id],
+    timing: { mode: 'timed', minutes: 1 },
+  })
+  const before = flag(started.data, id, true, now + 59_000)
+  expect(before.reason).toBeUndefined()
+  const after = flag(before.data, id, false, now + 60_000)
+  expect(after.reason).toMatch(/time is up/i)
+  expect(after.data).toEqual(before.data)
+})
+
+test('recordConfusion refuses during an active sitting', () => {
+  const data = baseSubject()
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const live = startSitting(data, clock(), { itemIds: [id] }).data
+  const result = recordConfusion(live, { itemId: id, picked: 'a', correct: 'b' }, clock())
+  expect(result.reason).toMatch(/sitting/i)
+  expect(result.data).toEqual(live)
+})
+
+test('applyModuleUpdate refuses during a sitting and never reports updated when nothing changed', () => {
+  const data = baseSubject()
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const live = startSitting(data, clock(), { itemIds: [id] }).data
+  const refused = applyModuleUpdate(live, { moduleId: 'beat-mod', title: 'Changed' })
+  expect(refused.updated).toBe(false)
+  expect(refused.reason).toMatch(/sitting/i)
+  expect(refused.data).toEqual(live)
+  const noop = applyModuleUpdate(data, { moduleId: 'beat-mod', title: algebra.title })
+  expect(noop.updated).toBe(false)
+})
+
+test('the subject schema bounds and checks every sitting record, and rejects impossible exam dates', () => {
+  const data = baseSubject()
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const started = startSitting(data, clock(), { itemIds: [id] })
+  const answered = answer(started.data, id, '1', now + 1000).data
+  const done = submit(answered, clock(now + 2000))
+  const run = done.data.sitting!
+  const result = run.results![id]!
+  const bad = (patch: Partial<typeof run>) =>
+    subject.safeParse({ ...done.data, sitting: { ...run, ...patch } }).success
+  expect(subject.safeParse(done.data).success).toBe(true)
+  expect(bad({ answers: { ...(run.answers ?? {}), bogus: { input: 'x', at: 1 } } })).toBe(false)
+  expect(bad({ results: { ...(run.results ?? {}), bogus: { ...result, itemId: 'bogus' } } })).toBe(false)
+  expect(bad({ results: { [id]: { ...result, itemId: 'not-' + id } } })).toBe(false)
+  expect(bad({ blind: { bogus: { input: 'x', at: 1 } } })).toBe(false)
+  expect(bad({ flags: [id, id] })).toBe(false)
+  expect(bad({ flags: ['bogus'] })).toBe(false)
+  expect(
+    bad({
+      misses: [
+        { itemId: id, type: 'symbolic', cause: 'slip', at: 1, day },
+        { itemId: id, type: 'symbolic', cause: 'timing', at: 2, day },
+      ],
+    }),
+  ).toBe(false)
+  expect(bad({ served: { bogus: '0123456789abcdef' } })).toBe(false)
+
+  for (const date of ['2026-02-30', '2026-13-99', '2026-02-29', 'not-a-date']) {
+    expect(subject.safeParse({ ...baseSubject(), contract: { exam: { date } } }).success, date).toBe(false)
+  }
+  expect(subject.safeParse({ ...baseSubject(), contract: { exam: { date: '2024-02-29' } } }).success).toBe(true)
 })

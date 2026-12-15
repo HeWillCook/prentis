@@ -1,39 +1,48 @@
-import type {
-  BlindAnswer,
-  EvidenceRecord,
-  Item,
-  ItemType,
-  MissCause,
-  MissTag,
-  SittingResult,
-  SittingRun,
-  SittingTiming,
-  Subject,
-  WrapperAnswers,
-  WrapperWhen,
+import {
+  missCauses,
+  wrapperFocuses,
+  wrapperPaces,
+  wrapperWhens,
+  maxSittingItems,
+  type BlindAnswer,
+  type EvidenceRecord,
+  type Item,
+  type ItemType,
+  type MissCause,
+  type MissTag,
+  type SittingResult,
+  type SittingRun,
+  type SittingTiming,
+  type Subject,
+  type WrapperAnswers,
+  type WrapperWhen,
 } from '../contracts'
-import { activeSitting, addDays, examDate, reviewLadder } from '../learning'
+import { activeSitting, addDays, examDate, reviewLadder, sittingAllows, taskHash } from '../learning'
 export {
   activeSitting,
   examDate,
+  outsideSitting,
   sittingAllows,
   sittingHelpKinds,
   sittingLookupKinds,
+  type SittingContext,
   type SittingHelpKind,
   type SittingPermission,
 } from '../learning'
 import { checkItem, itemAnswerSeen, itemTaskId, locateItem, selectFreshItems, subjectItems } from './items'
 import { bankLookupItems } from './palette'
 import { localAnswer } from './localAnswer'
-import type { Clock } from './memory'
+import { maxEvidence, type Clock } from './memory'
+import { ensureWorkspace, minimizeModule } from './workspace'
 
 // A Sitting is the strictest practice mode: one explicit run of items under exam rules.
-// The state machine is pure (every clock and id comes from the caller), the desk is locked
-// while the run is active through the one gate in learning/sitting.ts, and the evidence it
-// writes is marked under exam conditions. Abandoning keeps all work and writes no evidence.
+// The state machine is pure (every clock and id comes from the caller). Starting shelves open
+// cards as a desk takeover, while the desk itself keeps working; every help path is refused
+// through the one gate in learning/sitting.ts. Evidence it writes is marked under exam
+// conditions and counts as ordinary evidence; bank recall items keep only a sitting result.
+// Abandoning keeps all work and writes no evidence.
 
 export const sittingMinItems = 1
-const maxEvidence = 4000
 
 export type SittingResultResponse = {
   data: Subject
@@ -44,14 +53,21 @@ export type SittingResultResponse = {
 export type SittingStartOptions = {
   /** The learner's explicit timing choice. Untimed and hidden by default. */
   timing?: SittingTiming
-  /** How many items to take from the fresh pool. Defaults to all of them. */
+  /** How many items to take from the fresh pool. Defaults to all of them (clamped to 200). */
   size?: number
   /** Specific item ids, in the order they should run. */
   itemIds?: readonly string[]
+  /** A teacher turn or chat is in flight, so a sitting cannot start until it lands. */
+  busy?: boolean
 }
 
 function findItem(data: Subject, id: string): Item | undefined {
   return subjectItems(data).find((item) => item.id === id)
+}
+
+/** A bounded hash of what the item asked and what it keys at the moment it is served. */
+function itemSnapshot(item: Item): string {
+  return taskHash(item.stem + '\n' + item.key)
 }
 
 export function startSitting(
@@ -60,6 +76,7 @@ export function startSitting(
   options: SittingStartOptions = {},
 ): SittingResultResponse {
   if (activeSitting(data)) return { data, reason: 'A sitting is already in progress.' }
+  if (options.busy) return { data, reason: 'Wait for the teacher\'s reply first.' }
   if (!examDate(data)) {
     return { data, reason: 'Set an exam date in the class contract before starting a sitting.' }
   }
@@ -69,16 +86,20 @@ export function startSitting(
     const byId = new Map(all.map((item) => [item.id, item]))
     const ids = [...new Set(options.itemIds)]
     if (!ids.length) return { data, reason: 'A sitting needs at least one item.' }
+    if (ids.length > maxSittingItems) {
+      return { data, reason: `A sitting holds at most ${maxSittingItems} items.` }
+    }
     const missing = ids.find((id) => !byId.has(id))
     if (missing) return { data, reason: 'That item is no longer in the subject.' }
     chosen = ids.map((id) => byId.get(id)!)
   } else {
     const pool = selectFreshItems(data, all)
     if (pool.length < sittingMinItems) return { data, reason: 'A sitting needs at least one item.' }
-    const size = options.size ?? pool.length
-    if (!Number.isInteger(size) || size < sittingMinItems) {
+    const requested = options.size ?? pool.length
+    if (!Number.isInteger(requested) || requested < sittingMinItems) {
       return { data, reason: 'A sitting needs at least one item.' }
     }
+    const size = Math.min(requested, maxSittingItems)
     if (pool.length < size) {
       return { data, reason: `Not enough items for a sitting: found ${pool.length}, need ${size}.` }
     }
@@ -101,13 +122,22 @@ export function startSitting(
     timing,
     clockVisible: false,
     itemIds: chosen.map((item) => item.id),
+    served: Object.fromEntries(chosen.map((item) => [item.id, itemSnapshot(item)])),
   }
-  return {
+  let next: Subject = {
+    ...data,
+    sitting,
     // A new sitting starts with a clean help slate; stale pending help belongs to the last
     // ordinary attempt and must not attach to a sitting item.
-    data: { ...data, sitting, pendingHelp: undefined },
-    sitting,
+    pendingHelp: undefined,
   }
+  // The desk takes over at the start: every open card is shelved (minimized) so earlier
+  // revealed help is off-screen. The desk functions still work, so closing, focusing and
+  // opening the future Sitting card all remain available.
+  for (const mod of ensureWorkspace(next).modules) {
+    if (mod.open && !mod.minimized) next = minimizeModule(next, mod.id)
+  }
+  return { data: next, sitting: next.sitting }
 }
 
 export type SittingTime = {
@@ -163,10 +193,13 @@ export function answer(data: Subject, itemId: string, input: string, now: number
   return { data: { ...data, sitting: next }, sitting: next }
 }
 
-export function flag(data: Subject, itemId: string, flagged = true): SittingResultResponse {
+export function flag(data: Subject, itemId: string, flagged = true, now?: number): SittingResultResponse {
   const sitting = activeSitting(data)
   if (!sitting) return { data, reason: 'There is no sitting in progress.' }
   if (!sitting.itemIds.includes(itemId)) return { data, reason: 'That item is not part of this sitting.' }
+  if (now !== undefined && sittingTime(sitting, now).expired) {
+    return { data, reason: 'Time is up. Submit your sitting.' }
+  }
   const current = new Set(sitting.flags ?? [])
   if (flagged) current.add(itemId)
   else current.delete(itemId)
@@ -180,7 +213,6 @@ export function flag(data: Subject, itemId: string, flagged = true): SittingResu
 function evidenceRecord(
   data: Subject,
   item: Item,
-  input: string,
   at: number,
   day: string,
   clock: Clock,
@@ -189,30 +221,9 @@ function evidenceRecord(
 ): { record: EvidenceRecord; topicId?: string } | undefined {
   const located = locateItem(data, item)
   const task = itemTaskId(data, item)
-  if (!located || !task) return undefined
+  if (!located || !task || located.kind === 'bank') return undefined
   const seen = itemAnswerSeen(data, item)
   const result = checked.matches ? 'match' : 'mismatch'
-  if (located.kind === 'bank') {
-    // A bank recall item records its sitting result without a topic, so the bank never
-    // moves the learning path (GLOSSARY: bank entries never record evidence of a step).
-    return {
-      record: {
-        id: clock.id(),
-        thread: data.active,
-        at,
-        day,
-        board: 0,
-        step: 0,
-        task,
-        result,
-        keyed: checked.keyed,
-        ...(checked.slip && result === 'mismatch' ? { slip: checked.slip } : {}),
-        help: { hint: 0, walkthrough: false, visual: false, reference: false, revealed: seen },
-        conditions: 'exam',
-        sitting: sitting.id,
-      },
-    }
-  }
   const ref = item.ref
   const checkpointRef = ref.kind === 'checkpoint' ? ref : undefined
   return {
@@ -236,7 +247,11 @@ function evidenceRecord(
   }
 }
 
-export function submit(data: Subject, clock: Clock): SittingResultResponse {
+export function submit(
+  data: Subject,
+  clock: Clock,
+  dayOf: (at: number) => string = () => clock.day,
+): SittingResultResponse {
   const sitting = activeSitting(data)
   if (!sitting) return { data, reason: 'There is no sitting in progress.' }
   const byId = new Map(subjectItems(data).map((item) => [item.id, item]))
@@ -247,8 +262,25 @@ export function submit(data: Subject, clock: Clock): SittingResultResponse {
     const stored = sitting.answers?.[itemId]
     const input = stored?.input ?? ''
     const at = stored?.at ?? clock.now
-    if (!item) continue
     const answered = !!stored && input.trim().length > 0
+    const seen = item ? itemAnswerSeen(data, item) : false
+    const snapshot = sitting.served?.[itemId]
+    const changed = !item || (snapshot !== undefined && itemSnapshot(item) !== snapshot)
+    if (changed) {
+      // The served prompt or key changed after the sitting started: refuse to judge it and
+      // write no evidence. The learner's answer is kept in the result for review.
+      results[itemId] = {
+        itemId,
+        input,
+        at,
+        answered,
+        judged: false,
+        keyed: false,
+        seen,
+        changed: true,
+      }
+      continue
+    }
     if (!answered) {
       results[itemId] = {
         itemId,
@@ -262,7 +294,6 @@ export function submit(data: Subject, clock: Clock): SittingResultResponse {
       continue
     }
     const checked = checkItem(data, item, input)
-    const seen = itemAnswerSeen(data, item)
     if (!checked) {
       results[itemId] = {
         itemId,
@@ -286,8 +317,12 @@ export function submit(data: Subject, clock: Clock): SittingResultResponse {
       seen,
       ...(checked.slip && !checked.matches ? { slip: checked.slip } : {}),
     }
-    const made = evidenceRecord(data, item, input, at, clock.day, clock, sitting, checked)
-    if (made) records.push(made.record)
+    // Bank recall items keep their result in the sitting only: the bank never records evidence.
+    if (item.ref.kind !== 'bank') {
+      const day = dayOf(at)
+      const made = evidenceRecord(data, item, at, day, clock, sitting, checked)
+      if (made) records.push(made.record)
+    }
   }
   const endedAt = Math.max(sitting.startedAt, clock.now)
   const next: SittingRun = {
@@ -431,7 +466,7 @@ export function tagMiss(
 ): TagMissResult {
   const sitting = submittedSitting(data)
   if (!sitting) return { data, reason: 'Submit the sitting before tagging misses.' }
-  const causes: readonly string[] = ['misread', 'method-choice', 'slip', 'timing', 'content-gap']
+  const causes: readonly string[] = missCauses
   if (!causes.includes(cause)) return { data, reason: 'Choose a miss cause from the list.' }
   const result = sitting.results?.[itemId]
   if (!result || !result.judged || result.correct !== false) {
@@ -530,9 +565,9 @@ export function applyWrapper(
 ): WrapperResult {
   const sitting = submittedSitting(data)
   if (!sitting) return { data, reason: 'Submit the sitting before the wrapper.' }
-  const paces = ['ran-out', 'rushed', 'steady', 'early']
-  const focuses = ['misread', 'method-choice', 'slip', 'timing', 'content-gap', 'none']
-  const whens = ['tomorrow', 'in-three-days']
+  const paces: readonly string[] = wrapperPaces
+  const focuses: readonly string[] = wrapperFocuses
+  const whens: readonly string[] = wrapperWhens
   if (
     !answers ||
     !paces.includes(answers.pace) ||

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { contractForTeacher, contractSummary } from '../app'
-import { contractLimits, type ClassContract } from '../contracts'
+import { contractLimits, isCalendarDay, type ClassContract } from '../contracts'
 
 // What the learner can change. The timestamp is bookkeeping, so the form never shows it.
 type Editable = Omit<ClassContract, 'updatedAt'>
@@ -164,7 +164,7 @@ function problemsOf(draft: Draft): Record<string, string> {
   const dec = roundingProblem(draft.decimals, contractLimits.decimalsMin, contractLimits.decimalsMax)
   if (dec) found.decimals = dec
   const date = draft.examDate.trim()
-  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) found.examDate = 'Use a date like 2026-12-20.'
+  if (date && !isCalendarDay(date)) found.examDate = 'Use a real date like 2026-12-20.'
   return found
 }
 

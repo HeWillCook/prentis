@@ -30,7 +30,21 @@ export const contractLimits = {
 } as const
 
 const short = z.string().trim().min(1).max(contractLimits.text)
-const examDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+
+/** A real calendar day in YYYY-MM-DD form, rejecting impossible dates like 2026-02-30. */
+export function isCalendarDay(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const date = Number(match[3])
+  if (month < 1 || month > 12 || date < 1) return false
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]!
+  return date <= days
+}
+
+const examDay = z.string().refine(isCalendarDay, 'Use a real calendar date like 2026-12-20.')
 
 export const classContract = z.strictObject({
   // "your notes write μ(x)"; ours is what the class uses, means what it is.

@@ -1,5 +1,5 @@
 import type { BankEntry, Subject, WorkspaceModule } from '../contracts'
-import { activeSitting } from '../learning'
+import { sittingAllows } from '../learning'
 import { bankBodyKey, normalize } from './bank'
 import { BANK_MODULE_ID, BANK_MODULE_TITLE, ensureBankModule, isBankModule } from './workspace'
 
@@ -186,8 +186,7 @@ export function openBankModule(
   open = true,
   source?: WorkspaceModule,
 ): { data: Subject; moduleId: string; reason?: string } {
-  if (activeSitting(data)) {
-    return { data, moduleId: '', reason: 'Your bank is off during a sitting.' }
-  }
+  const permission = sittingAllows(data, 'bank-open')
+  if (!permission.allowed) return { data, moduleId: '', reason: permission.refusal }
   return ensureBankModule(data, now, source, open)
 }

@@ -7,7 +7,7 @@ import { MathEntry, formatMath } from './MathEntry'
 import { BeatView } from './BeatView'
 import { CanvasView,CanvasGuide } from './CanvasView'
 import { useCheckpoint } from './Practice'
-import { checkpoint, navigateWork, plotValues, trajectory } from '../app'
+import { checkpoint, navigateWork, plotValues, trajectory, type SittingContext } from '../app'
 import { Illustration } from './Illustration'
 import { HaloText } from './HaloText'
 import { SequenceFigure } from './ArtifactFigures'
@@ -325,7 +325,9 @@ export function MathBench({
   review,
   hint,
   nextExercise,
+  subject,
 }: {
+  subject?: SittingContext
   hint?: { level: number; request: () => void }
   nextExercise?: () => void
   review?: boolean
@@ -407,6 +409,7 @@ export function MathBench({
           mark={mark}
           temporary={temporary || review}
           canEscalate={false}
+          subject={subject}
           change={change}
           ask={(q) => ask?.(q)}
           onEvidence={() => {}}

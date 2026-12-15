@@ -1,5 +1,5 @@
-import type { DiscriminationRecord, Item, Subject } from '../contracts'
-import { activeSitting, dayNumber, taskHash } from '../learning'
+import { maxDiscrimination, type BankEntry, type DiscriminationRecord, type Item, type Subject } from '../contracts'
+import { addDays, dayNumber, reviewLadder, sittingAllows, taskHash } from '../learning'
 import type { Clock } from './memory'
 import { itemFamily, itemTaskId, selectFreshItems, subjectItems } from './items'
 
@@ -11,12 +11,14 @@ import { itemFamily, itemTaskId, selectFreshItems, subjectItems } from './items'
 export type MixedSetOptions = {
   /** 6 to 10. Defaults to 8. */
   size?: number
-  /** At least this many distinct topics. Defaults to 3. */
+  /** At least this many distinct topics; values below 3 clamp to 3. Defaults to 3. */
   minTopics?: number
   /** Injected so a chosen interleaving is reproducible. */
   seed?: number | string
   /** The learner's own calendar day. */
   day: string
+  /** Turns a stored time into the learner's own calendar day, as review does. */
+  dayOf?: (at: number) => string
 }
 
 export type MixedSet = {
@@ -69,10 +71,19 @@ function familyRecords(data: Subject, tasks: Set<string>) {
 
 // Higher means more worth serving: a miss or reveal first, then help, then an unseen item;
 // due items gain a little more the longer they have waited.
+function bankDueDay(entry: BankEntry | undefined, dayOf: (at: number) => string): string | undefined {
+  if (!entry) return undefined
+  const drill = entry.drill
+  const step = Math.min(reviewLadder.length - 1, Math.max(0, drill?.step ?? 0))
+  const from = drill ? dayOf(drill.at) : dayOf(entry.updatedAt)
+  return addDays(from, reviewLadder[step]!)
+}
+
 function scoreItem(
   data: Subject,
   item: Item,
   day: string,
+  dayOf: (at: number) => string,
   families: Map<string, ReturnType<typeof familyRecords>>,
 ): number {
   let score = 0
@@ -87,6 +98,7 @@ function scoreItem(
       else if (drill.outcome === 'correct') score += 1
       else score += 4
     }
+    lastDay = bankDueDay(entry, dayOf)
   } else {
     const records = families.get(itemFamily(item)) ?? []
     const latest = records.at(-1)
@@ -120,18 +132,19 @@ function stripTopic(item: Item): Item {
 }
 
 export function buildMixedSet(data: Subject, options: MixedSetOptions): MixedSet {
-  if (activeSitting(data)) {
-    return { items: [], reason: 'Finish the sitting before building a mixed set.' }
-  }
+  const permission = sittingAllows(data, 'review')
+  if (!permission.allowed) return { items: [], reason: permission.refusal }
   const size = options.size ?? 8
-  const minTopics = options.minTopics ?? 3
+  const requestedMinTopics = options.minTopics ?? 3
   const seed = seedNumber(options.seed ?? 1)
+  const dayOf = options.dayOf ?? ((at: number) => addDays('1970-01-01', Math.floor(at / 86_400_000)))
   if (!Number.isInteger(size) || size < 6 || size > 10) {
     return { items: [], reason: 'A mixed set needs 6 to 10 items.' }
   }
-  if (!Number.isInteger(minTopics) || minTopics < 1 || minTopics > size) {
-    return { items: [], reason: 'Choose between 1 and the set size topics.' }
+  if (!Number.isInteger(requestedMinTopics) || requestedMinTopics > size) {
+    return { items: [], reason: 'Choose between 3 and the set size topics.' }
   }
+  const minTopics = Math.max(3, requestedMinTopics)
   const pool = selectFreshItems(data, subjectItems(data)).filter((item) => !!item.topic)
   if (pool.length < size) {
     return { items: [], reason: `Not enough items for a mixed set: found ${pool.length}, need ${size}.` }
@@ -154,12 +167,12 @@ export function buildMixedSet(data: Subject, options: MixedSetOptions): MixedSet
   const ranked = [...byTopic].map(([topic, items]) => {
     const ordered = [...items].sort((left, right) => {
       const byScore =
-        scoreItem(data, right, options.day, families) - scoreItem(data, left, options.day, families)
+        scoreItem(data, right, options.day, dayOf, families) - scoreItem(data, left, options.day, dayOf, families)
       if (byScore) return byScore
       const byTie = tieValue(seed, left.id) - tieValue(seed, right.id)
       return byTie || (left.id < right.id ? -1 : 1)
     })
-    return { topic, ordered, best: scoreItem(data, ordered[0]!, options.day, families) }
+    return { topic, ordered, best: scoreItem(data, ordered[0]!, options.day, dayOf, families) }
   })
   ranked.sort(
     (left, right) =>
@@ -202,6 +215,8 @@ export type ConfusionResult = {
 
 /** Record a method confusion from a mixed set. It never writes evidence or moves the path. */
 export function recordConfusion(data: Subject, confusion: ConfusionInput, clock: Clock): ConfusionResult {
+  const permission = sittingAllows(data, 'review')
+  if (!permission.allowed) return { data, reason: permission.refusal }
   const item = subjectItems(data).find((candidate) => candidate.id === confusion.itemId)
   if (!item) return { data, reason: 'That item is no longer in the subject.' }
   const picked = confusion.picked.trim()
@@ -222,7 +237,7 @@ export function recordConfusion(data: Subject, confusion: ConfusionInput, clock:
   return {
     data: {
       ...data,
-      discrimination: [...(data.discrimination ?? []), record].slice(-500),
+      discrimination: [...(data.discrimination ?? []), record].slice(-maxDiscrimination),
     },
     record,
   }

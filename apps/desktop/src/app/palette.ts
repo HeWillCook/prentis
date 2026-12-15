@@ -1,5 +1,5 @@
 import type { BankEntry, PackId, Subject } from '../contracts'
-import { sittingEntries } from '../learning'
+import { sittingAllows, type SittingContext } from '../learning'
 import { searchBank, usableBankEntries } from './bank'
 import { kindLabel, savedItems } from './saved'
 import { ensureWorkspace } from './workspace'
@@ -118,13 +118,19 @@ export type PaletteScope = 'all' | 'open' | 'bank'
 
 // Only a confirmed entry may be read, and the bank's own ranking decides the order.
 // Empty query lists the bank as it is kept.
+export type BankLookupResult = { entries: BankEntry[]; reason?: string }
+
 export function bankLookupItems(
   entries: readonly BankEntry[],
   query: string,
-  subject?: Subject,
-): BankEntry[] {
-  const pool = sittingEntries(subject, [...entries])
-  return searchBank(usableBankEntries(pool), query).map((match) => match.entry)
+  subject: SittingContext,
+): BankLookupResult {
+  const usable = usableBankEntries([...entries])
+  const allowed = usable.filter((entry) => sittingAllows(subject, 'lookup', { entryId: entry.id }).allowed)
+  const matches = searchBank(allowed, query).map((match) => match.entry)
+  if (matches.length) return { entries: matches }
+  const permission = sittingAllows(subject, 'lookup')
+  return { entries: [], ...(permission.allowed ? {} : { reason: permission.refusal }) }
 }
 
 export function bankEntryDetail(entry: BankEntry): string {

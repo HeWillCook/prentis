@@ -121,7 +121,7 @@ test('anchored notes and in-place module updates stay scoped to their module wit
   expect(data.workspace!.modules.find((m) => m.id === 'ref-1')!.notes).toHaveLength(1)
 
   // Reveal spoiler and dismiss note on ref-1
-  data = revealModuleNoteSpoiler(data, 'ref-1', 'n1')
+  data = revealModuleNoteSpoiler(data, 'ref-1', 'n1').data
   expect(data.workspace!.modules.find((m) => m.id === 'ref-1')!.notes[0]!.text).toBe('Original full answer with 42.')
   data = dismissModuleNote(data, 'ref-1', 'n1')
   expect(data.workspace!.modules.find((m) => m.id === 'ref-1')!.notes[0]!.dismissed).toBe(true)

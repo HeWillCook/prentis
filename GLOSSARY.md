@@ -90,11 +90,11 @@ One question the local study system can serve: a stem, key, optional per-distrac
 _Avoid_: Question bank, flashcard, problem set
 
 **Mixed set**:
-A Practice card run of 6–10 items drawn from at least three topics, interleaved with no topic labels so the learner picks the method first. It runs under Guided rules, prefers due or weak items and fresh variants, and sends a confusion between methods to the discrimination log.
+A Practice card run of 6–10 items drawn from at least three topics (the minimum cannot go below three), interleaved with no topic labels so the learner picks the method first. It prefers due or weak items and fresh variants; a bank item's due preference comes from its drill due date on the review ladder. It sends a confusion between methods to the discrimination log, which keeps the newest 500 records, and refuses to build or record during an active sitting.
 _Avoid_: Quiz, worksheet, interleaved deck
 
 **Sitting**:
-The strictest practice mode, available only while the subject has an exam date and items. One run under exam conditions that locks the desk and refuses every help path except a lookup of an entry on the learner's exam sheet. Submitting records each answered, judged item as evidence under exam conditions; abandoning keeps all work, marks the sitting incomplete and writes no evidence for unanswered items. Post-sitting stages are blind review, miss tags and the three-question wrapper.
+The strictest practice mode, available only while the subject has an exam date and items (at most 200 items, with an explicit list over the cap refused). Starting one takes over the desk by shelving every open card; the desk itself keeps working, so cards can still open, close, minimize and focus. It refuses every help path except a lookup of an entry on the learner's exam sheet, freezes the exam sheet and bank against changes, and refuses teacher and chat sends before anything reaches the provider. On submit each answered, judged checkpoint item records ordinary evidence under exam conditions (the ladder, retention and progress treat it as any other evidence); an item whose prompt or key changed after it was served is refused as changed with no evidence, and a bank recall item keeps only its sitting result and writes no evidence. A bank item's seen flag is reveal-only, coming only from a previous self-wrong drill. Abandoning keeps all work, marks the sitting incomplete and writes no evidence. Post-sitting stages are blind review, miss tags and the three-question wrapper.
 _Avoid_: Mock exam score, proctored test, predicted score
 
 **Discrimination log**:

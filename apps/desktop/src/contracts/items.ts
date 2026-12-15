@@ -10,6 +10,9 @@ export type ItemType = z.infer<typeof itemType>
 
 export const itemId = z.string().min(1).max(160)
 
+/** The discrimination log holds the newest this many records. */
+export const maxDiscrimination = 500
+
 export const itemDistractor = z.strictObject({
   value: z.string().trim().min(1).max(400),
   reason: z.string().trim().min(1).max(400),

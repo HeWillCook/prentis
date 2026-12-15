@@ -6,6 +6,7 @@ import {
   drilledChange,
   recordDrillOutcome,
   recallResult,
+  outsideSitting,
   startDrill,
   type Clock,
 } from '../src/app'
@@ -250,7 +251,7 @@ test('only confirmed, non-table entries are drilled', () => {
     entry({ id: 'e3', kind: 'table', body: '| df | t |' }),
     entry({ id: 'e4', kind: 'definition', body: 'The chance of rejecting a false null.' }),
   ]
-  const picked = startDrill(entries, { count: 10, random: () => 0.5 })
+  const picked = startDrill(entries, outsideSitting, { count: 10, random: () => 0.5 }).entries
   expect(picked.map((item) => item.id)).toEqual(['e1', 'e4'])
 })
 
@@ -259,8 +260,8 @@ test('a topic narrows the session to that topic', () => {
     entry({ topic: 'Regression' }),
     entry({ id: 'e2', title: 'Integrating factor', body: '\\mu(x) = e^{\\int P dx}', topic: 'First-order ODEs' }),
   ]
-  expect(startDrill(entries, { topic: 'First-order ODEs' }).map((item) => item.id)).toEqual(['e2'])
-  expect(startDrill(entries, { topic: 'Regression' }).map((item) => item.id)).toEqual(['e1'])
+  expect(startDrill(entries, outsideSitting, { topic: 'First-order ODEs' }).entries.map((item) => item.id)).toEqual(['e2'])
+  expect(startDrill(entries, outsideSitting, { topic: 'Regression' }).entries.map((item) => item.id)).toEqual(['e1'])
 })
 
 test('the least recently drilled comes first, then a random tie-break', () => {
@@ -269,10 +270,10 @@ test('the least recently drilled comes first, then a random tie-break', () => {
     entry({ id: 'e2', drill: { at: 100, outcome: 'wrong' } }),
     entry({ id: 'e3', drill: { at: 200, outcome: 'self-correct' } }),
   ]
-  expect(startDrill(entries, { random: () => 0.5 }).map((item) => item.id)).toEqual(['e2', 'e3', 'e1'])
+  expect(startDrill(entries, outsideSitting, { random: () => 0.5 }).entries.map((item) => item.id)).toEqual(['e2', 'e3', 'e1'])
   // Never drilled is older than any drill, but a miss still comes first.
   const fresh = [...entries, entry({ id: 'e4' })]
-  expect(startDrill(fresh, { count: 3, random: () => 0.5 }).map((item) => item.id)).toEqual(['e2', 'e4', 'e3'])
+  expect(startDrill(fresh, outsideSitting, { count: 3, random: () => 0.5 }).entries.map((item) => item.id)).toEqual(['e2', 'e4', 'e3'])
 })
 
 test('an entry missed last time comes before one recalled, even if the miss is newer', () => {
@@ -281,13 +282,13 @@ test('an entry missed last time comes before one recalled, even if the miss is n
     entry({ id: 'miss', drill: { at: 900, outcome: 'wrong' } }),
     entry({ id: 'self', drill: { at: 800, outcome: 'self-wrong' } }),
   ]
-  expect(startDrill(entries, { random: () => 0.5 }).map((item) => item.id)).toEqual(['self', 'miss', 'old'])
+  expect(startDrill(entries, outsideSitting, { random: () => 0.5 }).entries.map((item) => item.id)).toEqual(['self', 'miss', 'old'])
 })
 
 test('the session stops at the requested count and randomises ties with the injected RNG', () => {
   const entries = [entry({ id: 'e1' }), entry({ id: 'e2' }), entry({ id: 'e3' })]
   const values = [0.9, 0.1, 0.5]
-  const picked = startDrill(entries, { count: 2, random: () => values.shift()! })
+  const picked = startDrill(entries, outsideSitting, { count: 2, random: () => values.shift()! }).entries
   expect(picked.map((item) => item.id)).toEqual(['e2', 'e3'])
 })
 

@@ -66,10 +66,11 @@ export function CommandPalette({
   const items = useMemo(() => quickItems(data), [data])
   const available = useMemo(() => commandsFor(data), [data])
   const found = searchWithPage(items, query)
-  const bank = useMemo(
-    () => (scope === 'bank' ? bankLookupItems(data.bank ?? [], query) : []),
-    [scope, data.bank, query],
+  const bankLookup = useMemo(
+    () => (scope === 'bank' ? bankLookupItems(data.bank ?? [], query, data) : { entries: [] }),
+    [scope, data, query],
   )
+  const bank = bankLookup.entries
   const confirmed = useMemo(
     () => (scope === 'bank' ? usableBankEntries([...(data.bank ?? [])]) : []),
     [scope, data.bank],
@@ -89,9 +90,11 @@ export function CommandPalette({
       ? [
           {
             key: 'none',
-            note: confirmed.length
-              ? 'No kept entry matches. Only entries you have kept appear here.'
-              : 'Nothing kept in your bank yet.',
+            note:
+              bankLookup.reason ??
+              (confirmed.length
+                ? 'No kept entry matches. Only entries you have kept appear here.'
+                : 'Nothing kept in your bank yet.'),
           },
         ]
       : []),
@@ -233,7 +236,7 @@ export function CommandPalette({
         {!rows.length && (
           <li className="palette-empty">
             {scope === 'bank'
-              ? 'No kept entry matches. Only entries you have kept appear here.'
+              ? (bankLookup.reason ?? 'No kept entry matches. Only entries you have kept appear here.')
               : 'Nothing matches. Saved items, files and cards on your desk appear here.'}
           </li>
         )}

@@ -6,6 +6,7 @@ import {
   evidenceTaskId,
   learnerBrief,
   localAnswer,
+  outsideSitting,
   localEntry,
   pathLevels,
   reviewCheckpoint,
@@ -263,14 +264,14 @@ test('answering a lookup costs 2 ms or less at the 2,000-entry cap', () => {
   const ms = fastestCold(
     () => lookupBank.map((item) => ({ ...item })),
     (entries) => {
-      expect(localAnswer('what is the formula for MSE', entries)?.entry.title).toBe('MSE')
+      expect(localAnswer('what is the formula for MSE', entries, outsideSitting).match?.entry.title).toBe('MSE')
     },
   )
   console.info(`localAnswer (2,000 entries, cold): ${ms.toFixed(2)} ms`)
   expect(ms).toBeLessThanOrEqual(2)
   // A later render reuses the names it has already parsed.
-  expect(localAnswer('what is the formula for MSE', lookupBank)?.entry.title).toBe('MSE')
-  const warm = fastest(() => localAnswer('what is the formula for MSE', lookupBank))
+  expect(localAnswer('what is the formula for MSE', lookupBank, outsideSitting).match?.entry.title).toBe('MSE')
+  const warm = fastest(() => localAnswer('what is the formula for MSE', lookupBank, outsideSitting))
   console.info(`localAnswer (2,000 entries, warm): ${warm.toFixed(2)} ms`)
   expect(warm).toBeLessThanOrEqual(2)
 })

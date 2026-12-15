@@ -137,6 +137,7 @@ export function learnerBrief(
       step: r.step + 1,
       result: r.result,
       help: helpList(r),
+      ...(r.conditions ? { conditions: r.conditions } : {}),
     })),
     ...(before
       ? {

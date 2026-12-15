@@ -5,6 +5,9 @@ import { slipClass } from './memory'
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
+/** A sitting holds at most this many items, bounded by the subject schema. */
+export const maxSittingItems = 200
+
 // How the sitting's clock runs. The learner chooses timing explicitly: an untimed sitting
 // is the default, and a timed sitting has a fixed limit the caller passes in.
 export const sittingTiming = z.discriminatedUnion('mode', [
@@ -32,6 +35,9 @@ export const sittingResult = z.strictObject({
   keyed: z.boolean(),
   seen: z.boolean(),
   slip: slipClass.optional(),
+  // The served item's prompt or key changed after the sitting started, so submit refused
+  // to judge it. No evidence is written for a changed item.
+  changed: z.boolean().optional(),
 })
 export type SittingResult = z.infer<typeof sittingResult>
 
@@ -76,6 +82,8 @@ export const wrapperAnswers = z.strictObject({
 })
 export type WrapperAnswers = z.infer<typeof wrapperAnswers>
 
+const servedItemHash = z.string().regex(/^[0-9a-f]{16}$/)
+
 export const sittingRun = z
   .strictObject({
     id,
@@ -86,13 +94,40 @@ export const sittingRun = z
     timing: sittingTiming,
     // The clock is hidden by default and shown only when the learner asks for it.
     clockVisible: z.boolean(),
-    itemIds: z.array(itemId).min(1).max(200).refine((ids) => new Set(ids).size === ids.length),
+    itemIds: z
+      .array(itemId)
+      .min(1)
+      .max(maxSittingItems)
+      .refine((ids) => new Set(ids).size === ids.length),
+    // A bounded hash of each served item's prompt and key at start, so submit refuses to
+    // judge content that changed while the sitting ran.
+    served: z.record(itemId, servedItemHash).optional(),
     answers: z.record(itemId, sittingAnswer).optional(),
-    flags: z.array(itemId).max(200).optional(),
+    flags: z.array(itemId).max(maxSittingItems).optional(),
     results: z.record(itemId, sittingResult).optional(),
     blind: z.record(itemId, blindAnswer).optional(),
-    misses: z.array(missTag).max(200).optional(),
+    misses: z.array(missTag).max(maxSittingItems).optional(),
     wrapper: wrapperAnswers.optional(),
+  })
+  .superRefine((run, ctx) => {
+    const bad = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message })
+    const inItems = (key: string) => run.itemIds.includes(key)
+    for (const field of ['served', 'answers', 'results', 'blind'] as const) {
+      const record = run[field] as Record<string, unknown> | undefined
+      const keys = record ? Object.keys(record) : []
+      if (keys.length > maxSittingItems || !keys.every(inItems)) bad([field], 'Bad items.')
+    }
+    for (const [key, value] of Object.entries(run.results ?? {})) {
+      if (value.itemId !== key) bad(['results', key], 'Bad result.')
+    }
+    if (run.flags && (new Set(run.flags).size !== run.flags.length || !run.flags.every(inItems)))
+      bad(['flags'], 'Bad flags.')
+    if (
+      run.misses &&
+      (new Set(run.misses.map((miss) => miss.itemId)).size !== run.misses.length ||
+        !run.misses.every((miss) => inItems(miss.itemId)))
+    )
+      bad(['misses'], 'Bad misses.')
   })
   .refine((run) => run.status === 'active' || run.endedAt !== undefined)
   .refine((run) => run.endedAt === undefined || run.endedAt >= run.startedAt)

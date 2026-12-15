@@ -1,4 +1,5 @@
 import type { BankEntry, BankKind, Subject } from '../contracts'
+import { sittingAllows } from '../learning'
 import { usableBankEntries } from './bank'
 import type { SavedChange, SheetRefusal } from './change'
 import type { Clock } from './memory'
@@ -321,6 +322,8 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 // the sheet that was there before, and refuses when a later save moved it on. A save that
 // would write the same picks again returns no change, so the caller can say "Nothing changed."
 export function saveSheet(data: Subject, entryIds: readonly string[], clock: Clock): SheetResult {
+  const permission = sittingAllows(data, 'sheet')
+  if (!permission.allowed) return { data, reason: permission.refusal }
   const picked: string[] = []
   const seen = new Set<string>()
   for (const id of entryIds) {

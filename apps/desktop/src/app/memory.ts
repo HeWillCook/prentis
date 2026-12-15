@@ -1,4 +1,4 @@
-import { activeSitting, effectiveEvidence, helpKinds, isStuck, stepProgress, taskHash, type PathLevel } from '../learning'
+import { effectiveEvidence, helpKinds, isStuck, sittingAllows, stepProgress, taskHash, type PathLevel } from '../learning'
 import type {
   Beat,
   BeatBlock,
@@ -111,7 +111,7 @@ export function noteHelp(
   opts?: { block?: string },
 ): Subject {
   // A sitting refuses every help record; the gate lives here so no app path can bypass it.
-  if (activeSitting(data)) return data
+  if (!sittingAllows(data, kind).allowed) return data
   const current = data.pendingHelp && sameStep(data.pendingHelp, at) ? data.pendingHelp : { ...at, ...noHelp }
   const next =
     kind === 'hint'
@@ -133,7 +133,7 @@ export function recordStep(
   clock: Clock,
   slip?: SlipClass,
 ): Subject {
-  if (activeSitting(data)) return data
+  if (!sittingAllows(data, 'evidence').allowed) return data
   const task = taskOf(data, at)
   const evidence = data.evidence ?? []
   const pending = data.pendingHelp && sameStep(data.pendingHelp, at) ? data.pendingHelp : undefined
@@ -208,7 +208,7 @@ export function recordBeatEvidence(
   },
   clock: Clock,
 ): Subject {
-  if (activeSitting(data)) return data
+  if (!sittingAllows(data, 'evidence').allowed) return data
   const task = evidenceTaskId(opts.taskKey)
   const evidence = data.evidence ?? []
   // A corrected key supersedes the records made before it, so a reveal under the old key no
@@ -356,7 +356,8 @@ export function applyStruggles(
 }
 
 export function parkStep(data: Subject, at: StepAt, request: ParkRequest, clock: Clock) {
-  if (activeSitting(data)) return { data, parkId: '' }
+  const permission = sittingAllows(data, 'park')
+  if (!permission.allowed) return { data, parkId: '', reason: permission.refusal }
   const parkId = clock.id()
   const topicId = boardOf(data, at)?.topicId
   const recorded = recordStep(data, at, 'parked', false, clock)

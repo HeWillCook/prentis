@@ -5,7 +5,7 @@ import { id } from './activity'
 import { bankEntry, bankSource } from './bank'
 import { packId, type PackId } from './packs'
 import { classContract, type TeacherClassContract } from './classContract'
-import { discriminationRecord } from './items'
+import { discriminationRecord, maxDiscrimination } from './items'
 import { sittingRun } from './sitting'
 import {
   evidenceRecord,
@@ -665,7 +665,7 @@ export const subject = z
     // Absent on subjects saved before sittings existed.
     sitting: sittingRun.optional(),
     // Which methods or items the learner confused in mixed sets. Never evidence.
-    discrimination: z.array(discriminationRecord).max(500).optional(),
+    discrimination: z.array(discriminationRecord).max(maxDiscrimination).optional(),
     // Look and motion choices for this subject only. Absent keeps today's desk exactly.
     access,
     // Developer review notes for the dev-only visual check subject. Absent on normal subjects.

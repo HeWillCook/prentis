@@ -17,7 +17,7 @@ const retentionDelay = 86_400_000
 const version = 2
 
 // The topic a record belongs to. stepProgress groups by `topicId ?? ''`.
-export type RollupTopic = { task: string; day: string; at: number; retained?: boolean }
+export type RollupTopic = { task: string; day: string; at: number; retained?: boolean; conditions?: 'exam' }
 export type RollupReview = { task: string; at: number }
 
 export type TopicRollup = {
@@ -204,6 +204,7 @@ export function rollupEvidence(
         day: record.day,
         at: record.at,
         ...(record.retention === true ? { retained: true } : {}),
+        ...(record.conditions ? { conditions: record.conditions } : {}),
       })
     } else if (record.result === 'continue' && !record.keyed && clean) {
       const prior = draft.reviewed.get(record.task)
@@ -299,7 +300,13 @@ export function deriveRollupProgress(
           pair.day !== record.day &&
           record.at - pair.at >= retentionDelay,
       )
-      pairs.push({ task: record.task, day: record.day, at: record.at, ...(record.retention === true ? { retained: true } : {}) })
+      pairs.push({
+        task: record.task,
+        day: record.day,
+        at: record.at,
+        ...(record.retention === true ? { retained: true } : {}),
+        ...(record.conditions ? { conditions: record.conditions } : {}),
+      })
       independent.set(key, pairs)
       topic.retained = record.retention === true
       topic.level = 'independent'

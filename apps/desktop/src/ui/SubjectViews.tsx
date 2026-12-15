@@ -31,6 +31,7 @@ import {
 } from '../contracts'
 import { ActivityBadge, FileBadge, folderLabel, formatFileSize } from './FileBadge'
 import type { BankActions } from './BankView'
+import type { SittingContext } from '../app'
 import { PracticeMode } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { PathConnector } from './PathConnector'
@@ -266,7 +267,7 @@ export function SubjectViews({
       {section === 'Bank' && bank ? (
         <SurfaceBoundary close={() => setSection('Created in Prentis')}>
           <Suspense fallback={<p className="viewer-loading" role="status">Opening bank…</p>}>
-            <BankView {...bank} />
+            <BankView {...bank} subject={data} />
           </Suspense>
         </SurfaceBoundary>
       ) : (
@@ -609,11 +610,13 @@ export function ReviewItem({
   item,
   close,
   reuse,
+  subject,
 }: {
   subjectId: string
   item: SavedItem
   close: () => void
   reuse?: () => void
+  subject?: SittingContext
 }) {
   const [work, change] = useState<Work>(blankWork)
   return (
@@ -622,6 +625,7 @@ export function ReviewItem({
       <PracticeMode />
       <MathBench
         review
+        subject={subject}
         identity={'review:' + subjectId + ':' + item.key}
         tool={item.entry.tool!}
         work={work}

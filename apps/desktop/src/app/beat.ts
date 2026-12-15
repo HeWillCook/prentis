@@ -1,7 +1,7 @@
 import { analyzePhaseLine } from '../teaching-tools'
 import type { FocusChecks } from '../agent'
-import { activeSitting } from '../learning'
-import { beat as beatSchema, type Beat, type BeatBlock, type BeatWork, type CheckpointBlock, type EvidenceRecord, type ReferenceSheet, type Subject, type Walkthrough } from '../contracts'
+import { sittingAllows, type SittingContext } from '../learning'
+import { beat as beatSchema, type Beat, type BeatBlock, type BeatWork, type CheckpointBlock, type EvidenceRecord, type ReferenceSheet, type Walkthrough } from '../contracts'
 
 // Compact, collision-free key guaranteed <= 16 chars (well within beatWork's 64-char schema cap).
 export function beatBlockKey(stageIdx: number, blockIdx: number): string {
@@ -116,19 +116,22 @@ export function beatHelpUsed(help: EvidenceRecord['help']): boolean {
  * also caps hints at 3, so the `Math.min(3, …)` can only bind on unvalidated work), and never once
  * the attempt is settled: a later key match would then be recorded as if it were unaided.
  */
+export type BeatHelpResult = { patch?: Partial<BeatWork>; reason?: string }
+
 export function nextBeatHint(
   bw: BeatWork,
   key: string,
   hintCount: number,
   available: number,
   answered: boolean,
-  subject?: Subject,
-): Partial<BeatWork> | null {
-  if (subject && activeSitting(subject)) return null
-  if (answered || hintCount >= available) return null
+  subject: SittingContext,
+): BeatHelpResult {
+  const permission = sittingAllows(subject, 'hint')
+  if (!permission.allowed) return { reason: permission.refusal }
+  if (answered || hintCount >= available) return {}
   const next = Math.min(3, hintCount + 1)
-  if (next <= hintCount) return null
-  return { hints: { ...bw.hints, [key]: next } }
+  if (next <= hintCount) return {}
+  return { patch: { hints: { ...bw.hints, [key]: next } } }
 }
 
 /** A milestone hint follows the same rule as the checkpoint's, under its own variant key. */
@@ -138,8 +141,8 @@ export function nextMilestoneHint(
   hintCount: number,
   available: number,
   answered: boolean,
-  subject?: Subject,
-): Partial<BeatWork> | null {
+  subject: SittingContext,
+): BeatHelpResult {
   return nextBeatHint(bw, milestoneKey, hintCount, available, answered, subject)
 }
 
@@ -153,13 +156,14 @@ export function freshBeatVariant(
   bw: BeatWork,
   key: string,
   stage: number,
-  subject?: Subject,
-): Partial<BeatWork> | null {
-  if (subject && activeSitting(subject)) return null
+  subject: SittingContext,
+): BeatHelpResult {
+  const permission = sittingAllows(subject, 'fresh-variant')
+  if (!permission.allowed) return { reason: permission.refusal }
   const vIdx = bw.variantIndex?.[key] ?? 0
   const status = bw.completed?.[key]
-  if (vIdx >= (block.variants?.length ?? 0)) return null
-  if (status !== 'assisted' && status !== 'revealed') return null
+  if (vIdx >= (block.variants?.length ?? 0)) return {}
+  if (status !== 'assisted' && status !== 'revealed') return {}
   const completed = { ...bw.completed }
   delete completed[key]
   const misses = { ...bw.misses }
@@ -171,15 +175,63 @@ export function freshBeatVariant(
   const milestoneRevealed = { ...bw.milestoneRevealed }
   delete milestoneRevealed[key]
   return {
-    stage,
-    completed,
-    inputs: { ...bw.inputs, [key]: '' },
-    hints: { ...bw.hints, [key]: 0 },
-    misses,
-    walkthroughOpen,
-    walkthroughSeen,
-    milestoneRevealed,
-    variantIndex: { ...bw.variantIndex, [key]: vIdx + 1 },
+    patch: {
+      stage,
+      completed,
+      inputs: { ...bw.inputs, [key]: '' },
+      hints: { ...bw.hints, [key]: 0 },
+      misses,
+      walkthroughOpen,
+      walkthroughSeen,
+      milestoneRevealed,
+      variantIndex: { ...bw.variantIndex, [key]: vIdx + 1 },
+    },
+  }
+}
+
+/** Open, close or move within a checkpoint's similar walkthrough; help is off in a sitting. */
+export function beatWalkthroughPatch(
+  bw: BeatWork,
+  key: string,
+  part: number | undefined,
+  subject: SittingContext,
+): BeatHelpResult {
+  const permission = sittingAllows(subject, 'walkthrough')
+  if (!permission.allowed) return { reason: permission.refusal }
+  if (part !== undefined) {
+    return {
+      patch: {
+        walkthroughOpen: { ...bw.walkthroughOpen, [key]: Math.max(0, part) },
+        walkthroughSeen: { ...bw.walkthroughSeen, [key]: true },
+      },
+    }
+  }
+  const walkthroughOpen = { ...bw.walkthroughOpen }
+  delete walkthroughOpen[key]
+  return { patch: { walkthroughOpen } }
+}
+
+/** Reveal a checkpoint's worked answer; help is off in a sitting. */
+export function revealBeatAnswer(bw: BeatWork, key: string, subject: SittingContext): BeatHelpResult {
+  const permission = sittingAllows(subject, 'reveal')
+  if (!permission.allowed) return { reason: permission.refusal }
+  return { patch: { completed: { ...bw.completed, [key]: 'revealed' } } }
+}
+
+/** Reveal one intermediate step and remember the checkpoint saw its answer. */
+export function revealBeatMilestone(
+  bw: BeatWork,
+  key: string,
+  milestoneKey: string,
+  subject: SittingContext,
+): BeatHelpResult {
+  const permission = sittingAllows(subject, 'reveal')
+  if (!permission.allowed) return { reason: permission.refusal }
+  return {
+    patch: {
+      completed: { ...bw.completed, [milestoneKey]: 'revealed' },
+      milestoneRevealed: { ...bw.milestoneRevealed, [key]: true },
+    },
   }
 }
 

@@ -5,6 +5,7 @@ import {
   lookupCountsAsHelp,
   newSubject,
   noteHelp,
+  outsideSitting,
   recordBeatEvidence,
   searchBank,
   usableBankEntries,
@@ -35,12 +36,12 @@ const awaitingCheck = entry({
 
 test('the lookup lists only confirmed entries, in the bank’s own ranking', () => {
   const bank = [awaitingCheck, bodyMatch, titleMatch]
-  const items = bankLookupItems(bank, 'MSE')
+  const items = bankLookupItems(bank, 'MSE', outsideSitting).entries
   expect(items.map((item) => item.id)).toEqual(['b-mse', 'b-residual'])
   expect(items.map((item) => item.id)).toEqual(
     searchBank(usableBankEntries(bank), 'MSE').map((match) => match.entry.id),
   )
-  expect(bankLookupItems(bank, '').map((item) => item.id)).toEqual(['b-residual', 'b-mse'])
+  expect(bankLookupItems(bank, '', outsideSitting).entries.map((item) => item.id)).toEqual(['b-residual', 'b-mse'])
 })
 
 test('a lookup is help unless the exam’s sheet provides the entry', () => {

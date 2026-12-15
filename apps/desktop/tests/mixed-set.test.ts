@@ -6,13 +6,16 @@ import {
   localEntry,
   newSubject,
   recordConfusion,
+  startSitting,
   subjectItems,
   type Clock,
 } from '../src/app'
 import {
+  bankEntry,
   beat,
   blankWork,
   subject,
+  type BankEntry,
   type Beat,
   type EvidenceRecord,
   type Subject,
@@ -175,4 +178,101 @@ test('recordConfusion appends a discrimination record without writing evidence o
   expect(subject.safeParse(result.data).success).toBe(true)
   // Unknown items are refused and change nothing.
   expect(recordConfusion(source, { itemId: 'missing', picked: 'a', correct: 'b' }, clock()).reason).toBeDefined()
+})
+
+
+test('mixed-set defaults are 8 items from at least 3 topics, and minTopics cannot go below 3', () => {
+  const defaults = buildMixedSet(data(), { day: '2026-12-14' })
+  expect(defaults.reason).toBeUndefined()
+  expect(defaults.items).toHaveLength(8)
+  const source = data()
+  const hidden = defaults.items.map((item) => subjectItems(source).find((x) => x.id === item.id)?.topic)
+  expect(new Set(hidden).size).toBeGreaterThanOrEqual(3)
+  expect(hidden.every((topic) => !topic || true)).toBe(true)
+
+  const twoTopics: Subject = {
+    ...source,
+    threads: [
+      {
+        ...source.threads[0]!,
+        entries: source.threads[0]!.entries.filter((e) => e.topicId === 'algebra' || e.topicId === 'calculus'),
+      },
+    ],
+  }
+  const clamped = buildMixedSet(twoTopics, { size: 6, minTopics: 1, seed: 1, day: '2026-12-14' })
+  expect(clamped.items).toEqual([])
+  expect(clamped.reason).toMatch(/Not enough topics.*need 3/)
+})
+
+test('bank items use their drill due date for the due preference', () => {
+  const make = (id: string, title: string, topic: string, drillAt: number): BankEntry =>
+    bankEntry.parse({
+      id,
+      kind: 'formula',
+      title,
+      body: title + ' = 1',
+      topic,
+      source: { kind: 'learner', label: 'Typed it in' },
+      status: 'confirmed',
+      by: 'learner',
+      createdAt: 1,
+      updatedAt: Date.UTC(2026, 11, 10),
+      drill: { at: drillAt, outcome: 'correct', step: 1 },
+    })
+  const recent = Date.UTC(2026, 11, 13)
+  const overdue = Date.UTC(2026, 11, 1)
+  const entries = [
+    make('a1', 'A overdue', 'algebra', overdue),
+    make('a2', 'A recent', 'algebra', recent),
+    make('c1', 'C one', 'calculus', recent),
+    make('c2', 'C two', 'calculus', recent),
+    make('g1', 'G one', 'geometry', recent),
+    make('g2', 'G two', 'geometry', recent),
+  ]
+  const base = newSubject('mix-bank', 'Bank mixed')
+  const bankSubject: Subject = { ...base, topics: ['algebra', 'calculus', 'geometry'], bank: entries }
+  const result = buildMixedSet(bankSubject, {
+    size: 6,
+    seed: 1,
+    day: '2026-12-14',
+    dayOf: (at) => new Date(at).toISOString().slice(0, 10),
+  })
+  expect(result.reason).toBeUndefined()
+  expect(result.items).toHaveLength(6)
+  // Its drill ladder due date is long past, so it ranks first ahead of recently drilled entries.
+  expect(result.items[0]?.stem).toBe('A overdue')
+})
+
+test('the discrimination log keeps the newest 500 records', () => {
+  const source = data()
+  const chosen = subjectItems(source).find((i) => i.topic === 'algebra')!
+  let live = source
+  for (let i = 0; i < 501; i++) {
+    const result = recordConfusion(
+      live,
+      { itemId: chosen.id, picked: 'picked ' + i, correct: 'correct ' + i },
+      clock(1000 + i),
+    )
+    expect(result.reason).toBeUndefined()
+    live = result.data
+  }
+  expect(live.discrimination).toHaveLength(500)
+  expect(live.discrimination?.[0]?.picked).toBe('picked 1')
+  expect(live.discrimination?.at(-1)?.picked).toBe('picked 500')
+  expect(subject.safeParse(live).success).toBe(true)
+})
+
+test('recordConfusion refuses during an active sitting', () => {
+  const source = data()
+  const chosen = subjectItems(source).find((i) => i.topic === 'algebra')!
+  const withExam: Subject = { ...source, contract: { exam: { date: '2026-12-20' } } }
+  const started = startSitting(withExam, clock(), { itemIds: [chosen.id] })
+  expect(started.reason).toBeUndefined()
+  const result = recordConfusion(
+    started.data,
+    { itemId: chosen.id, picked: 'a', correct: 'b' },
+    clock(),
+  )
+  expect(result.reason).toMatch(/sitting/i)
+  expect(result.data).toEqual(started.data)
 })

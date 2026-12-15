@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import katex from 'katex'
 import { Search } from 'lucide-react'
 import type { BankEntry, BankSymbol } from '../contracts'
-import { normalize, searchBank } from '../app'
+import { normalize, outsideSitting, searchBank, sittingAllows, type SittingContext } from '../app'
 import { AnnotatedEquation, formulaPigments } from './AnnotatedEquation'
 import { MarkdownText, MathText } from './MathText'
 import './bank-module.css'
@@ -243,7 +243,7 @@ function symbolColor(symbol: BankSymbol, index: number) {
 }
 
 export function BankModule({
-  entries,
+  entries: rawEntries,
   request,
   highlight,
   onClose,
@@ -251,8 +251,11 @@ export function BankModule({
   onRemove,
   onConfirm,
   lookupOnly,
+  subject,
 }: {
   entries: readonly BankEntry[]
+  /** The sitting context: during a sitting only entries on the saved sheet are readable. */
+  subject?: SittingContext
   request?: BankModuleRequest
   highlight?: BankModuleHighlight
   onClose: () => void
@@ -265,6 +268,11 @@ export function BankModule({
   /** During an open attempt the bank's search answers lookups from kept entries only. */
   lookupOnly?: boolean
 }) {
+  const sitting = subject ?? outsideSitting
+  const entries = useMemo(
+    () => rawEntries.filter((entry) => sittingAllows(sitting, 'lookup', { entryId: entry.id }).allowed),
+    [rawEntries, sitting],
+  )
   const [query, setQuery] = useState(request?.query ?? '')
   const [appliedQuery, setAppliedQuery] = useState(request?.query ?? '')
   const [active, setActive] = useState(0)
@@ -400,15 +408,17 @@ export function BankModule({
     }
   }
 
+  const lookupPermission = sittingAllows(sitting, 'lookup')
+  const refusal = !lookupPermission.allowed ? lookupPermission.refusal : undefined
   const status = searching
     ? ordered.length
       ? `${ordered.length} ${ordered.length === 1 ? 'match' : 'matches'} of ${entries.length}` +
         (ordered.length > shown.length ? ` · showing ${shown.length}` : '')
-      : `No matches of ${entries.length}`
+      : refusal ?? `No matches of ${entries.length}`
     : entries.length
       ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'} · ${entries.filter((entry) => entry.pinned).length} pinned` +
         (ordered.length > shown.length ? ` · showing ${shown.length}` : '')
-      : ''
+      : refusal ?? ''
 
   function escapeOutsideInput(event: ReactKeyboardEvent<HTMLElement>) {
     if (event.key !== 'Escape' || event.defaultPrevented || event.target === input.current) return

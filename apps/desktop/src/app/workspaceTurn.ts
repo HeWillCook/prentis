@@ -1,5 +1,5 @@
 import { workMatchesTool, type AnchorTarget, type ModuleNote, type Share, type Subject, type TeacherReply } from '../contracts'
-import { activeSitting } from '../learning'
+import { sittingAllows } from '../learning'
 import { changeMain, mainThread } from './guidance'
 import type { Clock, SavedChange } from './memory'
 import { settleCorrectedKeys } from './memory'
@@ -29,6 +29,7 @@ export type WorkspaceTurnResult = {
   updatedModuleId?: string
   anchored?: { moduleId: string; noteId: string; target?: AnchorTarget; mark?: number }
   saved: SavedChange[]
+  reason?: string
 }
 
 export function applyWorkspaceTurn(
@@ -40,7 +41,8 @@ export function applyWorkspaceTurn(
   question?: string,
   parkId?: string,
 ): WorkspaceTurnResult {
-  if (activeSitting(data)) return { data, spawned: [], saved: [] }
+  const permission = sittingAllows(data, 'teacher-check')
+  if (!permission.allowed) return { data, spawned: [], saved: [], reason: permission.refusal }
   const thread = mainThread(data)
   const landed = thread.entries.length - 1
   const entry = thread.entries[landed]
@@ -324,7 +326,7 @@ export function applyWorkspaceTurn(
       } else {
         const cleanText = reply.text.trim()
         if (question && anchorModule.chat?.at(-1)?.text !== question) {
-          next = addChatMessage(next, anchorModuleId, { from: 'learner', text: question.slice(0, 8000), at: clock.now })
+          next = addChatMessage(next, anchorModuleId, { from: 'learner', text: question.slice(0, 8000), at: clock.now }).data
         }
         if (cleanText) {
           next = addChatMessage(next, anchorModuleId, {
@@ -332,7 +334,7 @@ export function applyWorkspaceTurn(
             text: cleanText.slice(0, 8000),
             ...(reply.spoiler ? { spoiler: reply.spoiler.slice(0, 8000) } : {}),
             at: clock.now,
-          })
+          }).data
         }
       }
       anchored = { moduleId: anchorModuleId, noteId, ...(target !== undefined ? { target } : {}), ...(mark !== undefined ? { mark } : {}) }
@@ -358,7 +360,7 @@ export function applyWorkspaceTurn(
       text: trimmedReply.slice(0, 8000),
       ...(reply.spoiler ? { spoiler: reply.spoiler.slice(0, 8000) } : {}),
       at: clock.now,
-    })
+    }).data
   }
   if (!targetModuleId) {
     // Global composer reply updates only the compact workspace status line, never another module's state.

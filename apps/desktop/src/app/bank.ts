@@ -1,6 +1,6 @@
 import type { BankEntry, BankKind, BankSource, BankSymbol, DrillOutcome, PackId, Subject } from '../contracts'
 import { bankEntry as bankEntrySchema, maxDrillStep } from '../contracts'
-import { activeSitting } from '../learning'
+import { sittingAllows } from '../learning'
 import { maxMathInput, parseMath } from '../teaching-tools'
 import type { BankRefusal, SavedChange } from './change'
 import type { Clock } from './memory'
@@ -8,6 +8,11 @@ import { ensureBankModule } from './workspace'
 
 // The bank's own cap, separate from the 150 saved items (ADR 12, conflict 6).
 export const maxBankEntries = 2000
+
+const bankLock = (data: Subject): string | undefined => {
+  const permission = sittingAllows(data, 'bank-edit')
+  return permission.allowed ? undefined : permission.refusal
+}
 
 // What a teacher turn, an import or the learner proposes. It has no id, status or
 // timestamps yet: those are the app's to assign, never the model's.
@@ -471,6 +476,8 @@ export function migrateLearnerBankEntries(data: Subject): Subject {
 // kept unverified until the learner keeps them, and a near-duplicate of something already
 // in the bank is skipped rather than kept twice.
 export function proposeBankEntries(data: Subject, candidates: BankCandidate[], clock: Clock): BankProposal {
+  const locked = bankLock(data)
+  if (locked) return { data, added: 0, duplicates: 0, repeats: 0, invalid: 0, overCap: 0, reason: locked }
   const bank = data.bank ?? []
   const titles = new Set(bank.map((entry) => titleKey(entry.title)))
   const bodies = new Set(bank.flatMap((entry) => bankBodyKeys(entry.body, entry.kind)))
@@ -547,6 +554,8 @@ export function addBankEntry(
   clock: Clock,
   confirm: boolean,
 ): BankResult {
+  const locked = bankLock(data)
+  if (locked) return { data, reason: locked }
   const bank = data.bank ?? []
   if (bank.length >= maxBankEntries) {
     return {
@@ -572,6 +581,8 @@ export function addBankEntry(
 
 // Pinning is a desk convenience, not a change to the fact: status and updatedAt stay put.
 export function pinBankEntry(data: Subject, entryId: string): BankResult {
+  const locked = bankLock(data)
+  if (locked) return { data, reason: locked }
   const bank = data.bank ?? []
   const current = bank.find((entry) => entry.id === entryId)
   if (!current) return { data, reason: 'That entry is no longer in the bank.' }
@@ -588,6 +599,8 @@ export function pinBankEntry(data: Subject, entryId: string): BankResult {
 }
 
 export function confirmBankEntry(data: Subject, entryId: string, clock: Clock): BankResult {
+  const locked = bankLock(data)
+  if (locked) return { data, reason: locked }
   const bank = data.bank ?? []
   const current = bank.find((entry) => entry.id === entryId)
   if (!current) return { data, reason: 'That entry is no longer in the bank.' }
@@ -604,6 +617,8 @@ export function confirmBankEntry(data: Subject, entryId: string, clock: Clock): 
 }
 
 export function editBankEntry(data: Subject, entryId: string, patch: BankEdit, clock: Clock): BankResult {
+  const locked = bankLock(data)
+  if (locked) return { data, reason: locked }
   const bank = data.bank ?? []
   const current = bank.find((entry) => entry.id === entryId)
   if (!current) return { data, reason: 'That entry is no longer in the bank.' }
@@ -646,6 +661,8 @@ export function editBankEntry(data: Subject, entryId: string, patch: BankEdit, c
 }
 
 export function removeBankEntry(data: Subject, entryId: string): BankResult {
+  const locked = bankLock(data)
+  if (locked) return { data, reason: locked }
   const bank = data.bank ?? []
   const index = bank.findIndex((entry) => entry.id === entryId)
   if (index < 0) return { data, reason: 'That entry is no longer in the bank.' }
@@ -673,7 +690,8 @@ export function recordDrillOutcome(
   outcome: DrillOutcome,
   clock: Clock,
 ): BankResult {
-  if (activeSitting(data)) return { data, reason: 'Your bank is off during a sitting.' }
+  const permission = sittingAllows(data, 'bank-open')
+  if (!permission.allowed) return { data, reason: permission.refusal }
   const bank = data.bank ?? []
   const current = bank.find((entry) => entry.id === entryId)
   if (!current) return { data, reason: 'That entry is no longer in the bank.' }

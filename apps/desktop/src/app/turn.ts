@@ -1,7 +1,7 @@
 import type { BankSource, EvidenceRecord, ModuleUpdate, ProfilePatch, Share, Subject, TeacherReply } from '../contracts'
 import type { BankCandidateDraft, BankCandidates, TeacherOutput } from '../agent'
 import { maxBankCandidates } from '../agent'
-import { activeSitting } from '../learning'
+import { sittingAllows } from '../learning'
 import { proposeBankEntries, type BankProposal } from './bank'
 import { acceptPlan, changeMain, finishLesson, guidance, mainThread, revertPath } from './guidance'
 import {
@@ -106,9 +106,12 @@ export function finishTurn(
   saved: SavedChange[]
   profile?: ProfilePatch
   workspaceResult?: Omit<WorkspaceTurnResult, 'data' | 'saved'>
+  reason?: string
 } {
-  // While a sitting is active the teacher cannot be reached: apply nothing, record nothing.
-  if (activeSitting(live)) return { data: live, reply: { text: '' }, saved: [] }
+  // While a sitting is active the teacher cannot be reached: apply nothing, record nothing,
+  // and say why so the learner's message is kept rather than silently dropped.
+  const permission = sittingAllows(live, 'teacher-check')
+  if (!permission.allowed) return { data: live, reply: { text: '' }, saved: [], reason: permission.refusal }
   // Bank proposals travel beside the reply, never inside its conversation entry: what
   // the teacher proposes is data for the bank, and only the bank's own change is saved.
   const { bank, ...reply } = output
