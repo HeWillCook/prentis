@@ -59,7 +59,7 @@ function unusedBankId(modules: WorkspaceModule[]): string {
 }
 
 // Pure and runs at most once per subject. Identifies legacy pin-* cards exactly, tucks the
-// clean matches without removing them, marks their entries pinned, and merges the cards'
+// clean matches without removing them, marks their confirmed entries pinned, and merges the cards'
 // provenance into the subject's one Bank module. Anything unmatched or carrying extra text,
 // notes, chat or an intro is left untouched. Returns the same object when nothing changes.
 export function migrateBankModules(data: Subject): Subject {
@@ -84,7 +84,7 @@ export function migrateBankModules(data: Subject): Subject {
 
   let bankChanged = false
   const nextBank = bank.map((entry) => {
-    if (!pinnedIds.has(entry.id) || entry.pinned === true) return entry
+    if (!pinnedIds.has(entry.id) || entry.pinned === true || entry.status !== 'confirmed') return entry
     bankChanged = true
     return { ...entry, pinned: true }
   })

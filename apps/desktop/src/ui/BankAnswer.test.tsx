@@ -258,6 +258,19 @@ test('a why question goes to the teacher even when the bank holds the fact', asy
   expect(screen.queryByRole('region', { name: 'From your bank' })).toBeNull()
 })
 
+test('an answer card opens its live entry in the Bank module, expanded and focused', async () => {
+  const user = userEvent.setup()
+  room(answered([mse]), vi.fn(async () => 'approved'))
+  const card = await screen.findByRole('region', { name: 'From your bank' })
+  await user.click(within(card).getByRole('button', { name: 'Open in Bank' }))
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'MSE' })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await waitFor(() => expect(toggle).toHaveFocus())
+})
+
 test('an unconfirmed entry never answers the composer', async () => {
   const user = userEvent.setup()
   const teacher = vi.fn(async () => {

@@ -75,6 +75,7 @@ export type BankRefusal =
   | 'That bank entry changed since, so this can no longer be undone.'
   | 'That bank entry is no longer in the bank, so this cannot be undone.'
   | 'The bank is full, so that entry cannot be put back.'
+  | 'That bank change is no longer the latest for this entry, so it cannot be undone.'
 export type SheetRefusal =
   | 'Your sheet changed since, so this can no longer be undone.'
 export type Refusal = KeyDisputeRefusal | ContractRefusal | BankRefusal | SheetRefusal | typeof changedAgain

@@ -8,7 +8,6 @@ import {
   Square,
 } from 'lucide-react'
 import { BeatView, type BeatBankBlock, type BeatBankOutcome } from './BeatView'
-import { BankAnswer } from './BankAnswer'
 import { ComposerDock } from './ComposerDock'
 import { ModuleTile } from './ModuleTile'
 import { ChatBubble, ModuleChat } from './ModuleChat'
@@ -20,7 +19,6 @@ import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectTabs, ProposalView, ReviewItem, type Page } from './SubjectViews'
 import type { DraftOffer } from './Overview'
-import type { BankActions } from './BankView'
 import {
   continueBoard,returnToWork,currentMethod,retries,
   advancePath,
@@ -117,11 +115,6 @@ import {
   type Access,
   updateContract,
   confirmBankEntry,
-  editBankEntry,
-  removeBankEntry,
-  recordDrillOutcome,
-  drilledChange,
-  type BankResult,
   addBankEntry,
   bankBodyKeys,
   findBankDuplicate,
@@ -168,13 +161,13 @@ import { answerKeys, findSpoiler } from '../teaching-tools'
 import { localClock, localDay } from './clock'
 import { isMac } from './platform'
 import type { ContractSaveOutcome } from './ContractSettings'
+import { useBankState, type SuggestionOffer } from './useBankState'
 import './access.css'
 import { Modal } from './StudySetup'
 import { ExplanationView, anotherWay } from './Explanation'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { useSubject } from './useSubject'
-import type { BankModuleHighlight, BankModuleRequest } from './BankModule'
 import { useReadingFocus } from './useReadingFocus'
 import { AccessScaleProvider } from './accessScale'
 
@@ -226,6 +219,10 @@ const SubjectProgress = lazy(() => import('./SubjectProgress').then((module) => 
 const SubjectLibrary = lazy(() => import('./SubjectLibrary').then((module) => ({ default: module.SubjectLibrary })))
 const BankLookup = lazy(() => import('./BankLookup').then((module) => ({ default: module.BankLookup })))
 const DeskBankModule = lazy(() => import('./BankModule').then((module) => ({ default: module.BankModule })))
+const loadBankAnswer = () =>
+  import('./BankAnswer').then((module) => ({ default: module.BankAnswer }))
+const BankAnswer = lazy(loadBankAnswer)
+const SuggestionOfferSlot = lazy(() => import('./SuggestionOfferSlot').then((module) => ({ default: module.SuggestionOfferSlot })))
 const Sources = lazy(() => import('./Sources').then((module) => ({ default: module.Sources })))
 const CommandPalette = lazy(() => import('./CommandPalette').then((module) => ({ default: module.CommandPalette })))
 const SaveDialog = lazy(() => import('./CommandPalette').then((module) => ({ default: module.SaveDialog })))
@@ -246,6 +243,8 @@ function warmOpenedSurfaces() {
       import('./CommandPalette'),
       import('./BankLookup'),
       import('./BankModule'),
+      loadBankAnswer(),
+      import('./SuggestionOfferSlot'),
       import('./SubjectSettings'),
       import('./SubjectProgress'),
       import('./SubjectLibrary'),
@@ -262,12 +261,15 @@ export function changesNote(items: { label: string; undo?: () => void }[]): stri
 }
 
 // A chip's Undo asks the change first: when the record has moved past it, the refusal
-// is announced and the chip stays instead of vanishing with nothing undone.
+// is announced, kept visibly with the chip, and the chip stays instead of vanishing with
+// nothing undone.
 export type SavedChip = {
   label: string
   undo?: () => void
   refusal?: (data: Subject) => Refusal | undefined
   item?: ChangeItem
+  /** Why this chip's last Undo was refused, shown in place beside the chip. */
+  error?: string
 }
 type LoggedChip = SavedChip & { id: string }
 
@@ -407,10 +409,27 @@ export function StudyRoom({
   const showTiles = (ids: (string | undefined)[]) =>
     setMaximizedId((current) => (current && ids.some((id) => id && id !== current) ? undefined : current))
   const [tileArrivals, setTileArrivals] = useState<string[]>([])
-  // The one Bank module's search request and the entry Add to bank just showed.
-  const [bankRequest, setBankRequest] = useState<BankModuleRequest>()
-  const [bankHighlight, setBankHighlight] = useState<BankModuleHighlight>()
-  const bankNonce = useRef(0)
+  // Teacher proposals from the latest turn, shown inline on that reply and left as
+  // suggestions if the learner chooses Not now. The offer belongs to the reply object
+  // itself, not an array index, and which rows were put off lives in the Bank state so
+  // switching between the desk, the chat log and History never resets it.
+  const [suggestionOffer, setSuggestionOffer] = useState<SuggestionOffer>()
+  // The visible room owns all Bank state: operations, exact Undo tokens, reveal nonce,
+  // and the inline offer's dismissed rows. Plain props go down; nothing is global.
+  const bankState = useBankState({
+    data,
+    live: () => journal.data,
+    edit,
+    go,
+    showTiles,
+    setTileArrivals,
+    showHistory,
+    record: (next, change) => recordSaved(thread.current, next, change),
+    pushChip,
+    say,
+    noteOrigin: noteBankOrigin,
+    reveal,
+  })
   // Where focus was before the Bank module opened, so closing it returns there.
   const bankReturnFocus = useRef<HTMLElement | null>(null)
   // The card the Bank module was opened from, when it was a live Beat tile.
@@ -497,7 +516,7 @@ export function StudyRoom({
   const [changeNote, announceChanges] = useState('')
   const sayChanges = (items: { label: string; undo?: () => void }[]) => announceChanges(changesNote(items))
   // One saved change is one History chip on the turn it belongs to, announced once.
-  function pushChip(item: SavedChip | SavedChip[], entry = thread.current) {
+  function pushChip(item: SavedChip | SavedChip[], entry = thread.current): LoggedChip[] {
     const items = Array.isArray(item) ? item : [item]
     const logged = items.map((change) => ({ ...change, id: 'change-' + (++changeSeq.current) }))
     setChips((prev) => {
@@ -508,17 +527,31 @@ export function StudyRoom({
       setChangeLog((prev) => [...prev, ...logged])
       sayChanges(items)
     }
+    return logged
   }
   // Undo is one operation whether pressed on the chat chip or in Library → History: both
   // places lose the chip together, and a change can only be undone once.
   function undoLoggedChange(id: string) {
     if (undoneChanges.current.has(id)) return
     const item = changeLog.find((change) => change.id === id)
-    if (!item || !undoChip(item, journal.data, announceChanges)) return
-    undoneChanges.current.add(id)
-    setChangeLog((prev) => prev.filter((change) => change.id !== id))
+    if (!item) return
+    if (undoChip(item, journal.data, announceChanges)) {
+      undoneChanges.current.add(id)
+      setChangeLog((prev) => prev.filter((change) => change.id !== id))
+      setChips((prev) =>
+        prev ? { ...prev, items: prev.items.filter((change) => change.id !== id) } : prev,
+      )
+      return
+    }
+    const reason = item.refusal?.(journal.data) ?? (item.item ? changedSince(item.item, journal.data) : undefined)
+    if (!reason) return
     setChips((prev) =>
-      prev ? { ...prev, items: prev.items.filter((change) => change.id !== id) } : prev,
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map((chip) => (chip.id === id ? { ...chip, error: reason } : chip)),
+          }
+        : prev,
     )
   }
   // A key dispute is a saved change like parking: a chip in History, announced once, with an
@@ -759,32 +792,45 @@ export function StudyRoom({
       refusal?: (live: Subject) => Refusal | undefined
       item?: ChangeItem
     },
-  ) {
+  ): () => string | undefined {
     edit(next)
-    const item = {
+    const item: SavedChip = {
       label: change.label,
       ...(change.refusal ? { refusal: change.refusal } : {}),
       ...(change.item ? { item: change.item } : {}),
-      undo: () => {
-        // A later save moved it on: the old Undo says so rather than reverting newer work.
-        const refusal = change.refusal?.(journal.data)
-        if (refusal) {
-          announceChanges(refusal)
-          return
-        }
-        edit(change.undo(journal.data))
-      },
     }
-    pushChip(item, entry)
+    let chipId: string | undefined
+    // One shared operation: when its Undo succeeds from a Bank row or an inline offer,
+    // this reply's chip is the same change, so it clears with the row and History.
+    const clearChip = () => {
+      if (!chipId) return
+      undoneChanges.current.add(chipId)
+      setChangeLog((previous) => previous.filter((entry) => entry.id !== chipId))
+      setChips((previous) =>
+        previous ? { ...previous, items: previous.items.filter((entry) => entry.id !== chipId) } : previous,
+      )
+    }
+    const runUndo = (): string | undefined => {
+      // A later save moved it on: the old Undo says so rather than reverting newer work.
+      const refusal =
+        change.refusal?.(journal.data) ?? (change.item ? changedSince(change.item, journal.data) : undefined)
+      if (refusal) {
+        announceChanges(refusal)
+        return refusal
+      }
+      edit(change.undo(journal.data))
+      clearChip()
+      return undefined
+    }
+    item.undo = () => {
+      runUndo()
+    }
+    chipId = pushChip(item, entry)[0]?.id
+    return runUndo
   }
   // The bank's verify queue is subject data like packs: one change, one History chip,
-  // one announcement, and the bank's own words when it refuses.
-  function saveBank(result: BankResult) {
-    const change = result.saved
-    if (!change?.undo) return result.reason
-    recordSaved(thread.current, result.data, { label: change.label, undo: change.undo, refusal: change.refusal, item: change.item })
-    return undefined
-  }
+  // one announcement, and the bank's own words when it refuses. The same Undo also backs
+  // the inline Undo row in the Bank panel, so the row names exactly this operation's token.
   // Keeping a slip draft is the ordinary watch-for note: one saved change, one Undo in History.
   // When Watch for is full the note is refused, and the room says so rather than doing nothing.
   function keepWatchDraft(draft: WatchForDraft) {
@@ -799,39 +845,6 @@ export function StudyRoom({
   }
   // One offer per session: the first class offered stays offered, later ones wait.
   const draftOffer: DraftOffer = { slip: sessionOffer, offer: (slip) => markOffer((seen) => seen ?? slip) }
-  const bank: BankActions = {
-    entries: data.bank ?? [],
-    moduleExists: (id) => ensureWorkspace(data).modules.some((m) => m.id === id),
-    uploadExists: (id) => data.sources.some((s) => s.id === id),
-    openUpload: (uploadId, page = 1) => {
-      const source = journal.data.sources.find((s) => s.id === uploadId)
-      if (!source) return
-      const opened = openDocumentSource(journal.data, source, page, Date.now())
-      edit(opened.data)
-      setTileArrivals((prev) => [...prev, opened.moduleId])
-      showTiles([opened.moduleId])
-      go('Learn')
-    },
-    openModule: (moduleId) => {
-      if (!ensureWorkspace(journal.data).modules.some((m) => m.id === moduleId)) return
-      edit(openModule(journal.data, moduleId))
-      go('Learn')
-      showHistory(false)
-    },
-    confirm: (id) => saveBank(confirmBankEntry(journal.data, id, localClock())),
-    edit: (id, patch) => saveBank(editBankEntry(journal.data, id, patch, localClock())),
-    remove: (id) => saveBank(removeBankEntry(journal.data, id)),
-    // A drill writes a last-drill hint per entry but leaves one chip for the session and
-    // no Undo: it is a memory aid, not a saved change the learner can take back.
-    drill: (id, outcome) => {
-      const result = recordDrillOutcome(journal.data, id, outcome, localClock())
-      if (result.data !== journal.data) edit(result.data)
-    },
-    finishDrill: (count) => {
-      if (!count) return
-      pushChip({ label: drilledChange(count).label })
-    },
-  }
   // The learner's picks are subject data, like packs: one change, one History chip, one
   // announcement. The sheet's own words come back when a later save moved it on, and a
   // save that would write the same picks again says so instead of claiming a save.
@@ -1043,20 +1056,10 @@ export function StudyRoom({
       return
     }
     rememberBankReturnFocus()
-    // Opening a kept entry from the Library is reading it, exactly like expanding it in
-    // the Bank module; suggestions never count. bankEntryRead records it only once for
-    // the open checkpoint and ignores entries on the exam parity sheet.
-    bankEntryRead(entry)
-    const opened = openBankModule(journal.data, Date.now())
-    edit(opened.data)
-    showTiles([opened.moduleId])
-    setTileArrivals((prev) => [...prev, opened.moduleId])
-    setBankRequest({ query: '', nonce: ++bankNonce.current, focus: true })
-    setBankHighlight({ entryId: entry.id, nonce: ++bankNonce.current })
-    go('Learn')
+    // Opening a kept entry from the Library goes through the Bank module's reveal path,
+    // expanding and focusing it and recording reference help once if a checkpoint is open.
+    bankState.openBank(entry.id)
     dismissToday()
-    reveal()
-    showHistory(false)
     showPractice(false)
     fail('')
   }
@@ -1627,32 +1630,8 @@ export function StudyRoom({
         // reference help for an open checkpoint, never the search itself.
         if (arg.trim()) say('Searching your bank · nothing was sent.')
         rememberBankReturnFocus()
-        const activeTile =
-          document.activeElement instanceof HTMLElement
-            ? document.activeElement.closest('[data-tile-id]')?.getAttribute('data-tile-id')
-            : undefined
-        const originId = activeTile ?? ensureWorkspace(journal.data).focused
-        const origin = originId
-          ? ensureWorkspace(journal.data).modules.find((m) => m.id === originId)
-          : undefined
-        if (
-          origin?.kind === 'activity' &&
-          origin.tool.kind === 'beat' &&
-          origin.open &&
-          !origin.minimized &&
-          !isPracticeCopy(origin)
-        ) {
-          bankOriginModuleId.current = origin.id
-        }
-        const opened = openBankModule(journal.data, Date.now())
-        edit(opened.data)
-        showTiles([opened.moduleId])
-        setTileArrivals((prev) => [...prev, opened.moduleId])
-        setBankHighlight(undefined)
-        setBankRequest({ query: arg, nonce: ++bankNonce.current, focus: true })
-        go('Learn')
-        reveal()
-        showHistory(false)
+        bankState.openBankSearch(arg)
+        dismissToday()
         showPractice(false)
         return
       }
@@ -2070,6 +2049,14 @@ export function StudyRoom({
       // The reply is on the desk: the teacher may perform now, even while a profile note is still saving.
       setReplyLanded(true)
       const landed = mainThread(turn.data).entries.length - 1
+      const offered = (turn.data.bank ?? [])
+        .slice(snapshot.bank?.length ?? 0)
+        .filter((item) => item.by === 'teacher' && item.status !== 'confirmed')
+      if (offered.length) {
+        setSuggestionOffer({ reply: mainThread(turn.data).entries[landed]!, rows: offered })
+      } else {
+        setSuggestionOffer(undefined)
+      }
       const items: SavedChip[] = turn.saved
         .filter((change) => change.kind !== 'module')
         .map((change) => ({
@@ -2379,6 +2366,40 @@ export function StudyRoom({
     const help = data.pendingHelp
     return at && help && help.thread === at.thread && help.board === at.board && help.step === at.step ? help.hint : 0
   }
+  // Remember the Beat a bank read belongs to: the focused card when it is a live Beat.
+  function noteBankOrigin(live: Subject) {
+    const workspace = ensureWorkspace(live)
+    const origin = workspace.modules.find((module) => module.id === workspace.focused)
+    if (
+      origin?.kind === 'activity' &&
+      origin.tool.kind === 'beat' &&
+      origin.open &&
+      !origin.minimized &&
+      !isPracticeCopy(origin)
+    )
+      bankOriginModuleId.current = origin.id
+  }
+
+  // One reply's inline offer; its state is owned by the visible room and passed as props.
+  const offerSlot = (entry: Entry) =>
+    suggestionOffer?.reply === entry ? (
+      <Suspense fallback={null}>
+        <SuggestionOfferSlot
+          offer={suggestionOffer}
+          entry={entry}
+          say={say}
+          bank={bankState.entries}
+          dismissed={bankState.offerDismissed(suggestionOffer.rows)}
+          undoInfo={bankState.info}
+          keep={bankState.confirm}
+          undo={bankState.undo}
+          dismiss={(entryId) => bankState.dismissOffer(suggestionOffer.rows, entryId)}
+          reveal={bankState.openBank}
+          revealMore={() => bankState.openBank()}
+        />
+      </Suspense>
+    ) : null
+
   // Reading an entry beside an open answer marks this attempt with a reference. It never
   // writes into the answer, and it never messages the teacher. The block key keeps it on the
   // checkpoint whose field read it, never on every later checkpoint in the same Beat.
@@ -2386,11 +2407,9 @@ export function StudyRoom({
     const target = answerTarget.current
     const live = journal.data
     const sheetEntryIds = live.sheet?.entryIds ?? []
-    // No answer field open: the entry is the answer itself, a card in the thread. It waits for the
-    // room to be free, as sending does, so a reply in flight never gains a second one.
+    // No answer field open: reveal the entry in the Bank module itself.
     if (!target?.isConnected) {
-      if (busy || locked || full) return
-      answerLocally(query.trim() || chosen.title, chosen)
+      bankState.openBank(chosen.id)
       return
     }
     const block = target?.closest('[data-answer-block]')?.getAttribute('data-answer-block') ?? undefined
@@ -2439,17 +2458,17 @@ export function StudyRoom({
     if (full) return 'This subject has reached its limit of 500 entries. Your work is saved.'
     return undefined
   }
-  // Choosing a `/f` bank match in the chat bar is the same open path as ⌘K from the
-  // composer: there is no answer field being read, so the entry becomes a local answer.
-  function openBankEntryFromComposer(entry: BankEntry, query: string) {
-    answerTarget.current = null
+  // Choosing a `/f` bank match in the chat bar opens the one Bank module at that entry,
+  // expanded and focused, rather than making the learner go looking for it.
+  function openBankEntryFromComposer(entry: BankEntry, _query: string) {
     const blocked = bankEntryBlocked()
     if (blocked) {
       say(blocked)
       return
     }
-    dismissToday()
-    pickBankEntry(entry, query)
+    compose('')
+    if (todayOpen) dismissToday()
+    bankState.openBank(entry.id)
   }
   const offer = !offerClosed && !busy && !thread.returnTo && !todayFullOpen ? openingOffer(data, localDay()) : undefined
   function tryOne() {
@@ -2620,13 +2639,20 @@ export function StudyRoom({
                               </small>
                             )}
                             {bankAnswer ? (
-                              <BankAnswer
-                                entry={bankAnswer.entry}
-                                stale={bankAnswer.stale}
-                                counted={countsNow}
-                                disabled={busy || !!otherTeacher || full}
-                                askTeacher={() => askTeacherInstead(e)}
-                              />
+                              <Suspense fallback={null}>
+                                <BankAnswer
+                                  entry={bankAnswer.entry}
+                                  stale={bankAnswer.stale}
+                                  counted={countsNow}
+                                  disabled={busy || !!otherTeacher || full}
+                                  askTeacher={() => askTeacherInstead(e)}
+                                  openInBank={
+                                    bankAnswer.stale
+                                      ? undefined
+                                      : () => bankState.openBank(bankAnswer.entry.id)
+                                  }
+                                />
+                              </Suspense>
                             ) : (
                               <p>
                                 {library && thread.entries.length === 1 && e.origin === 'local' && !e.tool ? (
@@ -2660,6 +2686,11 @@ export function StudyRoom({
                               chips.items.map((chip) => (
                                 <span className="saved-chip" key={chip.id} role="status">
                                   <span>{chip.label}</span>
+                                  {chip.error && (
+                                    <span className="saved-chip-reason" role="alert">
+                                      {chip.error}
+                                    </span>
+                                  )}
                                   {chip.undo && (
                                     <>
                                       {' · '}
@@ -2670,6 +2701,7 @@ export function StudyRoom({
                                   )}
                                 </span>
                               ))}
+                            {offerSlot(e)}
                             {e.visualUnavailable && (
                               <small role="status">Couldn’t show that example. Your work is unchanged.</small>
                             )}
@@ -2888,7 +2920,7 @@ export function StudyRoom({
                 start={start}
                 viewingFile={viewingFile}
                 onViewFile={setViewingFile}
-                bank={bank}
+                bank={bankState}
                 edit={edit}
                 openParked={(parkId) => {
                   stop()
@@ -2928,7 +2960,7 @@ export function StudyRoom({
                 onSection={setLibrarySection}
                 changes={changeLog}
                 onUndoChange={undoLoggedChange}
-                bank={bank}
+                bank={bankState}
                 onRevealBankEntry={(entry) => openBankEntry(entry.id)}
                 onOpenSaved={(id) => {
                   const opened = openSaved(journal.data, id, Date.now())
@@ -3023,6 +3055,11 @@ export function StudyRoom({
                   }}
                   lookup={practiceLookup}
                   closeLookup={closePracticeLookup}
+                  openInBank={(entryId) => {
+                    showPractice(false)
+                    setPracticeLookup(undefined)
+                    bankState.openBank(entryId)
+                  }}
                 />
               </Suspense>
             </SurfaceBoundary>
@@ -3056,6 +3093,7 @@ export function StudyRoom({
               ))}
             {(() => {
               const lastEntry = thread.entries.at(-1)
+              const lastOffer = lastEntry ? offerSlot(lastEntry) : null
               // Desks saved before replies stopped setting status may still hold a module's message there
               // (status is stored cut to 1000 characters).
               const statusShownInModule =
@@ -3069,7 +3107,12 @@ export function StudyRoom({
               // Saved changes with Undo, Stay on this, recalls and Try another way live in History.
               const showGlobalStatusText = !!ws.status && !statusShownInModule
               const hasBubbleContent =
-                unavailable > 0 || !!error || !!offer || showGlobalStatusText || !!lastEntry?.visualUnavailable
+                unavailable > 0 ||
+                !!error ||
+                !!offer ||
+                !!lastOffer ||
+                showGlobalStatusText ||
+                !!lastEntry?.visualUnavailable
               const teacherBubble = hasBubbleContent ? (
                 <div className="roaming-status-body">
                   {unavailable > 0 && (
@@ -3103,8 +3146,13 @@ export function StudyRoom({
                       )}
                     </>
                   )}
+                  {lastOffer}
                 </div>
               ) : undefined
+              const offerKey =
+                suggestionOffer && suggestionOffer.reply === lastEntry
+                  ? suggestionOffer.rows.map((row) => row.id).join(',')
+                  : ''
 
               return (
             <TiledWorkspace
@@ -3121,7 +3169,7 @@ export function StudyRoom({
               teacherStage={stage}
               teacherSince={busySince}
               teacherBubble={teacherBubble}
-              teacherAutoOpenKey={[showGlobalStatusText ? (ws.status ?? '') : '', error, offer?.text ?? '', unavailable].join('|')}
+              teacherAutoOpenKey={[showGlobalStatusText ? (ws.status ?? '') : '', error, offer?.text ?? '', unavailable, offerKey].join('|')}
               emptyState={
                 todayFullOpen ? (
                   todayView
@@ -3173,7 +3221,7 @@ export function StudyRoom({
                   body = mod.bankModule ? (
                     <SurfaceBoundary
                       close={() => {
-                        setBankRequest(undefined)
+                        bankState.clearReveal()
                         if (maximizedId === mod.id) setMaximizedId(undefined)
                         edit(closeModule(journal.data, mod.id))
                         restoreBankReturnFocus()
@@ -3182,14 +3230,19 @@ export function StudyRoom({
                       <Suspense fallback={<p className="viewer-loading" role="status">Opening your bank…</p>}>
                         <DeskBankModule
                           entries={data.bank ?? []}
-                          request={bankRequest}
-                          highlight={bankHighlight}
+                          request={bankState.request}
+                          highlight={bankState.highlight}
                           lookupOnly={!!openBeatAttemptForReference(journal.data)}
                           onEntryRead={bankEntryRead}
-                          onRemove={bank.remove}
-                          onConfirm={bank.confirm}
+                          onRemove={bankState.remove}
+                          onConfirm={bankState.confirm}
+                          onPin={bankState.pin}
+                          onUndo={bankState.undo}
+                          tokenFor={bankState.undoToken}
+                          undone={bankState.undone}
+                          onRevealHandled={bankState.onRevealHandled}
                           onClose={() => {
-                            setBankRequest(undefined)
+                            bankState.clearReveal()
                             if (maximizedId === mod.id) setMaximizedId(undefined)
                             edit(closeModule(journal.data, mod.id))
                             restoreBankReturnFocus()
@@ -3449,10 +3502,8 @@ export function StudyRoom({
                             edit(opened.data)
                             setTileArrivals((prev) => [...prev, opened.moduleId])
                             showTiles([opened.moduleId])
-                            setBankRequest(undefined)
-                            if (result.entryId) {
-                              setBankHighlight({ entryId: result.entryId, nonce: ++bankNonce.current })
-                            }
+                            bankState.clearReveal()
+                            if (result.entryId) bankState.revealEntry(result.entryId)
                             return result.outcome
                           }}
                           onEvidence={(ev) => {
@@ -3852,7 +3903,7 @@ export function StudyRoom({
                     onSave={mod.kind !== 'document' ? () => saveModuleFromCard(mod.id) : undefined}
                     onClose={() => {
                       if (mod.kind === 'reference' && mod.bankModule) {
-                        setBankRequest(undefined)
+                        bankState.clearReveal()
                         restoreBankReturnFocus()
                       }
                       if (maximizedId === mod.id) setMaximizedId(undefined)
@@ -4080,6 +4131,11 @@ export function StudyRoom({
               countsAsHelp={lookup.countsAsHelp}
               at={lookup.at}
               close={closeLookup}
+              openInBank={() => {
+                const entryId = lookup.entry.id
+                closeLookup()
+                bankState.openBank(entryId)
+              }}
             />
           </Suspense>
         </SurfaceBoundary>

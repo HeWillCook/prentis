@@ -570,17 +570,24 @@ export function addBankEntry(
 }
 
 // Pinning is a desk convenience, not a change to the fact: status and updatedAt stay put.
-export function pinBankEntry(data: Subject, entryId: string): BankResult {
+// Only a kept entry belongs in the working set: an unverified suggestion is not the
+// learner's yet, so pinning it would put untrusted data where they expect their own facts.
+export function pinBankEntry(data: Subject, entryId: string, pinned = true): BankResult {
   const bank = data.bank ?? []
   const current = bank.find((entry) => entry.id === entryId)
   if (!current) return { data, reason: 'That entry is no longer in the bank.' }
-  if (current.pinned) return { data }
-  const next: BankEntry = { ...current, pinned: true }
+  if (current.status !== 'confirmed') {
+    return { data, reason: 'Keep that entry before pinning it.' }
+  }
+  if (!!current.pinned === pinned) return { data }
+  const next: BankEntry = { ...current }
+  if (pinned) next.pinned = true
+  else delete next.pinned
   return {
     data: { ...data, bank: bank.map((entry) => (entry.id === entryId ? next : entry)) },
     saved: {
       kind: 'bank',
-      label: 'Pinned in your bank',
+      label: pinned ? 'Pinned in your bank' : 'Unpinned from your working set',
       ...undoChange(entryId, next, current),
     },
   }

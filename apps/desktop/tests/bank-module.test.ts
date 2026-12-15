@@ -115,7 +115,7 @@ test('an exact legacy card is tucked away with its content intact, never deleted
     ...newSubject('stats', 'Statistics'),
     bank: [
       entry({ id: 'b-spring', title: 'Spring-mass equation', body: "$$m y'' + c y' + k y = 0$$" }),
-      entry({ id: 'b-table', kind: 'table', title: 'Confidence intervals', body: tableBody }),
+      entry({ id: 'b-table', kind: 'table', title: 'Confidence intervals', body: tableBody, status: 'confirmed' }),
     ],
   }
   data = addModule(
@@ -238,7 +238,7 @@ test('the marker prevents re-evaluation after a new matching entry is added late
 test('a legacy pin module carrying a learner note, chat or intro is not tucked away', () => {
   const data: Subject = {
     ...newSubject('stats', 'Statistics'),
-    bank: [entry({ id: 'b-table', kind: 'table', title: 'Confidence intervals', body: tableBody })],
+    bank: [entry({ id: 'b-table', kind: 'table', title: 'Confidence intervals', body: tableBody, status: 'confirmed' })],
   }
   let desk = addModule(data, legacyPin('pin-200', 'Confidence intervals', tableBody))
   const modules = desk.workspace!.modules.map((m) =>
@@ -266,6 +266,18 @@ test('a legacy pin module carrying a learner note, chat or intro is not tucked a
   expect(migrated.workspace!.modules.filter((m) => m.kind === 'reference' && m.bankModule)).toHaveLength(0)
   expect(migrated.bank!.find((b) => b.id === 'b-table')?.pinned).toBe(true)
   expect(subject.safeParse(migrated).success).toBe(true)
+})
+
+test('a legacy card pins only confirmed entries and leaves suggestions unpinned', () => {
+  let data: Subject = {
+    ...newSubject('stats', 'Statistics'),
+    bank: [entry({ id: 'b-table', kind: 'table', title: 'Confidence intervals', body: tableBody, status: 'unverified' })],
+  }
+  data = addModule(data, legacyPin('pin-suggested', 'Confidence intervals', tableBody))
+  const migrated = migrateBankModules(data)
+  expect(migrated.workspace!.bankFold).toBe(1)
+  expect(migrated.bank![0]!.pinned).toBeUndefined()
+  expect(migrated.bank![0]!.status).toBe('unverified')
 })
 
 test('a subject with no legacy pin cards is returned as is, with no marker write', () => {

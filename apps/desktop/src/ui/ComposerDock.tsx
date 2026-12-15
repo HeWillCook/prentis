@@ -155,12 +155,16 @@ export function ComposerDock({
       findQuery === undefined || !bank
         ? []
         : findQuery
-          ? bankLookupItems(bank, findQuery).slice(0, 5)
+          ? bankLookupItems(bank, findQuery)
+              // Working-set entries come first, keeping the bank's relevance order inside each.
+              .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
+              .slice(0, 5)
           : bank
               .map((entry, index) => ({ entry, index }))
               .filter(({ entry }) => entry.status === 'confirmed')
               .sort(
                 (a, b) =>
+                  Number(!!b.entry.pinned) - Number(!!a.entry.pinned) ||
                   b.entry.updatedAt - a.entry.updatedAt ||
                   b.entry.createdAt - a.entry.createdAt ||
                   b.index - a.index,

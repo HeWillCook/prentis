@@ -15,6 +15,7 @@ export function BankLookup({
   countsAsHelp,
   at,
   close,
+  openInBank,
 }: {
   /** Names the card for the answer field's aria-controls and aria-describedby. */
   id: string
@@ -24,6 +25,7 @@ export function BankLookup({
   /** Where to sit: beside the answer field, in viewport coordinates. */
   at?: { top: number; left: number }
   close: () => void
+  openInBank?: () => void
 }) {
   const card = useRef<HTMLElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
@@ -67,6 +69,11 @@ export function BankLookup({
           <X aria-hidden="true" />
         </button>
       </div>
+      {openInBank && (
+        <button type="button" className="bank-lookup-open" onClick={openInBank}>
+          Open in Bank
+        </button>
+      )}
       <small className="bank-lookup-note" role="status">
         {countsAsHelp
           ? 'Reading this counts as with reference, not independent.'

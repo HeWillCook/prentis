@@ -57,6 +57,7 @@
 }
 .bank-module mark {
   background: var(--search-tint); color: inherit; border-radius: 3px; padding: 0 .12em;
+  box-shadow: inset 0 -1px 0 var(--accent);
   -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
 .bank-module-pinned {
@@ -69,10 +70,20 @@
 .bank-module-notice { margin: 0; font-size: .82rem; color: var(--ochre); }
 .bank-formula { margin: 2px 0 4px; }
 .bank-formula-symbols {
-  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
-  gap: 3px; font-size: .86rem;
+  list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px; font-size: .86rem;
 }
-.bank-formula-symbol { display: flex; flex-wrap: wrap; align-items: baseline; color: var(--term, var(--accent)); }
+.bank-formula-symbol {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 10px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--term, var(--line)) 65%, var(--line));
+  background: color-mix(in srgb, var(--term, transparent) 6%, var(--canvas));
+  color: var(--ink);
+}
+.bank-formula-symbol .symbol-term { font-weight: 620; }
+.bank-formula-symbol .symbol-meaning { overflow-wrap: anywhere; }
+.bank-formula-symbol .symbol-meaning small { display: block; color: var(--ink); font-size: .8rem; margin-top: 2px; }
 .bank-formula-symbol.pigment-mint { --term: var(--mint); }
 .bank-formula-symbol.pigment-gold { --term: var(--ochre); }
 .bank-formula-symbol.pigment-clay { --term: var(--clay); }
@@ -88,6 +99,10 @@
 .bank-module-empty h2 { font-size: .98rem; color: var(--ink); margin: 0; }
 .bank-module-empty p { font-size: .88rem; max-width: 52ch; margin: 0; }
 .bank-module code, .bank-module pre { max-width: 100%; }
-.bank-module-suggested { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; }
-.bank-module-suggested h2 { margin: 0; font-size: .86rem; font-weight: 650; color: var(--muted); letter-spacing: .01em; }
+.bank-module-suggested,
+.bank-module-working { display: flex; flex-direction: column; gap: 6px; }
+.bank-module-working { border-top: 1px solid var(--line); padding-top: 10px; }
+.bank-module-suggested h2,
+.bank-module-working h2 { margin: 0; font-size: .86rem; font-weight: 650; color: var(--muted); letter-spacing: .01em; }
 .bank-module-suggested-note { margin: 0; font-size: .8rem; color: var(--muted); }
+.bank-module-undo { border-style: dashed; }

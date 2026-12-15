@@ -395,3 +395,48 @@ test('Escape closes the lookup card while a reply runs and never cancels the req
   expect(cancel).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
 })
+
+test('Open in Bank reveals the looked-up entry in the desk Bank module, expanded and focused', async () => {
+  const user = userEvent.setup()
+  room(subjectWithBeat())
+  const answer = screen.getByLabelText('Final answer')
+  const card = await lookUpMse(user, answer)
+  await user.click(within(card).getByRole('button', { name: 'Open in Bank' }))
+  await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Bank · MSE' })).not.toBeInTheDocument())
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'MSE' })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await waitFor(() => expect(toggle).toHaveFocus())
+
+  // The reveal was consumed once: remounting the desk must not expand or focus it again.
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
+  await user.click(await screen.findByRole('button', { name: 'Chat log' }))
+  const again = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const againModule = again.closest('[data-tile-id]') as HTMLElement
+  const againToggle = within(againModule)
+    .getByRole('article', { name: 'MSE' })
+    .querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(againToggle).toHaveAttribute('aria-expanded', 'false')
+  expect(againToggle).not.toHaveFocus()
+})
+
+test('an unsaved pre-ticked sheet never exempts a lookup from reference help and writes nothing', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/sheet {Enter}')
+  const dialog = await screen.findByRole('dialog', { name: 'Exam sheet' })
+  expect(within(dialog).getByRole('checkbox', { name: 'MSE' })).toBeChecked()
+  await user.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!)
+  const untouched = await flush()
+  expect(untouched?.sheet).toBeUndefined()
+
+  const answer = screen.getByLabelText('Final answer')
+  const card = await lookUpMse(user, answer)
+  expect(within(card).getByText('Reading this counts as with reference, not independent.')).toBeVisible()
+  await user.type(answer, '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  const data = await flush()
+  expect(data?.sheet).toBeUndefined()
+})
