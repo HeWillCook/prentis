@@ -713,17 +713,15 @@ test('/today pressed again on the full card re-focuses its lead', async () => {
   await waitFor(() => expect(lead).toHaveFocus())
 })
 
-test('Line focus keeps both the Today bar and the full Today card away', async () => {
+test('Today still leads for a learner who keeps Line focus on', async () => {
   const data = withBeat()
   const view = room({ ...data, bank: [confirmed(Date.now() - dayMs)], access: { lineFocus: true } })
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Close Linear models' })).toBeVisible())
-  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('region', { name: 'Today' })).toBeVisible()
   view.unmount()
   const ws = ensureWorkspace(data)
   const closed = closeModule({ ...data, workspace: ws }, ws.modules[0]!.id)
   room({ ...closed, bank: [confirmed(Date.now() - dayMs)], access: { lineFocus: true } })
-  await waitFor(() => expect(document.querySelector('.desk-stage')).not.toBeNull())
-  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('region', { name: 'Today' })).toBeVisible()
 })
 
 test('the bar shows a failed ranking load with Retry, and a throw inside the load callback is caught too', async () => {

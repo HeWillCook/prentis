@@ -1578,7 +1578,7 @@ export function StudyRoom({
   // Today opens as the full card when no card is open on the desk, or as the slim bar above
   // open cards. It stays while the learner types in the composer, and closes for the visit on
   // Close, Esc, an action or a message. A running turn, the Practice card's own slot, a
-  // brand-new subject's calibration and Line focus each keep both forms away.
+  // brand-new subject's calibration each keep both forms away.
   useEffect(() => {
     if (todayClosed) return
     if (hasOpenCard || pending >= 0) {
@@ -1586,7 +1586,7 @@ export function StudyRoom({
     } else if (deskEmpty && !firstLesson && !locked) showToday(true)
   })
   const todayBlocked =
-    locked || busy || !!otherTeacher || practiceOpen || pending >= 0 || data.access?.lineFocus === true
+    locked || busy || !!otherTeacher || practiceOpen || pending >= 0
   const todayBarOpen =
     page === 'Learn' && showDesk && hasOpenCard && !todayBlocked && !todayClosed && !firstLesson
   const todayFullOpen = !todayBlocked && !todayClosed && !hasOpenCard && (todayPinned || todayShown)

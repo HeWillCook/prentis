@@ -156,7 +156,7 @@ test('when reviews lead, the count and estimate live on the primary button and n
   const { container } = render(
     <TodayCard
       plan={plan({
-        lead: { kind: 'reviews', reason: 'Due today — review now while they’re fresh.' },
+        lead: { kind: 'reviews', reason: 'Due today. Review them while they’re still fresh.' },
         returns: [],
         due: { dueToday: 4, backlog: 4, estimateMinutes: 3 },
       })}
@@ -166,7 +166,7 @@ test('when reviews lead, the count and estimate live on the primary button and n
   const lead = screen.getByRole('button', { name: /Review 4 items/ })
   expect(lead.textContent).toContain('~3 min')
   expect(lead).toBeVisible()
-  expect(container.querySelector('.today-reason')!.textContent).toBe('Due today — review now while they’re fresh.')
+  expect(container.querySelector('.today-reason')!.textContent).toBe('Due today. Review them while they’re still fresh.')
   expect(container.querySelectorAll('button.primary')).toHaveLength(1)
   await user.click(screen.getByText('Other options'))
   expect(container.querySelector('.today-due')).toBeNull()

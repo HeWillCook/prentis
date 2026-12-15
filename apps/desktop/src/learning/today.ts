@@ -243,7 +243,7 @@ export function rankToday(input: TodayInput, today: string): TodayPlan {
     // the next step when nothing is due.
     lead = {
       kind: 'reviews',
-      reason: 'Due today — review now while they’re fresh.',
+      reason: 'Due today. Review them while they’re still fresh.',
     }
   } else if (examSoon && input.exam && unchecked) {
     lead = {
