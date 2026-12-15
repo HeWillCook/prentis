@@ -70,26 +70,28 @@ test('a focused button keeps focus when Today mounts', () => {
   expect(screen.getByRole('button', { name: /Start: First-order linear/ })).not.toHaveFocus()
 })
 
-test('turning forceLeadFocus on after mount takes focus for the lead', async () => {
+test('bumping focusRequest after mount takes focus for the lead', async () => {
+  const served = vi.fn()
   const { rerender } = render(
     <>
       <input aria-label="Draft" autoFocus />
-      <TodayCard plan={plan()} {...actions()} forceLeadFocus={false} />
+      <TodayCard plan={plan()} {...actions()} focusRequest={0} onFocusServed={served} />
     </>,
   )
   expect(screen.getByLabelText('Draft')).toHaveFocus()
   rerender(
     <>
       <input aria-label="Draft" autoFocus />
-      <TodayCard plan={plan()} {...actions()} forceLeadFocus />
+      <TodayCard plan={plan()} {...actions()} focusRequest={1} onFocusServed={served} />
     </>,
   )
   await waitFor(() =>
     expect(screen.getByRole('button', { name: /Start: First-order linear/ })).toHaveFocus(),
   )
+  expect(served).toHaveBeenCalledTimes(1)
 })
 
-test('an auto-opened card leaves focus in a field the learner already chose; /today can take it back', async () => {
+test('an auto-opened card leaves focus in a field the learner already chose; /today can take it back once', async () => {
   const first = render(
     <>
       <input aria-label="Draft" autoFocus />
@@ -98,15 +100,17 @@ test('an auto-opened card leaves focus in a field the learner already chose; /to
   )
   expect(screen.getByLabelText('Draft')).toHaveFocus()
   first.unmount()
+  const served = vi.fn()
   render(
     <>
       <input aria-label="Draft" autoFocus />
-      <TodayCard plan={plan()} {...actions()} forceLeadFocus />
+      <TodayCard plan={plan()} {...actions()} focusRequest={1} onFocusServed={served} />
     </>,
   )
   await waitFor(() =>
     expect(screen.getByRole('button', { name: /Start: First-order linear/ })).toHaveFocus(),
   )
+  expect(served).toHaveBeenCalledTimes(1)
 })
 
 test('other options are a closed disclosure by default, holding reviews, returns, offer and Ask', async () => {
@@ -425,7 +429,7 @@ test('every estimate sits inside the room’s clock-off hook', async () => {
 
 test('the Today bar shows one line of lead, why-now, Other options and Close without taking focus', async () => {
   const user = userEvent.setup()
-  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  const act = { ...actions(), focusLead: false }
   const served = vi.fn()
   const { rerender } = render(<TodayCard variant="bar" plan={plan()} {...act} focusRequest={0} onFocusServed={served} />)
   const lead = screen.getByRole('button', { name: /Start: First-order linear/ })
@@ -461,7 +465,7 @@ test('the Today bar shows a failed load with Retry and Close', async () => {
 
 test('the Today bar lead keeps its full accessible name and title when its text truncates', () => {
   const longTitle = 'Integrating factors and variation of parameters across a long unit title'
-  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  const act = { ...actions(), focusLead: false }
   render(
     <TodayCard
       variant="bar"
@@ -484,7 +488,7 @@ test('the Today bar lead keeps its full accessible name and title when its text 
 
 test('Escape closes the open Today bar popover first and returns focus to Other options; a second Escape hides the bar', async () => {
   const user = userEvent.setup()
-  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  const act = { ...actions(), focusLead: false }
   render(<TodayCard variant="bar" plan={plan()} {...act} />)
   const more = screen.getByRole('button', { name: /Other options/ })
   await user.click(more)
@@ -501,7 +505,7 @@ test('Escape closes the open Today bar popover first and returns focus to Other 
 
 test('Other options names its labelled popover, which follows it before Close in tab order and closes on an outside click', async () => {
   const user = userEvent.setup()
-  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  const act = { ...actions(), focusLead: false }
   render(
     <>
       <button type="button">Outside control</button>
@@ -628,7 +632,7 @@ function box(top: number, height: number, width = 390): DOMRect {
 
 test('the Today bar popover stays above the composer on a short window and opens upward when above has the room', async () => {
   const user = userEvent.setup()
-  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  const act = { ...actions(), focusLead: false }
   const previous = window.innerHeight
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: 230 })
   try {
@@ -655,7 +659,7 @@ test('the Today bar popover stays above the composer on a short window and opens
 
 test('the Today bar popover opens downward but is capped before the composer when below has the room', async () => {
   const user = userEvent.setup()
-  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  const act = { ...actions(), focusLead: false }
   const previous = window.innerHeight
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 })
   try {

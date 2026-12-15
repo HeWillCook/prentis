@@ -1612,10 +1612,11 @@ export function StudyRoom({
   }, [todayOpen, shownOffer?.draft.slip])
   // Esc and starting any action close Today for this visit. It is not a saved change: no
   // History chip, no evidence, and it comes back on the next visit.
-  function dismissToday() {
+  function dismissToday(fromToday = false) {
     const active = document.activeElement
     restoreTodayFocus.current =
-      active instanceof Element && !!active.closest('.today-card, .today-bar, .today-shell')
+      fromToday ||
+      (active instanceof Element && !!active.closest('.today-card, .today-bar, .today-shell'))
     closeToday(true)
     pinToday(false)
     setTodayFocusPending(false)
@@ -1740,18 +1741,18 @@ export function StudyRoom({
     onNotNow: notNowTodayOffer,
     onNever: neverTodayOffer,
     onAsk: askFromToday,
-    onDismiss: dismissToday,
+    onDismiss: () => dismissToday(true),
   }
   const todayView = (
-    <SurfaceBoundary close={dismissToday}>
+    <SurfaceBoundary close={() => dismissToday(true)}>
       <Suspense fallback={<p className="practice-loading" role="status">Opening Today…</p>}>
-        <TodayCard frame focusLead={emptyDraft} forceLeadFocus={todayPinned && emptyDraft} {...todayActions} />
+        <TodayCard frame focusLead={emptyDraft} {...todayActions} />
       </Suspense>
     </SurfaceBoundary>
   )
   // The slim bar above open cards shares the plan, offer actions and Other options body.
   const todayBarView = (
-    <SurfaceBoundary close={dismissToday}>
+    <SurfaceBoundary close={() => dismissToday(true)}>
       <Suspense fallback={<div className="today-bar-slot" aria-hidden="true" />}>
         <TodayCard variant="bar" {...todayActions} />
       </Suspense>

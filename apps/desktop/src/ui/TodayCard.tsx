@@ -33,8 +33,6 @@ export type TodayActions = {
    * Enter starts the lead. A saved draft keeps the composer, where Enter sends it instead.
    */
   focusLead?: boolean
-  /** Take focus from a learner-chosen field too, for an explicit /today with an empty composer. */
-  forceLeadFocus?: boolean
   /** A monotonically increasing request (from /today) to focus the lead again. */
   focusRequest?: number
   /** Lets the room clear its pending focus request after the lead took focus. */
@@ -185,7 +183,6 @@ export function TodayCard(props: TodayActions) {
     onAsk,
     onDismiss,
     focusLead = false,
-    forceLeadFocus = false,
     focusRequest,
     onFocusServed,
     failed = false,
@@ -212,20 +209,11 @@ export function TodayCard(props: TodayActions) {
   dismiss.current = onDismiss
   // The lead action holds focus on the full card, so Enter starts it and Tab reaches Other
   // options. On open it only takes focus from the page itself (body/null), never from a
-  // control the learner already chose; an explicit /today with an empty composer can force
-  // it, including after mount. The bar never takes focus on open: the learner may be typing.
+  // control the learner already chose; the bar never takes focus on open because the
+  // learner may be typing. Explicit /today requests go through focusRequest once.
   const focusOnOpen = useRef(focusLead)
   const opened = useRef(false)
-  const wasForced = useRef(false)
   useEffect(() => {
-    if (forceLeadFocus) {
-      if (!wasForced.current && lead.current) {
-        lead.current.focus()
-        wasForced.current = true
-      }
-      return
-    }
-    wasForced.current = false
     if (!focusOnOpen.current || opened.current) return
     const active = document.activeElement
     const free = !active || active === document.body || active === document.documentElement
@@ -239,13 +227,11 @@ export function TodayCard(props: TodayActions) {
   // made before the lead mounted still lands, and a later plain mount never steals focus.
   const lastFocus = useRef(0)
   useEffect(() => {
-    if (!focusRequest || focusRequest <= lastFocus.current) return
+    if (!focusRequest || focusRequest <= lastFocus.current || !lead.current) return
     lastFocus.current = focusRequest
-    if (lead.current) {
-      lead.current.focus()
-      onFocusServed?.()
-    }
-  }, [focusRequest, onFocusServed])
+    lead.current.focus()
+    onFocusServed?.()
+  }, [focusRequest, onFocusServed, plan])
   // Escape closes the bar's popover first and returns focus to Other options; a second
   // Escape dismisses Today from anywhere, including while the composer holds focus after
   // /today. A dialog, the palette or a card's own chat keeps its Escape for itself, and a
@@ -391,6 +377,7 @@ export function TodayCard(props: TodayActions) {
     const leadAction = plan.lead
     const minutes = leadMinutes(plan)
     const leadLabel = todayLeadLabel(plan)
+    const leadTitle = leadLabel.replace(/\$+/g, '')
     if (variant === 'bar') {
       content = (
         <section ref={rootRef} onFocusCapture={trackFocus} className="today-bar" role="region" aria-label="Today">
@@ -399,7 +386,7 @@ export function TodayCard(props: TodayActions) {
               ref={lead}
               type="button"
               className="primary today-lead today-bar-lead"
-              title={leadLabel}
+              title={leadTitle}
               onClick={onLead}
             >
               <span className="today-lead-name">
@@ -464,7 +451,7 @@ export function TodayCard(props: TodayActions) {
               Close
             </button>
           </header>
-          <button ref={lead} type="button" className="primary today-lead" title={leadLabel} onClick={onLead}>
+          <button ref={lead} type="button" className="primary today-lead" title={leadTitle} onClick={onLead}>
             <span className="today-lead-name">
               <MathText>{leadLabel}</MathText>
             </span>

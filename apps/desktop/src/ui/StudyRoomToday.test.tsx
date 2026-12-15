@@ -1000,3 +1000,33 @@ test('a late Today bar reserves its slot and leaves focus in the composer when t
   expect(composer).toHaveValue('Half-written')
 })
 
+
+test('typing and erasing back to empty after /today leaves focus in the composer instead of stealing it back to Today', async () => {
+  const user = userEvent.setup()
+  room(subject())
+  await screen.findByRole('region', { name: 'Today' })
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument())
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.click(composer)
+  await user.keyboard('/today{Enter}')
+  const card = await screen.findByRole('region', { name: 'Today' })
+  await waitFor(() => expect(within(card).getByRole('button', { name: /Start: First-order linear/ })).toHaveFocus())
+  await user.click(composer)
+  await user.type(composer, 'a')
+  expect(composer).toHaveFocus()
+  await user.keyboard('{Backspace}')
+  expect(composer).toHaveValue('')
+  expect(composer).toHaveFocus()
+})
+
+test('clicking Close while focus rests on body returns focus to the composer', async () => {
+  const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
+  room(data)
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  ;(document.activeElement as HTMLElement | null)?.blur?.()
+  expect(document.activeElement).toBe(document.body)
+  fireEvent.click(within(bar).getByRole('button', { name: 'Close Today' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Ask the teacher')).toHaveFocus()
+})
