@@ -8,6 +8,7 @@ import type {
   WorkspaceModule,
 } from '../contracts'
 import {
+  activeSitting,
   addDays,
   earnsRetention,
   effectiveEvidence,
@@ -23,7 +24,6 @@ import {
   type ReviewItem,
 } from '../learning'
 import { recordDrillOutcome } from './bank'
-import { drillableEntries } from './bankDrill'
 import { beatBlockKey, beatTaskKey } from './beat'
 import { daysBetween } from './brief'
 import type { SavedChange } from './change'
@@ -77,7 +77,9 @@ export function reviewCandidates(data: Subject): ReviewCandidate[] {
       })
     })
   }
-  for (const entry of drillableEntries(data.bank ?? [])) {
+  // Same rule as bankDrill.drillableEntries, kept inline so this eager module does not pull
+  // the lazy drill and checker chunk into first paint.
+  for (const entry of (data.bank ?? []).filter((candidate) => candidate.status === 'confirmed' && candidate.kind !== 'table')) {
     candidates.push({
       id: `bank:${entry.id}`,
       ref: { kind: 'bank', entry: entry.id },
@@ -232,6 +234,7 @@ export function deferReview(
   untilDay: string,
   clock: Clock,
 ): { data: Subject; saved?: SavedChange; reason?: string } {
+  if (activeSitting(data)) return { data, reason: 'Review is off during a sitting.' }
   const item = itemId.trim()
   if (!item) return { data, reason: 'There is nothing to put off.' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(untilDay) || daysBetween(clock.day, untilDay) < 0) {
@@ -289,6 +292,7 @@ export function recordReviewResult(
   attempt: ReviewAttempt,
   clock: Clock,
 ): { data: Subject; saved?: SavedChange; reason?: string; retention?: boolean } {
+  if (activeSitting(data)) return { data, reason: 'Review is off during a sitting.' }
   if (item.ref.kind === 'bank') {
     if (attempt.kind !== 'bank') {
       return { data, reason: 'That review item is a bank entry, so it needs a drill outcome.' }
@@ -379,6 +383,7 @@ export function reviewCheckpoint(
   data: Subject,
   item: ReviewItem,
 ): { block: CheckpointBlock; variant: number; keyed: boolean } | undefined {
+  if (activeSitting(data)) return undefined
   const found = locate(data, item)
   if (!found) return undefined
   const variant = item.variant ?? 0

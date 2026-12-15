@@ -62,6 +62,9 @@ const evidence = z.strictObject({
   // least seven days after the last success on the same item. Absent means an ordinary
   // attempt; a recall prompt with no fresh variant can never set it.
   retention: z.boolean().optional(),
+  // A sitting result, answered under exam conditions. Absent on every ordinary attempt.
+  conditions: z.literal('exam').optional(),
+  sitting: id.optional(),
 })
 
 // A slip names what a wrong answer got wrong, so it belongs only to a mismatch. Retention

@@ -1,0 +1,178 @@
+import { expect, test } from 'vitest'
+import {
+  beatTaskKey,
+  buildMixedSet,
+  evidenceTaskId,
+  localEntry,
+  newSubject,
+  recordConfusion,
+  subjectItems,
+  type Clock,
+} from '../src/app'
+import {
+  beat,
+  blankWork,
+  subject,
+  type Beat,
+  type EvidenceRecord,
+  type Subject,
+} from '../src/contracts'
+
+function beatFor(topic: string, n: number, variants = 1): Beat {
+  return beat.parse({
+    kind: 'beat',
+    version: 1,
+    title: topic + ' beat',
+    archetype: 'fluency',
+    stages: [
+      {
+        id: 'stage',
+        label: 'Solve',
+        blocks: [
+          {
+            kind: 'checkpoint',
+            id: 'cp',
+            prompt: `Solve ${topic} ${n}.`,
+            answerExpr: String(n),
+            why: 'Because.',
+            variants: Array.from({ length: variants }, (_, i) => ({
+              prompt: `Solve fresh ${topic} ${n}.${i + 1}.`,
+              answerExpr: String(n + i + 1),
+              why: 'Fresh.',
+            })),
+          },
+        ],
+      },
+    ],
+  })
+}
+
+function data(itemsPerTopic = 3): Subject {
+  const topics = ['algebra', 'calculus', 'geometry', 'stats']
+  const entries = topics.flatMap((topic, t) =>
+    Array.from({ length: itemsPerTopic }, (_, n) => ({
+      ...localEntry(beatFor(topic, t * 10 + n)),
+      topicId: topic,
+    })),
+  )
+  const base = newSubject('mix', 'Mixed')
+  return {
+    ...base,
+    topics,
+    threads: [{ ...base.threads[0]!, entries, current: 0 }],
+  }
+}
+
+function clock(at = 1000, day = '2026-12-14'): Clock {
+  let n = 0
+  return { now: at, day, id: () => 'id-' + at + '-' + n++ }
+}
+
+const none = { hint: 0, walkthrough: false, visual: false, revealed: false }
+function record(at: number, task: string, patch: Partial<EvidenceRecord> = {}): EvidenceRecord {
+  return {
+    id: 'e' + at + task,
+    thread: 'first',
+    at,
+    day: '2026-12-10',
+    topicId: 'algebra',
+    board: 0,
+    step: 0,
+    task,
+    result: 'match',
+    keyed: true,
+    help: { ...none },
+    ...patch,
+  }
+}
+
+test('a mixed set picks 6–10 items from at least three topics with no topic labels', () => {
+  const result = buildMixedSet(data(), { size: 8, minTopics: 3, seed: 7, day: '2026-12-14' })
+  expect(result.reason).toBeUndefined()
+  expect(result.items).toHaveLength(8)
+  expect(result.items.every((item) => !('topic' in item))).toBe(true)
+  // Interleaved: adjacent items come from different topics where the pool allows it.
+  const hidden = result.items.map((item) => subjectItems(data()).find((x) => x.id === item.id)?.topic)
+  expect(new Set(hidden).size).toBeGreaterThanOrEqual(3)
+  for (let i = 1; i < hidden.length; i++) expect(hidden[i]).not.toBe(hidden[i - 1])
+})
+
+test('the same seed and day produces the same set; a different seed changes ties', () => {
+  const a = buildMixedSet(data(), { size: 6, minTopics: 3, seed: 42, day: '2026-12-14' })
+  const b = buildMixedSet(data(), { size: 6, minTopics: 3, seed: 42, day: '2026-12-14' })
+  expect(b).toEqual(a)
+  const c = buildMixedSet(data(), { size: 6, minTopics: 3, seed: 43, day: '2026-12-14' })
+  expect(c.items.map((i) => i.id)).not.toEqual(a.items.map((i) => i.id))
+})
+
+test('a mixed set prefers due or weak items and uses fresh variants where available', () => {
+  const source = data(2)
+  const weak = subjectItems(source)
+  // Mark the algebra item wrong long ago; its fresh variants are untouched.
+  const entry = source.threads[0]!.entries[0]!
+  const tool = entry.tool as Beat
+  const block = (tool.stages[0]!.blocks[0] as { prompt: string })
+  const baseTask = evidenceTaskId(beatTaskKey(tool, 0, 0, block.prompt))
+  const withEvidence: Subject = {
+    ...source,
+    evidence: [record(100, baseTask, { result: 'mismatch', day: '2026-12-01', topicId: 'algebra' })],
+  }
+  const result = buildMixedSet(withEvidence, { size: 6, minTopics: 3, seed: 1, day: '2026-12-14' })
+  expect(result.reason).toBeUndefined()
+  const pickedAlgebra = result.items.filter((item) => weak.find((i) => i.id === item.id)?.topic === 'algebra')
+  expect(pickedAlgebra.length).toBeGreaterThanOrEqual(1)
+  // The fresh variant is preferred over the attempted original prompt.
+  const fresh = pickedAlgebra.find((item) => item.stem === 'Solve fresh algebra 0.1.')
+  expect(fresh).toBeDefined()
+  expect(fresh!.ref).toMatchObject({ kind: 'checkpoint', variant: 1 })
+  expect(pickedAlgebra.some((item) => item.stem === 'Solve algebra 0.')).toBe(false)
+})
+
+test('a mixed set returns a plain reason when the subject is too small or too narrow', () => {
+  const small = data(1) // 4 topics x 1 = 4 items
+  expect(buildMixedSet(small, { size: 6, minTopics: 3, seed: 1, day: '2026-12-14' })).toMatchObject({
+    items: [],
+    reason: expect.stringContaining('Not enough items'),
+  })
+  const wide = data(6)
+  const oneTopic: Subject = {
+    ...wide,
+    threads: [
+      {
+        ...wide.threads[0]!,
+        entries: wide.threads[0]!.entries.filter((e) => e.topicId === 'algebra'),
+      },
+    ],
+  }
+  const narrow = buildMixedSet(oneTopic, { size: 6, minTopics: 3, seed: 1, day: '2026-12-14' })
+  expect(narrow.items).toEqual([])
+  expect(narrow.reason).toMatch(/Not enough topics/)
+  expect(buildMixedSet(data(), { size: 12, minTopics: 3, seed: 1, day: '2026-12-14' }).reason).toMatch(
+    /6 to 10/,
+  )
+})
+
+test('recordConfusion appends a discrimination record without writing evidence or moving the path', () => {
+  const source = data()
+  const before = subjectItems(source)
+  const chosen = before.find((i) => i.topic === 'algebra')!
+  const result = recordConfusion(
+    source,
+    { itemId: chosen.id, picked: 'variation of parameters', correct: 'undetermined coefficients' },
+    clock(),
+  )
+  expect(result.reason).toBeUndefined()
+  expect(result.data.evidence ?? []).toEqual(source.evidence ?? [])
+  expect(result.data.discrimination).toHaveLength(1)
+  expect(result.data.discrimination?.[0]).toMatchObject({
+    item: chosen.id,
+    ref: chosen.ref,
+    topic: 'algebra',
+    picked: 'variation of parameters',
+    correct: 'undetermined coefficients',
+    day: '2026-12-14',
+  })
+  expect(subject.safeParse(result.data).success).toBe(true)
+  // Unknown items are refused and change nothing.
+  expect(recordConfusion(source, { itemId: 'missing', picked: 'a', correct: 'b' }, clock()).reason).toBeDefined()
+})

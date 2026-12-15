@@ -1,4 +1,5 @@
 import { workMatchesTool, type AnchorTarget, type ModuleNote, type Share, type Subject, type TeacherReply } from '../contracts'
+import { activeSitting } from '../learning'
 import { changeMain, mainThread } from './guidance'
 import type { Clock, SavedChange } from './memory'
 import { settleCorrectedKeys } from './memory'
@@ -39,6 +40,7 @@ export function applyWorkspaceTurn(
   question?: string,
   parkId?: string,
 ): WorkspaceTurnResult {
+  if (activeSitting(data)) return { data, spawned: [], saved: [] }
   const thread = mainThread(data)
   const landed = thread.entries.length - 1
   const entry = thread.entries[landed]

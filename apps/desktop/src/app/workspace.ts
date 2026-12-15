@@ -22,6 +22,7 @@ import {
   type WorkspaceModule,
 } from '../contracts'
 import { shareFocus } from '../agent'
+import { activeSitting } from '../learning'
 import { beatBlockKey, focusChecks } from './beat'
 import { activeExplanation, targets } from './explanation'
 
@@ -275,6 +276,8 @@ export function ensureWorkspace(data: Subject): Workspace {
 }
 
 export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspace): Subject {
+  // An active sitting locks the desk: reveals, work edits, notes and new cards all no-op.
+  if (activeSitting(data)) return data
   const current = ensureWorkspace(data)
   const next = update(current)
   // Every change re-lays out the desk, so closing or minimizing never leaves a gap.

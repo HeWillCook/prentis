@@ -30,6 +30,7 @@ export const contractLimits = {
 } as const
 
 const short = z.string().trim().min(1).max(contractLimits.text)
+const examDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
 export const classContract = z.strictObject({
   // "your notes write μ(x)"; ours is what the class uses, means what it is.
@@ -75,6 +76,9 @@ export const classContract = z.strictObject({
       sheet: z.string().trim().min(1).max(contractLimits.text).optional(),
       calculator: z.boolean().optional(),
       notes: z.string().trim().min(1).max(contractLimits.examNotes).optional(),
+      // Optional so subjects saved before the exam kit parse unchanged. The Sitting mode
+      // appears only while the subject has this date and items.
+      date: examDay.optional(),
     })
     .optional(),
   updatedAt: z.int().nonnegative().optional(),

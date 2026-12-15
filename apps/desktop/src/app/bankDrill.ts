@@ -1,4 +1,5 @@
-import type { BankEntry, BankKind, BankSymbol } from '../contracts'
+import type { BankEntry, BankKind, BankSymbol, Subject } from '../contracts'
+import { activeSitting } from '../learning'
 import { checkSymbolic, parseMath, splitTopLevel } from '../teaching-tools'
 import { formulaText } from './bank'
 
@@ -62,6 +63,8 @@ export type DrillOptions = {
   // Injected so the UI's random choice and a test's pinned tie-break are both explicit:
   // portable code never reads Math.random itself.
   random?: () => number
+  // When passed, an active sitting refuses to serve any bank entry.
+  subject?: Subject
 }
 
 // The entries whose last drill was missed come first, so the summary's promise is true;
@@ -70,8 +73,9 @@ export type DrillOptions = {
 // ties keep the bank's own order.
 export function startDrill(
   entries: BankEntry[],
-  { topic, count = 10, random }: DrillOptions = {},
+  { topic, count = 10, random, subject }: DrillOptions = {},
 ): BankEntry[] {
+  if (subject && activeSitting(subject)) return []
   const pool = drillableEntries(entries).filter((entry) => topic === undefined || entry.topic === topic)
   const picks = pool.map((entry) => ({
     entry,

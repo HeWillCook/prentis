@@ -1,5 +1,6 @@
 import type { BankEntry, BankKind, BankSource, BankSymbol, DrillOutcome, PackId, Subject } from '../contracts'
 import { bankEntry as bankEntrySchema, maxDrillStep } from '../contracts'
+import { activeSitting } from '../learning'
 import { maxMathInput, parseMath } from '../teaching-tools'
 import type { BankRefusal, SavedChange } from './change'
 import type { Clock } from './memory'
@@ -672,6 +673,7 @@ export function recordDrillOutcome(
   outcome: DrillOutcome,
   clock: Clock,
 ): BankResult {
+  if (activeSitting(data)) return { data, reason: 'Your bank is off during a sitting.' }
   const bank = data.bank ?? []
   const current = bank.find((entry) => entry.id === entryId)
   if (!current) return { data, reason: 'That entry is no longer in the bank.' }

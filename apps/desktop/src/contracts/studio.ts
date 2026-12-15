@@ -5,6 +5,8 @@ import { id } from './activity'
 import { bankEntry, bankSource } from './bank'
 import { packId, type PackId } from './packs'
 import { classContract, type TeacherClassContract } from './classContract'
+import { discriminationRecord } from './items'
+import { sittingRun } from './sitting'
 import {
   evidenceRecord,
   keyDispute,
@@ -659,6 +661,11 @@ export const subject = z
     packs: z.array(packId).max(12).optional(),
     // The class's own conventions. Absent on subjects saved before there was a contract.
     contract: classContract.optional(),
+    // The sitting in progress, or the last one's kept work and post-sitting stages.
+    // Absent on subjects saved before sittings existed.
+    sitting: sittingRun.optional(),
+    // Which methods or items the learner confused in mixed sets. Never evidence.
+    discrimination: z.array(discriminationRecord).max(500).optional(),
     // Look and motion choices for this subject only. Absent keeps today's desk exactly.
     access,
     // Developer review notes for the dev-only visual check subject. Absent on normal subjects.

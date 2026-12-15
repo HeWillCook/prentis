@@ -1,4 +1,5 @@
 import type { BankEntry, Subject, WorkspaceModule } from '../contracts'
+import { activeSitting } from '../learning'
 import { bankBodyKey, normalize } from './bank'
 import { BANK_MODULE_ID, BANK_MODULE_TITLE, ensureBankModule, isBankModule } from './workspace'
 
@@ -184,6 +185,9 @@ export function openBankModule(
   now: number,
   open = true,
   source?: WorkspaceModule,
-): { data: Subject; moduleId: string } {
+): { data: Subject; moduleId: string; reason?: string } {
+  if (activeSitting(data)) {
+    return { data, moduleId: '', reason: 'Your bank is off during a sitting.' }
+  }
   return ensureBankModule(data, now, source, open)
 }

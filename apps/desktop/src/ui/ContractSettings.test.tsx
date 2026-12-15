@@ -147,6 +147,17 @@ test('choosing Not allowed saves calculator: false instead of an absent field', 
   expect(save).toHaveBeenCalledWith({ exam: { calculator: false } })
 })
 
+test('the exam date is an optional field that saves with the exam group', async () => {
+  const user = userEvent.setup()
+  const save = panel({ exam: { date: '2026-12-21' } })
+  await user.click(screen.getByText('Exam'))
+  expect(screen.getByLabelText('Exam date')).toHaveValue('2026-12-21')
+  await user.clear(screen.getByLabelText('Exam date'))
+  await user.type(screen.getByLabelText('Exam date'), '2026-12-20')
+  await user.click(screen.getByRole('button', { name: 'Save contract' }))
+  expect(save).toHaveBeenCalledWith({ exam: { date: '2026-12-20' } })
+})
+
 test('a contract with nothing the teacher can receive says so, not “Nothing saved yet”', () => {
   panel({})
   expect(screen.getByText('Nothing of this contract fits what the teacher receives.')).toBeVisible()

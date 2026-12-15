@@ -1,4 +1,5 @@
 import { chatLimit, type ChatMessage, type Subject, type WorkspaceModule } from '../contracts'
+import { activeSitting } from '../learning'
 import { ensureWorkspace, withWorkspace } from './workspace'
 import { savedFor } from './saved'
 
@@ -19,6 +20,7 @@ export function chatAbout(prefix: string): string | undefined {
 
 /** Appends a message, keeping the newest `chatLimit`, and mirrors the chat onto the module's saved item. */
 export function addChatMessage(data: Subject, moduleId: string, message: ChatMessage): Subject {
+  if (activeSitting(data)) return data
   const mod = ensureWorkspace(data).modules.find((m) => m.id === moduleId)
   if (!mod) return data
   const chat = [...(mod.chat ?? []), message].slice(-chatLimit)
@@ -43,6 +45,7 @@ export function chatFocus(moduleFocus: object, mod: WorkspaceModule, about?: str
 
 /** Show anyway: the learner chose to see a held-back answer in the chat. Mirrors onto the saved item. */
 export function revealChatSpoiler(data: Subject, moduleId: string, index: number): Subject {
+  if (activeSitting(data)) return data
   const mod = ensureWorkspace(data).modules.find((m) => m.id === moduleId)
   if (!mod?.chat?.[index]?.spoiler) return data
   const chat = mod.chat.map((c, i) =>

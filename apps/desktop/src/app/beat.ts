@@ -1,6 +1,7 @@
 import { analyzePhaseLine } from '../teaching-tools'
 import type { FocusChecks } from '../agent'
-import { beat as beatSchema, type Beat, type BeatBlock, type BeatWork, type CheckpointBlock, type EvidenceRecord, type ReferenceSheet, type Walkthrough } from '../contracts'
+import { activeSitting } from '../learning'
+import { beat as beatSchema, type Beat, type BeatBlock, type BeatWork, type CheckpointBlock, type EvidenceRecord, type ReferenceSheet, type Subject, type Walkthrough } from '../contracts'
 
 // Compact, collision-free key guaranteed <= 16 chars (well within beatWork's 64-char schema cap).
 export function beatBlockKey(stageIdx: number, blockIdx: number): string {
@@ -121,7 +122,9 @@ export function nextBeatHint(
   hintCount: number,
   available: number,
   answered: boolean,
+  subject?: Subject,
 ): Partial<BeatWork> | null {
+  if (subject && activeSitting(subject)) return null
   if (answered || hintCount >= available) return null
   const next = Math.min(3, hintCount + 1)
   if (next <= hintCount) return null
@@ -135,8 +138,9 @@ export function nextMilestoneHint(
   hintCount: number,
   available: number,
   answered: boolean,
+  subject?: Subject,
 ): Partial<BeatWork> | null {
-  return nextBeatHint(bw, milestoneKey, hintCount, available, answered)
+  return nextBeatHint(bw, milestoneKey, hintCount, available, answered, subject)
 }
 
 /**
@@ -149,7 +153,9 @@ export function freshBeatVariant(
   bw: BeatWork,
   key: string,
   stage: number,
+  subject?: Subject,
 ): Partial<BeatWork> | null {
+  if (subject && activeSitting(subject)) return null
   const vIdx = bw.variantIndex?.[key] ?? 0
   const status = bw.completed?.[key]
   if (vIdx >= (block.variants?.length ?? 0)) return null

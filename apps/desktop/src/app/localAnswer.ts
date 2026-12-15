@@ -1,4 +1,5 @@
-import type { BankEntry } from '../contracts'
+import type { BankEntry, Subject } from '../contracts'
+import { sittingEntries } from '../learning'
 import { normalize, usableBankEntries } from './bank'
 
 // A lookup the bank can answer without the teacher. `matched` names why the entry
@@ -177,7 +178,11 @@ function answerFor(phrase: string, entries: BankEntry[]): Lookup {
 // The answer to a clearly lookup-shaped question, from confirmed bank entries only.
 // Undefined when the question asks more than a fact, when no entry names it, or when
 // two entries answer: the router errs towards the teacher.
-export function localAnswer(question: string, entries: BankEntry[]): BankLookupMatch | undefined {
+export function localAnswer(
+  question: string,
+  entries: BankEntry[],
+  subject?: Subject,
+): BankLookupMatch | undefined {
   const ask = question
     .normalize('NFKC')
     .toLowerCase()
@@ -186,6 +191,9 @@ export function localAnswer(question: string, entries: BankEntry[]): BankLookupM
     .replace(/[?!.]+$/, '')
   if (!ask || ask.length > maxQuestionLength) return
   if (asksMore.test(ask)) return
+  // During an active sitting only entries on the exam's reference-parity sheet are
+  // reachable; everything else is refused by the one gate, so nothing is served or recorded.
+  const pool = sittingEntries(subject, entries)
   // Frames are tried in order and the first one that names anything decides. A later,
   // plainer frame can be the right one: "what is the rule of 72" matches the "rule of"
   // frame as "72", which names nothing, but the whole question names "rule of 72".
@@ -193,7 +201,7 @@ export function localAnswer(question: string, entries: BankEntry[]): BankLookupM
     const found = frame.exec(ask)
     if (!found) continue
     for (const phrase of named(found[1]!)) {
-      const lookup = answerFor(phrase, entries)
+      const lookup = answerFor(phrase, pool)
       // A name two entries share is a real question, not a miss to look past.
       if (lookup.ambiguous) return
       if (lookup.match) return lookup.match

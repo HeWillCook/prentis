@@ -404,3 +404,13 @@ test('a contract with only a timestamp sends no field at all', () => {
   const share = lessonContext(stamped, 1)
   expect(share).not.toHaveProperty('classContract')
 })
+
+test('the exam date is optional, bounded, and old contracts without it parse unchanged', () => {
+  const old = { ...newSubject('a', 'Physics'), contract: { exam: { sheet: 'one side', calculator: true } } }
+  expect(subject.parse(old).contract?.exam?.date).toBeUndefined()
+  const dated = { ...old, contract: { ...old.contract, exam: { ...old.contract.exam, date: '2026-12-20' } } }
+  expect(subject.parse(dated).contract?.exam?.date).toBe('2026-12-20')
+  expect(subject.safeParse({ ...old, contract: { exam: { date: '20/12/2026' } } }).success).toBe(false)
+  const updated = updateContract(old, { exam: { date: '2026-12-20' } }, clock, 'learner')
+  expect(updated.data.contract?.exam).toEqual({ sheet: 'one side', calculator: true, date: '2026-12-20' })
+})
