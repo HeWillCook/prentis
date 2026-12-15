@@ -1,15 +1,18 @@
-import type { Overview, StudyThread, Subject } from '../contracts'
-import { rankToday, type TodayExam, type TodayPlan } from '../learning'
+import type { Beat, BeatWork, Overview, StudyThread, Subject } from '../contracts'
+import { rankToday, type TodayExam, type TodayInterrupted, type TodayPlan, type TodayStep } from '../learning'
+import { beatWorkHasRealWork, isBeatComplete } from './beat'
 import { guidance } from './guidance'
 import { overviewOf, pathLevels } from './memory'
 import { dueReview } from './review'
+import { isPracticeCopy } from './saved'
 import { slipDraftFor } from './slips'
+import { ensureWorkspace } from './workspace'
 
 // Today, as the app can see it: the path, the evidence, the parked steps, the review queue
 // and the exam date, read from one subject and handed to the portable ranking in
 // learning/today.ts. Everything is derived on the read — no field is written, and no teacher
-// is asked. The card that renders it is lazy; this module is small and stays eager because
-// Progress's one-line "Today: …" needs the same answer.
+// is asked. The ranking is loaded lazily when a room mounts, so this module is not part of
+// the initial bundle; Progress's one-line "Today: …" reads the same plan after that load.
 
 export type {
   TodayAction,
@@ -33,6 +36,63 @@ function nextExam(overview: Overview | undefined, day: string): TodayExam | unde
   return soonest ? { day: soonest.date, label: soonest.label } : undefined
 }
 
+// A Beat is mid-way only when the learner has done something in it and it is not complete:
+// reached a stage past the first (reading forward counts), or left a partial answer, input,
+// hint, miss, classification, prediction, spot, revealed milestone, fresh variant or partial
+// completed work. Opening a Beat, or only reading its explanations at the first stage, is not
+// work yet. Legacy work without touchedAt still counts as mid-way here; the ranking decides
+// it is stale whenever due review waits.
+export function isBeatMidway(tool: Beat, bw: BeatWork): boolean {
+  if (isBeatComplete(tool, bw)) return false
+  return beatWorkHasRealWork(bw)
+}
+
+// The Beat the learner was just in: the focused unfinished Beat with real work when there is
+// one, otherwise the unfinished Beat touched most recently. Missing timestamps sort oldest and
+// ties fall back to module order; practice and detour copies never count. Legacy subjects with
+// no stored workspace use the same derived modules ensureWorkspace would show, without writing.
+function interruptedBeat(
+  data: Subject,
+  steps: readonly TodayStep[],
+  dayOf: (at: number) => string,
+): TodayInterrupted | undefined {
+  const workspace = ensureWorkspace(data)
+  const active = data.threads.find((thread) => thread.id === data.active)
+  const candidates = workspace.modules.flatMap((mod, index) =>
+    mod.kind === 'activity' &&
+    mod.tool.kind === 'beat' &&
+    !isPracticeCopy(mod) &&
+    !!mod.work.beat &&
+    isBeatMidway(mod.tool, mod.work.beat)
+      ? [{ mod, index, work: mod.work.beat }]
+      : [],
+  )
+  if (!candidates.length) return undefined
+  const focused = candidates.find(
+    ({ mod }) => mod.id === workspace.focused && mod.open && !mod.minimized,
+  )
+  const chosen =
+    focused ??
+    candidates.reduce((best, candidate) => {
+      const bestAt = best.work.touchedAt ?? -Infinity
+      const candidateAt = candidate.work.touchedAt ?? -Infinity
+      if (candidateAt > bestAt) return candidate
+      if (candidateAt === bestAt && candidate.index > best.index) return candidate
+      return best
+    })
+  const { mod, work } = chosen
+  const entry = active?.entries[mod.entryIndex ?? active.current]
+  const step = steps.find((candidate) => candidate.id === (mod.topicId ?? entry?.topicId))
+  const touchedDay =
+    typeof work.touchedAt === 'number' && Number.isFinite(work.touchedAt) ? dayOf(work.touchedAt) : undefined
+  return {
+    title: step?.topic ?? mod.title,
+    ...(step ? { stepId: step.id, task: step.task, minutes: step.minutes } : {}),
+    moduleId: mod.id,
+    ...(touchedDay ? { touchedDay } : {}),
+  }
+}
+
 // Opening a subject, or asking for /today: one lead action, one due count, the parked steps
 // whose day has come, and at most the one watch-for draft still pending. The caller decides
 // whether this session may show the offer yet; the plan itself is always the whole answer.
@@ -45,6 +105,7 @@ export function today(
   const { steps, next } = guidance(data)
   const due = dueReview(data, now, day, dayOf)
   const exam = nextExam(overviewOf(data), day)
+  const interrupted = interruptedBeat(data, steps, dayOf)
   const plan = rankToday(
     {
       steps,
@@ -57,6 +118,7 @@ export function today(
         estimateMinutes: due.estimateMinutes,
       },
       ...(exam ? { exam } : {}),
+      ...(interrupted ? { interrupted } : {}),
     },
     day,
   )
@@ -113,20 +175,5 @@ function sameThreads(left: readonly StudyThread[], right: readonly StudyThread[]
   })
 }
 
-// The one-line name of the lead, shared by the card's primary button and Progress's
-// "Today: …" line, so the two can never describe the same recommendation differently.
-export function todayLeadLabel(plan: TodayPlan): string {
-  if (plan.lead.kind === 'reviews') {
-    return plan.due ? 'Review · ' + reviewCountLabel(plan.due) : 'Start reviews'
-  }
-  if (plan.lead.kind === 'ask') return 'Ask for something new'
-  return plan.lead.title
-}
-
-// The review line's count, worded honestly when the ceiling holds items back: the queue
-// serves a day at a time and the rest stay waiting, never hidden.
-export function reviewCountLabel(due: { dueToday: number; backlog: number }): string {
-  return due.backlog > due.dueToday
-    ? `${due.dueToday} today · ${due.backlog - due.dueToday} waiting`
-    : `${due.dueToday} due`
-}
+// The lead's words live in app/todayLabels.ts so the lazy card and eager Progress line can
+// keep them without pulling the ranking into the initial bundle.

@@ -309,5 +309,8 @@ export const beatWork = z.strictObject({
   // How far through each guided explanation the learner is, and the tap they chose at a step.
   explained: z.record(z.string().max(64), z.int().min(0).max(8)).optional(),
   taps: z.record(z.string().max(64), z.string().max(160)).optional(),
+  // When the learner last changed this work, in ms since the epoch. Absent on older work,
+  // which reads as the oldest Beat when Today picks one to continue.
+  touchedAt: z.int().min(0).optional(),
 })
 export type BeatWork = z.infer<typeof beatWork>

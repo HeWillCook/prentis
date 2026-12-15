@@ -54,8 +54,7 @@ import {
   keepSlipDraft,
   notNowSlipDraft,
   neverSuggestSlip,
-  today,
-  sameTodayInputs,
+  loadToday,
   type TodayPlan,
   type TodayReturn,
   type SavedItem,
@@ -213,8 +212,9 @@ const SheetPanel = lazy(() => import('./SheetPanel').then((module) => ({ default
 // The Practice card is its own lazy chunk for the same reason: a subject with nothing due
 // never loads the queue's card.
 const PracticeCard = lazy(() => import('./PracticeCard').then((module) => ({ default: module.PracticeCard })))
-// Today is lazy for the same reason: the ranking is eager (Progress names its lead), but the
-// card itself is only fetched on an empty desk or from /today.
+// Today is lazy for the same reason: the card itself is only fetched on an empty desk or from
+// /today. The ranking is its own lazy chunk too, requested when a room mounts so Progress's
+// line and the card share one loaded module without the initial bundle paying for it.
 const TodayCard = lazy(() => import('./TodayCard').then((module) => ({ default: module.TodayCard })))
 
 // Surfaces a learner opens on purpose: settings, the bank's lookup card, the folder panel,
@@ -342,7 +342,7 @@ export function StudyRoom({
   const thread = mainThread(data)
   const { next, pending } = guidance(data)
   const [page, visit] = useState<Page>(next && !data.journey ? 'Progress' : 'Learn')
-  const [progressFocus, setProgressFocus] = useState<{ kind: 'ledger' | 'watch' | 'today'; nonce: number }>()
+  const [progressFocus, setProgressFocus] = useState<{ kind: 'ledger' | 'watch'; nonce: number }>()
   // One offer per session, across Today and Progress: the first watch-for draft shown is the
   // session's offer, and a later class waits for the next session. Session-only: a reload
   // offers the next class again.
@@ -832,6 +832,9 @@ export function StudyRoom({
     if (maximizedId && !ws.modules.some((m) => m.id === maximizedId && m.open && !m.minimized)) setMaximizedId(undefined)
   })
   const hasDesk = ws.modules.length > 0 && pending < 0
+  // A card is on the desk only while it is open and not tucked into the tray. Closed
+  // modules still belong to the subject, but they leave the desk free for Today's full card.
+  const hasOpenCard = ws.modules.some((m) => m.open && !m.minimized)
   const showDesk = hasDesk && !history && !note && !standaloneWalkthrough
   const hasBoard = hasDesk || (pending < 0 && (!!entry.tool || !!note || standaloneWalkthrough))
   const showBench = hasBoard && !history
@@ -839,40 +842,98 @@ export function StudyRoom({
   // Today's plan, ranked from the subject in memory and never stored. The ranking reads the
   // path, the evidence, the parked steps, the queue, the overview and the bank; it never
   // reads the composer's draft, which every keystroke writes into the same journal. So rank
-  // again only when one of those reads has changed, rather than on every letter typed.
+  // again only when one of those reads has changed, rather than on every letter typed. The
+  // ranking module is lazy and requested on room mount, so the plan arrives just after the
+  // room's first paint; a failed load shows a plain Retry on the card instead of loading forever.
   const clockDay = localDay()
+  const [todayModule, setTodayModule] = useState<Awaited<ReturnType<typeof loadToday>>>()
+  const [todayLoadFailed, setTodayLoadFailed] = useState(false)
+  const [todayLoadAttempt, retryTodayLoad] = useState(0)
+  const [plan, setPlan] = useState<TodayPlan>()
   const ranked = useRef<{ data: Subject; day: string; plan: TodayPlan } | undefined>(undefined)
-  if (
-    !ranked.current ||
-    ranked.current.day !== clockDay ||
-    !sameTodayInputs(ranked.current.data, journal.data)
-  ) {
-    ranked.current = {
-      data: journal.data,
-      day: clockDay,
-      plan: today(journal.data, localClock().now, clockDay, (at) => localDay(new Date(at))),
+  const pendingTodayFocus = useRef(false)
+  useEffect(() => {
+    let live = true
+    setTodayLoadFailed(false)
+    // Both the import and the ranking inside the callback are covered, so a throw can never
+    // leave an unhandled rejection or a room stuck on loading forever.
+    void loadToday()
+      .then((module) => {
+        if (!live) return
+        setTodayModule(() => module)
+        const data = journal.data
+        if (ranked.current && ranked.current.day === clockDay && module.sameTodayInputs(ranked.current.data, data)) {
+          return
+        }
+        const next = {
+          data,
+          day: clockDay,
+          plan: module.today(data, localClock().now, clockDay, (at) => localDay(new Date(at))),
+        }
+        ranked.current = next
+        setPlan(next.plan)
+      })
+      .catch(() => {
+        if (!live) return
+        pendingTodayFocus.current = false
+        setTodayLoadFailed(true)
+      })
+    return () => {
+      live = false
     }
-  }
-  const plan = ranked.current.plan
+  }, [todayLoadAttempt])
+  useEffect(() => {
+    if (!todayModule) return
+    const data = journal.data
+    if (ranked.current && ranked.current.day === clockDay && todayModule.sameTodayInputs(ranked.current.data, data)) {
+      return
+    }
+    try {
+      const next = {
+        data,
+        day: clockDay,
+        plan: todayModule.today(data, localClock().now, clockDay, (at) => localDay(new Date(at))),
+      }
+      ranked.current = next
+      setPlan(next.plan)
+    } catch {
+      pendingTodayFocus.current = false
+      setTodayLoadFailed(true)
+    }
+  }, [todayModule, journal.data, clockDay])
+  useEffect(() => {
+    if (!pendingTodayFocus.current || !plan) return
+    pendingTodayFocus.current = false
+    if (hasOpenCard || emptyDraft) focusTodayLead()
+  }, [plan])
   // The one offer this session may show: a draft already shown (or answered) waits its turn.
   const shownOffer =
-    plan.offer && (!sessionOffer || sessionOffer === plan.offer.draft.slip) ? plan.offer : undefined
+    plan?.offer && (!sessionOffer || sessionOffer === plan.offer.draft.slip) ? plan.offer : undefined
   // A message being typed or restored, or an answer typed on the board, is work in progress:
   // the desk is not empty even while no card is open.
   const pendingDraft = !!thread.draft.trim() || !!thread.nextDraft?.trim() || !!entry.work.input.trim()
-  // An empty desk: nothing on it, no note or walkthrough in view, no proposal waiting,
-  // nothing being read from Notebook and nothing typed. Today appears there; work always wins.
-  const deskEmpty = pending < 0 && !hasBoard && !history && !pendingDraft
+  const emptyDraft = !thread.draft.trim() && !thread.nextDraft?.trim()
+  // An empty desk: no card open on it (closed or minimized cards included), no note or
+  // walkthrough in view, no proposal waiting, nothing being read from Notebook and nothing
+  // typed. Today appears there as the full card; work always wins.
+  const deskEmpty = pending < 0 && !hasOpenCard && !note && !standaloneWalkthrough && !history && !pendingDraft
   // A subject still being calibrated keeps its own choice: the learner asked to plan, so
   // Today only takes the desk when it actually has something to recommend.
   const firstLesson =
-    !!data.calibrating || (!next && pending < 0 && !data.journey && plan.lead.kind === 'ask')
-  // Esc or starting an action closes the card for this visit; /today reopens it on purpose.
+    !!data.calibrating ||
+    (!next && pending < 0 && !data.journey && (!plan || plan.lead.kind === 'ask'))
+  // Esc or starting an action closes Today for this visit; /today reopens it on purpose.
   const [todayClosed, closeToday] = useState(false)
   const [todayPinned, pinToday] = useState(false)
   // Today opens on an empty desk and stays while the learner types in the composer: a
   // half-written message is not work on the desk, and the card must not vanish mid-sentence.
   const [todayShown, showToday] = useState(false)
+  // A /today request focuses the lead again each time, through the lazy card or bar.
+  const [todayFocusToken, setTodayFocusToken] = useState(0)
+  const [todayFocusPending, setTodayFocusPending] = useState(false)
+  // True when Today itself held focus as it was dismissed, so focus lands on the composer,
+  // never body. A control outside Today keeps its own focus.
+  const restoreTodayFocus = useRef(false)
   const restoring=useRef<number|undefined>(undefined)
   function changePane(open:boolean){
     showHistory(!open)
@@ -958,6 +1019,8 @@ export function StudyRoom({
   const [error, fail] = useState('')
   // What a local command just did. It sits with the teacher's bubble and clears on the next command or message.
   const [notice, setNotice] = useState('')
+  // A room status that must stay readable over a saved draft (for example a Beat that left the desk).
+  const [deskNotice, setDeskNotice] = useState('')
   const [sessionStart, resetContext] = useState(mainThread(initial.data).entries.length)
   const [unavailable, setUnavailable] = useState(0)
   const [profile, setProfile] = useState<LearnerProfile>()
@@ -986,6 +1049,12 @@ export function StudyRoom({
     if (!focusDraft.current) return
     focusDraft.current = false
     if (!document.querySelector('dialog[open]')) input.current?.focus()
+  })
+  useEffect(() => {
+    if (!restoreTodayFocus.current) return
+    restoreTodayFocus.current = false
+    const active = document.activeElement
+    if (!active || active === document.body || active === document.documentElement) input.current?.focus()
   })
   const log = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -1320,6 +1389,7 @@ export function StudyRoom({
   }
   function say(text: string) {
     fail('')
+    setDeskNotice('')
     setNotice(text)
   }
   function finishSave(moduleId: string, name: string) {
@@ -1348,6 +1418,7 @@ export function StudyRoom({
   }
   function runCommand(command: Command, arg: string, fromPalette = false) {
     const blocked = unavailableCommand(command.id)
+    setDeskNotice('')
     setNotice('')
     if (blocked) {
       fail(blocked)
@@ -1518,43 +1589,71 @@ export function StudyRoom({
       draft.includes('My response was “' + entry.work.input + '”'))
   const full = thread.entries.length >= (busy ? 499 : 500)
   const locked = busy && !sending && !checking
-  // Today opens on an empty desk, or when the learner asked for it. It stays open while they
-  // type in the composer, and closes when work arrives on the desk. A running turn, the
-  // Practice card's own slot and a brand-new subject's calibration each keep it away.
+  // Today opens as the full card when no card is open on the desk, or as the slim bar above
+  // open cards. It stays while the learner types in the composer, and closes for the visit on
+  // Close, Esc, an action or a message. A running turn, the Practice card's own slot, a
+  // brand-new subject's calibration each keep both forms away.
   useEffect(() => {
     if (todayClosed) return
-    if (hasBoard || pending >= 0) {
+    if (hasOpenCard || pending >= 0) {
       if (todayShown) showToday(false)
     } else if (deskEmpty && !firstLesson && !locked) showToday(true)
   })
-  const todayOpen =
-    !locked && !practiceOpen && !hasBoard && !todayClosed && (todayPinned || todayShown)
+  const todayBlocked =
+    locked || busy || !!otherTeacher || practiceOpen || pending >= 0 || firstLesson
+  const todayBarOpen =
+    page === 'Learn' && showDesk && hasOpenCard && !todayBlocked && !todayClosed
+  const todayFullOpen = !todayBlocked && !todayClosed && !hasOpenCard && (todayPinned || todayShown)
+  const todayOpen = todayBarOpen || todayFullOpen
   // Opening the card with the pending draft is this session's one offer; Progress then waits
   // for another class (or the next session), so Today and Progress never stack two.
   useEffect(() => {
     if (!todayOpen || !shownOffer) return
     draftOffer.offer(shownOffer.draft.slip)
   }, [todayOpen, shownOffer?.draft.slip])
-  // Esc and starting any action close the card for this visit. It is not a saved change: no
+  // Esc and starting any action close Today for this visit. It is not a saved change: no
   // History chip, no evidence, and it comes back on the next visit.
-  function dismissToday() {
+  function dismissToday(fromToday = false) {
+    const active = document.activeElement
+    restoreTodayFocus.current =
+      fromToday ||
+      (active instanceof Element && !!active.closest('.today-card, .today-bar, .today-shell'))
     closeToday(true)
     pinToday(false)
+    setTodayFocusPending(false)
+    pendingTodayFocus.current = false
   }
-  // /today names today's lead. On an empty desk it opens the card; over work on the desk it
-  // never takes the desk over — Progress names the same lead in one line, focused so Enter
-  // starts it. A draft is not work, so the card may still open over an unsent message.
+  function focusTodayLead() {
+    setTodayFocusToken((token) => token + 1)
+    setTodayFocusPending(true)
+  }
+  function todayFocusServed() {
+    setTodayFocusPending(false)
+  }
+  function retryToday() {
+    retryTodayLoad((attempt) => attempt + 1)
+  }
+  // /today names today's lead. On an empty desk it opens the full card; over open cards it
+  // shows the bar above the desk and focuses its lead, never routing away to Progress. A
+  // draft is not work, so the card may still open over an unsent message.
   function openToday() {
-    showPractice(false)
-    setPracticeLookup(undefined)
-    if (hasBoard || pending >= 0) {
-      go('Progress')
-      setProgressFocus({ kind: 'today', nonce: Date.now() })
+    if (firstLesson) {
+      go('Learn')
+      say('Finish the starting question first.')
       return
     }
+    showPractice(false)
+    setPracticeLookup(undefined)
+    go('Learn')
+    showHistory(false)
     closeToday(false)
     pinToday(true)
-    go('Learn')
+    if (!plan || todayLoadFailed) {
+      pendingTodayFocus.current = true
+      if (todayLoadFailed) retryToday()
+      return
+    }
+    if (hasOpenCard || emptyDraft) focusTodayLead()
   }
   // A step is one gesture wherever it is clicked: old work on the topic opens as a practice
   // copy, and a step with nothing yet asks the teacher for a first activity.
@@ -1571,11 +1670,20 @@ export function StudyRoom({
     showActivity()
   }
   function startTodayLead() {
-    const lead = plan.lead
+    const lead = plan?.lead
+    if (!lead) return
     dismissToday()
     if (lead.kind === 'reviews') openPractice()
     else if (lead.kind === 'step') startStep({ id: lead.stepId, task: lead.task })
-    else if (lead.kind === 'resume') resumeParked(lead.parkId)
+    else if (lead.kind === 'continue') {
+      const live = journal.data
+      if (lead.moduleId && ensureWorkspace(live).modules.some((mod) => mod.id === lead.moduleId)) {
+        edit(openModule(live, lead.moduleId))
+        go('Learn')
+        showActivity()
+      } else if (lead.stepId) startStep({ id: lead.stepId, task: lead.task ?? lead.title })
+      else askFromToday()
+    } else if (lead.kind === 'resume') resumeParked(lead.parkId)
     else askFromToday()
   }
   function startTodayReviews() {
@@ -1584,6 +1692,22 @@ export function StudyRoom({
   }
   function resumeToday(item: TodayReturn) {
     dismissToday()
+    const live = journal.data
+    if (item.moduleId && ensureWorkspace(live).modules.some((mod) => mod.id === item.moduleId)) {
+      edit(openModule(live, item.moduleId))
+      go('Learn')
+      showActivity()
+      return
+    }
+    // A stale Beat is never a park: if its module is gone, never unpark a synthetic `beat:`
+    // id and never stop a turn. Say plainly that the Beat is no longer on the desk.
+    if (item.moduleId || item.id.startsWith('beat:')) {
+      go('Learn')
+      fail('')
+      setNotice('')
+      setDeskNotice('That Beat is no longer on your desk.')
+      return
+    }
     resumeParked(item.id)
   }
   // Ask is the composer's own gesture: focus it and send nothing.
@@ -1593,36 +1717,47 @@ export function StudyRoom({
     focusDraft.current = true
   }
   function keepTodayOffer() {
-    if (plan.offer) keepWatchDraft(plan.offer.draft)
+    if (plan?.offer) keepWatchDraft(plan.offer.draft)
   }
   function notNowTodayOffer() {
-    if (plan.offer) edit(notNowSlipDraft(journal.data, plan.offer.draft))
+    if (plan?.offer) edit(notNowSlipDraft(journal.data, plan.offer.draft))
   }
   function neverTodayOffer() {
-    if (plan.offer) edit(neverSuggestSlip(journal.data, plan.offer.draft))
+    if (plan?.offer) edit(neverSuggestSlip(journal.data, plan.offer.draft))
   }
-  // One element for both places the card can stand: the empty desk's centre, or the chat
-  // pane on a subject whose desk has never had a card. The chunk lands on the first visit.
+  // The full card stands in the empty desk's centre or inside a closed-card desk's empty
+  // state. The lead takes focus on open only from the page itself, never from a control the
+  // learner already chose; an explicit /today with an empty composer takes focus back each time.
+  const todayActions = {
+    plan,
+    failed: todayLoadFailed,
+    retry: retryToday,
+    offer: shownOffer ? { text: shownOffer.draft.text, count: shownOffer.draft.count } : undefined,
+    focusRequest: todayFocusPending ? todayFocusToken : 0,
+    onFocusServed: todayFocusServed,
+    onLead: startTodayLead,
+    onReviews: startTodayReviews,
+    onResume: resumeToday,
+    onKeepOffer: keepTodayOffer,
+    onNotNow: notNowTodayOffer,
+    onNever: neverTodayOffer,
+    onAsk: askFromToday,
+    onDismiss: () => dismissToday(true),
+  }
   const todayView = (
-    <div className="today-shell">
-      <SurfaceBoundary close={dismissToday}>
-        <Suspense fallback={<p className="practice-loading" role="status">Opening Today…</p>}>
-          <TodayCard
-            plan={plan}
-            offer={shownOffer ? { text: shownOffer.draft.text, count: shownOffer.draft.count } : undefined}
-            focusLead={!thread.draft.trim() && !thread.nextDraft?.trim()}
-            onLead={startTodayLead}
-            onReviews={startTodayReviews}
-            onResume={resumeToday}
-            onKeepOffer={keepTodayOffer}
-            onNotNow={notNowTodayOffer}
-            onNever={neverTodayOffer}
-            onAsk={askFromToday}
-            onDismiss={dismissToday}
-          />
-        </Suspense>
-      </SurfaceBoundary>
-    </div>
+    <SurfaceBoundary close={() => dismissToday(true)}>
+      <Suspense fallback={<p className="practice-loading" role="status">Opening Today…</p>}>
+        <TodayCard frame focusLead={emptyDraft} {...todayActions} />
+      </Suspense>
+    </SurfaceBoundary>
+  )
+  // The slim bar above open cards shares the plan, offer actions and Other options body.
+  const todayBarView = (
+    <SurfaceBoundary close={() => dismissToday(true)}>
+      <Suspense fallback={<div className="today-bar-slot" aria-hidden="true" />}>
+        <TodayCard variant="bar" {...todayActions} />
+      </Suspense>
+    </SurfaceBoundary>
   )
   const canStart = library && !next && pending < 0 && !hasBoard && !draft.trim() && !thread.draft
   async function release(id: number) {
@@ -1638,9 +1773,8 @@ export function StudyRoom({
     request?: 'next' | 'recall',
     targetModuleId?: string,
   ) {
+    setDeskNotice('')
     setNotice('')
-    // A message is work starting, so Today steps aside and the reply has the desk to land on.
-    if (!checkpoint && !directQuestion) dismissToday()
     // A message that starts with / runs a command and never reaches the teacher, even mid-reply.
     let typed = draft
     if (!checkpoint && !directQuestion && (mode === 'send' || mode === 'steer')) {
@@ -1648,6 +1782,8 @@ export function StudyRoom({
       // The note under the message box already says why a blocked or unknown command did nothing.
       if (slash.kind === 'command') {
         if (unavailableCommand(slash.command.id)) return
+        // /today opens Today itself; every other command starts an action and steps aside.
+        if (slash.command.id !== 'today') dismissToday()
         compose('')
         // Run against the next render, so a teacher command sees the cleared box rather than "/next".
         const { command } = slash
@@ -1676,6 +1812,9 @@ export function StudyRoom({
       fail('Shorten your direction to fit the 4,000 character message limit.')
       return
     }
+    // A turn or local answer is work starting, so Today steps aside and the reply has the desk
+    // to land on. No-op sends above never close it.
+    dismissToday()
     // A mentioned card is opened before anything else: the question is about it, so it
     // belongs to the teacher rather than a bank lookup.
     if (!checkpoint && !directQuestion && mode === 'send' && !targetModuleId) {
@@ -2143,7 +2282,7 @@ export function StudyRoom({
     dismissToday()
     pickBankEntry(entry, query)
   }
-  const offer = !offerClosed && !busy && !thread.returnTo && !todayOpen ? openingOffer(data, localDay()) : undefined
+  const offer = !offerClosed && !busy && !thread.returnTo && !todayFullOpen ? openingOffer(data, localDay()) : undefined
   function tryOne() {
     closeOffer(true)
     const text = 'Give me one fresh question on what I needed help with last time.'
@@ -2609,6 +2748,8 @@ export function StudyRoom({
             openReview={openPractice}
             today={plan}
             startToday={startTodayLead}
+            todayLoadFailed={todayLoadFailed}
+            retryToday={retryToday}
             onOpenDocument={(file) => {
               const opened = openDocumentSource(journal.data, file, 1, Date.now())
               edit(opened.data)
@@ -2655,7 +2796,7 @@ export function StudyRoom({
             </SurfaceBoundary>
           </div>
         ) : showDesk ? (
-          <section ref={view.panes} className="guide-panes panes whiteboard desk-shell">
+          <section ref={view.panes} className={'guide-panes panes whiteboard desk-shell' + (todayBarOpen ? ' has-today-bar' : '')}>
             {thread.returnTo && (
               <div className="return-strip">
                 <small>Viewing from Notebook · Your current draft is saved.</small>
@@ -2675,8 +2816,12 @@ export function StudyRoom({
                 </button>
               </div>
             )}
-            {/* The desk branch only renders with work on the desk, and Today never takes a
-                desk with work on it: its card has nowhere to stand here. */}
+            {todayBarOpen &&
+              (plan || todayLoadFailed ? (
+                todayBarView
+              ) : (
+                <div className="today-bar-slot" aria-hidden="true" />
+              ))}
             {(() => {
               const lastEntry = thread.entries.at(-1)
               // Desks saved before replies stopped setting status may still hold a module's message there
@@ -2746,15 +2891,19 @@ export function StudyRoom({
               teacherBubble={teacherBubble}
               teacherAutoOpenKey={[showGlobalStatusText ? (ws.status ?? '') : '', error, offer?.text ?? '', unavailable].join('|')}
               emptyState={
-                <div className="desk-empty">
-                  <h1><MathText>{data.name}</MathText></h1>
-                  <p>Your desk is clear. Ask your teacher for formulas, a PDF from your files, a visual, or practice—or reopen any module from Notebook.</p>
-                  <div className="desk-empty-actions">
-                    <button type="button" className="outline" onClick={() => showBook(true)}>
-                      <BookOpen /> Open from Notebook
-                    </button>
+                todayFullOpen ? (
+                  todayView
+                ) : (
+                  <div className="desk-empty">
+                    <h1><MathText>{data.name}</MathText></h1>
+                    <p>Your desk is clear. Ask your teacher for formulas, a PDF from your files, a visual, or practice—or reopen any module from Notebook.</p>
+                    <div className="desk-empty-actions">
+                      <button type="button" className="outline" onClick={() => showBook(true)}>
+                        <BookOpen /> Open from Notebook
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )
               }
               renderTile={(mod, { freeMode, tileRef }) => {
                 const modBusy = busy && busyModuleId === mod.id
@@ -3025,6 +3174,8 @@ export function StudyRoom({
                           topic={beatTopic}
                           point={latestPoint?.target as string | number | undefined}
                           mark={latestPoint?.mark}
+                          reviewDue={!isDetourLike && plan?.due ? { count: plan.due.dueToday, minutes: plan.due.estimateMinutes } : undefined}
+                          onReview={isDetourLike ? undefined : openPractice}
                           busy={busy || !!otherTeacher || full}
                           temporary={isDetourLike}
                           canEscalate={shareable}
@@ -3551,19 +3702,20 @@ export function StudyRoom({
                 openBankEntry={openBankEntryFromComposer}
                 bankUnavailable={bankEntryBlocked()}
                 notice={notice}
+                deskNotice={deskNotice}
                 unavailableCommand={unavailableCommand}
               />
             </div>
           </section>
         ) : (
-          <section ref={view.panes} className={'guide-panes panes '+(showBench?'whiteboard':hasBoard?'chat-only':'chat-only planning')}>
+          <section ref={view.panes} className={'guide-panes panes '+(showBench&&!todayFullOpen?'whiteboard':hasBoard&&!todayFullOpen?'chat-only':'chat-only planning')}>
               <div className="study-chat">
-                {hasBoard&&!showBench&&<div className="pane-head">
+                {hasBoard&&!showBench&&!todayFullOpen&&<div className="pane-head">
                    <h1><MathText>{next?.topic??data.name}</MathText></h1>
                    <button ref={view.openDrawing} onClick={()=>changePane(true)}><PanelRight/>{narrow?'Open workbench':'Show workbench'}</button>
                 </div>}
-                {!showBench&&todayOpen&&todayView}
-                {!showBench&&lessonLog}
+                {todayFullOpen&&todayView}
+                {(!showBench||todayFullOpen)&&lessonLog}
                 <ComposerDock
                   input={input}
                   modelLabel={modelNames[model]}
@@ -3598,6 +3750,7 @@ export function StudyRoom({
                   openBankEntry={openBankEntryFromComposer}
                   bankUnavailable={bankEntryBlocked()}
                 notice={notice}
+                deskNotice={deskNotice}
                   unavailableCommand={unavailableCommand}
                 />
               </div>

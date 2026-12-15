@@ -665,6 +665,8 @@
   transition:left .42s cubic-bezier(.22,1,.36,1),top .42s cubic-bezier(.22,1,.36,1),width .42s cubic-bezier(.22,1,.36,1),height .42s cubic-bezier(.22,1,.36,1);
 }
 .desk-stage.rz .desk-window{transition:none}
+/* A stage-size change (window resize, bar appears/disappears) moves cards without sliding. */
+.desk-stage[data-size-change] .desk-window{transition:none}
 .desk-stage.rz .desk-divider{opacity:.35}
 .desk-stage.rz .desk-divider:focus{opacity:1}
 .desk-stage.rz{user-select:none}
@@ -1014,3 +1016,8 @@
 @media (prefers-reduced-motion: reduce){
   .desk-window,:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence{transition:none}
 }
+
+/* With the slim Today bar above open cards, the desk is a column: the bar takes its own
+   height and the stage keeps the rest, so the bar never covers the cards. */
+:root[data-theme] .guide-workspace .whiteboard.desk-shell.has-today-bar{display:flex;flex-direction:column}
+:root[data-theme] .guide-workspace .whiteboard.desk-shell.has-today-bar .desk-stage{flex:1 1 0;min-height:0;height:auto}

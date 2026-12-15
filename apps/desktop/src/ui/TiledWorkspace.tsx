@@ -122,6 +122,11 @@ export function TiledWorkspace({
   const dragRef = useRef<DragHandle | undefined>(undefined)
 
   const [size, setSize] = useState(windowSize)
+  const lastSize = useRef(size)
+  // True for one painted frame after a stage-size change: cards jump to their new pixels
+  // instead of sliding, because the desk layout did not change. Opening or closing a card
+  // still animates, since that changes the layout key rather than the stage size alone.
+  const [sizeOnly, setSizeOnly] = useState(false)
   const [order, setOrder] = useState<string[]>([])
   const [noticeDismissed, setNoticeDismissed] = useState(false)
   const [presence, dispatchPresence] = useReducer(reduceTeacherPresence, INITIAL_TEACHER_PRESENCE)
@@ -133,14 +138,34 @@ export function TiledWorkspace({
       const fallback = windowSize()
       const w = el.clientWidth || fallback.w
       const h = el.clientHeight || fallback.h
-      if (w > 0 && h > 0) setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }))
+      if (!(w > 0 && h > 0)) return
+      const prev = lastSize.current
+      if (prev.w === w && prev.h === h) return
+      lastSize.current = { w, h }
+      setSizeOnly(true)
+      setSize({ w, h })
     }
     update()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    return () => ro.disconnect()
+    const ro = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update)
+    ro?.observe(el)
+    window.addEventListener('resize', update)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', update)
+    }
   }, [])
+
+  useEffect(() => {
+    if (!sizeOnly) return
+    let inner = 0
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => setSizeOnly(false))
+    })
+    return () => {
+      cancelAnimationFrame(outer)
+      cancelAnimationFrame(inner)
+    }
+  }, [sizeOnly, size])
 
   // The desk lays itself out from what is open, so subjects saved with hand-placed frames tidy up too.
   const visibleModules = autoFitFrames(modules, split).filter((m) => m.open && !m.minimized)
@@ -590,6 +615,7 @@ export function TiledWorkspace({
         (visibleModules.length === 0 ? ' empty' : '') +
         (freeMode ? ' free' : ' stacked')
       }
+      data-size-change={sizeOnly ? '' : undefined}
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !dragRef.current) return

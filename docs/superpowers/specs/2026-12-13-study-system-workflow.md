@@ -117,7 +117,7 @@ The 27 primary-card features collapse into six kinds. All of them share the Beat
 | Card | Absorbs | Stage rail |
 | --- | --- | --- |
 | **Beat** (exists) | Every slot-1 block | As today |
-| **Today** | Plan for today (X16), offers | No rail. It shows one lead action and one count, and appears only on an empty desk |
+| **Today** | Plan for today (X16), offers | No rail. It shows one lead action and one count: the full card when no card is open on the desk, and a slim one-line bar above open cards |
 | **Practice** | Review queue (X2), mixed set (X7), timed set (MA25), exam-task trainers (LA25), mock interview (CS27) | Item 1 … n → Done |
 | **Sitting** | Sitting runner (TP1), pacing (TP5), flags (TP20), blind review (TP2), error log (TP3), wrapper (TP17), routing rehearsal (TP25), accommodations (TP28), timer with rubric pacing (HU25), CPA simulation (SO24) | Answer → Blind review → Tag misses → Wrapper |
 | **Draft** | Draft (X15), lab report (PH25), case brief (SO10), law outline (SO4) | Outline → Draft → Self-check → Coach |
@@ -164,7 +164,7 @@ PRODUCT's [Evidence on Hand](../../../PRODUCT.md#evidence-on-hand) says to expan
 
 *Illustrative. Times and counts are invented to show the shape of a session.* Tuesday evening, a quiz on Thursday. Packs: Math & statistics. Exam kit on.
 
-1. **Open the subject.** The desk is empty, so the **Today card** appears: "Review · 7 due · ~6 min" as the lead action, and below it "Next: two-way ANOVA interaction · not checked · quiz Thu". One offer line underneath: "Your syllabus lists Quiz 3 on Thursday. Build a backward plan?" Press Enter.
+1. **Open the subject.** The desk is empty, so the **Today card** appears: "Review 7 items · ~6 min" as the lead action with "Due today — review now while they're fresh." underneath. Behind **Other options** sits the offer: "Your syllabus lists Quiz 3 on Thursday. Build a backward plan?" Press Enter.
 2. **Practice card.** Seven items, each with fresh numbers. On item 2 (compute F₀ from an SS table) the learner can't recall the MSE denominator, presses ⌘K inside the answer field, types "mse", and the bank entry appears beside the field with its source ("Lecture 9 p.4"). The result is recorded *with reference*.
 3. On item 5, a slope confidence interval, the learner uses `n−1` degrees of freedom. The checker names the slip: "df: simple regression uses n−2". It's the third time, so Progress gains a watch-for draft with the three attempts linked. Nothing pops up.
 4. Done: "7 done · 1 with reference · next due Thu".
@@ -180,7 +180,7 @@ Teacher turns: **1**. New things on screen compared with today: the Today card, 
 
 *Illustrative.* Thursday afternoon, composition due Friday. Packs: Languages + Writing & humanities. No exam date, so no exam kit.
 
-1. **Today card:** "Review · 18 due · ~9 min" and "Draft due Fri: Composición 2 (outline done)".
+1. **Today card:** "Review 18 items · ~9 min" with "Due today — review now while they're fresh." underneath; the draft due Friday is a path step, explaining its why-now when it leads.
 2. **Practice card.** Most items are the learner's own mined sentences, shown as clozes with audio (LA5, LA22). A conjugation miss names its axis: "tense right, person wrong" (LA4). A missing accent is marked but not failed (CO14).
 3. **Reader card.** The professor's article. A badge says "94% known · 31 new words" (LA30). Tapping a word glosses it (LA1). Selecting a sentence shows the popover; in this subject **Card** means *mine this sentence* with its context (LA2).
 4. A grammar question in the card chat ("why subjunctive after *es posible que*?") is answered by the fast lane, pointing at the pinned subjunctive-trigger table (LA29, LA7).
@@ -255,18 +255,20 @@ Seven loops replace "ask, wait, work". Each one says what triggers it, where it 
 
 ### 1. Arrive: Today
 
-- **Trigger:** opening a subject with an empty desk, or `/today`.
-- **Where:** one **Today card**, the same size as a lone Beat. It lists:
-  - one recommended step, e.g. "Repeated roots: not checked, midterm in 5 days, ~12 min"
-  - one line of what's due, e.g. "8 reviews · ~6 min"
-  - anything parked whose return date has passed
-  - at most one offer
-- **Keys:** the lead action's button has focus, so `Enter` starts it. `Tab` reaches *Start reviews*, the offer, and *Ask for something new* (which focuses the composer). `Esc` dismisses.
-- If the desk already has work on it, Today appears only as a line on Progress and in ⌘K. It never takes over the desk.
+- **Trigger:** opening a subject with no card open on the desk (no modules, or all of them closed or minimized), closing the last open card, or `/today`.
+- **Where — full card:** when no card is open on the desk, one **Today card**, the same size as a lone Beat, stands on the desk exactly as on an empty desk. It leads with one large primary action naming a verb, the thing and roughly how long, e.g. "Review 4 items · ~6 min", "Continue: Prediction intervals · ~10 min", with one plain line of why now underneath. Everything else sits behind a small **Other options** disclosure, closed by default:
+  - the due review when it is not the lead (first option when Continue leads), and anything still waiting for later days;
+  - every returned park whose return date has passed, and any stale interrupted Beat, each reachable;
+  - at most one offer;
+  - *Ask for something new* (which focuses the composer).
+- **Where — slim bar:** when cards are open on the desk, Today shows as one slim bar above the desk: the same lead button with its estimate, the why-now line when it fits on one line, an **Other options** control opening the same disclosure content in a small popover, and **Close**. The bar takes its own height in the desk column and never covers or moves cards more than its own height. It never takes focus on open, because the learner may already be typing; only `/today` focuses its lead. It never shows during a teacher turn, locked state, the Practice card or a brand-new subject's calibration. Starting an action or a message, or Close/`Esc`, hides Today for this visit.
+- **Ranking:** a Beat interrupted mid-way (real work done, not complete, not a practice copy) leads as **Continue** and review is the first other option; the Beat the learner was focused on wins, otherwise the one touched most recently. When a due review waits, a Beat untouched for more than 2 local days no longer leads over it and appears behind Other options as Resume; legacy Beat work with no stored touched day is treated as stale whenever due review is waiting (so it can never lead forever), while with nothing due it may still lead. Returned parks keep the three return slots, soonest first, and a stale Beat follows them rather than crowding a park out; a stale Beat row says "left <day>" rather than a past "back" date. Due review leads whenever items are due within the daily ceiling. With nothing due, an assessment label (exam, midterm, final, quiz, test) within 3 days promotes the path's next unchecked step over a returned park; otherwise a returned park leads, then the next unchecked step, and any other upcoming date explains why now rather than changing the lead.
+- **Keys:** on the full card the lead action's button has focus when the composer is empty, so `Enter` starts it; a saved draft keeps the composer. `Tab` reaches *Other options*; once opened (or expanded in the bar), Tab reaches its actions in order. `/today` shows the bar over open cards (or the card on an empty desk) and focuses its lead instead of routing to Progress; pressing `/today` again re-focuses the lead. `Esc` or Close dismisses Today for the visit. Progress keeps its own one-line Today lead.
+- **Load failure:** if the ranking fails to load, the full card, the bar and Progress's line each say "Today couldn't load." with Retry; a throw inside the load callback is caught the same way.
 - **Local:** all of it. The ranking reads evidence, return dates, due items and exam proximity. It is `openingOffer` grown up.
 - **Teacher:** none, until the learner picks a step that needs a new Beat.
 - **Evidence:** none.
-- **Why it isn't a dashboard:** it shows one lead action and one count, and it disappears once work starts. PRODUCT's "lead with one useful next action" is exactly this.
+- **Why it isn't a dashboard:** it shows one lead action and keeps every other choice behind *Other options*, and it disappears once work starts. PRODUCT's "lead with one useful next action" is exactly this.
 
 ### 2. Learn: the existing Beat loop, made to leave something behind
 
@@ -296,7 +298,7 @@ The Beat stays the centrepiece. What changes is what a Beat leaves behind:
 
 ### 4. Return: the review queue
 
-- **Trigger:** *Start reviews* on Today, `/review`, or the due count on Progress.
+- **Trigger:** *Review N items* on Today, `/review`, or the due count on Progress.
 - **Where:** a **Practice card** takes the primary role. It serves 5–20 due items one at a time, each rendered in its own block type: a checkpoint is a checkpoint, a card is a card, a bank entry is a recall drill (LX15), a mined sentence is a cloze.
 - **Fresh by default:** an item with a variant generator is always served **with new numbers**. That keeps review compatible with ADR 8's rule that a seen answer is never Independent. Items with no generator (definitions, rule statements) are served as recall prompts.
 - **Load:**
@@ -386,7 +388,7 @@ An illustrative week: an ODE course, lecture PDFs uploaded, a midterm on Saturda
 | Day | What happens | Teacher turns |
 | --- | --- | --- |
 | Mon | Upload the syllabus and the professor's equation sheet. Confirm 14 bank entries in about 3 minutes (one is flagged "dimensions don't match", so fix it). The contract learns μ(x) notation and "always state the interval". Integrating-factor Beat: pretest, explain, faded ladder, checkpoints. End row: "2 formulas to confirm · 4 items added". | 2 |
-| Tue | Open the subject → Today: "6 reviews · ~5 min, then logistic growth (not checked; midterm Sat)". Reviews come with new numbers. Missing +C is caught twice. Logistic Beat. Mid-checkpoint, ⌘K in the answer field → "logistic solution" appears beside it, recorded as reference consulted. | 1 |
+| Tue | Open the subject → Today leads "Review 6 items · ~5 min" (due today); once those are done, "Start: logistic growth" with its midterm why-now. Reviews come with new numbers. Missing +C is caught twice. Logistic Beat. Mid-checkpoint, ⌘K in the answer field → "logistic solution" appears beside it, recorded as reference consulted. | 1 |
 | Wed | Today suggests repeated roots. During the Beat, the third missing-+C slip produces a watch-for draft with three linked attempts; keep it. `/mix` builds 8 items across 4 methods, with no labels. Method choice between undetermined coefficients and variation of parameters is confused twice, which is logged. | 1 |
 | Thu | Import last year's midterm PDF. The teacher maps it to 9 items with a key; confirm it. A 50-minute **Sitting**. Blind review fixes 2 of 5 flagged items. Tag misses: 2 method choice, 1 slip, 1 misread, 1 content gap. One batched teacher turn reviews the reasoning on the 3 real misses. | 2 |
 | Fri | `/sheet` builds the one-page sheet within the class's "one side, handwritten" rule. A rebuild-from-memory ladder. 12 reviews. A **faded ladder** for the content gap (phase portraits) that the sitting found. | 1 |
@@ -480,7 +482,7 @@ These extend ADR 12's palette with the same cost column. Pack commands appear on
 
 | Command | Cost | Pack | Does |
 | --- | --- | --- | --- |
-| `/today` | local | core | Today card |
+| `/today` | local | core | Today card or bar |
 | `/f <name>` · ⌘K `f:` | local | core | Bank lookup; ⌘K in an answer field starts here |
 | ⌘⇧A · `/bank` | local | core | Add the focused formula, table or selection to the bank's verify queue |
 | ⌘, · `/settings` | local | core | Settings card (contract, packs, review, accessibility) |

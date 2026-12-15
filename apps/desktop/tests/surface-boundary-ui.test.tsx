@@ -57,7 +57,16 @@ function room(data: Subject) {
 
 test('a lazy surface that throws shows the calm fallback, and the room keeps the draft', async () => {
   const user = userEvent.setup()
-  const base = newSubject('s1', 'Differential equations')
+  const base = {
+    ...newSubject('s1', 'Differential equations'),
+    journey: {
+      steps: [{ id: 'first-order', topic: 'First-order linear', task: 'Solve a first-order linear equation', minutes: 12 }],
+      next: 'first-order',
+      reason: 'Work through the course in order.',
+      accepted: 0,
+      archived: [],
+    },
+  }
   const draft = 'What is a repeated root?'
   room({
     ...base,
