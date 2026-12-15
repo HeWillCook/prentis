@@ -60,6 +60,54 @@ test('load quarantines a corrupt sitting and an unrelated save preserves it unti
   expect(afterNewSitting.data.sitting).toBeUndefined()
 })
 
+test('a failed save keeps a quarantined sitting for the next successful save', async () => {
+  const data = base('s-failed-save')
+  const futureSitting = { version: 99, status: 'active', items: ['future'] }
+  invoke.mockResolvedValueOnce({ data: { ...data, sitting: futureSitting }, revision: 2 })
+  const loaded = await studioPort.load('s-failed-save')
+
+  invoke.mockRejectedValueOnce(new Error('disk full'))
+  await expect(studioPort.save({ ...loaded.data, name: 'Lost rename' }, 2)).rejects.toThrow('disk full')
+
+  invoke.mockResolvedValueOnce({ revision: 3, warning: null })
+  await studioPort.save({ ...loaded.data, name: 'Renamed' }, 2)
+  const retried = invoke.mock.calls.at(-1)![1] as { data: Record<string, unknown> }
+  expect(retried.data.name).toBe('Renamed')
+  expect(retried.data.sitting).toEqual(futureSitting)
+})
+
+test('opening a subject folder tolerates and preserves a corrupt sitting', async () => {
+  const data = base('s-folder-open')
+  const futureSitting = { version: 99, status: 'active', items: ['future'] }
+  const raw = { ...data, sitting: futureSitting }
+  invoke.mockResolvedValueOnce(raw)
+  invoke.mockResolvedValueOnce({ data: raw, revision: 2 })
+  const opened = await studioPort.folder!.open!()
+  expect(opened?.data.id).toBe('s-folder-open')
+  expect(opened?.data.sitting).toBeUndefined()
+  expect(opened?.revision).toBe(2)
+
+  invoke.mockResolvedValueOnce({ revision: 3, warning: null })
+  await studioPort.save({ ...opened!.data, name: 'Renamed' }, 2)
+  const saved = invoke.mock.calls.at(-1)![1] as { data: Record<string, unknown> }
+  expect(saved.data.sitting).toEqual(futureSitting)
+})
+
+test('organizing uploads tolerates and preserves a corrupt sitting', async () => {
+  const data = base('s-organize')
+  const futureSitting = { version: 99, status: 'active', items: ['future'] }
+  invoke.mockResolvedValueOnce({ data: { ...data, sitting: futureSitting }, revision: 5 })
+  const organized = await studioPort.folder!.organize!('s-organize', 4, [])
+  expect(organized.data.id).toBe('s-organize')
+  expect(organized.data.sitting).toBeUndefined()
+  expect(organized.revision).toBe(5)
+
+  invoke.mockResolvedValueOnce({ revision: 6, warning: null })
+  await studioPort.save({ ...organized.data, name: 'After filing' }, 5)
+  const saved = invoke.mock.calls.at(-1)![1] as { data: Record<string, unknown> }
+  expect(saved.data.sitting).toEqual(futureSitting)
+})
+
 test('a clean load clears an earlier quarantine', async () => {
   const data = base('s-clean')
   invoke.mockResolvedValueOnce({ data: { ...data, sitting: { corrupt: true } }, revision: 1 })

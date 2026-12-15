@@ -282,12 +282,10 @@ export type BankMatch = { id: string; entry: BankEntry; score: number; inTitle: 
 export function searchBank(
   entries: BankEntry[],
   query: string,
-  options: { unverifiedOnly?: boolean; limit?: number; subject?: SittingContext } = {},
+  options: { unverifiedOnly?: boolean; limit?: number; subject: SittingContext },
 ): BankMatch[] {
   const base = options.unverifiedOnly ? entries.filter((entry) => entry.status === 'unverified') : entries
-  const pool = options.subject
-    ? base.filter((entry) => sittingAllows(options.subject!, 'lookup', { entryId: entry.id }).allowed)
-    : base
+  const pool = base.filter((entry) => sittingAllows(options.subject, 'lookup', { entryId: entry.id }).allowed)
   const words = queryWords(query)
   if (!words.length) {
     const all = pool.map((entry) => ({ id: entry.id, entry, score: 0, inTitle: false }))

@@ -239,6 +239,24 @@ test('startSitting needs an exam date and items, and an old subject without the 
   expect(badDate.data.contract?.exam?.date).toBeUndefined()
 })
 
+test('startSitting refuses without changing the subject when an item cannot be snapshotted', () => {
+  const base = baseSubject()
+  const item = subjectItems(base).find((candidate) => candidate.ref.kind === 'checkpoint')!
+  let reads = 0
+  const flaky: Subject = {
+    ...base,
+    get threads() {
+      reads += 1
+      return reads === 1 ? base.threads : []
+    },
+  }
+  const started = startSitting(flaky, clock(), { itemIds: [item.id] })
+  expect(started.reason).toBe('A sitting item could not be snapshotted.')
+  expect(started.sitting).toBeUndefined()
+  expect(started.data).toBe(flaky)
+  expect(started.data.sitting).toBeUndefined()
+})
+
 test('a sitting starts active with the clock hidden by default and can be shown on request', () => {
   const started = startSitting(baseSubject(), clock(), {
     itemIds: [

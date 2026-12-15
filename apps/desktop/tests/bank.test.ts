@@ -9,6 +9,7 @@ import {
   maxBankEntries,
   migrateLearnerBankEntries,
   newSubject,
+  outsideSitting,
   proposeBankEntries,
   removeBankEntry,
   searchBank,
@@ -376,7 +377,7 @@ test('a learner entry added through the real path is immediately usable by check
     true,
   )
   expect(usableBankEntries(result.data.bank!).map((item) => item.title)).toEqual(['MSE'])
-  expect(searchBank(result.data.bank!, 'mse').map((hit) => hit.id)).toEqual([result.data.bank![0]!.id])
+  expect(searchBank(result.data.bank!, 'mse', { subject: outsideSitting }).map((hit) => hit.id)).toEqual([result.data.bank![0]!.id])
 })
 
 test('an entry the learner confirms is confirmed, and undo takes it back', () => {
@@ -548,27 +549,27 @@ const confirmedNote = entry({
 const shelf = [confirmedMse, draftFactor, confirmedNormal, confirmedNote]
 
 test('search finds an entry by a short name and by the way it is written', () => {
-  expect(searchBank(shelf, 'mse').map((hit) => hit.id)).toEqual(['mse'])
-  expect(searchBank(shelf, 'MS_E').map((hit) => hit.id)).toEqual(['mse'])
-  expect(searchBank(shelf, 'M S E').map((hit) => hit.id)).toEqual(['mse'])
-  expect(searchBank(shelf, 'integrating factor').map((hit) => hit.id)).toEqual(['factor'])
-  expect(searchBank(shelf, 'μ(x)').map((hit) => hit.id)).toEqual(['factor'])
-  expect(searchBank(shelf, '\\mu(x)').map((hit) => hit.id)).toEqual(['factor'])
+  expect(searchBank(shelf, 'mse', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['mse'])
+  expect(searchBank(shelf, 'MS_E', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['mse'])
+  expect(searchBank(shelf, 'M S E', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['mse'])
+  expect(searchBank(shelf, 'integrating factor', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['factor'])
+  expect(searchBank(shelf, 'μ(x)', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['factor'])
+  expect(searchBank(shelf, '\\mu(x)', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['factor'])
 })
 
 test('search ranks a title match before a body match and confirmed before unverified', () => {
-  expect(searchBank(shelf, 'normal distribution').map((hit) => hit.id)).toEqual(['normal', 'note'])
+  expect(searchBank(shelf, 'normal distribution', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['normal', 'note'])
 
   const draft = entry({ id: 'draft', title: 'Taylor series', body: 'sum x^n / n!' })
   const confirmed = entry({ id: 'kept', title: 'Taylor series', body: 'sum x^n / n!', status: 'confirmed' })
-  expect(searchBank([draft, confirmed], 'taylor series').map((hit) => hit.id)).toEqual(['kept', 'draft'])
+  expect(searchBank([draft, confirmed], 'taylor series', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['kept', 'draft'])
 })
 
 test('search can be narrowed to unverified entries and keeps stored order for an empty query', () => {
-  expect(searchBank(shelf, '', { unverifiedOnly: true }).map((hit) => hit.id)).toEqual(['factor'])
-  expect(searchBank(shelf, '').map((hit) => hit.id)).toEqual(['mse', 'factor', 'normal', 'note'])
-  expect(searchBank(shelf, 'normal distribution', { limit: 1 }).map((hit) => hit.id)).toEqual(['normal'])
-  expect(searchBank(shelf, 'nothing matches this')).toEqual([])
+  expect(searchBank(shelf, '', { unverifiedOnly: true, subject: outsideSitting }).map((hit) => hit.id)).toEqual(['factor'])
+  expect(searchBank(shelf, '', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['mse', 'factor', 'normal', 'note'])
+  expect(searchBank(shelf, 'normal distribution', { limit: 1, subject: outsideSitting }).map((hit) => hit.id)).toEqual(['normal'])
+  expect(searchBank(shelf, 'nothing matches this', { subject: outsideSitting })).toEqual([])
 })
 
 test('search indexes the full body, not only its opening', () => {
@@ -585,8 +586,8 @@ test('search indexes the full body, not only its opening', () => {
     body: 'A short body about something else.',
     status: 'confirmed',
   })
-  expect(searchBank([deep], 'deepneedle').map((hit) => hit.id)).toEqual(['deep'])
-  expect(searchBank([deep, titleHit], 'deepneedle').map((hit) => hit.id)).toEqual(['title', 'deep'])
+  expect(searchBank([deep], 'deepneedle', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['deep'])
+  expect(searchBank([deep, titleHit], 'deepneedle', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['title', 'deep'])
 })
 
 test('search tolerates accents and LaTeX accents like \\bar{x} and x̄', () => {
@@ -602,9 +603,9 @@ test('search tolerates accents and LaTeX accents like \\bar{x} and x̄', () => {
     body: 'The estimate x̄ is close to μ.',
     status: 'confirmed',
   })
-  expect(searchBank([bar], 'x̄').map((hit) => hit.id)).toEqual(['bar'])
-  expect(searchBank([combining], '\\bar x').map((hit) => hit.id)).toEqual(['combining'])
-  expect(searchBank([bar], 'SAMPLE').map((hit) => hit.id)).toEqual(['bar'])
+  expect(searchBank([bar], 'x̄', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['bar'])
+  expect(searchBank([combining], '\\bar x', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['combining'])
+  expect(searchBank([bar], 'SAMPLE', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['bar'])
 })
 
 test('search treats a non-breaking space like an ordinary space in stored text and queries', () => {
@@ -614,17 +615,17 @@ test('search treats a non-breaking space like an ordinary space in stored text a
     body: 'The cutoff for the\u00a0test.',
     status: 'confirmed',
   })
-  expect(searchBank([stored], 'critical value').map((hit) => hit.id)).toEqual(['nbsp-title'])
-  expect(searchBank([stored], 'critical\u00a0value').map((hit) => hit.id)).toEqual(['nbsp-title'])
-  expect(searchBank([stored], 'for the test').map((hit) => hit.id)).toEqual(['nbsp-title'])
+  expect(searchBank([stored], 'critical value', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['nbsp-title'])
+  expect(searchBank([stored], 'critical\u00a0value', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['nbsp-title'])
+  expect(searchBank([stored], 'for the test', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['nbsp-title'])
   const normal = entry({
     id: 'normal-space',
     title: 'Critical value',
     body: 'The cutoff for the test.',
     status: 'confirmed',
   })
-  expect(searchBank([normal], 'critical\u00a0value').map((hit) => hit.id)).toEqual(['normal-space'])
-  expect(searchBank([normal], 'for the\u00a0test').map((hit) => hit.id)).toEqual(['normal-space'])
+  expect(searchBank([normal], 'critical\u00a0value', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['normal-space'])
+  expect(searchBank([normal], 'for the\u00a0test', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['normal-space'])
 })
 
 test('search finds the learner’s note about a mistake, below a formula match', () => {
@@ -636,9 +637,9 @@ test('search finds the learner’s note about a mistake, below a formula match',
     mistake: 'I confused the gradient with the intercept',
     status: 'confirmed',
   })
-  expect(searchBank([mistakeHit], 'gradient').map((hit) => hit.id)).toEqual(['mistake'])
+  expect(searchBank([mistakeHit], 'gradient', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['mistake'])
   // Stored mistake first, but a body match weighs more than a note about a mistake.
-  expect(searchBank([mistakeHit, bodyHit], 'gradient').map((hit) => hit.id)).toEqual(['body', 'mistake'])
+  expect(searchBank([mistakeHit, bodyHit], 'gradient', { subject: outsideSitting }).map((hit) => hit.id)).toEqual(['body', 'mistake'])
 })
 
 // Warnings

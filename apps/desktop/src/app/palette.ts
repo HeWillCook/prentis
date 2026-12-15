@@ -127,7 +127,7 @@ export function bankLookupItems(
 ): BankLookupResult {
   const usable = usableBankEntries([...entries])
   const allowed = usable.filter((entry) => sittingAllows(subject, 'lookup', { entryId: entry.id }).allowed)
-  const matches = searchBank(allowed, query).map((match) => match.entry)
+  const matches = searchBank(allowed, query, { subject }).map((match) => match.entry)
   if (matches.length) return { entries: matches }
   const permission = sittingAllows(subject, 'lookup')
   return { entries: [], ...(permission.allowed ? {} : { reason: permission.refusal }) }

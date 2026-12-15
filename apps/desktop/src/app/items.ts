@@ -10,7 +10,7 @@ import {
   type Subject,
   type WorkspaceModule,
 } from '../contracts'
-import { activeSitting, effectiveEvidence, taskHash } from '../learning'
+import { activeSitting, effectiveEvidence, outsideSitting, taskHash } from '../learning'
 import { checkBeatCheckpoint } from '../teaching-tools'
 import { recallResult } from './bankDrill'
 import { beatBlockKey, beatTaskKey } from './beat'
@@ -280,7 +280,7 @@ export function checkItem(data: Subject, item: Item, input: string): ItemCheck |
   if (!located) return undefined
   if (located.kind === 'bank') {
     if (located.entry.status !== 'confirmed' || located.entry.kind === 'table') return undefined
-    const checked = recallResult(located.entry, input)
+    const checked = recallResult(located.entry, input, outsideSitting)
     if (checked.outcome === 'unchecked') return undefined
     return { keyed: true, matches: checked.outcome === 'correct' }
   }

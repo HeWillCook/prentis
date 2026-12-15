@@ -110,7 +110,9 @@ export function PracticeCard({
   const item = session[index]
   const ref = item?.ref
   const entry = ref?.kind === 'bank' ? (data.bank ?? []).find((candidate) => candidate.id === ref.entry) : undefined
-  const bank = entry ? drillPrompt(entry, data) : undefined
+  const lookupPermission = entry ? sittingAllows(data, 'lookup', { entryId: entry.id }) : undefined
+  const lookupRefusal = lookupPermission && !lookupPermission.allowed ? lookupPermission.refusal : undefined
+  const bank = entry && !lookupRefusal ? drillPrompt(entry, data) : undefined
 
   useEffect(() => {
     readReference.current = false
@@ -263,6 +265,12 @@ export function PracticeCard({
   function checkBank() {
     if (!entry) {
       setReply({ tone: 'wrong', text: 'That entry is no longer in your bank, so nothing was recorded.' })
+      setPhase('result')
+      return
+    }
+    const permission = sittingAllows(data, 'lookup', { entryId: entry.id })
+    if (!permission.allowed) {
+      setReply({ tone: 'wrong', text: permission.refusal })
       setPhase('result')
       return
     }
@@ -463,7 +471,9 @@ export function PracticeCard({
               )}
             </>
           ) : (
-            <p className="practice-note">This entry is no longer in your bank, so nothing can be recorded.</p>
+            <p className="practice-note">
+              {lookupRefusal ?? 'This entry is no longer in your bank, so nothing can be recorded.'}
+            </p>
           )}
           {phase === 'asking' ? (
             <>

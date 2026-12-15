@@ -305,15 +305,15 @@ export function BankModule({
   const unconfirmedEntries = useMemo(() => entries.filter((entry) => entry.status !== 'confirmed'), [entries])
   const ordered = useMemo(() => {
     if (searching) {
-      const confirmed = searchBank(confirmedEntries, appliedQuery).map((match) => match.entry)
+      const confirmed = searchBank(confirmedEntries, appliedQuery, { subject: sitting }).map((match) => match.entry)
       if (lookupOnly) return confirmed
-      const unconfirmed = searchBank(unconfirmedEntries, appliedQuery).map((match) => match.entry)
+      const unconfirmed = searchBank(unconfirmedEntries, appliedQuery, { subject: sitting }).map((match) => match.entry)
       return [...confirmed, ...unconfirmed]
     }
     const byPinThenTime = (list: readonly BankEntry[]) =>
       [...list].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.createdAt - a.createdAt)
     return [...byPinThenTime(confirmedEntries), ...byPinThenTime(unconfirmedEntries)]
-  }, [appliedQuery, confirmedEntries, lookupOnly, searching, unconfirmedEntries])
+  }, [appliedQuery, confirmedEntries, lookupOnly, searching, sitting, unconfirmedEntries])
   // Keep the module responsive on a full 2,000-entry bank: show up to 200 of each group,
   // so kept entries can never bury the suggested section.
   const confirmedShown = ordered.filter((entry) => entry.status === 'confirmed').slice(0, 200)

@@ -721,6 +721,8 @@ export function parseSubjectForLoad(raw: unknown): ParsedSubjectForLoad {
         return parsed.success ? [parsed.data] : []
       })
       .slice(-maxDiscrimination)
+  } else if (raw.discrimination !== undefined) {
+    sanitized.discrimination = []
   }
 
   if (
@@ -729,7 +731,8 @@ export function parseSubjectForLoad(raw: unknown): ParsedSubjectForLoad {
     !examDay.safeParse(raw.contract.exam.date).success
   ) {
     const { date: _date, ...exam } = raw.contract.exam
-    sanitized.contract = { ...raw.contract, exam }
+    const { exam: _exam, ...contract } = raw.contract
+    sanitized.contract = Object.keys(exam).length ? { ...contract, exam } : contract
   }
 
   let quarantined: { sitting?: unknown } | undefined

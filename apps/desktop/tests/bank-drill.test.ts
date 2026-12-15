@@ -16,8 +16,8 @@ import { newSubject } from '../src/app'
 const clock = (now = 5_000): Clock => ({ now, day: '2026-12-14', id: () => 'made-up' })
 
 // The drill's whole judgement, read directly: one result, never a verdict split from its note.
-const check = (fact: BankEntry, answer: string) => recallResult(fact, answer).outcome
-const note = (fact: BankEntry, answer: string) => recallResult(fact, answer).note
+const check = (fact: BankEntry, answer: string) => recallResult(fact, answer, outsideSitting).outcome
+const note = (fact: BankEntry, answer: string) => recallResult(fact, answer, outsideSitting).note
 
 function entry(over: Partial<BankEntry> = {}): BankEntry {
   return {
@@ -48,7 +48,7 @@ test('a formula prompt names the entry without its body', () => {
     symbols: [{ symbol: 'n', meaning: 'sample size' }],
     appliesWhen: 'Simple linear regression',
   })
-  const prompt = drillPrompt(fact)!
+  const prompt = drillPrompt(fact, outsideSitting)!
   expect(prompt.title).toBe('Mean squared error')
   expect(prompt.ask).toBe('Write the formula.')
   expect(prompt.appliesWhen).toBe('Simple linear regression')
@@ -57,15 +57,15 @@ test('a formula prompt names the entry without its body', () => {
 })
 
 test('each drillable kind gets its own ask, and never the body', () => {
-  const constant = drillPrompt(entry({ kind: 'constant', title: 'g', body: 'g = 9.8' }))!
+  const constant = drillPrompt(entry({ kind: 'constant', title: 'g', body: 'g = 9.8' }), outsideSitting)!
   expect(constant.ask).toBe('Give the value.')
   expect(JSON.stringify(constant)).not.toContain('9.8')
 
-  const definition = drillPrompt(entry({ kind: 'definition', title: 'Power', body: 'The chance of rejecting a false null.' }))!
+  const definition = drillPrompt(entry({ kind: 'definition', title: 'Power', body: 'The chance of rejecting a false null.' }), outsideSitting)!
   expect(definition.ask).toBe('Say what it means.')
   expect(JSON.stringify(definition)).not.toContain('false null')
 
-  const rule = drillPrompt(entry({ kind: 'rule', title: 'Chain rule', body: "d/dx f(g(x)) = f'(g(x))g'(x)" }))!
+  const rule = drillPrompt(entry({ kind: 'rule', title: 'Chain rule', body: "d/dx f(g(x)) = f'(g(x))g'(x)" }), outsideSitting)!
   expect(rule.ask).toBe('State the rule.')
   expect(JSON.stringify(rule)).not.toContain('f(g(x))')
 })
@@ -80,7 +80,7 @@ test('a symbol whose meaning contains the fact is not shown in the prompt', () =
       { symbol: 'SSE', meaning: 'the sum of squares in MSE = SSE / (n - p)' },
     ],
   })
-  expect(drillPrompt(fact)!.symbols).toEqual([{ symbol: 'n', meaning: 'sample size' }])
+  expect(drillPrompt(fact, outsideSitting)!.symbols).toEqual([{ symbol: 'n', meaning: 'sample size' }])
 })
 
 test('a captioned formula hides a gloss that restates it and still shows the other glosses', () => {
@@ -91,11 +91,11 @@ test('a captioned formula hides a gloss that restates it and still shows the oth
       { symbol: 'SSE', meaning: 'the sum of squares in MSE = SSE / (n - p)' },
     ],
   })
-  expect(drillPrompt(fact)!.symbols).toEqual([{ symbol: 'n - p', meaning: 'residual degrees of freedom' }])
+  expect(drillPrompt(fact, outsideSitting)!.symbols).toEqual([{ symbol: 'n - p', meaning: 'residual degrees of freedom' }])
 })
 
 test('a table is not drilled, because reading rows back is not recall', () => {
-  expect(drillPrompt(entry({ kind: 'table', title: 't-table', body: '| df | t |' }))).toBeUndefined()
+  expect(drillPrompt(entry({ kind: 'table', title: 't-table', body: '| df | t |' }), outsideSitting)).toBeUndefined()
 })
 
 // Formulas
@@ -415,7 +415,7 @@ test('a definition keeps a gloss that only shares its first line, because its wh
     body: 'Power\n\nThe probability of rejecting the null when it is false.',
     symbols: [{ symbol: '1 - β', meaning: 'Power of the test' }],
   })
-  expect(drillPrompt(power)!.symbols).toEqual([{ symbol: '1 - β', meaning: 'Power of the test' }])
+  expect(drillPrompt(power, outsideSitting)!.symbols).toEqual([{ symbol: '1 - β', meaning: 'Power of the test' }])
 })
 
 test('a formula body with two display blocks is checked whole, not by its first equation', () => {

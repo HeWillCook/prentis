@@ -416,6 +416,8 @@ test('the exam date is optional, bounded, and old contracts without it parse unc
     const loaded = parseSubjectForLoad(raw)
     expect(loaded.data.contract?.exam, date).toEqual({ sheet: 'one side', calculator: true })
   }
+  const dateOnly = parseSubjectForLoad({ ...newSubject('a', 'Physics'), contract: { exam: { date: '2026-02-30' } } })
+  expect(dateOnly.data.contract).toEqual({})
   const updated = updateContract(old, { exam: { date: '2026-12-20' } }, clock, 'learner')
   expect(updated.data.contract?.exam).toEqual({ sheet: 'one side', calculator: true, date: '2026-12-20' })
 })

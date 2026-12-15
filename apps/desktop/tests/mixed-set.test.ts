@@ -291,6 +291,18 @@ test('parseSubjectForLoad salvages valid discrimination records individually and
   expect(trimmed.data.discrimination?.at(-1)?.id).toBe('d500')
 })
 
+test('parseSubjectForLoad drops a non-array discrimination log instead of blocking the course', () => {
+  const source = data()
+  for (const discrimination of [null, 'not-a-list', { bogus: true }]) {
+    const raw = { ...source, discrimination }
+    expect(subject.safeParse(raw).success).toBe(false)
+    const loaded = parseSubjectForLoad(raw)
+    expect(loaded.data.id).toBe(source.id)
+    expect(loaded.data.discrimination).toEqual([])
+    expect(loaded.quarantined).toBeUndefined()
+  }
+})
+
 test('recordConfusion refuses during an active sitting', () => {
   const source = data()
   const chosen = subjectItems(source).find((i) => i.topic === 'algebra')!

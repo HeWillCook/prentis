@@ -673,6 +673,31 @@ test('with nothing due Progress has no review line at all', () => {
   expect(screen.queryByRole('button', { name: /Review/ })).not.toBeInTheDocument()
 })
 
+test('an off-sheet bank item during a sitting refuses the lookup without revealing the fact', async () => {
+  const user = userEvent.setup()
+  const base: Subject = { ...withBeat({ stage: 0 }, []), bank: [entry] }
+  const item = subjectItems(base).find((candidate) => candidate.ref.kind === 'bank')!
+  const active = startSitting(
+    { ...base, contract: { exam: { date: '2026-12-20' } } },
+    { now, day: today, id: () => 'sit-bank' },
+    { itemIds: [item.id] },
+  )
+  expect(active.reason).toBeUndefined()
+  const calls = open(active.data)
+  const refusal = 'During a sitting you can only look up entries on your exam sheet.'
+  expect(screen.getAllByText(refusal).length).toBeGreaterThan(0)
+  expect(screen.queryByText(/no longer in your bank/)).not.toBeInTheDocument()
+  expect(screen.queryByText(entry.body)).not.toBeInTheDocument()
+
+  fireEvent.keyDown(screen.getByLabelText('Review'), { key: 'Enter' })
+  expect(await screen.findByRole('button', { name: 'Next' })).toBeVisible()
+  expect(screen.getAllByText(refusal).length).toBeGreaterThan(0)
+  expect(screen.queryByText('I had it')).not.toBeInTheDocument()
+  expect(screen.queryByText(entry.body)).not.toBeInTheDocument()
+  expect(calls.recorded).toEqual([])
+  await user.keyboard('{Escape}')
+})
+
 test('an active sitting refusal is not mistaken for an item no longer on the board', async () => {
   const user = userEvent.setup()
   const base = withBeat()

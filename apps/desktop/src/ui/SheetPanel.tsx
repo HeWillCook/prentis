@@ -65,7 +65,7 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
   // whole sheet, because one page has to hold the entries the topic filter hides.
   const sheet = buildSheet(data, { picked })
   const view = topic ? buildSheet(data, { topic, picked }) : sheet
-  const shown = query.trim() ? searchBank(confirmed, query).map((match) => match.entry) : confirmed
+  const shown = query.trim() ? searchBank(confirmed, query, { subject: data }).map((match) => match.entry) : confirmed
   const listed = topic ? shown.filter((entry) => matchesSheetTopic(entry, topic)) : shown
   const topics = entryTopics(listed)
 

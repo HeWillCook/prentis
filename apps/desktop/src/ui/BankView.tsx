@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Pencil, Play, Search, Trash2 } from 'lucide-react'
 import type { BankEntry, BankKind, BankSymbol, DrillOutcome } from '../contracts'
-import { drillableEntries, searchBank, verificationWarnings, type BankEdit, type SittingContext } from '../app'
+import { drillableEntries, outsideSitting, searchBank, verificationWarnings, type BankEdit, type SittingContext } from '../app'
 import { MarkdownText, MathText } from './MathText'
 import { SourceChip } from './SourceChip'
 import { SurfaceBoundary } from './SurfaceBoundary'
@@ -179,7 +179,7 @@ export function BankView({
     .sort((a, b) => b.entry.createdAt - a.entry.createdAt || b.at - a.at)
     .map(({ entry }) => entry)
   const scoped = kind ? newestFirst.filter((entry) => entry.kind === kind) : newestFirst
-  const matches = searchBank(scoped, query, { unverifiedOnly, subject })
+  const matches = searchBank(scoped, query, { unverifiedOnly, subject: subject ?? outsideSitting })
   const total = matches.length
   const shown = matches.slice(0, bankPageSize).map((match) => match.entry)
   const editing = form && entries.some((entry) => entry.id === form.id) ? form : undefined
