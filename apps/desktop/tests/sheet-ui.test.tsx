@@ -74,6 +74,20 @@ describe('the exam sheet panel', () => {
     expect(screen.getByText('Sheet saved.')).toBeVisible()
   })
 
+  test('bare LaTeX in a kept entry renders as math on the sheet, as it does in the Bank', async () => {
+    const user = userEvent.setup()
+    const subjectData = data({ bank: [entry({ id: 'z', title: 'Critical value', body: 'Use z_{\\alpha/2} when σ is known' })] })
+    render(<SheetPanel data={subjectData} close={vi.fn()} save={vi.fn(() => undefined)} />)
+    const check = screen.getByRole('region', { name: 'Kept bank entries' })
+    await user.click(within(check).getByRole('checkbox', { name: 'Critical value' }))
+    const preview = screen.getByRole('region', { name: 'Sheet preview' })
+    expect(preview.querySelector('.katex')).toBeTruthy()
+    // KaTeX keeps the source in a hidden annotation; the visible text outside it is typeset.
+    const visible = preview.cloneNode(true) as HTMLElement
+    visible.querySelectorAll('.katex').forEach((node) => node.remove())
+    expect(visible.textContent).not.toContain('z_{')
+  })
+
   test('a save that changes nothing says so instead of claiming a save', async () => {
     const user = userEvent.setup()
     const save = vi.fn(() => 'Nothing changed.')

@@ -650,6 +650,26 @@ test('a Beat-added formula body keeps its caption and shows the coloured legend 
   expect(article.querySelectorAll('.md-list li')).toHaveLength(0)
 })
 
+test('a learner bullet about a symbol keeps all its words, and the plain list stays when the body covers only some symbols', async () => {
+  const user = userEvent.setup()
+  const edited = entry({
+    id: 'edited-formula',
+    kind: 'formula',
+    title: 'Decay rule',
+    status: 'confirmed',
+    body: '$$y = a e^{-bt}$$\n\n- $a$ first term — controls the start',
+    symbols: [
+      { symbol: 'a', meaning: 'first term' },
+      { symbol: 'b', meaning: 'decay rate' },
+    ],
+  })
+  render(<BankModule entries={[edited]} onClose={() => {}} />)
+  const article = screen.getByRole('article', { name: 'Decay rule' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(article.textContent).toContain('controls the start')
+  expect(article.textContent).toContain('decay rate')
+})
+
 test('a formula keeps Beat-chosen symbol colours, while old entries still use the positional order', async () => {
   const user = userEvent.setup()
   const colored = entry({

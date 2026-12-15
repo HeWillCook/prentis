@@ -185,9 +185,9 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
                             onChange={() => toggle(entry.id)}
                           />
                           <span>
-                            <strong><MathText>{entry.title}</MathText></strong>
+                            <strong><MathText bareMath>{entry.title}</MathText></strong>
                             <small>
-                              {kindLabels[entry.kind]} · <MathText>{entry.body.length > 120 ? entry.body.slice(0, 120) + '…' : entry.body}</MathText>
+                              {kindLabels[entry.kind]} · <MathText bareMath>{entry.body.length > 120 ? entry.body.slice(0, 120) + '…' : entry.body}</MathText>
                             </small>
                           </span>
                         </label>
@@ -230,7 +230,7 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
                           {kind.entries.map((entry) => (
                             <article key={entry.id} className="sheet-entry" aria-label={plainText(entry.title) || entry.title}>
                               <div className="sheet-entry-head">
-                                <strong><MathText>{entry.title}</MathText></strong>
+                                <strong><MathText bareMath>{entry.title}</MathText></strong>
                                 <span className="sheet-order">
                                   <button
                                     type="button"
@@ -252,10 +252,10 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
                                   </button>
                                 </span>
                               </div>
-                              <p><MathText>{entry.body}</MathText></p>
+                              <p><MathText bareMath>{entry.body}</MathText></p>
                               {(entry.kind === 'rule' || entry.kind === 'definition') && entry.appliesWhen && (
                                 <p className="sheet-applies">
-                                  <strong>Applies when</strong> <MathText>{entry.appliesWhen}</MathText>
+                                  <strong>Applies when</strong> <MathText bareMath>{entry.appliesWhen}</MathText>
                                 </p>
                               )}
                             </article>

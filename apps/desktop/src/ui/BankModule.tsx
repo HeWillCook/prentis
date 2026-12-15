@@ -210,14 +210,22 @@ function partBulletDetail(line: string, symbol: BankSymbol): string | undefined 
   return detail || undefined
 }
 
+// A Beat part bullet reads `- **$x$ (label)**: detail`. Only that shape is folded into the
+// legend; a learner's own bullet about a symbol keeps all of its words in the body.
+function isPartBullet(line: string, symbol: BankSymbol): boolean {
+  return bulletListsSymbol(line, symbol) && line.includes('**:')
+}
+
+// The plain symbols list is a duplicate only when the body already lists every symbol.
 function bodyListsSymbols(body: string, symbols: readonly BankSymbol[]): boolean {
-  return body.split('\n').some((line) => symbols.some((symbol) => bulletListsSymbol(line, symbol)))
+  const lines = body.split('\n')
+  return symbols.every((symbol) => lines.some((line) => bulletListsSymbol(line, symbol)))
 }
 
 function withoutPartBullets(rest: string, symbols: readonly BankSymbol[]): string {
   if (!rest) return ''
   const lines = rest.split('\n')
-  const kept = lines.filter((line) => !symbols.some((symbol) => bulletListsSymbol(line, symbol)))
+  const kept = lines.filter((line) => !symbols.some((symbol) => isPartBullet(line, symbol)))
   if (kept.length === lines.length) return rest
   return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }

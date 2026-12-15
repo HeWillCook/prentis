@@ -434,21 +434,21 @@ export function PracticeCard({
         <article className="practice-item" key={item.id}>
           <p className="practice-label">Recall · from your bank</p>
           <h3>
-            <MathText>{item.title}</MathText>
+            <MathText bareMath>{item.title}</MathText>
           </h3>
           {bank ? (
             <>
               <p className="practice-ask">{bank.ask}</p>
               {bank.appliesWhen && (
                 <p className="practice-note">
-                  <strong>Applies when</strong> <MathText>{bank.appliesWhen}</MathText>
+                  <strong>Applies when</strong> <MathText bareMath>{bank.appliesWhen}</MathText>
                 </p>
               )}
               {!!bank.symbols.length && (
                 <ul className="practice-symbols">
                   {bank.symbols.map((symbol, at) => (
                     <li key={at}>
-                      <MathText>{symbol.symbol}</MathText>{'\u00a0— '}<MathText>{symbol.meaning}</MathText>
+                      <MathText bareMath>{symbol.symbol}</MathText>{'\u00a0— '}<MathText bareMath>{symbol.meaning}</MathText>
                     </li>
                   ))}
                 </ul>
