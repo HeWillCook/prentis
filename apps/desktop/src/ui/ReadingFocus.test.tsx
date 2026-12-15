@@ -243,6 +243,93 @@ function installHighlights() {
   return { registry, highlightedText, restore }
 }
 
+type MockResizeObserver = {
+  callback: ResizeObserverCallback
+  targets: Set<Element>
+  observe: ReturnType<typeof vi.fn>
+  unobserve: ReturnType<typeof vi.fn>
+  disconnect: ReturnType<typeof vi.fn>
+}
+
+function installResizeObserver() {
+  const instances: MockResizeObserver[] = []
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver')
+  class FakeResizeObserver {
+    callback: ResizeObserverCallback
+    targets = new Set<Element>()
+    observe = vi.fn((target: Element) => {
+      this.targets.add(target)
+    })
+    unobserve = vi.fn((target: Element) => {
+      this.targets.delete(target)
+    })
+    disconnect = vi.fn()
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback
+      instances.push(this as unknown as MockResizeObserver)
+    }
+  }
+  Object.defineProperty(globalThis, 'ResizeObserver', {
+    configurable: true,
+    writable: true,
+    value: FakeResizeObserver,
+  })
+  const notify = (
+    instance: MockResizeObserver,
+    entries: Array<{ target: Element; width?: number; height?: number }>,
+  ) => {
+    instance.callback(
+      entries.map(({ target, width = 300, height = 40 }) => ({
+        target,
+        contentRect: { width, height } as DOMRectReadOnly,
+      })) as unknown as ResizeObserverEntry[],
+      {} as ResizeObserver,
+    )
+  }
+  const restore = () => {
+    if (previous) Object.defineProperty(globalThis, 'ResizeObserver', previous)
+    else delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+  }
+  return { instances, notify, restore }
+}
+
+function installManualFrames() {
+  const previousRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame')
+  const previousCancel = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame')
+  const queued = new Map<number, FrameRequestCallback>()
+  let nextId = 1
+  Object.defineProperty(globalThis, 'requestAnimationFrame', {
+    configurable: true,
+    writable: true,
+    value: (callback: FrameRequestCallback) => {
+      const id = nextId++
+      queued.set(id, callback)
+      return id
+    },
+  })
+  Object.defineProperty(globalThis, 'cancelAnimationFrame', {
+    configurable: true,
+    writable: true,
+    value: (id: number) => {
+      queued.delete(id)
+    },
+  })
+  return {
+    pending: () => queued.size,
+    flush: () => {
+      const callbacks = [...queued.values()]
+      queued.clear()
+      for (const callback of callbacks) callback(0)
+    },
+    restore: () => {
+      if (previousRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', previousRaf)
+      else delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame
+      if (previousCancel) Object.defineProperty(globalThis, 'cancelAnimationFrame', previousCancel)
+      else delete (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame
+    },
+  }
+}
+
 test('CSS custom highlights dim the active block and paint the current line ink without a band', async () => {
   const { registry, highlightedText, restore } = installHighlights()
   try {
@@ -536,6 +623,296 @@ test('a text-size layout change repaints the active highlight without new input'
   } finally {
     document.documentElement.style.removeProperty('--access-type')
     restore()
+  }
+})
+
+test.each([
+  ['data-spacing', 'roomy'],
+  ['data-measure', 'narrow'],
+])('a host %s layout change invalidates and repaints the active highlight', async (attribute, value) => {
+  const { highlightedText, restore } = installHighlights()
+  try {
+    const view = render(<Harness enabled />)
+    const host = view.container.firstElementChild as HTMLElement
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(highlightedText()?.trim()).toBe('First readable block')
+
+    firstLineEnd = 6
+    const before = rectCalls
+    host.setAttribute(attribute!, value!)
+    await waitFor(() => expect(highlightedText()?.trim()).toBe('First'))
+    expect(rectCalls).toBeGreaterThan(before)
+    expect(first).toHaveAttribute('data-reading-dim')
+    expect(first).toHaveAttribute('data-reading-current')
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+test('an unrelated root style write does not invalidate measured blocks', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  try {
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    const before = rectCalls
+    const activeHighlight = registry.get('reading-line')
+
+    document.documentElement.style.setProperty('--unrelated-root', '1')
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(rectCalls).toBe(before)
+    expect(registry.get('reading-line')).toBe(activeHighlight)
+    expect(highlightedText()?.trim()).toBe('First readable block')
+
+    document.documentElement.style.removeProperty('--unrelated-root')
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(rectCalls).toBe(before)
+    expect(registry.get('reading-line')).toBe(activeHighlight)
+    view.unmount()
+  } finally {
+    document.documentElement.style.removeProperty('--unrelated-root')
+    restore()
+  }
+})
+
+test('the initial ResizeObserver notification does not clear the active highlight', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  const resize = installResizeObserver()
+  try {
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    const activeHighlight = registry.get('reading-line')
+    const ro = resize.instances[0]!
+    expect(ro.targets.has(first!)).toBe(true)
+    const before = rectCalls
+
+    resize.notify(ro, [{ target: first!, width: 300, height: 40 }])
+    expect(registry.get('reading-line')).toBe(activeHighlight)
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    expect(rectCalls).toBe(before)
+    expect(first).toHaveAttribute('data-reading-dim')
+    expect(first).toHaveAttribute('data-reading-current')
+    view.unmount()
+  } finally {
+    resize.restore()
+    restore()
+  }
+})
+
+test('a resized block keeps its highlight registered until the next refresh frame replaces it', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  const resize = installResizeObserver()
+  const frames = installManualFrames()
+  try {
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    const ro = resize.instances[0]!
+    const initialHighlight = registry.get('reading-line')
+    resize.notify(ro, [{ target: first!, width: 300, height: 40 }])
+    expect(registry.get('reading-line')).toBe(initialHighlight)
+
+    firstLineEnd = 6
+    resize.notify(ro, [{ target: first!, width: 180, height: 40 }])
+    // Before the scheduled frame, the old active highlight stays registered (no blink to dim).
+    expect(registry.get('reading-line')).toBe(initialHighlight)
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    expect(first).toHaveAttribute('data-reading-dim')
+    expect(frames.pending()).toBeGreaterThan(0)
+
+    frames.flush()
+    expect(highlightedText()?.trim()).toBe('First')
+    expect(registry.get('reading-line')).not.toBe(initialHighlight)
+    expect(first).toHaveAttribute('data-reading-dim')
+    expect(first).toHaveAttribute('data-reading-current')
+    view.unmount()
+  } finally {
+    frames.restore()
+    resize.restore()
+    restore()
+  }
+})
+
+function HiddenChildrenHarness() {
+  const ref = useRef<HTMLDivElement>(null)
+  useReadingFocus(ref, true)
+  return (
+    <div ref={ref}>
+      <p className="beat-explain-say">
+        Before <span hidden>hidden words</span>
+        <span style={{ display: 'none' }}> display words</span>
+        <span style={{ visibility: 'hidden' }}> visibility words</span> after.
+      </p>
+    </div>
+  )
+}
+
+test('generic hidden nodes are excluded from measurement and highlight ranges', async () => {
+  const { registry, restore } = installHighlights()
+  try {
+    const view = render(<HiddenChildrenHarness />)
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    customLayouts.set(block, [mockLine(0, (block.textContent ?? '').length, 20, 10, 400)])
+    block.focus()
+    const highlight = (registry.get('reading-line') as unknown as { ranges: Range[] }).ranges
+    const text = highlight.map((range) => range.toString()).join('')
+    expect(text).toContain('Before')
+    expect(text).toContain('after')
+    for (const hiddenText of ['hidden words', 'display words', 'visibility words']) {
+      expect(text).not.toContain(hiddenText)
+    }
+    const hiddenTextNodes = new Set<Node>()
+    for (const span of block.querySelectorAll('span')) {
+      if (span.firstChild) hiddenTextNodes.add(span.firstChild)
+    }
+    expect(highlight.every((range) => !hiddenTextNodes.has(range.startContainer))).toBe(true)
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+function HiddenAttributeHarness() {
+  const ref = useRef<HTMLDivElement>(null)
+  useReadingFocus(ref, true)
+  return (
+    <div ref={ref}>
+      <p className="beat-explain-say">
+        Before <span data-testid="toggle" hidden>secret words</span> after.
+      </p>
+    </div>
+  )
+}
+
+test('toggling hidden inside the active block refreshes ranges on the next frame', async () => {
+  const { highlightedText, restore } = installHighlights()
+  try {
+    const view = render(<HiddenAttributeHarness />)
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    customLayouts.set(block, [mockLine(0, (block.textContent ?? '').length, 20, 10, 400)])
+    block.focus()
+    expect(highlightedText()).toContain('Before')
+    expect(highlightedText()).not.toContain('secret words')
+
+    const span = view.getByTestId('toggle')
+    const before = rectCalls
+    span.removeAttribute('hidden')
+    await waitFor(() => expect(highlightedText()).toContain('secret words'))
+    expect(rectCalls).toBeGreaterThan(before)
+
+    span.setAttribute('hidden', '')
+    await waitFor(() => expect(highlightedText()).not.toContain('secret words'))
+    expect(highlightedText()).toContain('Before')
+    expect(highlightedText()).toContain('after')
+    expect(block).toHaveAttribute('data-reading-dim')
+    expect(block).toHaveAttribute('data-reading-current')
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+function RoomFocusHarness({ lineFocus, visible }: { lineFocus: boolean; visible: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useReadingFocus(ref, visible && lineFocus)
+  return (
+    <div ref={ref} hidden={!visible}>
+      <p className="beat-explain-say">First readable block has two lines.</p>
+    </div>
+  )
+}
+
+function trackObservers() {
+  const observed = new Map<MutationObserver, Node>()
+  const disconnected = new Set<MutationObserver>()
+  const originalObserve = MutationObserver.prototype.observe
+  const originalDisconnect = MutationObserver.prototype.disconnect
+  const observeSpy = vi
+    .spyOn(MutationObserver.prototype, 'observe')
+    .mockImplementation(function (this: MutationObserver, target: Node, options?: MutationObserverInit) {
+      observed.set(this, target)
+      return originalObserve.call(this, target, options)
+    })
+  const disconnectSpy = vi
+    .spyOn(MutationObserver.prototype, 'disconnect')
+    .mockImplementation(function (this: MutationObserver) {
+      disconnected.add(this)
+      return originalDisconnect.call(this)
+    })
+  const restore = () => {
+    observeSpy.mockRestore()
+    disconnectSpy.mockRestore()
+  }
+  return { observed, disconnected, restore }
+}
+
+test('turning line focus off disconnects the resize and both mutation observers', async () => {
+  const resize = installResizeObserver()
+  const tracked = trackObservers()
+  try {
+    const view = render(<RoomFocusHarness lineFocus visible />)
+    const host = view.container.firstElementChild as HTMLElement
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    block.focus()
+    expect(resize.instances).toHaveLength(1)
+    expect(resize.instances[0]!.targets.has(block)).toBe(true)
+    const hookObservers = [...tracked.observed].filter(
+      ([observer, target]) =>
+        !tracked.disconnected.has(observer) &&
+        (target === host || target === document.documentElement),
+    )
+    expect(hookObservers).toHaveLength(2)
+
+    view.rerender(<RoomFocusHarness lineFocus={false} visible />)
+    await waitFor(() => expect(block).not.toHaveAttribute('data-reading-block'))
+    expect(resize.instances[0]!.disconnect).toHaveBeenCalledTimes(1)
+    expect(hookObservers.every(([observer]) => tracked.disconnected.has(observer))).toBe(true)
+    view.unmount()
+  } finally {
+    tracked.restore()
+    resize.restore()
+  }
+})
+
+test('hiding the room disconnects the resize and both mutation observers', async () => {
+  const resize = installResizeObserver()
+  const tracked = trackObservers()
+  try {
+    const view = render(<RoomFocusHarness lineFocus visible />)
+    const host = view.container.firstElementChild as HTMLElement
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    block.focus()
+    expect(resize.instances).toHaveLength(1)
+    const hookObservers = [...tracked.observed].filter(
+      ([observer, target]) =>
+        !tracked.disconnected.has(observer) &&
+        (target === host || target === document.documentElement),
+    )
+    expect(hookObservers).toHaveLength(2)
+
+    view.rerender(<RoomFocusHarness lineFocus visible={false} />)
+    await waitFor(() => expect(block).not.toHaveAttribute('data-reading-block'))
+    expect(resize.instances[0]!.disconnect).toHaveBeenCalledTimes(1)
+    expect(hookObservers.every(([observer]) => tracked.disconnected.has(observer))).toBe(true)
+    expect(block).not.toHaveAttribute('data-reading-current')
+    view.unmount()
+  } finally {
+    tracked.restore()
+    resize.restore()
   }
 })
 

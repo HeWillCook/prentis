@@ -449,6 +449,7 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
     const marked = new Map<HTMLElement, string | null>()
     const caches = new Map<HTMLElement, BlockCache>()
     const observedBlocks = new Set<HTMLElement>()
+    const observedSizes = new Map<HTMLElement, string>()
     let focusedBlock: HTMLElement | null = null
     let focusedLine = 0
     let hoveredBlock: HTMLElement | null = null
@@ -466,24 +467,45 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
     let refreshFrame = 0
     let focusTimer = 0
 
+    const observedSize = (entry: ResizeObserverEntry): string => {
+      const rect = entry.contentRect as DOMRectReadOnly | undefined
+      if (rect && typeof rect.width === 'number' && typeof rect.height === 'number') {
+        return `${rect.width}x${rect.height}`
+      }
+      const box = entry.borderBoxSize?.[0]
+      if (box) return `${box.inlineSize}x${box.blockSize}`
+      const target = entry.target as HTMLElement
+      return `${target.clientWidth}x${target.clientHeight}`
+    }
+
     const resizeObserver =
       typeof ResizeObserver === 'undefined'
         ? null
         : new ResizeObserver((entries) => {
             for (const entry of entries) {
               const target = entry.target
-              if (target instanceof HTMLElement) invalidateBlock(target)
+              if (!(target instanceof HTMLElement)) continue
+              const size = observedSize(entry)
+              const previous = observedSizes.get(target)
+              observedSizes.set(target, size)
+              // Each newly observed block gets an initial notification for its current size;
+              // that size is already the measured one. Only a later size change is a layout
+              // invalidation.
+              if (previous === undefined || previous === size) continue
+              invalidateBlock(target)
             }
           })
 
     function observeBlock(block: HTMLElement) {
       if (!resizeObserver || observedBlocks.has(block)) return
       observedBlocks.add(block)
+      observedSizes.delete(block)
       resizeObserver.observe(block)
     }
 
     function releaseBlock(block: HTMLElement) {
       caches.delete(block)
+      observedSizes.delete(block)
       if (observedBlocks.delete(block)) resizeObserver?.unobserve(block)
     }
 
@@ -577,16 +599,21 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       })
     }
 
-    function invalidateBlock(block: HTMLElement) {
+    function invalidateBlock(block: HTMLElement, clearActive = false) {
       if (!caches.delete(block)) {
         // Still refresh an active block whose cached measurement was already dropped.
         if (block !== activeBlock) return
       }
       if (block === activeBlock) {
-        if (usesHighlight) {
-          if (highlightBlock === block) clearHighlight()
-        } else {
-          hideOverlay()
+        // Layout invalidation keeps the previous highlight or band until the scheduled next
+        // frame replaces it atomically, so resizes never blink to an unhighlighted block.
+        // Content removal or replacement makes the old Ranges stale and must clear at once.
+        if (clearActive) {
+          if (usesHighlight) {
+            if (highlightBlock === block) clearHighlight()
+          } else {
+            hideOverlay()
+          }
         }
         scheduleRefresh()
       }
@@ -846,17 +873,24 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
         : new MutationObserver((records) => {
             let structural = false
             const touched = new Set<HTMLElement>()
+            const stale = new Set<HTMLElement>()
+            const candidates = new Set<HTMLElement>(caches.keys())
+            if (activeBlock) candidates.add(activeBlock)
+            if (highlightBlock) candidates.add(highlightBlock)
             for (const record of records) {
               if (isLayoutAttribute(record)) {
                 invalidateAllBlocks()
                 continue
               }
               if (affectsBlocks(record)) structural = true
-              for (const block of caches.keys()) {
-                if (blockTouchedBy(record, block)) touched.add(block)
+              const removesContent = record.type === 'childList' || record.type === 'characterData'
+              for (const block of candidates) {
+                if (!blockTouchedBy(record, block)) continue
+                touched.add(block)
+                if (removesContent) stale.add(block)
               }
             }
-            for (const block of touched) invalidateBlock(block)
+            for (const block of touched) invalidateBlock(block, stale.has(block))
             if (!structural || scanFrame) return
             scanFrame = nextFrame(() => {
               scanFrame = 0
@@ -868,14 +902,22 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['class', 'role', 'aria-live', 'aria-hidden', 'data-spacing', 'data-measure', 'data-text-size', 'style'],
+      attributeFilter: ['class', 'role', 'aria-live', 'aria-hidden', 'hidden', 'data-spacing', 'data-measure', 'data-text-size', 'style'],
     })
     // Text size is a custom property on the document root; observe it so a change repaints
-    // the active line on the next frame without waiting for a pointer or key event.
+    // the active line on the next frame without waiting for a pointer or key event. Other
+    // root style writes must not invalidate every measured block.
+    const rootAccessType = () => document.documentElement?.style?.getPropertyValue('--access-type') ?? ''
+    let lastAccessType = rootAccessType()
     const documentObserver =
       typeof MutationObserver === 'undefined' || !document.documentElement
         ? undefined
-        : new MutationObserver(() => invalidateAllBlocks())
+        : new MutationObserver(() => {
+            const nextAccessType = rootAccessType()
+            if (nextAccessType === lastAccessType) return
+            lastAccessType = nextAccessType
+            invalidateAllBlocks()
+          })
     documentObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
     host.addEventListener('pointermove', onPointerMove, { passive: true })
     host.addEventListener('pointerleave', onPointerLeave)
@@ -890,6 +932,7 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       documentObserver?.disconnect()
       resizeObserver?.disconnect()
       observedBlocks.clear()
+      observedSizes.clear()
       caches.clear()
       if (pointerFrame) cancelFrame(pointerFrame)
       if (scanFrame) cancelFrame(scanFrame)

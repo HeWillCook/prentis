@@ -78,9 +78,12 @@
   .study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block][data-reading-current] {
     opacity: 1;
   }
+  /* The band is a fixed overlay above the text; an opaque system fill would hide the
+     active line, so forced colours keep it transparent and ring the line instead. */
   .reading-line-band {
-    background: Highlight;
-    box-shadow: 0 0 0 1px Highlight;
+    background: transparent;
+    box-shadow: none;
+    outline: 2px solid Highlight;
   }
 }
 

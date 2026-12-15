@@ -145,5 +145,12 @@ test('forced colours keep the active line visible with system colours', () => {
     /(?:background-color|background):\s*(?:Highlight|Mark)\b/,
   )
   expect(rule(forced, '::highlight(reading-line)')).toMatch(/color:\s*(?:HighlightText|MarkText)\b/)
-  expect(rule(forced, '.reading-line-band')).toMatch(/background:\s*(?:Highlight|Mark)\b/)
+  const band = rule(forced, '.reading-line-band')
+  expect(band).not.toBe('')
+  // The fixed band sits above the text, so forced colours must not paint an opaque fill
+  // over the active line; a transparent background plus a system-colour ring keeps it visible.
+  const bandBackground = /background(?:-color)?\s*:\s*([^;]+)/.exec(band)?.[1]?.trim()
+  expect(bandBackground).toBe('transparent')
+  expect(band).not.toMatch(/background(?:-color)?\s*:\s*(?:Highlight|Mark)\b/)
+  expect(band).toMatch(/(?:outline|border)\s*:\s*[^;]*\b(?:Highlight|Mark)\b/)
 })
