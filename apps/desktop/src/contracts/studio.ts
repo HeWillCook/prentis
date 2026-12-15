@@ -621,12 +621,14 @@ export type Access = NonNullable<z.infer<typeof access>>
 
 // Dev-only visual check notes. Absent on every normal subject; optional so saved
 // subjects written before the review harness existed still parse unchanged.
-export const visualCheckStatus = z.enum(['looks-right', 'needs-work', 'broken'])
+export const visualCheckStatus = z.enum(['looks-right', 'needs-work', 'broken', 'cant-test'])
 export type VisualCheckStatus = z.infer<typeof visualCheckStatus>
 export const visualCheckNote = z.strictObject({
   status: visualCheckStatus.optional(),
   text: z.string().max(4000),
   at: z.int().nonnegative(),
+  // Indexes of the page's checklist steps the reviewer ticked.
+  checked: z.array(z.int().nonnegative().max(31)).max(32).optional(),
 })
 export type VisualCheckNote = z.infer<typeof visualCheckNote>
 export const visualCheckReview = z.strictObject({

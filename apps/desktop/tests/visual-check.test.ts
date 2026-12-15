@@ -659,3 +659,100 @@ test('seeds never duplicate an id or push the bank past its cap', () => {
   expect(capped.bank).toHaveLength(maxBankEntries)
   expect(capped.bank?.at(-1)?.id).toBe('x')
 })
+
+test('checklist ticks are stored per page, sorted, and an empty note is dropped', async () => {
+  const { updateVisualCheckNote } = await import('../src/ui/visualCheckLogic')
+  const { newSubject } = await import('../src/app')
+  let data = newSubject('prentis-visual-check', 'Prentis visual check')
+  data = updateVisualCheckNote(data, 'p1', { step: { index: 2, done: true } }, 10)
+  data = updateVisualCheckNote(data, 'p1', { step: { index: 0, done: true } }, 11)
+  data = updateVisualCheckNote(data, 'p1', { step: { index: 2, done: true } }, 12)
+  expect(data.visualCheck!.notes.p1).toEqual({ text: '', at: 12, checked: [0, 2] })
+  data = updateVisualCheckNote(data, 'p1', { step: { index: 99, done: true } }, 13)
+  expect(data.visualCheck!.notes.p1!.checked).toEqual([0, 2])
+  data = updateVisualCheckNote(data, 'p1', { step: { index: 0, done: false } }, 14)
+  data = updateVisualCheckNote(data, 'p1', { step: { index: 2, done: false } }, 15)
+  expect(data.visualCheck!.notes.p1).toBeUndefined()
+})
+
+test('pages accept one or several actions, an area, a where line and steps, and reject bad ones', async () => {
+  const { parseVisualCheckContent } = await import('../src/ui/visualCheckLogic')
+  const parsed = parseVisualCheckContent({
+    version: '4',
+    title: 'Check',
+    sections: [
+      {
+        id: 's',
+        title: 'S',
+        pages: [
+          {
+            id: 'many',
+            title: 'Many',
+            check: 'Try it.',
+            area: 'Library',
+            where: 'Any course',
+            steps: ['One', 'Two'],
+            open: [{ command: 'settings', label: 'Settings' }, { command: 'sheet' }],
+          },
+          { id: 'one', title: 'One', check: 'Try it.', open: { command: 'settings' } },
+          { id: 'too-many', title: 'Bad', check: 'Try it.', steps: Array.from({ length: 13 }, (_, i) => `s${i}`) },
+          { id: 'bad-open', title: 'Bad', check: 'Try it.', open: [{ command: 'not-real' }] },
+        ],
+      },
+    ],
+  })
+  const [many, one, tooMany, badOpen] = parsed.sections[0]!.pages
+  expect(many).toMatchObject({
+    kind: 'ok',
+    area: 'Library',
+    where: 'Any course',
+    steps: ['One', 'Two'],
+    open: { command: 'settings', label: 'Settings' },
+    opens: [{ command: 'settings', label: 'Settings' }, { command: 'sheet' }],
+  })
+  expect(one).toMatchObject({ kind: 'ok', open: { command: 'settings' }, opens: [{ command: 'settings' }] })
+  expect(tooMany!.kind).toBe('error')
+  expect(badOpen!.kind).toBe('error')
+})
+
+test('jumping puts the current section away and opens the chosen one, and ignores unknown ids', async () => {
+  const { buildVisualCheckSubject, jumpToVisualCheckSection, parseVisualCheckContent, visualCheckModuleId } =
+    await import('../src/ui/visualCheckLogic')
+  const { ensureWorkspace } = await import('../src/app')
+  const parsed = parseVisualCheckContent({
+    version: '4',
+    title: 'Check',
+    sections: ['a', 'b', 'c'].map((id) => ({
+      id,
+      title: id.toUpperCase(),
+      pages: [{ id: `${id}-1`, title: id, check: 'Try it.' }],
+    })),
+  })
+  const data = buildVisualCheckSubject(parsed, 1)
+  const next = jumpToVisualCheckSection(data, visualCheckModuleId('a'), 'c')
+  const open = ensureWorkspace(next).modules.filter((m) => m.open).map((m) => m.id)
+  expect(open).toEqual([visualCheckModuleId('c')])
+  expect(jumpToVisualCheckSection(data, visualCheckModuleId('a'), 'nope')).toBe(data)
+  expect(jumpToVisualCheckSection(data, visualCheckModuleId('a'), 'a')).toBe(data)
+})
+
+test('progress counts a page as reviewed only once it has a status', async () => {
+  const { parseVisualCheckContent, visualCheckProgress } = await import('../src/ui/visualCheckLogic')
+  const parsed = parseVisualCheckContent({
+    version: '4',
+    title: 'Check',
+    sections: [
+      { id: 'a', title: 'A', pages: [{ id: 'a-1', title: 'a1', check: 'x' }, { id: 'a-2', title: 'a2', check: 'x' }] },
+    ],
+  })
+  const progress = visualCheckProgress(parsed, {
+    version: '4',
+    notes: { 'a-1': { text: 'just a note', at: 1, checked: [0] }, 'a-2': { status: 'needs-work', text: '', at: 2 } },
+  })
+  expect(progress.overall).toEqual({
+    total: 2,
+    reviewed: 1,
+    byStatus: { 'looks-right': 0, 'needs-work': 1, broken: 0, 'cant-test': 0 },
+  })
+  expect(progress.sections[0]!.firstOpenPageId).toBe('a-1')
+})

@@ -385,3 +385,98 @@ test('the forward button walks the sections locally and never asks the teacher',
   expect(within(second).queryByRole('button', { name: /Next section|Next beat/ })).toBeNull()
   expect(teach).not.toHaveBeenCalled()
 })
+
+const trial4Content = () =>
+  parseVisualCheckContent({
+    version: '4',
+    title: 'Upgraded check',
+    sections: [
+      {
+        id: 'bank',
+        title: 'Bank',
+        pages: [
+          {
+            id: 'bank-undo',
+            title: 'Undo in place',
+            check: 'Remove an entry.',
+            area: 'Bank',
+            where: 'In your ISYE 3770 course',
+            steps: ['Open the Bank', 'Remove an entry', 'Press Undo on the same row'],
+            open: [
+              { command: 'notebook', label: 'Open the Bank' },
+              { command: 'settings' },
+            ],
+          },
+          { id: 'bank-two', title: 'Second', check: 'Second page.' },
+        ],
+      },
+      {
+        id: 'today',
+        title: 'Today',
+        pages: [{ id: 'today-bar', title: 'Bar', check: 'Look at the bar.' }],
+      },
+    ],
+  })
+
+test('the upgraded panel shows the area, where to test, a checklist and every action', async () => {
+  const user = userEvent.setup()
+  const parsed = trial4Content()
+  const changes: unknown[] = []
+  const opened: string[] = []
+  render(
+    <VisualCheckPanel
+      content={parsed}
+      pageId="bank-undo"
+      stageIndex={0}
+      stageCount={2}
+      review={{ version: '4', notes: { 'bank-undo': { text: '', at: 1, checked: [1] } } }}
+      onChangeNote={(pageId, patch) => changes.push({ pageId, patch })}
+      onDone={() => {}}
+      onOpen={(command) => opened.push(command)}
+    />,
+  )
+  expect(screen.getByText('Bank', { selector: '.visual-check-area' })).toBeVisible()
+  expect(screen.getByText(/In your ISYE 3770 course/)).toBeVisible()
+  expect(screen.getByText('Section 1 of 2 · Page 1 of 2')).toBeVisible()
+  expect(screen.getByText('Checklist · 1 of 3 done')).toBeVisible()
+  const boxes = screen.getAllByRole('checkbox')
+  expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([false, true, false])
+  await user.click(screen.getByRole('checkbox', { name: 'Press Undo on the same row' }))
+  expect(changes).toEqual([{ pageId: 'bank-undo', patch: { step: { index: 2, done: true } } }])
+  await user.click(screen.getByRole('button', { name: 'Open the Bank' }))
+  await user.click(screen.getByRole('button', { name: 'Open settings' }))
+  expect(opened).toEqual(['notebook', 'settings'])
+  await user.click(screen.getByRole('button', { name: 'Couldn’t test' }))
+  expect(changes.at(-1)).toEqual({ pageId: 'bank-undo', patch: { status: 'cant-test' } })
+})
+
+test('the progress list tallies every section and jumps to the next one with unreviewed pages', async () => {
+  const user = userEvent.setup()
+  const parsed = trial4Content()
+  const jumps: string[] = []
+  render(
+    <VisualCheckPanel
+      content={parsed}
+      pageId="bank-two"
+      stageIndex={1}
+      stageCount={2}
+      review={{
+        version: '4',
+        notes: {
+          'bank-undo': { status: 'broken', text: 'no undo', at: 1 },
+          'bank-two': { status: 'cant-test', text: '', at: 2 },
+        },
+      }}
+      onChangeNote={() => {}}
+      onDone={() => {}}
+      onOpen={() => {}}
+      onJump={(id) => jumps.push(id)}
+    />,
+  )
+  expect(screen.getByText('Overall: 2 of 3 reviewed · 1 broken · 1 couldn’t test')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Go to Bank' })).toBeNull()
+  await user.click(screen.getByText(/^Overall:/))
+  await user.click(screen.getByRole('button', { name: 'Go to Today' }))
+  await user.click(screen.getByRole('button', { name: /Go to the first unreviewed section · Today/ }))
+  expect(jumps).toEqual(['today', 'today'])
+})

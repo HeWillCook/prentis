@@ -69,7 +69,14 @@ function pageList(rawPages) {
   if (!Array.isArray(rawPages)) return []
   return rawPages
     .filter((page) => page && typeof page === 'object' && typeof page.id === 'string')
-    .map((page) => ({ id: page.id, title: typeof page.title === 'string' ? page.title : page.id }))
+    .map((page) => ({
+      id: page.id,
+      title: typeof page.title === 'string' ? page.title : page.id,
+      ...(typeof page.area === 'string' && page.area.trim() ? { area: page.area.trim() } : {}),
+      ...(Array.isArray(page.steps)
+        ? { steps: page.steps.filter((step) => typeof step === 'string' && step.trim()) }
+        : {}),
+    }))
 }
 
 export function readContent(contentPath) {
@@ -104,11 +111,28 @@ export function formatNotes(subject, input) {
       ? input
       : [{ title: undefined, pages: input ?? [] }]
   const seen = new Set()
+  const counts = { 'looks-right': 0, 'needs-work': 0, broken: 0, 'cant-test': 0 }
+  let reviewed = 0
+  let total = 0
+  const tallied = new Set()
+  for (const section of sections) {
+    for (const page of section.pages ?? []) {
+      if (tallied.has(page.id)) continue
+      tallied.add(page.id)
+      total += 1
+      const status = subject.notes[page.id]?.status
+      if (status) {
+        reviewed += 1
+        if (Object.hasOwn(counts, status)) counts[status] += 1
+      }
+    }
+  }
   const lines = [
     `${SUBJECT_NAME} notes`,
     `Subject: ${subject.name} (${subject.id})`,
     `Review version: ${subject.version ?? '—'}`,
     `Done: ${subject.doneAt ?? '—'}`,
+    `Summary: ${reviewed}/${total} reviewed (looks-right: ${counts['looks-right']}, needs-work: ${counts['needs-work']}, broken: ${counts.broken}, cant-test: ${counts['cant-test']})`,
     '',
   ]
   const print = (page) => {
@@ -116,7 +140,24 @@ export function formatNotes(subject, input) {
     const note = subject.notes[page.id]
     lines.push(`Page: ${page.id}`)
     lines.push(`Title: ${page.title}`)
+    if (page.area) lines.push(`Area: ${page.area}`)
     lines.push(`Status: ${note?.status ?? '—'}`)
+    if (page.steps?.length) {
+      const done = new Set(Array.isArray(note?.checked) ? note.checked : [])
+      const doneCount = page.steps.filter((_, index) => done.has(index)).length
+      lines.push(`Checklist: ${doneCount}/${page.steps.length}`)
+      if (
+        (doneCount > 0 && doneCount < page.steps.length) ||
+        note?.status === 'needs-work' ||
+        note?.status === 'broken' ||
+        note?.status === 'cant-test'
+      ) {
+        const missed = page.steps
+          .map((step, index) => (done.has(index) ? null : `${index + 1}. ${step}`))
+          .filter(Boolean)
+        if (missed.length) lines.push(`Unchecked: ${missed.join(' | ')}`)
+      }
+    }
     lines.push(`Updated: ${note?.at ?? '—'}`)
     lines.push(`Note: ${note?.text ?? ''}`)
     lines.push('')

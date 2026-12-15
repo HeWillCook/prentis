@@ -39,21 +39,32 @@ export const VISUAL_CHECK_COMMAND_ID = 'visual-check'
 export const VISUAL_CHECK_DEFAULT_SECTION_ID = 'main'
 export const VISUAL_CHECK_DEFAULT_SECTION_TITLE = 'Pages'
 export const VISUAL_CHECK_PAGES_PER_SECTION = 8
-export const VISUAL_CHECK_TOTAL_PAGES = 80
+export const VISUAL_CHECK_TOTAL_PAGES = 160
 export const VISUAL_CHECK_MAX_SECTIONS = 20
+export const VISUAL_CHECK_MAX_STEPS = 12
+export const VISUAL_CHECK_MAX_OPENS = 4
 // Module ids must satisfy the contract's 64-character id limit.
 export const VISUAL_CHECK_SECTION_ID_MAX =
   64 - `${VISUAL_CHECK_MODULE_ID}-`.length
 
 export type VisualCheckIssue = { path: string; message: string }
-export type VisualCheckOpen = { command: CommandId; arg?: string }
+export type VisualCheckOpen = { command: CommandId; arg?: string; label?: string }
 export type VisualCheckOkPage = {
   kind: 'ok'
   id: string
   title: string
   check: string
   blocks?: BeatBlock[]
+  /** The first action, kept for single-action pages. */
   open?: VisualCheckOpen
+  /** Every action the page offers, in order (up to four). */
+  opens?: VisualCheckOpen[]
+  /** Short feature tag shown on the panel and used to group the notes export. */
+  area?: string
+  /** Where the reviewer has to be to try it, such as a real course rather than this subject. */
+  where?: string
+  /** A checklist the reviewer ticks one by one, so a long page cannot be half-tested unseen. */
+  steps?: string[]
 }
 export type VisualCheckErrorPage = {
   kind: 'error'
@@ -91,17 +102,21 @@ const sectionId = z.string().regex(
   { message: `Section ids must be 1-${VISUAL_CHECK_SECTION_ID_MAX} letters, numbers, "_" or "-"` },
 )
 
+const openSchema = z.strictObject({
+  command: localCommandId,
+  arg: z.string().trim().min(1).max(300).optional(),
+  label: z.string().trim().min(1).max(40).optional(),
+})
+
 const pageSchema = z.strictObject({
   id,
   title: z.string().trim().min(1).max(160),
   check: z.string().trim().min(1).max(1200),
   blocks: z.array(beatBlock).min(1).max(9).optional(),
-  open: z
-    .strictObject({
-      command: localCommandId,
-      arg: z.string().trim().min(1).max(300).optional(),
-    })
-    .optional(),
+  open: z.union([openSchema, z.array(openSchema).min(1).max(VISUAL_CHECK_MAX_OPENS)]).optional(),
+  area: z.string().trim().min(1).max(40).optional(),
+  where: z.string().trim().min(1).max(240).optional(),
+  steps: z.array(z.string().trim().min(1).max(320)).min(1).max(VISUAL_CHECK_MAX_STEPS).optional(),
 })
 
 const envelopeSchema = z
@@ -110,7 +125,7 @@ const envelopeSchema = z
     title: z.string().trim().min(1).max(300),
     sections: z.array(z.unknown()).min(1).max(VISUAL_CHECK_MAX_SECTIONS).optional(),
     pages: z.array(z.unknown()).min(1).max(VISUAL_CHECK_PAGES_PER_SECTION).optional(),
-    seed: z.strictObject({ bank: z.array(bankEntry).min(1).max(10) }).optional(),
+    seed: z.strictObject({ bank: z.array(bankEntry).min(1).max(20) }).optional(),
   })
   .refine((value) => (value.sections !== undefined) !== (value.pages !== undefined), {
     message: 'Provide either sections or legacy pages.',
@@ -274,13 +289,17 @@ function parsePages(rawPages: unknown[], seen: Set<string>): VisualCheckPage[] {
       return
     }
     seen.add(page.id)
+    const opens = (page.open === undefined ? [] : Array.isArray(page.open) ? page.open : [page.open]) as VisualCheckOpen[]
     pages.push({
       kind: 'ok',
       id: page.id,
       title: page.title,
       check: page.check,
       ...(page.blocks ? { blocks: page.blocks } : {}),
-      ...(page.open ? { open: page.open as VisualCheckOpen } : {}),
+      ...(opens.length ? { open: opens[0]!, opens } : {}),
+      ...(page.area ? { area: page.area } : {}),
+      ...(page.where ? { where: page.where } : {}),
+      ...(page.steps ? { steps: page.steps } : {}),
     })
   })
   return pages
@@ -519,28 +538,96 @@ export function advanceVisualCheck(data: Subject, moduleId: string): Subject {
   return openModule(closeModule(data, moduleId), next.id)
 }
 
+export type VisualCheckNotePatch = {
+  status?: VisualCheckStatus | null
+  text?: string
+  /** Tick or untick one checklist step by index. */
+  step?: { index: number; done: boolean }
+}
+
 export function updateVisualCheckNote(
   data: Subject,
   pageId: string,
-  patch: { status?: VisualCheckStatus | null; text?: string },
+  patch: VisualCheckNotePatch,
   now: number,
 ): Subject {
   const review: VisualCheckReview = data.visualCheck ?? { version: '0', notes: {} }
-  const previous = review.notes[pageId] ?? { text: '', at: now }
+  const previous: VisualCheckNote = review.notes[pageId] ?? { text: '', at: now }
   const text = patch.text !== undefined ? patch.text.slice(0, 4000) : previous.text
   const status =
     patch.status === null ? undefined : patch.status !== undefined ? patch.status : previous.status
+  let checked = previous.checked ?? []
+  if (patch.step && Number.isInteger(patch.step.index) && patch.step.index >= 0 && patch.step.index < 32) {
+    const { index, done } = patch.step
+    const rest = checked.filter((value) => value !== index)
+    checked = (done ? [...rest, index] : rest).sort((a, b) => a - b)
+  }
   const notes = { ...review.notes }
-  if (!status && !text) delete notes[pageId]
+  if (!status && !text && checked.length === 0) delete notes[pageId]
   else {
     const note: VisualCheckNote = {
       ...(status ? { status } : {}),
       text,
       at: now,
+      ...(checked.length ? { checked } : {}),
     }
     notes[pageId] = note
   }
   return { ...data, visualCheck: { ...review, notes } }
+}
+
+export type VisualCheckTally = {
+  total: number
+  reviewed: number
+  byStatus: Record<VisualCheckStatus, number>
+}
+
+const emptyTally = (): VisualCheckTally => ({
+  total: 0,
+  reviewed: 0,
+  byStatus: { 'looks-right': 0, 'needs-work': 0, broken: 0, 'cant-test': 0 },
+})
+
+function tallyPages(pages: VisualCheckPage[], review: VisualCheckReview | undefined): VisualCheckTally {
+  const tally = emptyTally()
+  for (const page of pages) {
+    tally.total += 1
+    const status = review?.notes[page.id]?.status
+    if (status) {
+      tally.reviewed += 1
+      tally.byStatus[status] += 1
+    }
+  }
+  return tally
+}
+
+/** How far the reviewer is, overall and per section. A page counts as reviewed once it has a status. */
+export function visualCheckProgress(
+  content: VisualCheckContent,
+  review: VisualCheckReview | undefined,
+): {
+  overall: VisualCheckTally
+  sections: { id: string; title: string; tally: VisualCheckTally; firstOpenPageId?: string }[]
+} {
+  const sections = content.sections.map((section) => {
+    const firstOpen = section.pages.find((page) => !review?.notes[page.id]?.status)
+    return {
+      id: section.id,
+      title: section.title,
+      tally: tallyPages(section.pages, review),
+      ...(firstOpen ? { firstOpenPageId: firstOpen.id } : {}),
+    }
+  })
+  return { overall: tallyPages(visualCheckPages(content), review), sections }
+}
+
+/** Put the current section away and open another, the same way finishing a section does. */
+export function jumpToVisualCheckSection(data: Subject, fromModuleId: string, sectionIdValue: string): Subject {
+  const target = visualCheckModuleId(sectionIdValue)
+  if (target === fromModuleId) return data
+  const exists = ensureWorkspace(data).modules.some((module) => module.id === target)
+  if (!exists) return data
+  return openModule(closeModule(data, fromModuleId), target)
 }
 
 export function completeVisualCheck(data: Subject, now: number): Subject {
