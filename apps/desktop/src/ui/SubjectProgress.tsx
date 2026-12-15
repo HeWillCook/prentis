@@ -165,7 +165,7 @@ export function SubjectProgress({
           <input
             type="search"
             placeholder="Search materials"
-            aria-label="Search artifacts"
+            aria-label="Search materials"
             maxLength={300}
             value={search}
             onChange={(e) => query(e.target.value)}

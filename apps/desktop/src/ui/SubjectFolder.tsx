@@ -38,7 +38,9 @@ export function SubjectFolder({ data, folder, root, setRoot, flush, apply, addFi
   const [progress, update] = useState('')
   const [notice, notify] = useState('')
   const [errors, fail] = useState<string[]>([])
-  const busy = !!progress
+  const [materialsBusy, setMaterialsBusy] = useState(false)
+  const busy = !!progress || materialsBusy
+  const syncWarning = folder.warning?.(data.id)
   const files = report?.files ?? []
   const selected = files.filter((f) => !skip.has(f.path))
   const edits = report?.edits ?? []
@@ -127,6 +129,11 @@ export function SubjectFolder({ data, folder, root, setRoot, flush, apply, addFi
         if (!busy) close()
       }}
     >
+      {syncWarning && (
+        <p role="alert">
+          Check sync: {syncWarning}
+        </p>
+      )}
       {!root ? (
         <>
           <p>Choose a folder for {data.name}. Your course files can stay where they are.</p>
@@ -246,6 +253,7 @@ export function SubjectFolder({ data, folder, root, setRoot, flush, apply, addFi
             select={materials.select}
             viewFile={materials.viewFile}
             close={close}
+            onBusy={setMaterialsBusy}
           />
         </section>
       )}

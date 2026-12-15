@@ -44,6 +44,8 @@ From the current Blueprint desk, top to bottom:
 | Bottom centre | Sprite · composer pill with three controls (file count, model, Send) |
 | Bottom right | Shelf tray of minimized cards |
 
+> **Amended 2026-12-14:** the top bar now carries the subject name and **Learn · Progress · Library**, with save status only on failure. Topics is a section of Progress; Artifacts, Notebook and Bank are sections of Library; the files button at the bottom of the chat opens the subject folder; Paper/Blueprint, key height and Subject settings live in Settings (⌘,). See the 2026-12-14 amendment below, [PRODUCT](../../../PRODUCT.md) and the [ADR 12 amendment](../../adr/0012-saved-artifacts-and-local-commands.md). The table above records the original proposal.
+
 ### The surface budget
 
 The budget is a promise about what the learner sees. Every phase is checked against it.

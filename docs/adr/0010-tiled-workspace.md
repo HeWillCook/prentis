@@ -21,8 +21,8 @@ Meanwhile, infinite 2D panning and zooming added spatial overhead without improv
 
 **Minimize vs. non-destructive close vs. explicit deletion.**
 - **Minimize** (`minimized: true`, `open: true`) briefly tucks the module into the bottom-right corner tray while preserving its exact window frame and state for instant one-click restoration.
-- **Close** (`open: false`) removes the module from the active desk while preserving it and its state in History/Notebook for later reopening.
-- **Delete** removes the module permanently only when explicitly chosen in History/Notebook.
+- **Close** (`open: false`) removes the module from the active desk while preserving it and its state in History for later reopening (Library → History since the 2026-12-14 amendment to [ADR 12](0012-saved-artifacts-and-local-commands.md); the Notebook it replaced is gone).
+- **Delete** removes the module permanently only when explicitly chosen in History (Library → History, amended 2026-12-14).
 
 **Modules are the teaching surface; global chat is status-only.**
 - **`reference`** modules render structured Markdown + LaTeX sections directly on the workspace for formulas, definitions, and summaries.
@@ -39,7 +39,7 @@ Meanwhile, infinite 2D panning and zooming added spatial overhead without improv
 - Closing or minimizing a card re-flows the rest so the space stays filled. Neighbours glide to their new slots, and a new card fades in and eases the last short way into its own slot rather than flying in from off-screen.
 - Learners keep minimize, close, maximize and restore. Stored frames from older subjects are tidied into this layout when shown.
 
-**Amendment (2026-12-13): single close lifecycle, no Shelf or intro banners.** Minimize and the floating bottom-right Shelf tray are removed so Close (recoverable in Notebook → History, with `⌘S` for explicit saving into `⌘O`) is the one way to put a card away and never crowds the per-module chat bubble. Overflow and Beat turnover close prior cards into History (preserving state) rather than tucking them to a tray. New cards omit dismissible `mod.intro` banners unless something spilled to History, and ordinary in-module replies append to `module.chat` rather than stacking dismissible `module.notes`.
+**Amendment (2026-12-13): single close lifecycle, no Shelf or intro banners.** Minimize and the floating bottom-right Shelf tray are removed so Close (recoverable in History — Library → History since the 2026-12-14 amendment to [ADR 12](0012-saved-artifacts-and-local-commands.md) — with `⌘S` for explicit saving into `⌘O`) is the one way to put a card away and never crowds the per-module chat bubble. Overflow and Beat turnover close prior cards into History (preserving state) rather than tucking them to a tray. New cards omit dismissible `mod.intro` banners unless something spilled to History, and ordinary in-module replies append to `module.chat` rather than stacking dismissible `module.notes`.
 
 ## Consequences
 

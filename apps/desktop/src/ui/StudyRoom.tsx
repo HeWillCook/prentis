@@ -261,6 +261,7 @@ export function changesNote(items: { label: string; undo?: () => void }[]): stri
 // A chip's Undo asks the change first: when the record has moved past it, the refusal
 // is announced and the chip stays instead of vanishing with nothing undone.
 export type SavedChip = { label: string; undo?: () => void; refusal?: (data: Subject) => Refusal | undefined }
+type LoggedChip = SavedChip & { id: string }
 
 export type LibrarySection = 'all' | 'files' | 'saved' | 'history' | 'bank'
 export function undoChip(chip: SavedChip, data: Subject, announce: (note: string) => void): boolean {
@@ -289,6 +290,7 @@ export function StudyRoom({
 }: Props) {
   const { data, edit, flush, status, saveError, journal, addFiles, organize } = useSubject(initial, port, saves)
   const roomRoot = useRef<HTMLElement>(null)
+  const boardScroll = useRef(0)
   const typeScale = accessTypeScale(data.access)
   // Text size is one factor on the document root, set before paint so every rem-sized
   // surface and the layout-reading JS scale agree on the first frame.
@@ -477,18 +479,28 @@ export function StudyRoom({
   const [changeNote, announceChanges] = useState('')
   const sayChanges = (items: { label: string; undo?: () => void }[]) => announceChanges(changesNote(items))
   // One saved change is one History chip on the turn it belongs to, announced once.
-  function pushChip(item: SavedChip, entry = thread.current) {
-    const logged = { ...item, id: 'change-' + (++changeSeq.current) }
-    setChips((prev) => ({ entry, items: [...(prev?.entry === entry ? prev.items : []), logged] }))
-    setChangeLog((prev) => [...prev, logged])
-    sayChanges([item])
+  function pushChip(item: SavedChip | SavedChip[], entry = thread.current) {
+    const items = Array.isArray(item) ? item : [item]
+    const logged = items.map((change) => ({ ...change, id: 'change-' + (++changeSeq.current) }))
+    setChips((prev) => {
+      if (!logged.length) return prev?.entry === entry ? prev : { entry, items: [] }
+      return { entry, items: [...(prev?.entry === entry ? prev.items : []), ...logged] }
+    })
+    if (logged.length) {
+      setChangeLog((prev) => [...prev, ...logged])
+      sayChanges(items)
+    }
   }
+  // Undo is one operation whether pressed on the chat chip or in Library → History: both
+  // places lose the chip together, and a change can only be undone once.
   function undoLoggedChange(id: string) {
+    if (undoneChanges.current.has(id)) return
     const item = changeLog.find((change) => change.id === id)
     if (!item || !undoChip(item, journal.data, announceChanges)) return
+    undoneChanges.current.add(id)
     setChangeLog((prev) => prev.filter((change) => change.id !== id))
     setChips((prev) =>
-      prev ? { ...prev, items: prev.items.filter((change) => (change as SavedChip & { id?: string }).id !== id) } : prev,
+      prev ? { ...prev, items: prev.items.filter((change) => change.id !== id) } : prev,
     )
   }
   // A key dispute is a saved change like parking: a chip in History, announced once, with an
@@ -897,7 +909,13 @@ export function StudyRoom({
   const [unread, mark] = useState(false)
   const location = useRef({ visible, page })
   location.current = { visible, page }
+  function rememberBoardScroll() {
+    if (page !== 'Learn') return
+    const board = roomRoot.current?.querySelector<HTMLElement>('.study-board')
+    if (board) boardScroll.current = board.scrollTop
+  }
   function go(to: Page) {
+    if (page === 'Learn' && to !== 'Learn') rememberBoardScroll()
     if (to === 'Learn') {
       following.current = true
       mark(false)
@@ -912,9 +930,26 @@ export function StudyRoom({
     setLibrarySection(section)
     go('Library')
   }
-  function revealBankEntry(entry: BankEntry) {
-    const find = commandsFor(data).find((c) => c.id === 'find') ?? commands.find((c) => c.id === 'find')
-    if (find) runCommand(find, entry.title, true)
+  // One small entry point for Library → Bank: reveal by entry id, so duplicate titles never
+  // pick the wrong row and a suggestion stays reachable even while a checkpoint is open.
+  function openBankEntry(id: string) {
+    const entry = (journal.data.bank ?? []).find((item) => item.id === id)
+    if (!entry) {
+      fail('That bank entry is no longer available.')
+      return
+    }
+    rememberBankReturnFocus()
+    const opened = openBankModule(journal.data, Date.now())
+    edit(opened.data)
+    showTiles([opened.moduleId])
+    setTileArrivals((prev) => [...prev, opened.moduleId])
+    setBankRequest({ query: '', nonce: ++bankNonce.current, focus: true })
+    setBankHighlight({ entryId: entry.id, nonce: ++bankNonce.current })
+    go('Learn')
+    reveal()
+    showHistory(false)
+    showPractice(false)
+    fail('')
   }
   function openDocumentOnDesk(file: StoredMaterial) {
     const opened = openDocumentSource(journal.data, file, 1, Date.now())
@@ -994,10 +1029,11 @@ export function StudyRoom({
   const [unavailable, setUnavailable] = useState(0)
   const [profile, setProfile] = useState<LearnerProfile>()
   // What the last reply saved, shown once under it with Undo. Cleared by the next reply.
-  const [chips, setChips] = useState<{ entry: number; items: SavedChip[] }>()
+  const [chips, setChips] = useState<{ entry: number; items: LoggedChip[] }>()
   // Every saved change this visit, kept for Library → History with its Undo.
-  const [changeLog, setChangeLog] = useState<Array<SavedChip & { id: string }>>([])
+  const [changeLog, setChangeLog] = useState<LoggedChip[]>([])
   const changeSeq = useRef(0)
+  const undoneChanges = useRef(new Set<string>())
   const [offerClosed, closeOffer] = useState(false)
   const [profileView, showProfileView] = useState(false)
   useEffect(() => {
@@ -1045,10 +1081,14 @@ export function StudyRoom({
     log.current.scrollTop = introduction ? 0 : log.current.scrollHeight
   }, [thread.entries.length, thread.id, busy, page, pending, error, visible, showChat, entry.tool])
   useEffect(() => {
+    const scroller = panel.current ?? roomRoot.current?.querySelector<HTMLElement>('.study-board')
     if(restoring.current!==undefined){
-     if(panel.current){panel.current.scrollTop=restoring.current;panel.current.focus({preventScroll:true})}
+     if(scroller){
+      scroller.scrollTop=restoring.current
+      if(scroller===panel.current)scroller.focus({preventScroll:true})
+     }
      restoring.current=undefined
-    }else panel.current?.scrollTo?.(0,0)
+    }else scroller?.scrollTo?.(0,0)
   }, [thread.id, thread.current, page])
   useEffect(
     () => () => {
@@ -1393,6 +1433,11 @@ export function StudyRoom({
     )
     if (!mod) {
       say('Click a card on the desk first.')
+      return
+    }
+    const blocked = unavailableCommand('save')
+    if (blocked) {
+      say(blocked)
       return
     }
     saveCard(mod)
@@ -1815,7 +1860,7 @@ export function StudyRoom({
         try {
           await organize(groups)
         } catch {
-          fail('Your uploads are still available. Check Subject folder for changes.')
+          fail('Your uploads are still available. Open the files button at the bottom of the chat to check for changes.')
         }
       }
       if (id !== generation.current) return
@@ -1833,8 +1878,7 @@ export function StudyRoom({
           undo: change.undo && (() => edit(change.undo!(journal.data))),
           refusal: change.refusal,
         }))
-      setChips({ entry: landed, items })
-      sayChanges(items)
+      pushChip(items, landed)
       const modChange = turn.saved.find((c) => c.kind === 'module')
       if (turn.workspaceResult?.updatedModuleId && modChange?.undo) {
         const modId = turn.workspaceResult.updatedModuleId
@@ -1911,13 +1955,14 @@ export function StudyRoom({
           before = undefined
         }
         const applied = before && applyProfile(before, turn.profile, turn.data, Date.now(), () => crypto.randomUUID())
-        if (!before || !applied) items.push({ label: 'Couldn’t save to your profile' })
+        const profileItems: SavedChip[] = []
+        if (!before || !applied) profileItems.push({ label: 'Couldn’t save to your profile' })
         else if (JSON.stringify(applied.profile) !== JSON.stringify(before)) {
           const previous = before
           try {
             await save(applied.profile)
             setProfile(applied.profile)
-            items.push({
+            profileItems.push({
               label: 'Saved to your profile',
               undo: () => {
                 setProfile(previous)
@@ -1925,13 +1970,10 @@ export function StudyRoom({
               },
             })
           } catch {
-            items.push({ label: 'Couldn’t save to your profile' })
+            profileItems.push({ label: 'Couldn’t save to your profile' })
           }
         }
-        if (id === generation.current) {
-          setChips({ entry: landed, items: [...items] })
-          sayChanges(items)
-        }
+        if (id === generation.current && profileItems.length) pushChip(profileItems, landed)
       }
       const shown = turn.reply
       // A new or changed tile is what the learner asked to see, so the desk comes back into view.
@@ -1952,7 +1994,7 @@ export function StudyRoom({
           started
             ? 'No usable reply. Your draft is here. Check the connection with the model button, then try again.'
             : library
-              ? 'Check Subject folder for changes and retry your question.'
+              ? 'Open the files button at the bottom of the chat to check for changes, then retry your question.'
               : 'Couldn’t prepare this question. Check your save and try again.',
         )
     } finally {
@@ -2399,19 +2441,13 @@ export function StudyRoom({
                               </button>
                             )}
                             {chips?.entry === i &&
-                              chips.items.map((chip, c) => (
-                                <span className="saved-chip" key={c} role="status">
+                              chips.items.map((chip) => (
+                                <span className="saved-chip" key={chip.id} role="status">
                                   <span>{chip.label}</span>
                                   {chip.undo && (
                                     <>
                                       {' · '}
-                                      <button
-                                        disabled={locked}
-                                        onClick={() => {
-                                          if (undoChip(chip, journal.data, announceChanges))
-                                            setChips({ ...chips, items: chips.items.filter((_, k) => k !== c) })
-                                        }}
-                                      >
+                                      <button disabled={locked} onClick={() => undoLoggedChange(chip.id)}>
                                         Undo
                                       </button>
                                     </>
@@ -2518,7 +2554,7 @@ export function StudyRoom({
                   {unavailable > 0 && (
                     <p role="alert">
                       {unavailable === 1 ? 'One file is' : unavailable + ' files are'} missing or changed.
-                      Open Subject folder to check for updates.
+                      Open the files button at the bottom of the chat to check for updates.
                     </p>
                   )}
                   {!busy && thread.nextDraft !== undefined && (
@@ -2675,7 +2711,7 @@ export function StudyRoom({
                 changes={changeLog}
                 onUndoChange={undoLoggedChange}
                 bank={bank}
-                onRevealBankEntry={revealBankEntry}
+                onRevealBankEntry={(entry) => openBankEntry(entry.id)}
                 onOpenSaved={(id) => {
                   const opened = openSaved(journal.data, id, Date.now())
                   if (!opened) return
@@ -2700,7 +2736,7 @@ export function StudyRoom({
                   if (mod) nameCard({ moduleId: id, suggested: suggestSavedName(journal.data, mod, localDay()) })
                 }}
                 onOpenPage={(ti, i) => {
-                  const changed = continueBoard(journal.data, ti, i, panel.current?.scrollTop ?? 0)
+                  const changed = continueBoard(journal.data, ti, i, boardScroll.current)
                   if (changed === journal.data) {
                     fail('This reference could not be reopened. Your board is unchanged.')
                     return
@@ -2813,7 +2849,7 @@ export function StudyRoom({
                 <div className="roaming-status-body">
                   {unavailable > 0 && (
                     <p className="roaming-alert" role="alert">
-                      {unavailable} {unavailable === 1 ? 'file is' : 'files are'} unavailable. Open Subject folder to check sync.
+                      {unavailable} {unavailable === 1 ? 'file is' : 'files are'} unavailable. Open the files button at the bottom of the chat to check sync.
                     </p>
                   )}
                   {error ? (
@@ -2962,7 +2998,7 @@ export function StudyRoom({
                       </Suspense>
                     </SurfaceBoundary>
                   ) : (
-                    <p role="alert">This file is no longer registered in Subject folder.</p>
+                    <p role="alert">This file is no longer registered. Open the files button at the bottom of the chat to check your files.</p>
                   )
                 } else if (mod.kind === 'walkthrough') {
                   const synthEntry: Entry = {
@@ -3656,6 +3692,7 @@ export function StudyRoom({
                 entryInput={entry.work.input}
                 includeWork={includeWork}
                 openMaterials={openSubjectFiles}
+                folderWarning={port.folder?.warning?.(data.id)}
                 openModel={setup}
                 submit={(mode) => void submit(mode)}
                 stop={stop}
@@ -3702,6 +3739,7 @@ export function StudyRoom({
                   entryInput={entry.work.input}
                   includeWork={includeWork}
                   openMaterials={openSubjectFiles}
+                  folderWarning={port.folder?.warning?.(data.id)}
                   openModel={setup}
                   submit={(mode) => void submit(mode)}
                   stop={stop}
@@ -3760,7 +3798,7 @@ export function StudyRoom({
       )}
       {subjectSettings && (
         <SurfaceBoundary close={() => showSubjectSettings(false)}>
-          <Suspense fallback={null}>
+          <Suspense fallback={<p role="status">Opening settings…</p>}>
             <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} saveAccess={saveAccess} />
           </Suspense>
         </SurfaceBoundary>
@@ -3815,7 +3853,7 @@ export function StudyRoom({
         <SurfaceBoundary close={() => nameCard(undefined)}>
           <Suspense fallback={null}>
             <SaveDialog
-              title={naming.savedId ? 'Rename saved item' : 'Save to Notebook'}
+              title={naming.savedId ? 'Rename saved item' : 'Save to Library'}
               suggested={naming.suggested}
               close={() => nameCard(undefined)}
               save={(name) => {
@@ -3891,6 +3929,7 @@ export function StudyRoom({
                   edit({ sources })
                 },
                 viewFile: (file) => {
+                  rememberBoardScroll()
                   showFolder(false)
                   materials(undefined)
                   setViewingFile(file)
@@ -3939,6 +3978,7 @@ export function StudyRoom({
               select={select}
               initial={source ?? undefined}
               viewFile={(file) => {
+                rememberBoardScroll()
                 materials(undefined)
                 setViewingFile(file)
                 visit('Library')

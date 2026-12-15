@@ -12,6 +12,7 @@ export function useSubject(
   const [data, render] = useState(boot)
   const [status, setStatus] = useState('Saved locally')
   const [saveError, setSaveError] = useState('')
+  const failed = useRef('')
   const state = useRef({
     revision: initial.revision,
     data: boot,
@@ -20,6 +21,23 @@ export function useSubject(
     timer: 0,
   })
   const journal = state.current
+  function failureDetail(err: unknown) {
+    if (typeof err === 'string') return err
+    if (err instanceof Error) return err.message
+    return ''
+  }
+  function markFailed(err: unknown) {
+    const detail = failureDetail(err)
+    if (detail) failed.current = detail
+    if (!failed.current) failed.current = 'Save failed.'
+    setSaveError(failed.current)
+    setStatus('Not saved')
+  }
+  function markSaved() {
+    failed.current = ''
+    setSaveError('')
+    setStatus('Saved locally')
+  }
   async function drain() {
     while (journal.data !== journal.saved) {
       const next = journal.data
@@ -38,30 +56,33 @@ export function useSubject(
         })
         await journal.writing
       }
-      setSaveError('')
-      setStatus('Saved locally')
+      markSaved()
       return journal.revision
     } catch (err) {
-      const detail = typeof err === 'string' ? err : err instanceof Error ? err.message : 'Save failed.'
-      setSaveError(detail)
-      setStatus('Not saved')
+      markFailed(err)
       return null
     }
   }
   async function addFiles(files: DiskFile[]) {
-    const revision = await flush()
-    if (!revision) throw Error()
-    const next = {
-      ...journal.data,
-      sources: registerFiles(journal.data.sources, files, () => crypto.randomUUID()),
+    try {
+      const revision = await flush()
+      if (revision === null) throw Error()
+      const next = {
+        ...journal.data,
+        sources: registerFiles(journal.data.sources, files, () => crypto.randomUUID()),
+      }
+      journal.writing = port
+        .save(next, revision)
+        .then((updated) => adoptFiling({ data: next, revision: updated }))
+        .finally(() => {
+          journal.writing = undefined
+        })
+      await journal.writing
+      if (journal.data === journal.saved) markSaved()
+    } catch (err) {
+      markFailed(err)
+      throw err
     }
-    journal.writing = port
-      .save(next, revision)
-      .then((updated) => adoptFiling({ data: next, revision: updated }))
-      .finally(() => {
-        journal.writing = undefined
-      })
-    await journal.writing
   }
   function adoptFiling(row: { data: Subject; revision: number }) {
     if (row.data.id !== journal.data.id || row.revision !== journal.revision + 1) throw Error()
@@ -76,18 +97,25 @@ export function useSubject(
   async function organize(groups: FilingPlan) {
     const file = port.folder?.organize
     if (!file) return
-    if (journal.writing) await journal.writing
-    journal.writing = file(journal.data.id, journal.revision, groups)
-      .then(adoptFiling)
-      .finally(() => {
-        journal.writing = undefined
-      })
-    await journal.writing
+    try {
+      if (journal.writing) await journal.writing
+      journal.writing = file(journal.data.id, journal.revision, groups)
+        .then(adoptFiling)
+        .finally(() => {
+          journal.writing = undefined
+        })
+      await journal.writing
+      if (journal.data === journal.saved) markSaved()
+    } catch (err) {
+      markFailed(err)
+      throw err
+    }
   }
   function edit(patch: Partial<Subject>) {
     journal.data = { ...journal.data, ...patch }
     render(journal.data)
-    setStatus('Saving…')
+    // A failed save stays in view while the learner types; only a successful save clears it.
+    setStatus(failed.current ? 'Not saved' : 'Saving…')
     window.clearTimeout(journal.timer)
     journal.timer = window.setTimeout(flush, 300)
   }

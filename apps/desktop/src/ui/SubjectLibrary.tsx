@@ -283,7 +283,7 @@ export function SubjectLibrary({
       <div className="path-title">
         <h2>History</h2>
       </div>
-      <p className="library-note">Everything you closed, removed or changed, with Undo</p>
+      <p className="library-note">Everything you closed, removed or changed. Undo works until you close this subject.</p>
       {visibleChanges.length > 0 && (
         <section className="modules-history library-changes" aria-label="Recent changes">
           {visibleChanges
@@ -401,6 +401,11 @@ export function SubjectLibrary({
         <h2>Bank</h2>
         <span>{data.bank?.length ? data.bank.length + (data.bank.length === 1 ? ' entry' : ' entries') : ''}</span>
       </div>
+      {orderedBank.length > shownBank.length && (
+        <p className="library-note" role="status">
+          Showing {shownBank.length} of {orderedBank.length} — search to find the rest
+        </p>
+      )}
       {shownBank.length > 0 ? (
         <div className="artifact-compact-list">
           {shownBank.map((entry) => (
@@ -408,7 +413,7 @@ export function SubjectLibrary({
               key={entry.id}
               type="button"
               className="artifact-row compact"
-              aria-label={'Open ' + entry.title + ' in Bank'}
+              aria-label={'Open ' + entry.title + ' in Bank' + (entry.status !== 'confirmed' ? ' · Suggested' : '')}
               onClick={() => onRevealBankEntry(entry)}
             >
               <span className="artifact-row-text">

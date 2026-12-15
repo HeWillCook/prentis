@@ -125,7 +125,7 @@ export function ModuleTile({
             <button
               type="button"
               className="tile-ctrl ctrl-save"
-              aria-label="Save this card"
+              aria-label={'Save ' + mod.title}
               title="Save (⌘S)"
               onClick={onSave}
             >

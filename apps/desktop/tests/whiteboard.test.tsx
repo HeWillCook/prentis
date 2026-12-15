@@ -62,7 +62,7 @@ test('use a teacher-built drawing and return from an earlier notebook page with 
  await user.type(screen.getByLabelText('Ask the teacher'),'keep this draft')
  await click('Library')
  await click('History')
- await screen.findByRole('heading',{name:'Library'})
+ await screen.findByRole('heading',{name:'Library'},{timeout:3000})
  expect(screen.queryByText('keep this draft')).toBeNull()
  await user.click((await screen.findAllByRole('button',{name:/Continue here/}))[0]!)
  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('')
@@ -313,12 +313,13 @@ test('notebook keeps only what the learner saved or annotated, with everything e
  render(<Shell mode="local" studio={port}/>)
  await user.click(await screen.findByRole('button',{name:'ODE'}))
  await user.click(screen.getByRole('button',{name:'Library'}))
- await user.click(await screen.findByRole('button',{name:'History'}))
+ await user.click(await screen.findByRole('button',{name:'History'},{timeout:3000}))
  // Nothing is saved yet, so History lists everything grouped by topic.
+ expect(screen.getByRole('button',{name:'History'})).toHaveAttribute('aria-pressed','true')
  expect(screen.getByRole('heading',{name:'Dirac delta'})).toBeVisible()
  expect(screen.getByText('Impulse as area')).toBeVisible()
  expect(screen.getByText('Quick drill')).toBeVisible()
- expect(screen.getByText('Everything you closed, removed or changed, with Undo')).toBeVisible()
+ expect(screen.getByText('Everything you closed, removed or changed. Undo works until you close this subject.')).toBeVisible()
  // Writing a note is an explicit act, so the page joins Saved.
  await user.click(screen.getAllByRole('button',{name:/Add a note/})[0]!)
  await user.type(screen.getByLabelText('Personal note'),'Area under the force')
@@ -444,7 +445,7 @@ test('finishing a conceptual walkthrough closes the card without prompting for p
  // Switch to quiz entry (final step), answer correctly in Independent/Guided without clicking Show step
  data=changeMain(data,{current:1,draft:''})
  await user.click(screen.getByRole('button',{name:'Progress'}))
- expect(await screen.findByText('Up next')).toBeVisible()
+ expect(await screen.findByText('Up next', undefined, { timeout: 3000 })).toBeVisible()
  // Path status comes from checked evidence, not from an activity merely existing.
  expect(screen.getByText('Up next · Not checked')).toHaveTextContent('Up next · Not checked · 5 min')
  expect(screen.getByText('Not checked')).toBeVisible()
@@ -670,7 +671,7 @@ test('Library Files renders compact extension badges and opens files in the nati
  render(<Shell mode="local" studio={port}/>)
  await user.click(await screen.findByRole('button',{name:'Stats'}))
  await user.click(screen.getByRole('button',{name:'Library'}))
- await user.click(await screen.findByRole('button',{name:'Files'}))
+ await user.click(await screen.findByRole('button',{name:'Files'},{timeout:3000}))
  expect(screen.getByText('MD')).toBeVisible()
  expect(screen.getByText('PDF')).toBeVisible()
  await user.click(screen.getByRole('button',{name:/Lecture_1\.md/}))

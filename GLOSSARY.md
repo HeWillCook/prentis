@@ -45,11 +45,11 @@ An artifact the learner chose to keep and name with ⌘S. It keeps the definitio
 _Avoid_: Bookmark, favorite, curated
 
 **Library**:
-One searchable destination for a subject's files, Saved items, History and Bank entries, with a single search box at the top and section filters All · Files · Saved · History · Bank. Bank entries are findable there beside saved items without being duplicated into Saved. Selecting a Bank entry reveals it in the Bank.
+One searchable destination for a subject's files, Saved items, History and Bank entries, with a single search box at the top and section filters All · Files · Saved · History · Bank. Bank entries are findable there beside saved items without being duplicated into Saved. Selecting a Bank entry reveals that entry in the Bank, including a suggested entry while a checkpoint is open.
 _Avoid_: Notebook, Artifacts, Bank drawer (each is a section of the Library)
 
 **History**:
-The Library section holding everything the learner closed, removed or changed, with Undo. Closed cards and earlier explanations reopen as continuation copies with a Return to my work banner.
+The Library section holding closed cards and earlier explanations, plus the saved changes made since the subject was opened. Undo works until the learner closes the subject and is not persisted across restarts. Closed cards and earlier explanations reopen as continuation copies with a Return to my work banner.
 _Avoid_: Log, archive, notebook history
 
 **Bank entry**:

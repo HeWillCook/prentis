@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createLesson, preview, reduceLesson, runTurn, reasons, type LessonState } from '../src/app'
 import { demoTeacher, fakeTeacher } from '../src/adapters'
 import type { TeacherPort, Turn } from '../src/contracts'
-import { Thread } from '../src/ui'
+import { Thread } from '../src/ui/Thread'
 
 function draft(reason: string, marker: number | null = null) {
   const state = reduceLesson(createLesson(), { type: 'predict', marker })

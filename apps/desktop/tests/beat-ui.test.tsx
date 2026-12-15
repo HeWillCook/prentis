@@ -1223,7 +1223,7 @@ describe('Add to bank from a formula or table block', () => {
     await user.click(block)
     expect(block).toHaveFocus()
     await user.keyboard('{Meta>}s{/Meta}')
-    expect(await screen.findByRole('dialog', { name: 'Save to Notebook' })).toBeVisible()
+    expect(await screen.findByRole('dialog', { name: 'Save to Library' })).toBeVisible()
     expect(saved()?.bank ?? [existing]).toEqual([existing])
   })
 
@@ -1406,7 +1406,7 @@ describe('Add to bank from a formula or table block', () => {
     await user.keyboard('{Meta>}s{/Meta}')
     await waitFor(() => expect(saved()?.bank).toHaveLength(1))
     expect(saved()!.bank![0]!.kind).toBe('formula')
-    expect(screen.queryByRole('dialog', { name: 'Save to Notebook' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Save to Library' })).not.toBeInTheDocument()
   })
 
   it('⌘S in the message box still saves the card and adds nothing to the bank', async () => {
@@ -1414,7 +1414,7 @@ describe('Add to bank from a formula or table block', () => {
     const { saved } = drawRoom(bankSubject())
     await user.click(screen.getByLabelText('Ask the teacher'))
     await user.keyboard('{Meta>}s{/Meta}')
-    expect(await screen.findByRole('dialog', { name: 'Save to Notebook' })).toBeVisible()
+    expect(await screen.findByRole('dialog', { name: 'Save to Library' })).toBeVisible()
     expect(saved()?.bank).toBeUndefined()
   })
 

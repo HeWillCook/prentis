@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowRight, Radio } from 'lucide-react'
 import { openPractice, type Practice } from '../app'
 import type { StudioPort, StudyStore, TeacherPort } from '../contracts'
@@ -6,8 +6,9 @@ import { Studio } from './Studio'
 import { SubjectPrint } from './SubjectPrint'
 import { Appearance, useAppearanceRoot } from './Appearance'
 import { Modal } from './StudySetup'
+import { SurfaceBoundary } from './SurfaceBoundary'
 
-const Thread = lazy(() => import('./Thread').then((module) => ({ default: module.Thread })))
+const loadThread = () => import('./Thread').then((module) => ({ default: module.Thread }))
 
 type Props = { mode: 'local' | 'demo'; studio?: StudioPort; children?: ReactNode; store?: StudyStore; teacher?: TeacherPort }
 
@@ -18,6 +19,9 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   const [settings, showSettings] = useState(false)
+  const [threadAttempt, retryThread] = useState(0)
+  const Thread = useMemo(() => lazy(loadThread), [threadAttempt])
+  const retrySurface = () => retryThread((attempt) => attempt + 1)
 
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
@@ -48,9 +52,11 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
   }
 
   const demoThread = (
-    <Suspense fallback={<p role="status">Opening the demo…</p>}>
-      <Thread teacher={teacher ?? ({ stream: async function* () {} } as TeacherPort)} />
-    </Suspense>
+    <SurfaceBoundary retry={retrySurface}>
+      <Suspense fallback={<p role="status">Opening the demo…</p>}>
+        <Thread teacher={teacher ?? ({ stream: async function* () {} } as TeacherPort)} />
+      </Suspense>
+    </SurfaceBoundary>
   )
 
   return <div className="shell">
@@ -58,7 +64,13 @@ export function Shell({ mode, children, store, teacher, studio }: Props) {
       <strong><span className="logo" aria-hidden="true" /> Prentis</strong>
       {(demo || practice) && <span className="mode"><Radio size={15} />{practice ? 'Local practice' : 'Demo'} · simulated teacher</span>}
     </header>
-    {practice && teacher ? <Suspense fallback={<p role="status">Opening saved practice…</p>}><Thread teacher={teacher} practice={practice} /></Suspense> : demo ? (children ?? demoThread) : studio ? <Studio port={studio} store={store} examples={<>
+    {practice && teacher ? (
+      <SurfaceBoundary retry={retrySurface}>
+        <Suspense fallback={<p role="status">Opening saved practice…</p>}>
+          <Thread teacher={teacher} practice={practice} />
+        </Suspense>
+      </SurfaceBoundary>
+    ) : demo ? (children ?? demoThread) : studio ? <Studio port={studio} store={store} examples={<>
       <p>Explore missed wake-ups with the scripted teacher.</p>
       <button onClick={start} disabled={loading}>Open saved practice</button>
       <button onClick={()=>setDemo(true)} disabled={loading}>Try the demo</button>

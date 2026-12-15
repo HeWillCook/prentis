@@ -48,6 +48,7 @@ type Props = {
   entryInput: string
   includeWork: (text: string) => void
   openMaterials: () => void
+  folderWarning?: string
   openModel: () => void
   submit: (mode: 'send' | 'start' | 'steer') => void
   stop: () => void
@@ -115,6 +116,7 @@ export function ComposerDock({
   entryInput,
   includeWork,
   openMaterials,
+  folderWarning,
   openModel,
   submit,
   stop,
@@ -379,7 +381,7 @@ export function ComposerDock({
             className="study-files"
             disabled={locked}
             onClick={openMaterials}
-            title="Add or manage course materials"
+            title={folderWarning ? 'Check sync: ' + folderWarning : 'Add or manage course materials'}
           >
             <FileText />
             {library
@@ -388,6 +390,7 @@ export function ComposerDock({
                 : rawCount + (rawCount === 1 ? ' file' : ' files')
               : 'Add materials'}
             {refs.length ? ' · ' + refs.length + ' excerpts' : ''}
+            {folderWarning ? ' · Check sync' : ''}
           </button>
           <button
             className="compose-model"
