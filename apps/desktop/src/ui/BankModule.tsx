@@ -351,6 +351,7 @@ export function BankModule({
   const revealFocus = useRef<string | undefined>(undefined)
   // The revealed entry's own active-row scroll is skipped; the flash does that scroll.
   const skipActiveScroll = useRef<string | undefined>(undefined)
+  const revealInFlight = useRef(false)
   const input = useRef<HTMLInputElement>(null)
   const items = useRef(new Map<string, HTMLElement>())
   const controls = useRef(new Map<string, HTMLButtonElement>())
@@ -455,6 +456,7 @@ export function BankModule({
     setActive(Math.max(0, index))
     setFlash({ id, nonce: highlight.nonce })
     skipActiveScroll.current = id
+    revealInFlight.current = true
     if (highlight.focus) revealFocus.current = id
     if (highlight.read) {
       const target = entries.find((entry) => entry.id === id)
@@ -482,6 +484,7 @@ export function BankModule({
     // The reveal scrolls its own entry; the active-row effect must not scroll the first
     // entry back under it on that commit. Clearing the skip when the flash runs means an
     // unchanged active row never latches the flag onto the next ArrowDown.
+    if (revealInFlight.current) return
     if (skipActiveScroll.current === current.id) {
       skipActiveScroll.current = undefined
       return
@@ -494,6 +497,7 @@ export function BankModule({
     const node = items.current.get(flash.id)
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
     node?.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
+    revealInFlight.current = false
     if (skipActiveScroll.current === flash.id) skipActiveScroll.current = undefined
     if (revealFocus.current === flash.id) {
       revealFocus.current = undefined

@@ -1275,6 +1275,29 @@ test('a reveal clears the search before computing its active entry', async () =>
   expect(screen.getByRole('article', { name: 'Newer' }).className).not.toContain('is-active')
 })
 
+test('a fresh mount with a non-first highlight scrolls only the revealed entry, never the first', async () => {
+  const scrolls: string[] = []
+  const original = HTMLElement.prototype.scrollIntoView
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+    scrolls.push(this.getAttribute('data-bank-entry-id') ?? this.id)
+  }
+  try {
+    const first = entry({ id: 'first', title: 'First', body: 'x = 1', status: 'confirmed', createdAt: 2 })
+    const second = entry({ id: 'second', title: 'Second', body: 'x = 2', status: 'confirmed', createdAt: 1 })
+    render(
+      <BankModule
+        entries={[first, second]}
+        onClose={() => {}}
+        highlight={{ entryId: 'second', nonce: 1, focus: true }}
+      />,
+    )
+    await waitFor(() => expect(scrolls).toEqual(['second']))
+    expect(screen.getByRole('article', { name: 'Second' }).className).toContain('is-active')
+  } finally {
+    HTMLElement.prototype.scrollIntoView = original
+  }
+})
+
 test('after revealing the first entry, ArrowDown scrolls the next row', async () => {
   const scrolls: string[] = []
   const original = HTMLElement.prototype.scrollIntoView

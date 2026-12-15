@@ -1,5 +1,4 @@
-import type { Entry } from '../contracts'
-import type { BankEntry } from '../contracts'
+import type { BankEntry, Entry } from '../contracts'
 import { BankSuggestionOffer } from './BankSuggestionOffer'
 import type { SuggestionOffer } from './useBankState'
 

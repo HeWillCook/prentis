@@ -232,6 +232,34 @@ test('pointer moves reuse cached term rects and resize recomputes them', () => {
   expect(afterResize.every((count, i) => count > before[i]!)).toBe(true)
 })
 
+test('scrolling a nested container invalidates cached term rects', () => {
+  const liveParts = [
+    { symbol: 't', label: 'Critical value', color: 'clay' },
+    { symbol: 's', label: 'Sample standard deviation', color: 'sky' },
+  ]
+  const view = render(
+    <div data-testid="scroller" style={{ overflow: 'auto', height: '100px' }}>
+      <AnnotatedEquation latex="t\\,s" parts={liveParts} label="Symbols" />
+    </div>,
+  )
+  const terms = [...view.container.querySelectorAll<HTMLElement>('.katex-html .eq-term[data-part]')]
+  const rects = [box(100, 20, 10, 18), box(116, 20, 10, 18)]
+  const calls = rects.map((rect, i) => {
+    const spy = vi.fn(() => rect)
+    terms[i]!.getBoundingClientRect = spy
+    return spy
+  })
+  const math = view.container.querySelector<HTMLElement>('.eq-math')!
+  fireEvent.pointerEnter(view.container.querySelector('.eq-annotated')!)
+  const before = calls.map((spy) => spy.mock.calls.length)
+  fireEvent.pointerMove(math, { clientX: 104, clientY: 30 })
+  expect(calls.map((spy) => spy.mock.calls.length)).toEqual(before)
+  fireEvent.scroll(view.getByTestId('scroller'))
+  fireEvent.pointerMove(math, { clientX: 105, clientY: 30 })
+  const afterScroll = calls.map((spy) => spy.mock.calls.length)
+  expect(afterScroll.every((count, i) => count > before[i]!)).toBe(true)
+})
+
 test('tabbing from the equation to a chip clears an unpinned tooltip', async () => {
   const view = render(<AnnotatedEquation latex="y''+c\,y'+4y=0" parts={parts} label="Spring" onAsk={() => {}} />)
   const user = userEvent.setup()

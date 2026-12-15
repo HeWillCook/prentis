@@ -80,14 +80,14 @@ function draftOf(entry: BankEntry): Draft {
     kind: entry.kind,
     title: entry.title,
     body: entry.body,
-    symbols: (entry.symbols ?? []).map((symbol) => symbol.symbol + ' — ' + symbol.meaning).join('\n'),
+    symbols: (entry.symbols ?? []).map((symbol) => symbol.symbol + ': ' + symbol.meaning).join('\n'),
     appliesWhen: entry.appliesWhen ?? '',
     mistake: entry.mistake ?? '',
     topic: entry.topic ?? '',
   }
 }
 
-// A line is "symbol — meaning". A colon or an equals sign also works, because that is how
+// A line is "symbol: meaning". An em/en dash or equals sign also works, because that is how
 // learners write symbols down. The earliest marker on the line wins, so "a = b — c" reads
 // as `a` meaning `b — c` rather than a symbol called "a = b". Anything else is not a pair.
 function splitSymbol(line: string): { symbol: string; meaning: string } | undefined {
@@ -445,12 +445,12 @@ export function BankView(props: BankActions | { bank: BankActions }) {
               />
             </label>
             <label>
-              Symbols, one per line as symbol — meaning
+              Symbols, one per line as symbol: meaning
               <textarea
                 rows={3}
                 maxLength={symbolsTextLimit}
                 value={draft.symbols}
-                placeholder={'μ(x) — integrating factor'}
+                placeholder={'μ(x): integrating factor'}
                 onChange={(event) => setForm({ id: entry.id, draft: { ...draft, symbols: event.target.value } })}
               />
             </label>
