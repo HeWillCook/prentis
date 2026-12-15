@@ -515,7 +515,7 @@ export function PracticeCard({
               {reply?.note && <p className="practice-note">{reply.note}</p>}
               {fact && (
                 <div className="practice-fact">
-                  <MathText>{fact}</MathText>
+                  <MathText bareMath={!!bank}>{fact}</MathText>
                 </div>
               )}
               {!settled.current && bank ? (

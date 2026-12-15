@@ -314,6 +314,20 @@ test('Show it on a bank entry is a miss: the rung returns to zero and it is due 
   })
 })
 
+test('Show it on a bank entry typesets bare LaTeX in the shown body', async () => {
+  const user = userEvent.setup()
+  const bare = { ...entry, body: 'Use z_{\\alpha/2} when \\sigma is known' }
+  open({ ...withBeat({ stage: 0 }, []), bank: [bare] })
+  await user.click(screen.getByRole('button', { name: 'Show it' }))
+  await screen.findByText(/Shown, so it counts as a miss/)
+  const fact = document.querySelector('.practice-fact')!
+  expect(fact.querySelector('.katex')).toBeTruthy()
+  const visible = fact.cloneNode(true) as HTMLElement
+  visible.querySelectorAll('.katex').forEach((node) => node.remove())
+  expect(visible.textContent).not.toContain('\\alpha')
+  expect(visible.textContent).not.toContain('_{')
+})
+
 test('a definition is marked by the learner, and their own mark never climbs the rung', async () => {
   const user = userEvent.setup()
   const definition = { ...entry, kind: 'definition' as const, title: 'Residual', body: 'observed minus fitted' }

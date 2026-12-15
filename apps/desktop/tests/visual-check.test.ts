@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import {
+  maxBankEntries,
   newSubject,
   parseSlash,
   commands,
@@ -633,4 +634,28 @@ test('seeded bank entries arrive once per version and never replace or revive an
   // A bad seed makes the whole envelope invalid rather than slipping into the bank.
   const bad = parseVisualCheckContent({ ...content('3'), seed: { bank: [{ ...suggestion, status: 'trusted' }] } })
   expect(bad.seedBank).toBeUndefined()
+})
+
+test('seeds never duplicate an id or push the bank past its cap', () => {
+  const seed = (id: string) => ({
+    id,
+    kind: 'definition' as const,
+    title: id,
+    body: 'a seeded note',
+    source: { kind: 'teacher' as const, label: 'Suggested by the teacher' },
+    status: 'unverified' as const,
+    by: 'teacher' as const,
+    createdAt: 1,
+    updatedAt: 1,
+  })
+  const twice = parseVisualCheckContent({ ...content('1'), seed: { bank: [seed('same'), seed('same')] } })
+  const built = buildVisualCheckSubject(twice, 1000)
+  expect(built.bank?.map((entry) => entry.id)).toEqual(['same'])
+  expect(subjectSchema.safeParse(built).success).toBe(true)
+
+  const full = { ...built, bank: Array.from({ length: maxBankEntries - 1 }, (_, i) => seed(`full-${i}`)) }
+  const two = parseVisualCheckContent({ ...content('2'), seed: { bank: [seed('x'), seed('y')] } })
+  const capped = reconcileVisualCheckSubject(full, two, 2000)
+  expect(capped.bank).toHaveLength(maxBankEntries)
+  expect(capped.bank?.at(-1)?.id).toBe('x')
 })

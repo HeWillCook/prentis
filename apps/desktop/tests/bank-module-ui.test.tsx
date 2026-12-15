@@ -670,6 +670,39 @@ test('a learner bullet about a symbol keeps all its words, and the plain list st
   expect(article.textContent).toContain('decay rate')
 })
 
+test('a rule keeps its plain symbols list unless the body already lists every symbol', async () => {
+  const user = userEvent.setup()
+  const symbols = [
+    { symbol: 'a', meaning: 'first term' },
+    { symbol: 'b', meaning: 'decay rate' },
+  ]
+  const partly = entry({
+    id: 'partly',
+    kind: 'rule',
+    title: 'Partly listed',
+    status: 'confirmed',
+    body: 'Shrinks each step.\n\n- $a$ first term, sets the start',
+    symbols,
+  })
+  const fully = entry({
+    id: 'fully',
+    kind: 'rule',
+    title: 'Fully listed',
+    status: 'confirmed',
+    body: 'Shrinks each step.\n\n- $a$ first term, sets the start\n- $b$ decay rate, sets the speed',
+    symbols,
+  })
+  render(<BankModule entries={[partly, fully]} onClose={() => {}} />)
+  const partArticle = screen.getByRole('article', { name: 'Partly listed' })
+  await user.click(partArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(partArticle.querySelector('.eq-annotated')).toBeNull()
+  expect(partArticle.querySelectorAll('.bank-symbols li')).toHaveLength(2)
+  const fullArticle = screen.getByRole('article', { name: 'Fully listed' })
+  await user.click(fullArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(fullArticle.querySelector('.bank-symbols')).toBeNull()
+  expect(fullArticle.textContent).toContain('sets the speed')
+})
+
 test('a formula keeps Beat-chosen symbol colours, while old entries still use the positional order', async () => {
   const user = userEvent.setup()
   const colored = entry({

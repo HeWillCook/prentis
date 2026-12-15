@@ -4,6 +4,7 @@ import {
   commands,
   createActivityModule,
   ensureWorkspace,
+  maxBankEntries,
   openModule,
   newSubject,
   withWorkspace,
@@ -617,7 +618,10 @@ export function reconcileVisualCheckSubject(
   }
   if ((freshRun || !data.visualCheck) && content.seedBank?.length) {
     const bank = next.bank ?? []
-    const missing = content.seedBank.filter((seed) => !bank.some((entry) => entry.id === seed.id))
+    const taken = new Set(bank.map((entry) => entry.id))
+    const missing = content.seedBank
+      .filter((seed) => !taken.has(seed.id) && (taken.add(seed.id), true))
+      .slice(0, Math.max(0, maxBankEntries - bank.length))
     if (missing.length) {
       next = { ...next, bank: [...bank, ...missing] }
       changed = true

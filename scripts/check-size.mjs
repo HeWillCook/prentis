@@ -79,6 +79,7 @@ export const devOnlyStrings = [
   'visual-check',
   'Prentis visual check',
   'VisualCheckPanel',
+  'seedBank',
   'Looks right',
   'Done reviewing',
   'Review notes for',
