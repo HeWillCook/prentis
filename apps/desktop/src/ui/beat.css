@@ -778,6 +778,15 @@
   gap: 10px;
 }
 
+.beat-reviews {
+  font-size: 0.9rem;
+}
+.beat-reviews .suggestion {
+  margin: 0;
+  padding: 2px 0;
+  font-weight: 600;
+}
+
 .beat-wrapup-actions {
   display: flex;
   flex-wrap: wrap;

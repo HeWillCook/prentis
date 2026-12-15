@@ -146,7 +146,7 @@ test('an empty desk opens on Today, and Enter starts the lead without asking the
   const user = userEvent.setup()
   const { teacher } = room(subject({ bank: [confirmed(Date.now() - dayMs)] }))
   const card = await screen.findByRole('region', { name: 'Today' })
-  const lead = await screen.findByRole('button', { name: /Review · 1 due/ })
+  const lead = await screen.findByRole('button', { name: /Review 1 item/ })
   await waitFor(() => expect(lead).toHaveFocus())
   expect(card).toBeVisible()
   await user.keyboard('{Enter}')
@@ -168,8 +168,8 @@ test('work on the desk keeps Today away, and /today names the same lead on Progr
   await user.keyboard('/today')
   await user.keyboard('{Enter}')
   const line = await screen.findByText(/^Today:/)
-  expect(line.parentElement!.textContent).toContain('Review · 1 due')
-  const lead = screen.getByRole('button', { name: 'Review · 1 due' })
+  expect(line.parentElement!.textContent).toContain('Review 1 item')
+  const lead = screen.getByRole('button', { name: 'Review 1 item' })
   await waitFor(() => expect(lead).toHaveFocus())
   expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
 
@@ -180,8 +180,40 @@ test('work on the desk keeps Today away, and /today names the same lead on Progr
 
   // The line's button starts the lead: reviews are local, so the teacher is never asked.
   await user.click(screen.getByRole('button', { name: 'Progress' }))
-  await user.click(await screen.findByRole('button', { name: 'Review · 1 due' }))
+  await user.click(await screen.findByRole('button', { name: 'Review 1 item' }))
   await waitFor(() => expect(document.querySelector('.practice')).not.toBeNull())
+  expect(teacher).not.toHaveBeenCalled()
+})
+
+test('a mid-way Beat leads over a due review, and Continue reopens the Beat instead of review', async () => {
+  const user = userEvent.setup()
+  const base = withBeat()
+  const entry = base.threads[0]!.entries[0]!
+  const started = changeMain(base, {
+    entries: [{ ...entry, work: { ...entry.work, beat: { stage: 0, inputs: { '0:1': '1' } } } }],
+    current: 0,
+  })
+  const data: Subject = {
+    ...started,
+    workspace: ensureWorkspace(started),
+    bank: [confirmed(Date.now() - dayMs)],
+  }
+  const { teacher } = room(data)
+  await waitFor(() => expect(document.querySelector('.desk-stage')).not.toBeNull())
+  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+
+  const draft = screen.getByLabelText('Ask the teacher')
+  await user.click(draft)
+  await user.keyboard('/today')
+  await user.keyboard('{Enter}')
+  const line = await screen.findByText(/^Today:/)
+  expect(line.parentElement!.textContent).toContain('Continue: First-order linear')
+  expect(line.parentElement!.textContent).not.toContain('Review 1 item')
+  const lead = screen.getByRole('button', { name: 'Continue: First-order linear' })
+  await waitFor(() => expect(lead).toHaveFocus())
+  await user.click(lead)
+  await waitFor(() => expect(document.querySelector('.beat-view')).not.toBeNull())
+  expect(document.querySelector('.practice')).toBeNull()
   expect(teacher).not.toHaveBeenCalled()
 })
 
@@ -221,7 +253,7 @@ test('/today with an empty composer focuses the lead, and Enter starts it', asyn
   await user.click(screen.getByLabelText('Ask the teacher'))
   await user.keyboard('/today')
   await user.keyboard('{Enter}')
-  const lead = await screen.findByRole('button', { name: /Review · 1 due/ })
+  const lead = await screen.findByRole('button', { name: /Review 1 item/ })
   await waitFor(() => expect(lead).toHaveFocus())
   await user.keyboard('{Enter}')
   await waitFor(() => expect(document.querySelector('.practice')).not.toBeNull())
@@ -406,7 +438,8 @@ test('one offer per session is shared by Today and Progress', async () => {
   const { saved } = room(data)
   const card = await screen.findByRole('region', { name: 'Today' })
   expect(card.querySelector('.today-offer')!.textContent).toContain('sign flips')
-  await user.click(screen.getByRole('button', { name: 'Not now' }))
+  await user.click(within(card).getByText('Other options'))
+  await user.click(within(card).getByRole('button', { name: 'Not now' }))
   await waitFor(() => expect(card.querySelector('.today-offer')).toBeNull())
   // The unit class is still eligible, but this session's one offer was the sign draft.
   await user.click(screen.getByRole('button', { name: 'Progress' }))

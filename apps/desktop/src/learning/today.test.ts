@@ -40,19 +40,37 @@ describe('the Today ranking', () => {
     expect(plan.returns).toEqual([])
   })
 
-  it('leads with an unchecked topic when an exam is three days away, and keeps reviews as the second line', () => {
+  it('keeps due reviews leading when an exam is three days away', () => {
     const plan = rankToday(
       input({ due: sevenDue, exam: { day: '2026-12-17', label: 'Midterm' } }),
       today,
     )
-    expect(plan.lead).toMatchObject({
-      kind: 'step',
-      stepId: 'first-order',
-      title: 'First-order linear',
-      minutes: 12,
-      reason: 'Not checked · Midterm in 3 days',
+    expect(plan.lead).toMatchObject({ kind: 'reviews' })
+    // The queue is still counted, so Other options can offer it while the step leads.
+    expect(plan.due).toEqual(sevenDue)
+  })
+
+  it('lets a just-interrupted Beat lead over due reviews, keeping the queue counted', () => {
+    const plan = rankToday(
+      input({
+        due: sevenDue,
+        interrupted: {
+          title: 'Prediction intervals',
+          task: 'Predict an interval from a fitted model',
+          minutes: 10,
+          moduleId: 'mod-prediction',
+        },
+      }),
+      today,
+    )
+    expect(plan.lead).toEqual({
+      kind: 'continue',
+      title: 'Prediction intervals',
+      task: 'Predict an interval from a fitted model',
+      minutes: 10,
+      moduleId: 'mod-prediction',
+      reason: 'You were part-way through this Beat.',
     })
-    // Reviews are still counted, so the card can offer Start reviews beneath the lead.
     expect(plan.due).toEqual(sevenDue)
   })
 
@@ -91,7 +109,7 @@ describe('the Today ranking', () => {
 
   it('promotes a step for any assessment label, whatever its other words', () => {
     for (const label of ['Quiz 2', 'Test 1', 'Final exam', 'Chem final']) {
-      const plan = rankToday(input({ due: sevenDue, exam: { day: '2026-12-16', label } }), today)
+      const plan = rankToday(input({ exam: { day: '2026-12-16', label } }), today)
       expect(plan.lead).toMatchObject({ kind: 'step', reason: `Not checked · ${label} in 2 days` })
     }
   })

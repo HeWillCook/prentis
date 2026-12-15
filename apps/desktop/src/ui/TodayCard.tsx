@@ -1,14 +1,15 @@
 import { useEffect, useId, useRef } from 'react'
 import { ArrowRight } from 'lucide-react'
 import type { TodayPlan, TodayReturn } from '../app'
-import { reviewCountLabel, todayLeadLabel } from '../app'
+import { reviewLeadLabel, todayLeadLabel } from '../app'
 import { MathText } from './MathText'
 import './today.css'
 
-// The Today card (X16): one lead action, its why-now, one due line, the parked steps whose
-// day has come, and at most one offer. Everything it shows is derived from the subject in
-// memory; the card itself never messages the teacher and never writes evidence. It is
-// lazy-loaded, so a subject that never opens it never pays for it.
+// The Today card (X16): one large primary action with its why-now in plain words. The due
+// review, parked steps, at most one offer and Ask are behind a small Other options
+// disclosure, so the desk has one obvious first thing on it. Everything it shows is derived
+// from the subject in memory; the card never messages the teacher and never writes evidence.
+// It is lazy-loaded, so a subject that never opens it never pays for it.
 export type TodayActions = {
   plan: TodayPlan
   /**
@@ -16,7 +17,7 @@ export type TodayActions = {
    * so Today and Progress can never offer two in one visit.
    */
   offer?: { text: string; count: number }
-  /** Starts whatever the ranking leads with: reviews, a step, a resume, or Ask. */
+  /** Starts whatever the ranking leads with: reviews, a step, a continue, a resume, or Ask. */
   onLead: () => void
   onReviews: () => void
   onResume: (item: TodayReturn) => void
@@ -31,6 +32,8 @@ export type TodayActions = {
    * Enter starts the lead. A saved draft keeps the composer, where Enter sends it instead.
    */
   focusLead: boolean
+  /** Take focus from a learner-chosen field too, for an explicit /today with an empty composer. */
+  forceLeadFocus?: boolean
 }
 
 // One line of the reward: the suggested watch-for note, with the three answers the slips
@@ -47,6 +50,7 @@ export function TodayCard({
   onAsk,
   onDismiss,
   focusLead,
+  forceLeadFocus,
 }: TodayActions) {
   const lead = useRef<HTMLButtonElement>(null)
   const heading = useId()
@@ -54,13 +58,18 @@ export function TodayCard({
   // without being torn down and rebuilt on every keystroke elsewhere in the room.
   const dismiss = useRef(onDismiss)
   dismiss.current = onDismiss
-  // The lead action holds focus, so Enter starts it and Tab reaches everything else in the
-  // order the layout shows: Start reviews, the returns, the offer, then Ask. It never steals
-  // focus from a composer that already holds a saved draft, where Enter sends the message.
-  // Read once, on open: emptying the composer later must not pull focus out of it.
+  // The lead action holds focus, so Enter starts it and Tab reaches Other options. It never
+  // steals focus from a composer that already holds a saved draft, where Enter sends the
+  // message. Read once, on open: emptying the composer later must not pull focus out of it.
   const focusOnOpen = useRef(focusLead)
+  const forceFocus = useRef(forceLeadFocus)
   useEffect(() => {
-    if (focusOnOpen.current) lead.current?.focus()
+    if (!focusOnOpen.current) return
+    const active = document.activeElement
+    const inField =
+      active instanceof HTMLElement &&
+      !!active.closest('input, textarea, select, [contenteditable="true"]')
+    if (forceFocus.current || !inField) lead.current?.focus()
   }, [])
   // Escape dismisses the card from anywhere, including while the composer holds focus after
   // /today. A dialog, the palette or a card's own chat keeps its Escape for itself, and a
@@ -77,17 +86,21 @@ export function TodayCard({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   const leadAction = plan.lead
-  // The lead's own estimate. Reviews carry the queue's; a step or a resume carries the path's;
-  // Ask has none, and a missing one is omitted rather than guessed.
+  // The lead's own estimate. Reviews carry the queue's; a step, a continue or a resume carries
+  // the path's; Ask has none, and a missing one is omitted rather than guessed.
   const minutes =
     leadAction.kind === 'reviews'
       ? plan.due?.estimateMinutes
-      : leadAction.kind === 'step' || leadAction.kind === 'resume'
+      : leadAction.kind === 'step' || leadAction.kind === 'continue' || leadAction.kind === 'resume'
         ? leadAction.minutes
         : undefined
   // The lead already resumes the first return, so the list holds the rest, never a duplicate.
   const returned =
     leadAction.kind === 'resume' ? plan.returns.filter((item) => item.id !== leadAction.parkId) : plan.returns
+  const waiting = plan.due ? Math.max(0, plan.due.backlog - plan.due.dueToday) : 0
+  const dueOption = !!plan.due && leadAction.kind !== 'reviews'
+  const waitingLine = waiting > 0
+  const hasOther = dueOption || waitingLine || returned.length > 0 || !!offer || leadAction.kind !== 'ask'
   return (
     <article
       className="today-card"
@@ -96,68 +109,87 @@ export function TodayCard({
     >
       <header className="today-head">
         <h2 id={heading}>Today</h2>
+        <button type="button" className="today-close" aria-label="Close Today" onClick={onDismiss}>
+          Close
+        </button>
       </header>
       <button ref={lead} type="button" className="primary today-lead" onClick={onLead}>
         <span className="today-lead-name">
           <MathText>{todayLeadLabel(plan)}</MathText>
         </span>
         {minutes !== undefined && minutes > 0 && <span data-time> · ~{minutes} min</span>}
+        <ArrowRight className="today-lead-arrow" aria-hidden="true" />
       </button>
       <p className="today-reason">{leadAction.reason}</p>
 
-      {plan.due && leadAction.kind !== 'reviews' && (
-        <p className="today-due">
-          <span>Review · {reviewCountLabel(plan.due)}</span>
-          <span data-time> · ~{plan.due.estimateMinutes} min</span>
-          <button type="button" className="suggestion today-reviews" onClick={onReviews}>
-            Start reviews
-          </button>
-        </p>
-      )}
+      {hasOther && (
+        <details className="today-more">
+          <summary>Other options</summary>
+          <div className="today-more-body">
+            {dueOption && plan.due && (
+              <p className="today-due">
+                <button type="button" className="suggestion today-reviews" onClick={onReviews}>
+                  {reviewLeadLabel(plan.due)}
+                  {plan.due.estimateMinutes > 0 && (
+                    <span data-time> · ~{plan.due.estimateMinutes} min</span>
+                  )}
+                </button>
+                {waiting > 0 && <span className="today-waiting"> · {waiting} more waiting</span>}
+              </p>
+            )}
 
-      {returned.length > 0 && (
-        <ul className="today-returns" aria-label="Steps whose return day has passed">
-          {returned.map((item) => (
-            <li key={item.id}>
-              <span className="today-return-name">
-                <MathText>{item.title}</MathText>
-                <small>{item.reason}</small>
-              </span>
-              <span className="today-return-when" data-time>
-                back {item.returnBy}
-              </span>
-              <button type="button" className="suggestion" onClick={() => onResume(item)}>
-                Resume
+            {waitingLine && !dueOption && plan.due && (
+              <p className="today-due today-waiting">
+                {waiting} more waiting after today’s {plan.due.dueToday}
+              </p>
+            )}
+
+            {returned.length > 0 && (
+              <ul className="today-returns" aria-label="Steps whose return day has passed">
+                {returned.map((item) => (
+                  <li key={item.id}>
+                    <span className="today-return-name">
+                      <MathText>{item.title}</MathText>
+                      <small>{item.reason}</small>
+                    </span>
+                    <span className="today-return-when" data-time>
+                      back {item.returnBy}
+                    </span>
+                    <button type="button" className="suggestion" onClick={() => onResume(item)}>
+                      Resume
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {offer && (
+              <div className="today-offer">
+                <p>
+                  Suggested: {offer.text.replace(/^Watch for:\s*/, 'Watch for ')} ({offer.count} times)
+                </p>
+                <span className="today-offer-actions">
+                  <button type="button" className="suggestion" onClick={onKeepOffer}>
+                    Keep
+                  </button>
+                  <button type="button" className="suggestion" onClick={onNotNow}>
+                    Not now
+                  </button>
+                  <button type="button" className="suggestion" onClick={onNever}>
+                    Don&apos;t suggest again
+                  </button>
+                </span>
+              </div>
+            )}
+
+            {/* When nothing is left, Ask is the lead itself; one action never appears twice. */}
+            {leadAction.kind !== 'ask' && (
+              <button type="button" className="suggestion today-ask" onClick={onAsk}>
+                Ask for something new <ArrowRight aria-hidden="true" />
               </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {offer && (
-        <div className="today-offer">
-          <p>
-            Suggested: {offer.text.replace(/^Watch for:\s*/, 'Watch for ')} ({offer.count} times)
-          </p>
-          <span className="today-offer-actions">
-            <button type="button" className="suggestion" onClick={onKeepOffer}>
-              Keep
-            </button>
-            <button type="button" className="suggestion" onClick={onNotNow}>
-              Not now
-            </button>
-            <button type="button" className="suggestion" onClick={onNever}>
-              Don&apos;t suggest again
-            </button>
-          </span>
-        </div>
-      )}
-
-      {/* When nothing is left, Ask is the lead itself; one action never appears twice. */}
-      {leadAction.kind !== 'ask' && (
-        <button type="button" className="suggestion today-ask" onClick={onAsk}>
-          Ask for something new <ArrowRight aria-hidden="true" />
-        </button>
+            )}
+          </div>
+        </details>
       )}
     </article>
   )

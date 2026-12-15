@@ -54,8 +54,7 @@ import {
   keepSlipDraft,
   notNowSlipDraft,
   neverSuggestSlip,
-  today,
-  sameTodayInputs,
+  loadToday,
   type TodayPlan,
   type TodayReturn,
   type SavedItem,
@@ -215,6 +214,9 @@ const PracticeCard = lazy(() => import('./PracticeCard').then((module) => ({ def
 // Today is lazy for the same reason: the ranking is eager (Progress names its lead), but the
 // card itself is only fetched on an empty desk or from /today.
 const TodayCard = lazy(() => import('./TodayCard').then((module) => ({ default: module.TodayCard })))
+// Today's ranking arrives in its own lazy chunk as soon as a room mounts. The card and
+// Progress share this one promise, so the initial bundle never pays for the ranking.
+const todayReady = loadToday()
 
 // Surfaces a learner opens on purpose: settings, the bank's lookup card, the folder panel,
 // Notebook and the command palette. None is needed for the first paint, so each fetches its
@@ -838,24 +840,40 @@ export function StudyRoom({
   // Today's plan, ranked from the subject in memory and never stored. The ranking reads the
   // path, the evidence, the parked steps, the queue, the overview and the bank; it never
   // reads the composer's draft, which every keystroke writes into the same journal. So rank
-  // again only when one of those reads has changed, rather than on every letter typed.
+  // again only when one of those reads has changed, rather than on every letter typed. The
+  // ranking module is lazy, so the plan arrives just after the room's first paint.
   const clockDay = localDay()
+  const [plan, setPlan] = useState<TodayPlan>()
   const ranked = useRef<{ data: Subject; day: string; plan: TodayPlan } | undefined>(undefined)
-  if (
-    !ranked.current ||
-    ranked.current.day !== clockDay ||
-    !sameTodayInputs(ranked.current.data, journal.data)
-  ) {
-    ranked.current = {
-      data: journal.data,
-      day: clockDay,
-      plan: today(journal.data, localClock().now, clockDay, (at) => localDay(new Date(at))),
+  const pendingTodayFocus = useRef(false)
+  useEffect(() => {
+    let live = true
+    const data = journal.data
+    void todayReady.then(({ today, sameTodayInputs }) => {
+      if (!live) return
+      if (ranked.current && ranked.current.day === clockDay && sameTodayInputs(ranked.current.data, data)) {
+        return
+      }
+      const next = {
+        data,
+        day: clockDay,
+        plan: today(data, localClock().now, clockDay, (at) => localDay(new Date(at))),
+      }
+      ranked.current = next
+      setPlan(next.plan)
+    })
+    return () => {
+      live = false
     }
-  }
-  const plan = ranked.current.plan
+  }, [journal.data, clockDay])
+  useEffect(() => {
+    if (!pendingTodayFocus.current || !plan) return
+    pendingTodayFocus.current = false
+    setProgressFocus({ kind: 'today', nonce: Date.now() })
+  }, [plan])
   // The one offer this session may show: a draft already shown (or answered) waits its turn.
   const shownOffer =
-    plan.offer && (!sessionOffer || sessionOffer === plan.offer.draft.slip) ? plan.offer : undefined
+    plan?.offer && (!sessionOffer || sessionOffer === plan.offer.draft.slip) ? plan.offer : undefined
   // A message being typed or restored, or an answer typed on the board, is work in progress:
   // the desk is not empty even while no card is open.
   const pendingDraft = !!thread.draft.trim() || !!thread.nextDraft?.trim() || !!entry.work.input.trim()
@@ -865,7 +883,8 @@ export function StudyRoom({
   // A subject still being calibrated keeps its own choice: the learner asked to plan, so
   // Today only takes the desk when it actually has something to recommend.
   const firstLesson =
-    !!data.calibrating || (!next && pending < 0 && !data.journey && plan.lead.kind === 'ask')
+    !!data.calibrating ||
+    (!next && pending < 0 && !data.journey && (!plan || plan.lead.kind === 'ask'))
   // Esc or starting an action closes the card for this visit; /today reopens it on purpose.
   const [todayClosed, closeToday] = useState(false)
   const [todayPinned, pinToday] = useState(false)
@@ -1548,7 +1567,8 @@ export function StudyRoom({
     setPracticeLookup(undefined)
     if (hasBoard || pending >= 0) {
       go('Progress')
-      setProgressFocus({ kind: 'today', nonce: Date.now() })
+      if (plan) setProgressFocus({ kind: 'today', nonce: Date.now() })
+      else pendingTodayFocus.current = true
       return
     }
     closeToday(false)
@@ -1570,11 +1590,20 @@ export function StudyRoom({
     showActivity()
   }
   function startTodayLead() {
-    const lead = plan.lead
+    const lead = plan?.lead
+    if (!lead) return
     dismissToday()
     if (lead.kind === 'reviews') openPractice()
     else if (lead.kind === 'step') startStep({ id: lead.stepId, task: lead.task })
-    else if (lead.kind === 'resume') resumeParked(lead.parkId)
+    else if (lead.kind === 'continue') {
+      const live = journal.data
+      if (lead.moduleId && ensureWorkspace(live).modules.some((mod) => mod.id === lead.moduleId)) {
+        edit(openModule(live, lead.moduleId))
+        go('Learn')
+        showActivity()
+      } else if (lead.stepId) startStep({ id: lead.stepId, task: lead.task ?? lead.title })
+      else askFromToday()
+    } else if (lead.kind === 'resume') resumeParked(lead.parkId)
     else askFromToday()
   }
   function startTodayReviews() {
@@ -1592,33 +1621,41 @@ export function StudyRoom({
     focusDraft.current = true
   }
   function keepTodayOffer() {
-    if (plan.offer) keepWatchDraft(plan.offer.draft)
+    if (plan?.offer) keepWatchDraft(plan.offer.draft)
   }
   function notNowTodayOffer() {
-    if (plan.offer) edit(notNowSlipDraft(journal.data, plan.offer.draft))
+    if (plan?.offer) edit(notNowSlipDraft(journal.data, plan.offer.draft))
   }
   function neverTodayOffer() {
-    if (plan.offer) edit(neverSuggestSlip(journal.data, plan.offer.draft))
+    if (plan?.offer) edit(neverSuggestSlip(journal.data, plan.offer.draft))
   }
   // One element for both places the card can stand: the empty desk's centre, or the chat
   // pane on a subject whose desk has never had a card. The chunk lands on the first visit.
+  // The lead takes focus on open, except over a saved draft or a field the learner already
+  // chose; an explicit /today with an empty composer takes focus back.
+  const emptyDraft = !thread.draft.trim() && !thread.nextDraft?.trim()
   const todayView = (
     <div className="today-shell">
       <SurfaceBoundary close={dismissToday}>
         <Suspense fallback={<p className="practice-loading" role="status">Opening Today…</p>}>
-          <TodayCard
-            plan={plan}
-            offer={shownOffer ? { text: shownOffer.draft.text, count: shownOffer.draft.count } : undefined}
-            focusLead={!thread.draft.trim() && !thread.nextDraft?.trim()}
-            onLead={startTodayLead}
-            onReviews={startTodayReviews}
-            onResume={resumeToday}
-            onKeepOffer={keepTodayOffer}
-            onNotNow={notNowTodayOffer}
-            onNever={neverTodayOffer}
-            onAsk={askFromToday}
-            onDismiss={dismissToday}
-          />
+          {plan ? (
+            <TodayCard
+              plan={plan}
+              offer={shownOffer ? { text: shownOffer.draft.text, count: shownOffer.draft.count } : undefined}
+              focusLead={emptyDraft}
+              forceLeadFocus={todayPinned && emptyDraft}
+              onLead={startTodayLead}
+              onReviews={startTodayReviews}
+              onResume={resumeToday}
+              onKeepOffer={keepTodayOffer}
+              onNotNow={notNowTodayOffer}
+              onNever={neverTodayOffer}
+              onAsk={askFromToday}
+              onDismiss={dismissToday}
+            />
+          ) : (
+            <p className="practice-loading" role="status">Opening Today…</p>
+          )}
         </Suspense>
       </SurfaceBoundary>
     </div>
@@ -3022,6 +3059,8 @@ export function StudyRoom({
                           topic={beatTopic}
                           point={latestPoint?.target as string | number | undefined}
                           mark={latestPoint?.mark}
+                          reviewDue={!isDetourLike && plan?.due ? { count: plan.due.dueToday, minutes: plan.due.estimateMinutes } : undefined}
+                          onReview={isDetourLike ? undefined : openPractice}
                           busy={busy || !!otherTeacher || full}
                           temporary={isDetourLike}
                           canEscalate={shareable}

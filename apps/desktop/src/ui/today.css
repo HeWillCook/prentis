@@ -1,5 +1,7 @@
-/* The Today card: one lead action, one count, no stage rail. It is the same size as a lone
-   Beat and sits on the empty desk, so a learner arriving sees exactly one next decision. */
+/* The Today card: one large primary action, one plain why-now line, and everything else
+   behind Other options. It is the same size as a lone Beat and sits on the empty desk, so a
+   learner arriving sees exactly one next decision. Sizes use rem so the room's text-size
+   setting scales the card with everything else. */
 .today-shell {
   display: flex;
   min-width: 0;
@@ -12,9 +14,9 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  width: min(560px, 100%);
+  width: min(600px, 100%);
   padding: 22px clamp(16px, 4vw, 30px);
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
   border-radius: 16px;
   background: color-mix(in srgb, var(--sheet) 94%, transparent);
   box-shadow: 0 12px 34px -10px var(--shadow);
@@ -30,28 +32,68 @@
   font-size: 1.08rem;
   font-weight: 640;
 }
+.today-close {
+  min-height: 30px;
+  padding: 3px 9px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.today-close:hover { color: var(--ink); }
 
-/* The lead is the one primary control and holds focus, so Enter starts it. */
-.today-lead {
+/* The lead is the one primary control and holds focus, so Enter starts it. It carries the
+   same raised accent face as every primary button, at desk-first scale. */
+button.today-lead.primary {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: flex-start;
-  gap: 2px 0;
+  gap: 0.15rem 0.4rem;
   width: 100%;
-  min-height: 44px;
+  min-height: 3.4rem;
+  padding: 0.7rem 1rem;
   text-align: left;
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: 1.14rem;
+  font-weight: 640;
+  line-height: 1.35;
 }
 .today-lead-name {
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+.today-lead-arrow {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin-left: auto;
+  align-self: center;
 }
 
 .today-reason {
   margin: 0;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.95rem;
+}
+
+/* Small disclosure: closed by default, native details gives the keyboard and screen-reader
+   behaviour for free. */
+.today-more {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.today-more > summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 560;
+  padding: 4px 6px;
+  margin-left: -6px;
+  border-radius: var(--radius);
+}
+.today-more > summary:hover { color: var(--ink); }
+.today-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
 }
 
 /* One due line, never a count for every kind of thing. */
@@ -61,12 +103,16 @@
   align-items: center;
   gap: 6px 8px;
   margin: 0;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
   font-size: 0.92rem;
 }
 .today-due .today-reviews {
-  margin-left: auto;
+  margin: 0;
+  padding: 4px 0;
+  font-weight: 600;
+}
+.today-waiting {
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
 .today-returns {
@@ -76,8 +122,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
 }
 .today-returns li {
   display: flex;
@@ -100,13 +144,12 @@
   font-size: 0.76rem;
   font-variant-numeric: tabular-nums;
 }
+.today-returns .suggestion { margin: 0; }
 
 .today-offer {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
 }
 .today-offer p {
   margin: 0;
@@ -117,12 +160,14 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.today-offer-actions .suggestion { margin: 0; }
 
 .today-ask {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   align-self: flex-start;
+  margin: 0;
 }
 
 @media (max-width: 560px) {

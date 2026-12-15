@@ -10,8 +10,8 @@ import {
   pathLevels,
   reviewCheckpoint,
   searchBank,
-  today,
 } from '../src/app'
+import { today } from '../src/app/today'
 import { effectiveEvidence, rollupEvidence } from '../src/learning'
 import {
   beat,
@@ -186,8 +186,8 @@ test('path levels derive in 50 ms or less at the 4,000-record cap', () => {
   expect(ms).toBeLessThanOrEqual(50)
 })
 
-// Today on the same subject, with an exam three days out so the exam branch and its reason
-// are part of what is timed. The card opens on this call, so it has to be quick.
+// Today on the same subject, with an exam three days out and a full due queue, so the queue
+// and the ranked plan are part of what is timed. The card opens on this call, so it has to be quick.
 const todayData: Subject = {
   ...data,
   overview: {
@@ -203,7 +203,7 @@ const todayDayOf = (at: number) => day(Math.floor(at / hour))
 
 test('deriving Today costs 30 ms or less at the capacity fixture', () => {
   const plan = today(todayData, now, todayDay, todayDayOf)
-  expect(plan.lead.kind).toBe('step')
+  expect(plan.lead.kind).toBe('reviews')
   const ms = fastest(() => today(todayData, now, todayDay, todayDayOf))
   console.info(`today: ${ms.toFixed(1)} ms`)
   expect(ms).toBeLessThanOrEqual(30)

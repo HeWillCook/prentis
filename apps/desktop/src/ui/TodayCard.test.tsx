@@ -4,8 +4,8 @@ import { expect, test, vi } from 'vitest'
 import type { TodayPlan } from '../app'
 import { TodayCard } from './TodayCard'
 
-// The Today card as a learner meets it: one lead with focus, one due line, the returns, at
-// most one offer, and Ask. Every value is invented.
+// The Today card as a learner meets it: one obvious primary action with focus, one plain
+// why-now line, and everything else behind Other options. Every value is invented.
 
 const due = { dueToday: 7, backlog: 7, estimateMinutes: 5 }
 
@@ -40,12 +40,15 @@ const actions = () => ({
   onDismiss: vi.fn(),
 })
 
-test('the lead holds focus, so Enter starts it', async () => {
+test('the lead holds focus, so Enter starts it, and it is the only primary action', async () => {
   const user = userEvent.setup()
   const act = actions()
-  render(<TodayCard plan={plan()} {...act} />)
-  const lead = screen.getByRole('button', { name: /First-order linear/ })
+  const { container } = render(<TodayCard plan={plan()} {...act} />)
+  const lead = screen.getByRole('button', { name: /Continue: First-order linear/ })
+  expect(lead.textContent).toContain('~12 min')
   await waitFor(() => expect(lead).toHaveFocus())
+  expect(container.querySelectorAll('button.primary')).toHaveLength(1)
+  expect(container.querySelector('.today-reason')!.textContent).toBe('Not checked · midterm in 5 days')
   await user.keyboard('{Enter}')
   expect(act.onLead).toHaveBeenCalledTimes(1)
   // Rendering and the lead gesture never contact the teacher: the card has no port to call.
@@ -54,38 +57,125 @@ test('the lead holds focus, so Enter starts it', async () => {
 
 test('a saved draft keeps the composer: the lead does not take focus on open', () => {
   render(<TodayCard plan={plan()} {...actions()} focusLead={false} />)
-  expect(screen.getByRole('button', { name: /First-order linear/ })).not.toHaveFocus()
+  expect(screen.getByRole('button', { name: /Continue: First-order linear/ })).not.toHaveFocus()
 })
 
-test('one due line, a rough estimate in the shared time hook, and Start reviews below the lead', async () => {
+test('an auto-opened card leaves focus in a field the learner already chose; /today can take it back', async () => {
+  const first = render(
+    <>
+      <input aria-label="Draft" autoFocus />
+      <TodayCard plan={plan()} {...actions()} />
+    </>,
+  )
+  expect(screen.getByLabelText('Draft')).toHaveFocus()
+  first.unmount()
+  render(
+    <>
+      <input aria-label="Draft" autoFocus />
+      <TodayCard plan={plan()} {...actions()} forceLeadFocus />
+    </>,
+  )
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /Continue: First-order linear/ })).toHaveFocus(),
+  )
+})
+
+test('other options are a closed disclosure by default, holding reviews, returns, offer and Ask', async () => {
   const user = userEvent.setup()
   const act = actions()
-  const { container } = render(<TodayCard plan={plan()} {...act} />)
-  const line = container.querySelector('.today-due')!
-  expect(line.textContent).toContain('Review · 7 due')
-  expect(line.querySelector('[data-time]')!.textContent).toContain('~5 min')
-  expect(container.querySelector('.today-reason')!.textContent).toBe('Not checked · midterm in 5 days')
-  await user.click(screen.getByRole('button', { name: 'Start reviews' }))
+  const { container } = render(
+    <TodayCard
+      plan={plan()}
+      offer={{ text: 'Watch for: sign flips when moving terms across =', count: 3 }}
+      {...act}
+    />,
+  )
+  const more = container.querySelector('details.today-more')!
+  expect(more.hasAttribute('open')).toBe(false)
+  expect(screen.getByText('Other options')).toBeVisible()
+
+  await user.click(screen.getByText('Other options'))
+  expect(more.hasAttribute('open')).toBe(true)
+  const review = screen.getByRole('button', { name: /Review 7 items/ })
+  expect(review.textContent).toContain('~5 min')
+  expect(screen.getAllByRole('button', { name: 'Resume' })).toHaveLength(2)
+  expect(screen.getByRole('button', { name: /Ask for something new/ })).toBeVisible()
+  await user.click(review)
   expect(act.onReviews).toHaveBeenCalledTimes(1)
+  expect(act.onLead).not.toHaveBeenCalled()
 })
 
-test('when reviews lead, the count and estimate live on the button and no second due line is drawn', () => {
+test('when reviews lead, the count and estimate live on the primary button and nothing duplicates them', async () => {
+  const user = userEvent.setup()
+  const act = actions()
   const { container } = render(
     <TodayCard
       plan={plan({
-        lead: { kind: 'reviews', reason: 'Due today.' },
+        lead: { kind: 'reviews', reason: 'Due today — review now while they’re fresh.' },
+        returns: [],
+        due: { dueToday: 4, backlog: 4, estimateMinutes: 3 },
+      })}
+      {...act}
+    />,
+  )
+  const lead = screen.getByRole('button', { name: /Review 4 items/ })
+  expect(lead.textContent).toContain('~3 min')
+  expect(lead).toBeVisible()
+  expect(container.querySelector('.today-reason')!.textContent).toBe('Due today — review now while they’re fresh.')
+  expect(container.querySelectorAll('button.primary')).toHaveLength(1)
+  await user.click(screen.getByText('Other options'))
+  expect(container.querySelector('.today-due')).toBeNull()
+  expect(container.querySelectorAll('[data-time]')).toHaveLength(1)
+  expect(screen.queryByRole('button', { name: /Review 4 items/ })).toBe(lead)
+})
+
+test('a due review behind Other options is the first option, and mentions what waits later', async () => {
+  const user = userEvent.setup()
+  const { container } = render(
+    <TodayCard
+      plan={plan({
+        lead: {
+          kind: 'continue',
+          title: 'Prediction intervals',
+          task: 'Predict an interval',
+          reason: 'You were part-way through this Beat.',
+          minutes: 10,
+          moduleId: 'mod-1',
+        },
+        due: { dueToday: 4, backlog: 9, estimateMinutes: 3 },
         returns: [],
       })}
       {...actions()}
     />,
   )
-  expect(screen.getByRole('button', { name: /Review · 7 due/ })).toBeVisible()
-  expect(container.querySelector('.today-due')).toBeNull()
-  // Exactly one estimate, so a clock-off room hides one thing, not a duplicate.
-  expect(container.querySelectorAll('[data-time]')).toHaveLength(1)
+  const lead = screen.getByRole('button', { name: /Continue: Prediction intervals/ })
+  expect(lead.textContent).toContain('~10 min')
+  expect(lead).toBeVisible()
+  await user.click(screen.getByText('Other options'))
+  const body = container.querySelector('.today-more-body')!
+  const buttons = [...body.querySelectorAll('button')].map((button) => button.textContent?.replace(/\s+/g, ' ').trim())
+  expect(buttons[0]).toContain('Review 4 items')
+  expect(body.textContent).toContain('5 more waiting')
+  await user.click(screen.getByRole('button', { name: /Review 4 items/ }))
 })
 
-test('Tab reaches Start reviews, the returns, the offer and Ask in that order', async () => {
+test('a reviews lead with a backlog says how much waits after today', async () => {
+  const user = userEvent.setup()
+  const { container } = render(
+    <TodayCard
+      plan={plan({
+        lead: { kind: 'reviews', reason: 'Due today.' },
+        due: { dueToday: 12, backlog: 30, estimateMinutes: 8 },
+        returns: [],
+      })}
+      {...actions()}
+    />,
+  )
+  await user.click(screen.getByText('Other options'))
+  expect(container.querySelector('.today-more-body')!.textContent).toContain('18 more waiting')
+})
+
+test('Tab reaches Other options, and once open the due review, returns, offer and Ask in order', async () => {
   const user = userEvent.setup()
   const act = actions()
   render(
@@ -95,14 +185,17 @@ test('Tab reaches Start reviews, the returns, the offer and Ask in that order', 
       {...act}
     />,
   )
-  await waitFor(() => expect(screen.getByRole('button', { name: /First-order linear/ })).toHaveFocus())
+  await waitFor(() => expect(screen.getByRole('button', { name: /Continue: First-order linear/ })).toHaveFocus())
+  await user.tab()
+  expect(document.activeElement).toBe(screen.getByText('Other options'))
+  await user.keyboard('{Enter}')
   const order: string[] = []
   for (let i = 0; i < 7; i++) {
     await user.tab()
     order.push((document.activeElement as HTMLElement).textContent ?? '')
   }
   expect(order.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual([
-    'Start reviews',
+    'Review 7 items · ~5 min',
     'Resume',
     'Resume',
     'Keep',
@@ -131,6 +224,7 @@ test('a return whose day has passed offers Resume; the lead’s own park is not 
       {...act}
     />,
   )
+  await user.click(screen.getByText('Other options'))
   const items = container.querySelectorAll('.today-returns li')
   expect(items).toHaveLength(1)
   expect(items[0]!.textContent).toContain('Step 3')
@@ -138,7 +232,7 @@ test('a return whose day has passed offers Resume; the lead’s own park is not 
   expect(act.onResume).toHaveBeenCalledWith(expect.objectContaining({ id: 'p2' }))
 })
 
-test('the offer is a suggestion with the slips feature’s three answers', async () => {
+test('the offer is a suggestion inside Other options with the slips feature’s three answers', async () => {
   const user = userEvent.setup()
   const act = actions()
   const { container } = render(
@@ -148,6 +242,7 @@ test('the offer is a suggestion with the slips feature’s three answers', async
       {...act}
     />,
   )
+  await user.click(screen.getByText('Other options'))
   expect(container.querySelector('.today-offer')!.textContent).toContain('sign flips')
   expect(container.querySelector('.today-offer')!.textContent).toContain('3 times')
   await user.click(screen.getByRole('button', { name: 'Keep' }))
@@ -158,10 +253,11 @@ test('the offer is a suggestion with the slips feature’s three answers', async
   expect(act.onNever).toHaveBeenCalledTimes(1)
 })
 
-test('Ask is a button that focuses the composer; the card never sends anything itself', async () => {
+test('Ask in Other options focuses the composer; the card never sends anything itself', async () => {
   const user = userEvent.setup()
   const act = actions()
   render(<TodayCard plan={plan()} {...act} />)
+  await user.click(screen.getByText('Other options'))
   await user.click(screen.getByRole('button', { name: /Ask for something new/ }))
   expect(act.onAsk).toHaveBeenCalledTimes(1)
   expect(act.onLead).not.toHaveBeenCalled()
@@ -171,7 +267,7 @@ test('Esc dismisses the card for this visit', async () => {
   const user = userEvent.setup()
   const act = actions()
   render(<TodayCard plan={plan()} {...act} />)
-  await waitFor(() => expect(screen.getByRole('button', { name: /First-order linear/ })).toHaveFocus())
+  await waitFor(() => expect(screen.getByRole('button', { name: /Continue: First-order linear/ })).toHaveFocus())
   await user.keyboard('{Escape}')
   expect(act.onDismiss).toHaveBeenCalledTimes(1)
   // Dismissing is not an action: no lead, no reviews, no teacher.
@@ -179,7 +275,18 @@ test('Esc dismisses the card for this visit', async () => {
   expect(act.onReviews).not.toHaveBeenCalled()
 })
 
-test('a lead with no known estimate shows no time at all', () => {
+test('Close is a plain button on the card, not a dialog dismissal', async () => {
+  const user = userEvent.setup()
+  const act = actions()
+  render(<TodayCard plan={plan()} {...act} />)
+  await user.click(screen.getByRole('button', { name: 'Close Today' }))
+  expect(act.onDismiss).toHaveBeenCalledTimes(1)
+  expect(act.onLead).not.toHaveBeenCalled()
+})
+
+test('a lead with no known estimate shows no time at all, and Ask is the lead itself', async () => {
+  const user = userEvent.setup()
+  const act = actions()
   const { container } = render(
     <TodayCard
       plan={plan({
@@ -187,20 +294,28 @@ test('a lead with no known estimate shows no time at all', () => {
         due: undefined,
         returns: [],
       })}
-      {...actions()}
+      {...act}
     />,
   )
   expect(container.querySelector('[data-time]')).toBeNull()
-  expect(screen.getByRole('button', { name: /Ask for something new/ })).toBeVisible()
+  expect(container.querySelector('.today-more')).toBeNull()
+  const ask = screen.getByRole('button', { name: /Ask for something new/ })
+  expect(ask).toBeVisible()
+  await waitFor(() => expect(ask).toHaveFocus())
+  await user.keyboard('{Enter}')
+  expect(act.onLead).toHaveBeenCalledTimes(1)
+  expect(act.onAsk).not.toHaveBeenCalled()
 })
 
-test('every estimate sits inside the room’s clock-off hook', () => {
+test('every estimate sits inside the room’s clock-off hook', async () => {
+  const user = userEvent.setup()
   const { container } = render(
     <div className="study-room" data-clock="off">
       <TodayCard plan={plan()} {...actions()} />
     </div>,
   )
+  await user.click(screen.getByText('Other options'))
   const times = [...container.querySelectorAll('[data-time]')]
-  expect(times.length).toBeGreaterThan(0)
+  expect(times.length).toBeGreaterThan(1)
   for (const time of times) expect(time.textContent).toMatch(/~\d+ min|back \d{4}-\d{2}-\d{2}/)
 })

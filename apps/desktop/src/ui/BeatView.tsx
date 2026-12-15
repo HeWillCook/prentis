@@ -129,6 +129,9 @@ type Props = {
   nextBeatLabel?: string
   onPracticeSimilar?: (summary: string) => void
   onChangeTopic?: () => void
+  /** Reviews due today, shown as one inline line when the Beat finishes; nothing when none. */
+  reviewDue?: { count: number; minutes: number }
+  onReview?: () => void
   /** The latest dispute on a keyed block's hashed task id, if any. */
   disputeFor?: (taskKey: string) => KeyDispute | undefined
   /** Opens a dispute. A returned reason is shown in place and keeps the note. */
@@ -267,6 +270,8 @@ export function BeatView({
   nextBeatLabel = 'Next beat',
   onPracticeSimilar,
   onChangeTopic,
+  reviewDue,
+  onReview,
   disputeFor,
   onDisputeKey,
   onResolveKey,
@@ -1780,6 +1785,15 @@ export function BeatView({
                     : 'Solved with help — try a fresh unaided check to lock it in.'}
             </strong>
           </div>
+          {reviewDue && reviewDue.count > 0 && onReview && (
+            <p className="beat-reviews">
+              {reviewDue.count} {reviewDue.count === 1 ? 'review' : 'reviews'} due ·{' '}
+              <button type="button" className="suggestion" onClick={onReview}>
+                Review now
+                {reviewDue.minutes > 0 && <span data-time> (~{reviewDue.minutes} min)</span>}
+              </button>
+            </p>
+          )}
           <div className="beat-wrapup-actions">
             {firstCheckpointWithVariants ? (
               <button

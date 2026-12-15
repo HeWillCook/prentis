@@ -256,17 +256,18 @@ Seven loops replace "ask, wait, work". Each one says what triggers it, where it 
 ### 1. Arrive: Today
 
 - **Trigger:** opening a subject with an empty desk, or `/today`.
-- **Where:** one **Today card**, the same size as a lone Beat. It lists:
-  - one recommended step, e.g. "Repeated roots: not checked, midterm in 5 days, ~12 min"
-  - one line of what's due, e.g. "8 reviews · ~6 min"
-  - anything parked whose return date has passed
-  - at most one offer
-- **Keys:** the lead action's button has focus, so `Enter` starts it. `Tab` reaches *Start reviews*, the offer, and *Ask for something new* (which focuses the composer). `Esc` dismisses.
+- **Where:** one **Today card**, the same size as a lone Beat. It leads with one large primary action naming a verb, the thing and roughly how long, e.g. "Review 4 items · ~6 min", "Continue: Prediction intervals · ~10 min", with one plain line of why now underneath. Everything else sits behind a small **Other options** disclosure, closed by default:
+  - the due review when it is not the lead (first option when Continue leads), and anything still waiting for later days;
+  - anything parked whose return date has passed;
+  - at most one offer;
+  - *Ask for something new* (which focuses the composer).
+- **Ranking:** due review leads whenever items are due within the daily ceiling, unless a Beat was just interrupted mid-way; then **Continue** leads and review is the first other option. When nothing is due, the path's next unchecked step leads, with a near assessment explaining why now when there is one; returned parks and then unchecked steps follow.
+- **Keys:** the lead action's button has focus, so `Enter` starts it. `Tab` reaches *Other options*; once opened, Tab reaches its actions in order. `Esc` or Close dismisses the card.
 - If the desk already has work on it, Today appears only as a line on Progress and in ⌘K. It never takes over the desk.
 - **Local:** all of it. The ranking reads evidence, return dates, due items and exam proximity. It is `openingOffer` grown up.
 - **Teacher:** none, until the learner picks a step that needs a new Beat.
 - **Evidence:** none.
-- **Why it isn't a dashboard:** it shows one lead action and one count, and it disappears once work starts. PRODUCT's "lead with one useful next action" is exactly this.
+- **Why it isn't a dashboard:** it shows one lead action and keeps every other choice behind *Other options*, and it disappears once work starts. PRODUCT's "lead with one useful next action" is exactly this.
 
 ### 2. Learn: the existing Beat loop, made to leave something behind
 

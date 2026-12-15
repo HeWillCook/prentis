@@ -48,6 +48,15 @@ export type TodayAction =
       minutes?: number
     }
   | {
+      kind: 'continue'
+      title: string
+      task?: string
+      stepId?: string
+      moduleId?: string
+      reason: string
+      minutes?: number
+    }
+  | {
       kind: 'resume'
       parkId: string
       stepId?: string
@@ -82,6 +91,16 @@ export type TodayPlan = {
   offer?: TodayOffer
 }
 
+// A Beat the learner started and left before finishing. It outranks a due review until it
+// is done, so Today leads with Continue instead of making them remember the half-finished work.
+export type TodayInterrupted = {
+  title: string
+  task?: string
+  stepId?: string
+  moduleId?: string
+  minutes?: number
+}
+
 export type TodayInput = {
   steps: readonly TodayStep[]
   /** The step the path is on, so a later unchecked one never jumps the queue. */
@@ -90,6 +109,7 @@ export type TodayInput = {
   parked: readonly TodayPark[]
   due: TodayDue
   exam?: TodayExam
+  interrupted?: TodayInterrupted
 }
 
 // An exam this close changes what leads: a topic not yet checked is worth more than the
@@ -162,7 +182,25 @@ export function rankToday(input: TodayInput, today: string): TodayPlan {
   const firstReturn = returns[0]
 
   let lead: TodayAction
-  if (examSoon && input.exam && unchecked) {
+  if (input.interrupted) {
+    const { title, task, stepId, moduleId, minutes } = input.interrupted
+    lead = {
+      kind: 'continue',
+      title,
+      ...(task ? { task } : {}),
+      ...(stepId ? { stepId } : {}),
+      ...(moduleId ? { moduleId } : {}),
+      ...(minutes !== undefined ? { minutes } : {}),
+      reason: 'You were part-way through this Beat.',
+    }
+  } else if (due) {
+    // Due review is the one routine step a learner forgets to open, so it leads whenever it
+    // is waiting; the exam can still explain the next step when nothing is due.
+    lead = {
+      kind: 'reviews',
+      reason: 'Due today — review now while they’re fresh.',
+    }
+  } else if (examSoon && input.exam && unchecked) {
     lead = {
       kind: 'step',
       stepId: unchecked.id,
@@ -170,11 +208,6 @@ export function rankToday(input: TodayInput, today: string): TodayPlan {
       task: unchecked.task,
       reason: stepReason(input.levels.get(unchecked.id) ?? 'not checked', exam),
       minutes: unchecked.minutes,
-    }
-  } else if (due) {
-    lead = {
-      kind: 'reviews',
-      reason: 'Due today.',
     }
   } else if (firstReturn) {
     lead = {

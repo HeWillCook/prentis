@@ -1,8 +1,10 @@
 import type { Overview, StudyThread, Subject } from '../contracts'
-import { rankToday, type TodayExam, type TodayPlan } from '../learning'
+import { rankToday, type TodayExam, type TodayInterrupted, type TodayPlan, type TodayStep } from '../learning'
+import { isBeatComplete } from './beat'
 import { guidance } from './guidance'
 import { overviewOf, pathLevels } from './memory'
 import { dueReview } from './review'
+import { isPracticeCopy } from './saved'
 import { slipDraftFor } from './slips'
 
 // Today, as the app can see it: the path, the evidence, the parked steps, the review queue
@@ -33,6 +35,29 @@ function nextExam(overview: Overview | undefined, day: string): TodayExam | unde
   return soonest ? { day: soonest.date, label: soonest.label } : undefined
 }
 
+// A Beat the learner started and left before finishing, in the workspace. Its title follows
+// the path step it belongs to when one does, so Continue names the topic the learner knows.
+function interruptedBeat(data: Subject, steps: readonly TodayStep[]): TodayInterrupted | undefined {
+  const active = data.threads.find((thread) => thread.id === data.active)
+  const mod = [...(data.workspace?.modules ?? [])].reverse().find(
+    (candidate) =>
+      candidate.kind === 'activity' &&
+      candidate.tool.kind === 'beat' &&
+      !isPracticeCopy(candidate) &&
+      !!candidate.work.beat &&
+      Object.keys(candidate.work.beat).some((key) => key !== 'stage') &&
+      !isBeatComplete(candidate.tool, candidate.work.beat),
+  )
+  if (!mod || mod.kind !== 'activity' || mod.tool.kind !== 'beat') return undefined
+  const entry = active?.entries[mod.entryIndex ?? active.current]
+  const step = steps.find((candidate) => candidate.id === (mod.topicId ?? entry?.topicId))
+  return {
+    title: step?.topic ?? mod.title,
+    ...(step ? { stepId: step.id, task: step.task, minutes: step.minutes } : {}),
+    moduleId: mod.id,
+  }
+}
+
 // Opening a subject, or asking for /today: one lead action, one due count, the parked steps
 // whose day has come, and at most the one watch-for draft still pending. The caller decides
 // whether this session may show the offer yet; the plan itself is always the whole answer.
@@ -45,6 +70,7 @@ export function today(
   const { steps, next } = guidance(data)
   const due = dueReview(data, now, day, dayOf)
   const exam = nextExam(overviewOf(data), day)
+  const interrupted = interruptedBeat(data, steps)
   const plan = rankToday(
     {
       steps,
@@ -57,6 +83,7 @@ export function today(
         estimateMinutes: due.estimateMinutes,
       },
       ...(exam ? { exam } : {}),
+      ...(interrupted ? { interrupted } : {}),
     },
     day,
   )
@@ -113,20 +140,5 @@ function sameThreads(left: readonly StudyThread[], right: readonly StudyThread[]
   })
 }
 
-// The one-line name of the lead, shared by the card's primary button and Progress's
-// "Today: …" line, so the two can never describe the same recommendation differently.
-export function todayLeadLabel(plan: TodayPlan): string {
-  if (plan.lead.kind === 'reviews') {
-    return plan.due ? 'Review · ' + reviewCountLabel(plan.due) : 'Start reviews'
-  }
-  if (plan.lead.kind === 'ask') return 'Ask for something new'
-  return plan.lead.title
-}
-
-// The review line's count, worded honestly when the ceiling holds items back: the queue
-// serves a day at a time and the rest stay waiting, never hidden.
-export function reviewCountLabel(due: { dueToday: number; backlog: number }): string {
-  return due.backlog > due.dueToday
-    ? `${due.dueToday} today · ${due.backlog - due.dueToday} waiting`
-    : `${due.dueToday} due`
-}
+// The lead's words live in app/todayLabels.ts so the lazy card and eager Progress line can
+// keep them without pulling the ranking into the initial bundle.
