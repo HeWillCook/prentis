@@ -15,6 +15,8 @@ import {
   newSubject,
   recordReviewResult,
   slipLedgerOf,
+  startSitting,
+  subjectItems,
   type ReviewAttempt,
 } from '../src/app'
 import { stepProgress, rollupEvidence } from '../src/learning'
@@ -669,4 +671,21 @@ test('with nothing due Progress has no review line at all', () => {
     <Overview data={withBeat({ stage: 0 }, [])} edit={vi.fn()} go={vi.fn()} openParked={vi.fn()} openReview={vi.fn()} />,
   )
   expect(screen.queryByRole('button', { name: /Review/ })).not.toBeInTheDocument()
+})
+
+test('an active sitting refusal is not mistaken for an item no longer on the board', async () => {
+  const user = userEvent.setup()
+  const base = withBeat()
+  const item = subjectItems(base).find((entry) => entry.ref.kind === 'checkpoint' && entry.ref.variant === 0)!
+  const active = startSitting(
+    { ...base, contract: { exam: { date: '2026-12-20' } } },
+    { now, day: today, id: () => 'sit-1' },
+    { itemIds: [item.id] },
+  )
+  expect(active.reason).toBeUndefined()
+  const calls = open(active.data)
+  await user.type(screen.getByLabelText('Final answer'), '2{Enter}')
+  expect(await screen.findByText('Review is unavailable during a sitting.')).toBeVisible()
+  expect(screen.queryByText(/no longer on the board/)).not.toBeInTheDocument()
+  expect(calls.recorded).toEqual([])
 })

@@ -1,6 +1,6 @@
 import type { BankEntry, BankKind, BankSource, BankSymbol, DrillOutcome, PackId, Subject } from '../contracts'
 import { bankEntry as bankEntrySchema, maxDrillStep } from '../contracts'
-import { sittingAllows } from '../learning'
+import { sittingAllows, type SittingContext } from '../learning'
 import { maxMathInput, parseMath } from '../teaching-tools'
 import type { BankRefusal, SavedChange } from './change'
 import type { Clock } from './memory'
@@ -282,9 +282,12 @@ export type BankMatch = { id: string; entry: BankEntry; score: number; inTitle: 
 export function searchBank(
   entries: BankEntry[],
   query: string,
-  options: { unverifiedOnly?: boolean; limit?: number } = {},
+  options: { unverifiedOnly?: boolean; limit?: number; subject?: SittingContext } = {},
 ): BankMatch[] {
-  const pool = options.unverifiedOnly ? entries.filter((entry) => entry.status === 'unverified') : entries
+  const base = options.unverifiedOnly ? entries.filter((entry) => entry.status === 'unverified') : entries
+  const pool = options.subject
+    ? base.filter((entry) => sittingAllows(options.subject!, 'lookup', { entryId: entry.id }).allowed)
+    : base
   const words = queryWords(query)
   if (!words.length) {
     const all = pool.map((entry) => ({ id: entry.id, entry, score: 0, inTitle: false }))

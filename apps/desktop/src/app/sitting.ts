@@ -178,6 +178,12 @@ export function startSitting(
   ) {
     return { data, reason: 'A timed sitting needs a whole number of minutes from 1 to 600.' }
   }
+  const served: Record<string, string> = {}
+  for (const item of chosen) {
+    const snapshot = itemSnapshot(data, item)
+    if (!snapshot) return { data, reason: 'A sitting item could not be snapshotted.' }
+    served[item.id] = snapshot
+  }
   const sitting: SittingRun = {
     id: clock.id(),
     startedAt: clock.now,
@@ -186,13 +192,7 @@ export function startSitting(
     timing,
     clockVisible: false,
     itemIds: chosen.map((item) => item.id),
-    served: Object.fromEntries(
-      chosen.map((item) => {
-        const snapshot = itemSnapshot(data, item)
-        if (!snapshot) throw new Error('A sitting item could not be snapshotted.')
-        return [item.id, snapshot]
-      }),
-    ),
+    served,
   }
   let next: Subject = {
     ...data,
@@ -327,7 +327,8 @@ export function submit(
   if (!sitting) return { data, reason: 'There is no sitting in progress.' }
   const byId = new Map(subjectItems(data).map((item) => [item.id, item]))
   const candidates = reviewCandidates(data)
-  const evidence = effectiveEvidence(data.evidence ?? [], data.keyDisputes)
+  const storedEvidence = data.evidence ?? []
+  let evidence = effectiveEvidence(storedEvidence, data.keyDisputes)
   const results: Record<string, SittingResult> = {}
   const records: EvidenceRecord[] = []
   for (const itemId of sitting.itemIds) {
@@ -362,7 +363,7 @@ export function submit(
         answered: false,
         judged: false,
         keyed: false,
-        seen: false,
+        seen,
       }
       continue
     }
@@ -417,7 +418,12 @@ export function submit(
         ...checked,
         ...(retention ? { retention: true } : {}),
       })
-      if (made) records.push(made.record)
+      if (made) {
+        records.push(made.record)
+        // Later items in the same sitting see the records it already emitted, so a miss on
+        // one variant prevents a later variant from falsely claiming retention.
+        evidence = effectiveEvidence([...storedEvidence, ...records], data.keyDisputes)
+      }
     }
   }
   const endedAt = Math.max(sitting.startedAt, clock.now)

@@ -117,9 +117,6 @@ export const sittingRun = z
       const keys = record ? Object.keys(record) : []
       if (keys.length > maxSittingItems || !keys.every(inItems)) bad([field], 'Bad items.')
     }
-    if (run.served && !run.itemIds.every((id) => Object.hasOwn(run.served!, id))) {
-      bad(['served'], 'Missing served item.')
-    }
     for (const [key, value] of Object.entries(run.results ?? {})) {
       if (value.itemId !== key) bad(['results', key], 'Bad result.')
     }

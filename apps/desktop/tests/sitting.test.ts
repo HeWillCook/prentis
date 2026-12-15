@@ -78,6 +78,7 @@ import {
   beat,
   blankWork,
   classContract,
+  parseSubjectForLoad,
   sittingRun,
   subject,
   type BankEntry,
@@ -232,8 +233,10 @@ test('startSitting needs an exam date and items, and an old subject without the 
     threads: [{ ...baseSubject().threads[0]!, entries: [localEntry()] }],
   }
   expect(startSitting(noItems, clock()).reason).toMatch(/needs at least one item/i)
-  const badDate = subject.parse({ ...baseSubject(), contract: { exam: { date: 'not-a-date' } } })
-  expect(badDate.contract?.exam?.date).toBeUndefined()
+  const rawBadDate = { ...baseSubject(), contract: { exam: { date: 'not-a-date' } } }
+  expect(subject.safeParse(rawBadDate).success).toBe(false)
+  const badDate = parseSubjectForLoad(rawBadDate)
+  expect(badDate.data.contract?.exam?.date).toBeUndefined()
 })
 
 test('a sitting starts active with the clock hidden by default and can be shown on request', () => {
@@ -631,9 +634,10 @@ test('tagging misses records only the closed type and cause and rejects non-miss
     misses: [{ itemId: areaId, type: 'numeric', cause: 'boredom', at: 1, day }],
   }
   expect(sittingRun.safeParse(badRun).success).toBe(false)
-  const degraded = subject.safeParse({ ...submitted, sitting: badRun })
-  expect(degraded.success).toBe(true)
-  expect(degraded.data?.sitting).toBeUndefined()
+  expect(subject.safeParse({ ...submitted, sitting: badRun }).success).toBe(false)
+  const loaded = parseSubjectForLoad({ ...submitted, sitting: badRun })
+  expect(loaded.data.sitting).toBeUndefined()
+  expect(loaded.quarantined?.sitting).toEqual(badRun)
 })
 
 test('the three-question wrapper adjusts the plan through the review ladder and never writes evidence', () => {
@@ -890,6 +894,137 @@ test('a missing served snapshot for an item counts as changed', () => {
   }
 })
 
+test('a partial served map parses cleanly and submit marks the missing snapshot item changed', () => {
+  const data = baseSubject()
+  const baseId = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const areaId = itemId(data, (i) => i.stem === 'Compute the area.')
+  const started = startSitting(data, clock(), { itemIds: [baseId, areaId] })
+  let live = answer(started.data, baseId, '1', now + 1000).data
+  live = answer(live, areaId, '5', now + 2000).data
+  const partial: Subject = {
+    ...live,
+    sitting: { ...live.sitting!, served: { [baseId]: live.sitting!.served![baseId]! } },
+  }
+  expect(sittingRun.safeParse(partial.sitting).success).toBe(true)
+  const parsed = subject.parse(partial)
+  expect(parsed.sitting?.served).toEqual({ [baseId]: live.sitting!.served![baseId]! })
+  const done = submit(parsed, clock(now + 3000), dayOf)
+  expect(done.reason).toBeUndefined()
+  expect(done.data.sitting?.results?.[baseId]).toMatchObject({ judged: true, correct: true })
+  expect(done.data.sitting?.results?.[areaId]).toMatchObject({
+    changed: true,
+    judged: false,
+    answered: true,
+  })
+  expect(done.data.evidence ?? []).toHaveLength(1)
+})
+
+test('a previously revealed item left blank keeps seen true in its sitting result', () => {
+  const data = baseSubject()
+  const task = evidenceTaskId(beatTaskKey(algebra, 0, 0, 'Find the residual for x = 2.'))
+  const seenSubject: Subject = {
+    ...data,
+    evidence: [evidenceFor(data, task, { result: 'revealed', keyed: false })],
+  }
+  const baseId = itemId(seenSubject, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const started = startSitting(seenSubject, clock(), { itemIds: [baseId] })
+  const done = submit(started.data, clock(now + 2000), dayOf)
+  expect(done.reason).toBeUndefined()
+  expect(done.data.sitting?.results?.[baseId]).toMatchObject({
+    answered: false,
+    judged: false,
+    seen: true,
+  })
+  expect(done.data.evidence ?? []).toEqual(seenSubject.evidence ?? [])
+})
+
+test('an earlier miss in the same sitting prevents retention on a later variant', () => {
+  const base = baseSubject()
+  const twoVariant: Beat = {
+    ...algebra,
+    stages: algebra.stages.map((stage, si) =>
+      si === 0
+        ? {
+            ...stage,
+            blocks: stage.blocks.map((block, bi) =>
+              bi === 0 && block.kind === 'checkpoint'
+                ? {
+                    ...block,
+                    variants: [
+                      ...(block.variants ?? []),
+                      { prompt: 'Find the residual for x = 4.', answerExpr: '3', why: '8 - 5 = 3.' },
+                    ],
+                  }
+                : block,
+            ),
+          }
+        : stage,
+    ),
+  }
+  const data: Subject = {
+    ...base,
+    threads: base.threads.map((thread, ti) =>
+      ti === 0
+        ? {
+            ...thread,
+            entries: thread.entries.map((entry, ei) =>
+              ei === 0 && entry.tool?.kind === 'beat' ? { ...entry, tool: twoVariant } : entry,
+            ),
+          }
+        : thread,
+    ),
+  }
+  const task = evidenceTaskId(beatTaskKey(twoVariant, 0, 0, 'Find the residual for x = 2.'))
+  const priorAt = now - 8 * 86_400_000
+  const withPrior: Subject = {
+    ...data,
+    evidence: [evidenceFor(data, task, { at: priorAt, day: dayOf(priorAt), result: 'match', keyed: true })],
+  }
+  const variant1 = itemId(withPrior, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 1)
+  const variant2 = itemId(withPrior, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 2)
+  const started = startSitting(withPrior, clock(), { itemIds: [variant1, variant2] })
+  expect(started.reason).toBeUndefined()
+  let live = answer(started.data, variant1, '0', now + 1000).data
+  live = answer(live, variant2, '3', now + 2000).data
+  const done = submit(live, clock(now + 3000), dayOf)
+  expect(done.reason).toBeUndefined()
+  expect(done.data.sitting?.results?.[variant1]).toMatchObject({ judged: true, correct: false })
+  expect(done.data.sitting?.results?.[variant2]).toMatchObject({ judged: true, correct: true })
+  const records = done.data.evidence ?? []
+  // One prior record plus the miss and the later variant match from this sitting.
+  expect(records).toHaveLength(3)
+  expect(records[1]).toMatchObject({ result: 'mismatch', conditions: 'exam' })
+  expect(records[2]).toMatchObject({ result: 'match', keyed: true, conditions: 'exam' })
+  expect(records[2]!.retention).toBeUndefined()
+})
+
+test('a reply already in flight when a sitting starts leaves the subject and sitting untouched', () => {
+  const data = baseSubject()
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const started = startSitting(data, clock(), { itemIds: [id] }).data
+  const before = JSON.stringify(started)
+  const reply = parseLesson(JSON.stringify({ text: 'Here is a hint.', move: 'continue' }))
+  const share: Share = {
+    ...lessonContext(data, 1),
+    refs: [],
+    id: data.id,
+    install: 'local',
+    model: 'gemini-4-neon-medium',
+    revision: 1,
+    check: 'hint',
+    focus: JSON.stringify({ request: 'hint', submission: 'exercise' }),
+  }
+  const turn = finishTurn(data, started, reply, share, clock(now + 500))
+  expect(turn.reason).toMatch(/sitting/i)
+  expect(turn.data).toEqual(started)
+  expect(turn.saved).toEqual([])
+  const modId = ensureWorkspace(started).modules[0]!.id
+  const chat = addChatMessage(started, modId, { from: 'teacher', text: 'A late chat answer.', at: now + 600 })
+  expect(chat.reason).toMatch(/sitting/i)
+  expect(chat.data).toEqual(started)
+  expect(JSON.stringify(started)).toBe(before)
+})
+
 test('exam-conditions evidence is ordinary for progress, ladder, retention, brief and rollups', () => {
   const data = baseSubject()
   const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
@@ -1057,7 +1192,7 @@ test('applyModuleUpdate refuses during a sitting and never reports updated when 
   expect(noop.updated).toBe(false)
 })
 
-test('the subject schema bounds and checks every sitting record, and degrades impossible exam dates to absent', () => {
+test('the subject schema bounds and checks every sitting record, and load recovery omits only an impossible exam date', () => {
   const data = baseSubject()
   const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
   const started = startSitting(data, clock(), { itemIds: [id] })
@@ -1083,27 +1218,35 @@ test('the subject schema bounds and checks every sitting record, and degrades im
     }),
   ).toBe(false)
   expect(bad({ served: { bogus: '0123456789abcdef' } })).toBe(false)
-  // A present served map must cover every itemId, not only a subset.
-  expect(bad({ served: {} })).toBe(false)
+  // A partial served map is valid on reload; submit refuses only the missing items as changed.
+  expect(bad({ served: {} })).toBe(true)
   expect(bad({ served: undefined })).toBe(true)
 
   for (const date of ['2026-02-30', '2026-13-99', '2026-02-29', 'not-a-date']) {
-    const parsed = subject.safeParse({ ...baseSubject(), contract: { exam: { date } } })
-    expect(parsed.success, date).toBe(true)
-    expect(parsed.data?.contract?.exam?.date, date).toBeUndefined()
+    const raw = { ...baseSubject(), contract: { exam: { sheet: 'one side', calculator: true, date } } }
+    expect(subject.safeParse(raw).success, date).toBe(false)
+    const parsed = parseSubjectForLoad(raw)
+    expect(parsed.data.contract?.exam?.date, date).toBeUndefined()
+    expect(parsed.data.contract?.exam, date).toEqual({ sheet: 'one side', calculator: true })
   }
   expect(subject.safeParse({ ...baseSubject(), contract: { exam: { date: '2024-02-29' } } }).success).toBe(true)
 })
 
-test('a bad sitting or discrimination log degrades to absent so the subject still opens', () => {
+test('parseSubjectForLoad opens a course with a corrupt sitting and quarantines the payload', () => {
   const data = baseSubject()
-  const parsed = subject.parse({
+  const raw = {
     ...data,
     sitting: { status: 'active' },
     discrimination: [{ bogus: true }],
-  })
-  expect(parsed.sitting).toBeUndefined()
-  expect(parsed.discrimination).toBeUndefined()
-  expect(parsed.id).toBe(data.id)
-  expect(activeSitting(parsed)).toBeUndefined()
+  }
+  expect(subject.safeParse(raw).success).toBe(false)
+  const loaded = parseSubjectForLoad(raw)
+  expect(loaded.data.sitting).toBeUndefined()
+  expect(loaded.data.discrimination).toEqual([])
+  expect(loaded.data.id).toBe(data.id)
+  expect(activeSitting(loaded.data)).toBeUndefined()
+  expect(loaded.quarantined).toEqual({ sitting: { status: 'active' } })
+  // A clean subject takes the fast path, and unrelated corruption still throws.
+  expect(parseSubjectForLoad(data).quarantined).toBeUndefined()
+  expect(() => parseSubjectForLoad({ ...data, name: '' })).toThrow()
 })

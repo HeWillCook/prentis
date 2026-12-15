@@ -73,7 +73,7 @@ test('a mid-render failure of the sitting surface still offers Abandon, which re
     />,
   )
   const fallback = await screen.findByRole('alert')
-  expect(fallback).toHaveTextContent('The sitting couldn’t open. Your work is saved.')
+  expect(fallback).toHaveTextContent('The sitting couldn’t open. Your work is kept in this window.')
   await user.click(screen.getByRole('button', { name: 'Abandon' }))
   const composer = await screen.findByLabelText('Ask the teacher')
   expect(composer).toHaveValue('Draft survives the failed surface.')

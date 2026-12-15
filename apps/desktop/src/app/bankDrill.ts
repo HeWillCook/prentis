@@ -19,7 +19,8 @@ export type DrillPrompt = {
 
 // A table is a lookup, not a recall item: its rows cannot be judged by the local engine,
 // and reading them back is not a drill. Tables are skipped here and in `startDrill`.
-export function drillPrompt(entry: BankEntry): DrillPrompt | undefined {
+export function drillPrompt(entry: BankEntry, subject?: SittingContext): DrillPrompt | undefined {
+  if (subject && !sittingAllows(subject, 'lookup', { entryId: entry.id }).allowed) return undefined
   if (entry.kind === 'table') return undefined
   const ask =
     entry.kind === 'formula'
@@ -101,7 +102,11 @@ export type RecallResult = { outcome: Recall; note?: string }
 
 // What the local checker can say about an answer. Anything it cannot parse or judge is
 // 'unchecked': the learner marks themselves rather than the app guessing.
-export function recallResult(entry: BankEntry, answer: string): RecallResult {
+export function recallResult(entry: BankEntry, answer: string, subject?: SittingContext): RecallResult {
+  if (subject) {
+    const permission = sittingAllows(subject, 'lookup', { entryId: entry.id })
+    if (!permission.allowed) return { outcome: 'unchecked', note: permission.refusal }
+  }
   const trimmed = answer.trim()
   if (entry.kind === 'definition' || entry.kind === 'rule' || entry.kind === 'table') {
     return { outcome: 'unchecked' }

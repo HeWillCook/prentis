@@ -14,6 +14,8 @@ import {
   bankEntry,
   beat,
   blankWork,
+  discriminationRecord,
+  parseSubjectForLoad,
   subject,
   type BankEntry,
   type Beat,
@@ -261,6 +263,32 @@ test('the discrimination log keeps the newest 500 records', () => {
   expect(live.discrimination?.[0]?.picked).toBe('picked 1')
   expect(live.discrimination?.at(-1)?.picked).toBe('picked 500')
   expect(subject.safeParse(live).success).toBe(true)
+})
+
+test('parseSubjectForLoad salvages valid discrimination records individually and keeps the newest 500', () => {
+  const source = data()
+  const record = (i: number) =>
+    discriminationRecord.parse({
+      id: 'd' + i,
+      at: 1000 + i,
+      day: '2026-12-14',
+      item: 'item-1',
+      ref: { kind: 'bank', entry: 'b-1' },
+      picked: 'picked ' + i,
+      correct: 'correct ' + i,
+    })
+  const valid = Array.from({ length: 500 }, (_, i) => record(i))
+  const oneCorrupt = [...valid.slice(0, 250), { bogus: true }, ...valid.slice(250, 499)]
+  expect(oneCorrupt).toHaveLength(500)
+  const salvaged = parseSubjectForLoad({ ...source, discrimination: oneCorrupt })
+  expect(salvaged.data.discrimination).toHaveLength(499)
+  expect(salvaged.data.discrimination?.every((entry) => typeof entry.id === 'string')).toBe(true)
+
+  const overCap = Array.from({ length: 501 }, (_, i) => record(i))
+  const trimmed = parseSubjectForLoad({ ...source, discrimination: overCap })
+  expect(trimmed.data.discrimination).toHaveLength(500)
+  expect(trimmed.data.discrimination?.[0]?.id).toBe('d1')
+  expect(trimmed.data.discrimination?.at(-1)?.id).toBe('d500')
 })
 
 test('recordConfusion refuses during an active sitting', () => {

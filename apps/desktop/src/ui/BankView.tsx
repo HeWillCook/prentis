@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Pencil, Play, Search, Trash2 } from 'lucide-react'
 import type { BankEntry, BankKind, BankSymbol, DrillOutcome } from '../contracts'
-import { drillableEntries, searchBank, verificationWarnings, type BankEdit } from '../app'
+import { drillableEntries, searchBank, verificationWarnings, type BankEdit, type SittingContext } from '../app'
 import { MarkdownText, MathText } from './MathText'
 import { SourceChip } from './SourceChip'
 import { SurfaceBoundary } from './SurfaceBoundary'
@@ -153,7 +153,8 @@ export function BankView({
   remove,
   drill,
   finishDrill,
-}: BankActions) {
+  subject,
+}: BankActions & { subject?: SittingContext }) {
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('')
   const [unverifiedOnly, setUnverifiedOnly] = useState(false)
@@ -178,7 +179,7 @@ export function BankView({
     .sort((a, b) => b.entry.createdAt - a.entry.createdAt || b.at - a.at)
     .map(({ entry }) => entry)
   const scoped = kind ? newestFirst.filter((entry) => entry.kind === kind) : newestFirst
-  const matches = searchBank(scoped, query, { unverifiedOnly })
+  const matches = searchBank(scoped, query, { unverifiedOnly, subject })
   const total = matches.length
   const shown = matches.slice(0, bankPageSize).map((match) => match.entry)
   const editing = form && entries.some((entry) => entry.id === form.id) ? form : undefined
@@ -248,7 +249,7 @@ export function BankView({
       <section className="bank" aria-label="Bank">
         <SurfaceBoundary close={() => setDrilling(false)}>
           <Suspense fallback={<p role="status">Loading the drill…</p>}>
-            <BankDrill entries={entries} record={drill} finish={finishDrill} close={() => setDrilling(false)} />
+            <BankDrill entries={entries} subject={subject} record={drill} finish={finishDrill} close={() => setDrilling(false)} />
           </Suspense>
         </SurfaceBoundary>
       </section>

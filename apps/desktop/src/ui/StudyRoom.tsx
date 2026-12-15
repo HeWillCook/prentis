@@ -16,7 +16,7 @@ import { ChatBubble, ModuleChat } from './ModuleChat'
 import { TeacherStatus } from './TeacherStatus'
 import { TiledWorkspace, type PulseTarget } from './TiledWorkspace'
 import { SurfaceBoundary } from './SurfaceBoundary'
-import { SittingBoundary } from './SittingBoundary'
+import { SittingBoundary, SittingFallback } from './SittingBoundary'
 import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
@@ -2123,7 +2123,7 @@ export function StudyRoom({
             {sittingNotice}
           </p>
           <SittingBoundary onAbandon={() => finishSitting('abandon')}>
-            <Suspense fallback={<p className="sitting-notice" role="status">Opening sitting…</p>}>
+            <Suspense fallback={<SittingFallback onAbandon={() => finishSitting('abandon')} />}>
               <SittingSurface
                 data={data}
                 sitting={sitting}

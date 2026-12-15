@@ -44,7 +44,7 @@ export function isCalendarDay(value: string): boolean {
   return date <= days
 }
 
-const examDay = z.string().refine(isCalendarDay, 'Use a real calendar date like 2026-12-20.')
+export const examDay = z.string().refine(isCalendarDay, 'Use a real calendar date like 2026-12-20.')
 
 export const classContract = z.strictObject({
   // "your notes write μ(x)"; ours is what the class uses, means what it is.
@@ -90,10 +90,10 @@ export const classContract = z.strictObject({
       sheet: z.string().trim().min(1).max(contractLimits.text).optional(),
       calculator: z.boolean().optional(),
       notes: z.string().trim().min(1).max(contractLimits.examNotes).optional(),
-      // Optional so subjects saved before the exam kit parse unchanged. An impossible stored
-      // date degrades to absent instead of blocking the subject from opening. The Sitting
-      // mode appears only while the subject has this date and items.
-      date: examDay.optional().catch(undefined),
+      // Optional so subjects saved before the exam kit parse unchanged. Write validation
+      // stays strict; parseSubjectForLoad omits only an impossible stored date on load. The
+      // Sitting mode appears only while the subject has this date and items.
+      date: examDay.optional(),
     })
     .optional(),
   updatedAt: z.int().nonnegative().optional(),

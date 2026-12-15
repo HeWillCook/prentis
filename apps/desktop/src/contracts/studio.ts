@@ -4,7 +4,7 @@ import { beat, beatBlock, beatWork } from './beat'
 import { id } from './activity'
 import { bankEntry, bankSource } from './bank'
 import { packId, type PackId } from './packs'
-import { classContract, type TeacherClassContract } from './classContract'
+import { classContract, examDay, type TeacherClassContract } from './classContract'
 import { discriminationRecord, maxDiscrimination } from './items'
 import { sittingRun } from './sitting'
 import {
@@ -662,12 +662,12 @@ export const subject = z
     // The class's own conventions. Absent on subjects saved before there was a contract.
     contract: classContract.optional(),
     // The sitting in progress, or the last one's kept work and post-sitting stages.
-    // Absent on subjects saved before sittings existed; a malformed stored sitting degrades
-    // to absent so it can never block the subject from opening.
-    sitting: sittingRun.optional().catch(undefined),
-    // Which methods or items the learner confused in mixed sets. Never evidence. A malformed
-    // stored log degrades to absent for the same reason.
-    discrimination: z.array(discriminationRecord).max(maxDiscrimination).optional().catch(undefined),
+    // Absent on subjects saved before sittings existed. Stored sitting validation is strict;
+    // the load-side helper below quarantines a future or corrupt sitting instead of deleting it.
+    sitting: sittingRun.optional(),
+    // Which methods or items the learner confused in mixed sets. Never evidence. Stored log
+    // validation is strict; the load-side helper salvages valid records individually.
+    discrimination: z.array(discriminationRecord).max(maxDiscrimination).optional(),
     // Look and motion choices for this subject only. Absent keeps today's desk exactly.
     access,
     // Developer review notes for the dev-only visual check subject. Absent on normal subjects.
@@ -688,6 +688,58 @@ export const subject = z
   )
 export type Subject = z.infer<typeof subject>
 export type StudyThread = Subject['threads'][number]
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+export type ParsedSubjectForLoad = {
+  data: Subject
+  quarantined?: { sitting?: unknown }
+}
+
+/**
+ * Load a stored subject without silently deleting the parts a newer version may still own.
+ * A clean subject takes the strict parse directly. Otherwise only three known recoveries
+ * apply: salvage valid discrimination records (newest 500), omit only an impossible exam
+ * date while keeping the rest of the class contract, and quarantine a sitting that fails
+ * validation so the caller can carry it forward on unrelated saves. Everything else stays
+ * strict and still throws.
+ */
+export function parseSubjectForLoad(raw: unknown): ParsedSubjectForLoad {
+  const direct = subject.safeParse(raw)
+  if (direct.success) return { data: direct.data, quarantined: undefined }
+  if (!isPlainRecord(raw)) return { data: subject.parse(raw), quarantined: undefined }
+  const sanitized: Record<string, unknown> = { ...raw }
+
+  if (Array.isArray(raw.discrimination)) {
+    sanitized.discrimination = raw.discrimination
+      .flatMap((entry) => {
+        const parsed = discriminationRecord.safeParse(entry)
+        return parsed.success ? [parsed.data] : []
+      })
+      .slice(-maxDiscrimination)
+  }
+
+  if (
+    isPlainRecord(raw.contract) &&
+    isPlainRecord(raw.contract.exam) &&
+    !examDay.safeParse(raw.contract.exam.date).success
+  ) {
+    const { date: _date, ...exam } = raw.contract.exam
+    sanitized.contract = { ...raw.contract, exam }
+  }
+
+  let quarantined: { sitting?: unknown } | undefined
+  if (raw.sitting !== undefined && !sittingRun.safeParse(raw.sitting).success) {
+    delete sanitized.sitting
+    quarantined = { sitting: raw.sitting }
+  }
+
+  return { data: subject.parse(sanitized), quarantined }
+}
 export type Install = 'local' | 'managed'
 export type Connection = 'missing' | 'incompatible' | 'signedOut' | 'quota' | 'ready'
 export type Share = {

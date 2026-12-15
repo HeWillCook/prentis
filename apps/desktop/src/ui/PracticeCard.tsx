@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import type { BankEntry, DrillOutcome, SlipClass, Subject } from '../contracts'
 import {
+  activeSitting,
   drillPrompt,
   dueReview,
   recallResult,
   reviewCheckpoint,
+  sittingAllows,
   type Recall,
   type ReviewAttempt,
   type ReviewItem,
@@ -108,7 +110,7 @@ export function PracticeCard({
   const item = session[index]
   const ref = item?.ref
   const entry = ref?.kind === 'bank' ? (data.bank ?? []).find((candidate) => candidate.id === ref.entry) : undefined
-  const bank = entry ? drillPrompt(entry) : undefined
+  const bank = entry ? drillPrompt(entry, data) : undefined
 
   useEffect(() => {
     readReference.current = false
@@ -174,7 +176,13 @@ export function PracticeCard({
   function checkCheckpoint(current: ReviewItem) {
     const found = reviewCheckpoint(data, current)
     if (!found) {
-      setReply({ tone: 'wrong', text: 'That item is no longer on the board, so nothing was recorded.' })
+      const permission = sittingAllows(data, 'review')
+      setReply({
+        tone: 'wrong',
+        text: activeSitting(data) && !permission.allowed
+          ? permission.refusal
+          : 'That item is no longer on the board, so nothing was recorded.',
+      })
       setPhase('result')
       return
     }
@@ -258,7 +266,7 @@ export function PracticeCard({
       setPhase('result')
       return
     }
-    const result = recallResult(entry, answer)
+    const result = recallResult(entry, answer, data)
     // The learner marks anything the checker cannot judge; the fact is shown to compare.
     if (result.outcome === 'unchecked') {
       setFact(entry.body)

@@ -14,10 +14,13 @@ import {
   beatTaskKey,
   beatWalkthroughPatch,
   buildMixedSet,
+  buildSheet,
+  checkItem,
   closeModule,
   confirmBankEntry,
   createActivityModule,
   deferReview,
+  drillPrompt,
   editBankEntry,
   finishTurn,
   freshBeatVariant,
@@ -35,6 +38,7 @@ import {
   parseLesson,
   pinBankEntry,
   proposeBankEntries,
+  recallResult,
   recordBeatEvidence,
   recordConfusion,
   recordDrillOutcome,
@@ -48,6 +52,7 @@ import {
   revealModuleNoteSpoiler,
   reviewCheckpoint,
   saveSheet,
+  searchBank,
   setModuleIntro,
   setSittingClock,
   sittingAllows,
@@ -335,18 +340,18 @@ const notHelp = [
 // The reviewer named these: their only UI callers are unmounted during a sitting, so the
 // takeover tests cover them rather than each function carrying its own gate.
 const blockedByTakeover = [
-  'buildSheet',
-  'checkItem',
-  'drillPrompt',
   'ensureBankModule',
   'openSaved',
   'pinBlockAsReference',
-  'recallResult',
-  'searchBank',
   'updateModuleCompanionWork',
   'updateModulePart',
   'withWorkspace',
 ] as const
+
+// Reviewer-named moved helpers that serve help or the off-sheet bank directly. Each carries
+// its own active-sitting restriction or rests on one, so a future sitting question slot
+// cannot bypass the second line of defence by calling it directly.
+const sittingRestricted = ['buildSheet', 'checkItem', 'drillPrompt', 'recallResult', 'searchBank'] as const
 
 const day = '2026-12-14'
 const now = Date.UTC(2026, 11, 14, 10)
@@ -562,7 +567,36 @@ const refusedCases: Record<(typeof sittingGated)[number], (f: ReturnType<typeof 
     updateModuleWork(f.live, 'beat-mod', { ...f.work, shown: true }) === f.live,
 }
 
-test('every exported function of app and learning is classified as sitting-gated, takeover-blocked or not help', () => {
+const restrictedCases: Record<(typeof sittingRestricted)[number], (f: ReturnType<typeof fixture>) => boolean> = {
+  buildSheet: (f) => {
+    const sheet = buildSheet(f.live)
+    return sheet.entries.length === 1 && sheet.entries[0]?.id === 'b-sheet'
+  },
+  checkItem: (f) => {
+    const other = subjectItems(f.live).find((item) => item.ref.kind === 'bank' && item.ref.entry === 'b-other')!
+    return checkItem(f.live, other, 'Var = 1') === undefined && !!checkItem(f.live, f.item, '1')
+  },
+  drillPrompt: (f) => {
+    const other = f.live.bank!.find((entry) => entry.id === 'b-other')!
+    const sheet = f.live.bank!.find((entry) => entry.id === 'b-sheet')!
+    return drillPrompt(other, f.live) === undefined && drillPrompt(sheet, f.live) !== undefined
+  },
+  recallResult: (f) => {
+    const other = f.live.bank!.find((entry) => entry.id === 'b-other')!
+    const sheet = f.live.bank!.find((entry) => entry.id === 'b-sheet')!
+    return (
+      recallResult(other, 'Var = 1', f.live).outcome === 'unchecked' &&
+      recallResult(sheet, 'MSE = SSE / (n - p)', f.live).outcome === 'correct'
+    )
+  },
+  searchBank: (f) => {
+    const all = searchBank(f.live.bank ?? [], '', { subject: f.live })
+    const offSheet = searchBank(f.live.bank ?? [], 'Variance', { subject: f.live })
+    return all.length === 1 && all[0]?.id === 'b-sheet' && offSheet.length === 0
+  },
+}
+
+test('every exported function of app and learning is classified as sitting-gated, restricted, takeover-blocked or not help', () => {
   const functions = new Set<string>()
   for (const mod of [app, learning]) {
     for (const [name, value] of Object.entries(mod)) {
@@ -570,17 +604,26 @@ test('every exported function of app and learning is classified as sitting-gated
     }
   }
   const gated = new Set<string>(sittingGated)
+  const restricted = new Set<string>(sittingRestricted)
   const other = new Set<string>(notHelp)
   const blocked = new Set<string>(blockedByTakeover)
-  expect([...gated].filter((name) => other.has(name) || blocked.has(name))).toEqual([])
+  expect([...gated].filter((name) => other.has(name) || blocked.has(name) || restricted.has(name))).toEqual([])
+  expect([...restricted].filter((name) => other.has(name) || blocked.has(name))).toEqual([])
   expect([...blocked].filter((name) => other.has(name))).toEqual([])
   expect(blocked.size).toBe(blockedByTakeover.length)
-  const unclassified = [...functions].filter((name) => !gated.has(name) && !other.has(name) && !blocked.has(name)).sort()
+  expect(restricted.size).toBe(sittingRestricted.length)
+  const unclassified = [...functions]
+    .filter((name) => !gated.has(name) && !restricted.has(name) && !other.has(name) && !blocked.has(name))
+    .sort()
   expect(unclassified).toEqual([])
-  const stale = [...gated, ...other, ...blocked].filter((name) => !functions.has(name)).sort()
+  const stale = [...gated, ...restricted, ...other, ...blocked].filter((name) => !functions.has(name)).sort()
   expect(stale).toEqual([])
 })
 
 test.each(sittingGated)('%s refuses during an active sitting', (name) => {
   expect(refusedCases[name](fixture())).toBe(true)
+})
+
+test.each(sittingRestricted)('%s restricts during an active sitting', (name) => {
+  expect(restrictedCases[name](fixture())).toBe(true)
 })

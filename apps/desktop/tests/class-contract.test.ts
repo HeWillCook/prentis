@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { classContract, subject, type ClassContract } from '../src/contracts'
+import { classContract, parseSubjectForLoad, subject, type ClassContract } from '../src/contracts'
 import {
   contractForTeacher,
   contractSummary,
@@ -410,10 +410,27 @@ test('the exam date is optional, bounded, and old contracts without it parse unc
   expect(subject.parse(old).contract?.exam?.date).toBeUndefined()
   const dated = { ...old, contract: { ...old.contract, exam: { ...old.contract.exam, date: '2026-12-20' } } }
   expect(subject.parse(dated).contract?.exam?.date).toBe('2026-12-20')
-  const badShape = subject.parse({ ...old, contract: { exam: { date: '20/12/2026' } } })
-  expect(badShape.contract?.exam?.date).toBeUndefined()
-  const impossible = subject.parse({ ...old, contract: { exam: { date: '2026-02-30' } } })
-  expect(impossible.contract?.exam?.date).toBeUndefined()
+  for (const date of ['20/12/2026', '2026-02-30']) {
+    const raw = { ...old, contract: { exam: { sheet: 'one side', calculator: true, date } } }
+    expect(subject.safeParse(raw).success, date).toBe(false)
+    const loaded = parseSubjectForLoad(raw)
+    expect(loaded.data.contract?.exam, date).toEqual({ sheet: 'one side', calculator: true })
+  }
   const updated = updateContract(old, { exam: { date: '2026-12-20' } }, clock, 'learner')
   expect(updated.data.contract?.exam).toEqual({ sheet: 'one side', calculator: true, date: '2026-12-20' })
+})
+
+test('an impossible exam date refuses the whole update and preserves an existing valid date', () => {
+  const before = {
+    ...newSubject('a', 'Physics'),
+    contract: { exam: { sheet: 'one side', date: '2026-12-20' }, updatedAt: 7 },
+  }
+  const patch = updateContract(before, { exam: { date: '2026-02-30' } }, clock, 'learner')
+  expect(patch.data).toBe(before)
+  expect(patch.data.contract?.exam).toEqual({ sheet: 'one side', date: '2026-12-20' })
+  expect(patch.saved).toBeUndefined()
+  const replace = updateContract(before, { replace: { exam: { date: '2026-02-30' } } }, clock, 'learner')
+  expect(replace.data).toBe(before)
+  expect(replace.data.contract?.exam?.date).toBe('2026-12-20')
+  expect(replace.saved).toBeUndefined()
 })

@@ -10,7 +10,7 @@ import {
   type Subject,
   type WorkspaceModule,
 } from '../contracts'
-import { effectiveEvidence, taskHash } from '../learning'
+import { activeSitting, effectiveEvidence, taskHash } from '../learning'
 import { checkBeatCheckpoint } from '../teaching-tools'
 import { recallResult } from './bankDrill'
 import { beatBlockKey, beatTaskKey } from './beat'
@@ -272,6 +272,10 @@ export function itemAnswerSeen(data: Subject, item: Item): boolean {
 /** The local checker's verdict for an item, or undefined when it must abstain. */
 export function checkItem(data: Subject, item: Item, input: string): ItemCheck | undefined {
   if (!input.trim()) return undefined
+  // During an active sitting only its own served items may be judged (submit and blind review);
+  // any other item is outside the sitting and must not be checked through this seam.
+  const sitting = activeSitting(data)
+  if (sitting && !sitting.itemIds.includes(item.id)) return undefined
   const located = locateItem(data, item)
   if (!located) return undefined
   if (located.kind === 'bank') {
