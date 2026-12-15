@@ -4,11 +4,14 @@ import {
   useReducer,
   useRef,
   useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
 import { Sparkles, X } from 'lucide-react'
-import { autoFitFrames } from '../app'
-import type { ModuleFrame, WorkspaceModule } from '../contracts'
+import { autoFitFrames, clampDeskMain, deskLayout, DESK, round4 } from '../app'
+import type { DeskSplit, ModuleFrame, WorkspaceModule } from '../contracts'
 import { assemble, glideToTarget } from './assembly'
 import {
   INITIAL_TEACHER_PRESENCE,
@@ -35,10 +38,24 @@ function frameToPixels(frame: ModuleFrame, vw: number, vh: number): PixelRect {
   return { left, top, width, height }
 }
 
+type Layout = NonNullable<ReturnType<typeof deskLayout>>
+
+const asSplit = (layout: Layout, shares: number[], main = layout.main): DeskSplit => ({
+  main,
+  sides: [...shares],
+})
+
+type DragHandle = {
+  move: (event: { clientX: number; clientY: number }) => void
+  end: (event?: { clientX: number; clientY: number }, commit?: boolean) => void
+}
+
 export function TiledWorkspace({
   modules,
   focusedId,
   maximizedId,
+  split,
+  onSplitChange,
   arrivals,
   onArrivalConsumed,
   pulse,
@@ -54,6 +71,8 @@ export function TiledWorkspace({
   modules: WorkspaceModule[]
   focusedId?: string
   maximizedId?: string
+  split?: DeskSplit
+  onSplitChange?: (split: DeskSplit) => void
   arrivals: string[]
   onArrivalConsumed: (moduleId: string) => void
   pulse?: PulseTarget
@@ -73,9 +92,9 @@ export function TiledWorkspace({
   ) => ReactNode
 }) {
   const stageRef = useRef<HTMLDivElement>(null)
-  const spriteOrbRef = useRef<HTMLSpanElement>(null)
   const tileEls = useRef<Map<string, HTMLElement>>(new Map())
   const gestureSeq = useRef(0)
+  const dragRef = useRef<DragHandle | undefined>(undefined)
 
   const [size, setSize] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
@@ -103,10 +122,12 @@ export function TiledWorkspace({
   }, [])
 
   // The desk lays itself out from what is open, so subjects saved with hand-placed frames tidy up too.
-  const visibleModules = autoFitFrames(modules).filter((m) => m.open && !m.minimized)
+  const visibleModules = autoFitFrames(modules, split).filter((m) => m.open && !m.minimized)
   const visibleIdsKey = visibleModules.map((m) => m.id).join(',')
   const freeMode = size.w >= 900
   const moduleMap = new Map(visibleModules.map((m) => [m.id, m]))
+  const maximizedMod = maximizedId ? moduleMap.get(maximizedId) : undefined
+  const layout = freeMode && !maximizedMod ? deskLayout(visibleModules, split) : undefined
 
   // Keep stacking order in sync with visible modules and promote focused module to front.
   useEffect(() => {
@@ -237,7 +258,136 @@ export function TiledWorkspace({
     })
   }, [pulse?.key, teacherBusy])
 
-  useEffect(() => () => cancelTransientGestures(), [])
+  useEffect(
+    () => () => {
+      cancelTransientGestures()
+      dragRef.current?.end()
+    },
+    [],
+  )
+
+  const dividerKey = (event: ReactKeyboardEvent<HTMLDivElement>, kind: 'col' | 'row', index: number) => {
+    if (!layout || !onSplitChange) return
+    const key = event.key
+    const col = kind === 'col'
+    const dir = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : key === 'ArrowRight' || key === 'ArrowDown' ? 1 : 0
+    const end = key === 'Home' ? -1 : key === 'End' ? 1 : 0
+    if (!dir && !end) return
+    if (col ? key === 'ArrowUp' || key === 'ArrowDown' : key === 'ArrowLeft' || key === 'ArrowRight') return
+    event.preventDefault()
+    if (col) {
+      const main = end ? (end < 0 ? DESK.lo : DESK.hi) : clampDeskMain(layout.main + dir * DESK.st)
+      if (main !== layout.main) onSplitChange({ ...layout.split, main })
+      return
+    }
+    const shares = layout.shares
+    const budget = shares[index]! + shares[index + 1]!
+    const max = budget - DESK.s
+    const upper = end
+      ? end < 0
+        ? DESK.s
+        : max
+      : round4(Math.min(max, Math.max(DESK.s, shares[index]! + dir * DESK.st)))
+    if (upper === shares[index]) return
+    const next = [...shares]
+    next[index] = upper
+    next[index + 1] = round4(budget - upper)
+    onSplitChange(asSplit(layout, next))
+  }
+
+  const dividerReset = (kind: 'col' | 'row') => {
+    if (!layout || !onSplitChange) return
+    if (kind === 'col') {
+      onSplitChange({ ...layout.split, main: layout.def })
+      return
+    }
+    const count = layout.ids.length
+    const equal = round4(1 / count)
+    onSplitChange(
+      asSplit(
+        layout,
+        layout.ids.map((_, i) => (i === count - 1 ? round4(1 - equal * i) : equal)),
+      ),
+    )
+  }
+
+  const startDrag = (event: ReactPointerEvent<HTMLDivElement>, kind: 'col' | 'row', index: number) => {
+    if (!layout || event.button !== 0) return
+    const stage = stageRef.current
+    if (!stage) return
+    event.preventDefault()
+    event.stopPropagation()
+    const width = stage.clientWidth || size.w
+    const height = stage.clientHeight || size.h
+    const col = kind === 'col'
+    const base = layout
+    const span = col
+      ? DESK.w * width
+      : (DESK.h - DESK.gy * (base.ids.length - 1)) * height
+    if (!(span > 0)) return
+    const budget = col ? 1 : base.shares[index]! + base.shares[index + 1]!
+    const rowNodes = col
+      ? []
+      : [base.ids[index], base.ids[index + 1]].map((id) =>
+          stage.querySelector<HTMLElement>(`[data-id="${id}"]`),
+        )
+    const startX = event.clientX
+    const startY = event.clientY
+    const startShare = col ? base.main : base.shares[index]!
+    const abort = new AbortController()
+    let px = startX
+    let py = startY
+    let frame = 0
+    const shareAt = (x: number, y: number) =>
+      col
+        ? clampDeskMain(base.main + (x - startX) / span)
+        : round4(
+            Math.min(
+              budget - DESK.s,
+              Math.max(DESK.s, startShare + (y - startY) / span),
+            ),
+          )
+    const finish = (ev?: { clientX: number; clientY: number }, commit = false) => {
+      dragRef.current = undefined
+      abort.abort()
+      if (frame) cancelAnimationFrame(frame)
+      const share = shareAt(ev ? ev.clientX : px, ev ? ev.clientY : py)
+      if (commit && share !== startShare) {
+        if (col) onSplitChange?.(asSplit(base, base.shares, share))
+        else {
+          const shares = [...base.shares]
+          shares[index] = share
+          shares[index + 1] = round4(budget - share)
+          onSplitChange?.(asSplit(base, shares))
+        }
+      }
+      stage.classList.remove('rz', 'rz-x', 'rz-y')
+      stage.style.removeProperty('--dz')
+      rowNodes.forEach((node) => node?.removeAttribute('data-dr'))
+    }
+    dragRef.current = {
+      move: (ev) => {
+        px = ev.clientX
+        py = ev.clientY
+        if (frame) return
+        frame = requestAnimationFrame(() => {
+          frame = 0
+          const share = shareAt(px, py)
+          stage.style.setProperty('--dz', (share - startShare) * span + 'px')
+        })
+      },
+      end: finish,
+    }
+    const options = { signal: abort.signal }
+    window.addEventListener('pointermove', (ev) => dragRef.current?.move(ev), options)
+    window.addEventListener('pointerup', (ev) => dragRef.current?.end(ev, true), options)
+    window.addEventListener('pointercancel', () => dragRef.current?.end(), options)
+    rowNodes.forEach((node, i) => node?.setAttribute('data-dr', i ? 'down' : 'up'))
+    event.currentTarget.focus()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    stage.classList.add('rz', col ? 'rz-x' : 'rz-y')
+  }
+
 
   const bindTileRef = (id: string) => (el: HTMLElement | null) => {
     if (el) tileEls.current.set(id, el)
@@ -285,11 +435,7 @@ export function TiledWorkspace({
           : undefined
       }
     >
-      <span
-        ref={spriteOrbRef}
-        className={'teacher-sprite alive' + (teacherBusy ? ' thinking' : '')}
-        aria-hidden="true"
-      >
+      <span className={'teacher-sprite alive' + (teacherBusy ? ' thinking' : '')} aria-hidden="true">
         <Sparkles />
       </span>
 
@@ -322,7 +468,49 @@ export function TiledWorkspace({
     </div>
   )
 
-  const maximizedMod = maximizedId ? moduleMap.get(maximizedId) : undefined
+  const leftFrame = layout ? moduleMap.get(layout.left)?.frame : undefined
+  const sideFrames = layout ? layout.ids.map((id) => moduleMap.get(id)?.frame) : []
+  const dividers: Array<{
+    k: 'col' | 'row'
+    i: number
+    a: number
+    b: number
+    n: number
+    s: CSSProperties
+  }> = []
+  if (layout) {
+    if (leftFrame && sideFrames[0]) {
+      dividers.push({
+        k: 'col',
+        i: 0,
+        a: Math.round(DESK.lo * 100),
+        b: Math.round(DESK.hi * 100),
+        n: Math.round(layout.main * 100),
+        s: {
+          left: ((leftFrame.x + leftFrame.w + sideFrames[0].x) / 2) * size.w + 'px',
+          top: leftFrame.y * size.h + 'px',
+          height: leftFrame.h * size.h + 'px',
+        },
+      })
+    }
+    sideFrames.slice(0, -1).forEach((upper, index) => {
+      const lower = sideFrames[index + 1]
+      if (!upper || !lower) return
+      const budget = layout.shares[index]! + layout.shares[index + 1]!
+      dividers.push({
+        k: 'row',
+        i: index,
+        a: Math.round(DESK.s * 100),
+        b: Math.round((budget - DESK.s) * 100),
+        n: Math.round(layout.shares[index]! * 100),
+        s: {
+          left: upper.x * size.w + 'px',
+          top: ((upper.y + upper.h + lower.y) / 2) * size.h + 'px',
+          width: upper.w * size.w + 'px',
+        },
+      })
+    })
+  }
 
   return (
     <div
@@ -349,18 +537,43 @@ export function TiledWorkspace({
               <div
                 key={mod.id}
                 className="desk-window"
-                style={{
-                  left: px.left + 'px',
-                  top: px.top + 'px',
-                  width: px.width + 'px',
-                  height: px.height + 'px',
-                  zIndex,
-                }}
+                data-id={mod.id}
+                data-dc={layout ? (mod.id === layout.left ? 'left' : 'right') : undefined}
+                style={
+                  {
+                    left: px.left + 'px',
+                    top: px.top + 'px',
+                    width: px.width + 'px',
+                    height: px.height + 'px',
+                    zIndex,
+                    '--bx': px.left + 'px',
+                    '--by': px.top + 'px',
+                    '--bw': px.width + 'px',
+                    '--bh': px.height + 'px',
+                  } as CSSProperties
+                }
               >
                 {renderTile(mod, { freeMode: true, tileRef: bindTileRef(mod.id) })}
               </div>
             )
           })}
+          {dividers.map((divider) => (
+            <div
+              key={divider.k + divider.i}
+              className={'desk-divider ' + divider.k}
+              role="separator"
+              aria-orientation={divider.k === 'col' ? 'vertical' : 'horizontal'}
+              aria-label={divider.k === 'col' ? 'Resize columns' : 'Resize side cards'}
+              aria-valuemin={divider.a}
+              aria-valuemax={divider.b}
+              aria-valuenow={divider.n}
+              tabIndex={0}
+              style={divider.s}
+              onPointerDown={(event) => startDrag(event, divider.k, divider.i)}
+              onKeyDown={(event) => dividerKey(event, divider.k, divider.i)}
+              onDoubleClick={() => dividerReset(divider.k)}
+            />
+          ))}
         </>
       ) : (
         <div className="desk-stack-list">

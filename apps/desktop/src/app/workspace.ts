@@ -6,6 +6,7 @@ import {
   type AnchorTarget,
   type BeatBlock,
   type BeatWork,
+  type DeskSplit,
   type DocumentRef,
   type ModuleFrame,
   type ModuleIntro,
@@ -44,7 +45,21 @@ const PAD_BOTTOM = 0.105
 const GAP_X = 0.018
 const GAP_Y = 0.022
 
-const round4 = (n: number) => Math.round(n * 10000) / 10000
+export const round4 = (n: number) => Math.round(n * 10000) / 10000
+
+// Learner-sized splits stay within bounds that keep both columns usable at the smallest
+// free-mode desk (900 px), and stacked side cards keep at least a readable share of height.
+export const DESK = {
+  d: 0.61, // default main share
+  p: 0.5, // default for two plain cards
+  lo: 0.35,
+  hi: 0.65,
+  s: 0.22, // minimum side-card share
+  st: 0.02, // keyboard step
+  w: round4(1 - PAD_X * 2 - GAP_X),
+  h: round4(1 - PAD_TOP - PAD_BOTTOM),
+  gy: GAP_Y,
+}
 
 function isWideKind(mod: WorkspaceModule): boolean {
   if (mod.kind === 'document') return true
@@ -80,10 +95,52 @@ function mainCard(visible: WorkspaceModule[]): WorkspaceModule | undefined {
   return [...visible].reverse().find(isPrimaryBeat) ?? (visible.length >= 3 ? visible[0] : undefined)
 }
 
-// The desk lays itself out; learners never drag, resize or snap. A lone card sits in the centre.
-// Otherwise the main card takes about 60% on the left and the rest stack on the right in the
-// order they arrived. Only open, unminimized cards get a frame.
-export function autoFitFrames(modules: WorkspaceModule[]): WorkspaceModule[] {
+export const clampDeskMain = (share: number) => round4(Math.min(DESK.hi, Math.max(DESK.lo, share)))
+
+function sideShares(count: number, stored?: number[]): number[] {
+  let shares = Array.from({ length: count }, (_, i) => {
+    const value = stored?.[i]
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1
+  })
+  const floor = count ? Math.min(DESK.s, 1 / count) : 0
+  for (let pass = 0; pass < count; pass++) {
+    const total = shares.reduce((a, b) => a + b, 0)
+    shares = shares.map((share) => share / total)
+    const low = shares.findIndex((share) => share < floor)
+    if (low < 0) break
+    const rest = 1 - shares[low]!
+    shares = shares.map((share, i) => (i === low ? floor : (share * (1 - floor)) / rest))
+  }
+  return shares.map(round4)
+}
+
+// The two-column desk arrangement: the primary (Beat) card on the left and side cards stacked
+// on the right. Proportions fall back to ~60/38 (halves for two plain cards) until the learner
+// moves a divider. A lone card has no columns.
+export function deskLayout(modules: WorkspaceModule[], split?: DeskSplit) {
+  const visible = visibleOf(modules)
+  if (visible.length < 2) return
+  const main = mainCard(visible)
+  const left = main ?? visible[0]!
+  const ids = visible.filter((m) => m.id !== left.id).map((m) => m.id)
+  const def = main ? DESK.d : DESK.p
+  const share = clampDeskMain(split?.main ?? def)
+  const shares = sideShares(ids.length, split?.sides)
+  return {
+    left: left.id,
+    ids,
+    main: share,
+    shares,
+    split: { main: share, sides: shares } as DeskSplit,
+    def,
+  }
+}
+
+// The desk lays itself out; learners never drag, snap or freely resize cards, though they can
+// resize the column and side-card dividers (proportions arrive via `split`). A lone card sits
+// in the centre. Otherwise the primary card sits on the left and the rest stack on the right
+// in the order they arrived. Only open, unminimized cards get a frame.
+export function autoFitFrames(modules: WorkspaceModule[], split?: DeskSplit): WorkspaceModule[] {
   const visible = visibleOf(modules)
   const n = visible.length
   if (n === 0) return modules
@@ -91,24 +148,24 @@ export function autoFitFrames(modules: WorkspaceModule[]): WorkspaceModule[] {
   const usableW = 1 - PAD_X * 2
   const usableH = round4(1 - PAD_TOP - PAD_BOTTOM)
   const frames = new Map<string, ModuleFrame>()
-  const main = mainCard(visible)
   if (n === 1) {
     const only = visible[0]!
     const w = only.kind === 'activity' && only.tool.kind === 'beat' ? 0.76 : isWideKind(only) ? 0.72 : 0.62
     const h = only.kind === 'activity' && only.tool.kind === 'beat' ? 0.83 : isWideKind(only) ? 0.82 : 0.8
     frames.set(only.id, { x: round4((1 - w) / 2), y: w === 0.62 ? 0.03 : 0.025, w, h })
-  } else if (!main) {
-    const halfW = round4((usableW - GAP_X) / 2)
-    frames.set(visible[0]!.id, { x: PAD_X, y: PAD_TOP, w: halfW, h: usableH })
-    frames.set(visible[1]!.id, { x: round4(PAD_X + halfW + GAP_X), y: PAD_TOP, w: halfW, h: usableH })
   } else {
-    const sides = visible.filter((m) => m.id !== main.id)
-    const mainW = round4((usableW - GAP_X) * 0.61)
+    const layout = deskLayout(modules, split)!
+    const mainW = round4((usableW - GAP_X) * layout.main)
     const sideW = round4(usableW - GAP_X - mainW)
     const sideX = round4(PAD_X + mainW + GAP_X)
-    const sideH = round4((usableH - GAP_Y * (sides.length - 1)) / sides.length)
-    frames.set(main.id, { x: PAD_X, y: PAD_TOP, w: mainW, h: usableH })
-    sides.forEach((m, i) => frames.set(m.id, { x: sideX, y: round4(PAD_TOP + i * (sideH + GAP_Y)), w: sideW, h: sideH }))
+    frames.set(layout.left, { x: PAD_X, y: PAD_TOP, w: mainW, h: usableH })
+    const sideSpace = usableH - GAP_Y * (layout.ids.length - 1)
+    let y = PAD_TOP
+    layout.ids.forEach((id, i) => {
+      const h = round4(sideSpace * layout.shares[i]!)
+      frames.set(id, { x: sideX, y: round4(y), w: sideW, h })
+      y += h + GAP_Y
+    })
   }
 
   return modules.map((m) => {
@@ -153,7 +210,7 @@ function initialCompanionWork(tool: Activity, wt: Walkthrough, seed?: Work): Wor
 // Lazily derive a tiled workspace from an existing subject that has no workspace yet.
 export function ensureWorkspace(data: Subject): Workspace {
   if (data.workspace) {
-    const modules = autoFitFrames(data.workspace.modules)
+    const modules = autoFitFrames(data.workspace.modules, data.workspace.split)
     return modules === data.workspace.modules ? data.workspace : { ...data.workspace, modules }
   }
   const thread = activeThread(data)
@@ -277,8 +334,9 @@ export function ensureWorkspace(data: Subject): Workspace {
 export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspace): Subject {
   const current = ensureWorkspace(data)
   const next = update(current)
-  // Every change re-lays out the desk, so closing or minimizing never leaves a gap.
-  const modules = autoFitFrames(next.modules)
+  // Every change re-lays out the desk with the learner's chosen proportions, so opening,
+  // closing or minimizing a card never snaps the split back to defaults.
+  const modules = autoFitFrames(next.modules, next.split)
   const focused =
     next.focused && modules.some((m) => m.id === next.focused && m.open && !m.minimized)
       ? next.focused
@@ -287,11 +345,21 @@ export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspac
     ...data,
     workspace: {
       modules,
+      ...(next.split ? { split: next.split } : {}),
       ...(focused ? { focused } : {}),
       ...(next.status ? { status: next.status.slice(0, 1000) } : {}),
       ...(next.bankFold ? { bankFold: next.bankFold } : {}),
     },
   }
+}
+
+// Saves the learner's divider proportions, clamped to usable bounds and normalized for the
+// cards currently on the desk.
+export function setDeskSplit(data: Subject, split: DeskSplit): Subject {
+  return withWorkspace(data, (ws) => ({
+    ...ws,
+    split: deskLayout(ws.modules, split)?.split ?? { main: clampDeskMain(split.main ?? DESK.d) },
+  }))
 }
 
 export function hasLearnerState(m: WorkspaceModule) {

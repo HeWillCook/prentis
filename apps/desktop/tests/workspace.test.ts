@@ -20,6 +20,7 @@ import {
   resolveDocumentSource,
   restoreModule,
   revealModuleNoteSpoiler,
+  setDeskSplit,
   updateModuleDocument,
   updateModulePart,
   updateModuleWork,
@@ -376,4 +377,70 @@ test('a fourth help card closes the oldest one into History instead of shrinking
   data = openModule(data, 'r1')
   expect(openIds(data).sort()).toEqual(['beat', 'r1', 'r3', 'r4'])
   expect(data.workspace!.modules.find((m) => m.id === 'r2')!.open).toBe(false)
+})
+
+test('old subjects without a split field parse and use the default ~60/38 columns', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  expect(data.workspace!.split).toBeUndefined()
+  expect(subject.safeParse(data).success).toBe(true)
+  expect(frameOf(data, 'beat').w).toBe(0.5771)
+  expect(frameOf(data, 'r1').w).toBe(0.3689)
+})
+
+test('saved desk proportions persist, survive new cards and are clamped to usable bounds', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  data = setDeskSplit(data, { main: 0.52, sides: [1] })
+  expect(data.workspace!.split!.main).toBe(0.52)
+  expect(frameOf(data, 'beat').w).toBe(0.4919)
+  expect(frameOf(data, 'r1').w).toBe(0.4541)
+
+  // A new side card or a Sidecar Detour arrival keeps the learner's split instead of snapping to 60/38.
+  data = addModule(data, createReferenceModule('r2', { ...laplaceSheet, title: 'Two' }, 3))
+  expect(data.workspace!.split!.main).toBe(0.52)
+  expect(frameOf(data, 'beat').w).toBe(0.4919)
+  data = addModule(
+    data,
+    createWalkthroughModule('detour', { title: 'Detour', steps: [{ how: 'Do A', why: 'Because A' }] }, 4, [], 'agent', undefined, undefined, {
+      role: 'detour',
+      originModuleId: 'beat',
+    }),
+  )
+  expect(frameOf(data, 'beat').w).toBe(0.4919)
+
+  // Closing and reopening a card reuses the stored proportions too.
+  data = closeModule(data, 'detour')
+  data = openModule(data, 'detour')
+  expect(frameOf(data, 'beat').w).toBe(0.4919)
+
+  // Upper and lower bounds clamp rather than letting a column disappear.
+  const high = setDeskSplit(data, { main: 0.99 })
+  expect(high.workspace!.split!.main).toBe(0.65)
+  expect(frameOf(high, 'beat').w).toBe(0.6149)
+  const low = setDeskSplit(data, { main: 0.01 })
+  expect(low.workspace!.split!.main).toBe(0.35)
+  expect(frameOf(low, 'beat').w).toBe(0.3311)
+  expect(subject.safeParse(high).success).toBe(true)
+  expect(subject.safeParse(low).success).toBe(true)
+})
+
+test('stacked side proportions persist and each side card keeps a usable minimum height', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  data = addModule(data, createReferenceModule('r2', { ...laplaceSheet, title: 'Two' }, 3))
+  data = addModule(data, createReferenceModule('r3', { ...laplaceSheet, title: 'Three' }, 4))
+  data = setDeskSplit(data, { main: 0.6, sides: [0.5, 0.3, 0.2] })
+  const shares = data.workspace!.split!.sides!
+  expect(shares.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 3)
+  expect(shares[2]).toBeGreaterThanOrEqual(0.22)
+  const frames = ['r1', 'r2', 'r3'].map((id) => frameOf(data, id))
+  expect(frames.every((frame) => frame.h >= 0.18)).toBe(true)
+  expect(frames[0]!.y + frames[0]!.h).toBeLessThan(frames[1]!.y)
+  expect(frames[1]!.y + frames[1]!.h).toBeLessThan(frames[2]!.y)
+
+  // Adding a fourth side closes the oldest card into History but keeps the stored split.
+  data = addModule(data, createReferenceModule('r4', { ...laplaceSheet, title: 'Four' }, 5))
+  expect(data.workspace!.split!.main).toBe(0.6)
+  expect(data.workspace!.split!.sides![0]).toBeCloseTo(shares[0]!, 4)
 })

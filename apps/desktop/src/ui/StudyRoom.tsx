@@ -69,6 +69,7 @@ import {
   firstLessonRequest,
   type Checkpoint,
   ensureWorkspace,
+  setDeskSplit,
   openModule,
   closeModule,
   deleteModule,
@@ -2733,6 +2734,8 @@ export function StudyRoom({
               modules={ws.modules}
               focusedId={ws.focused}
               maximizedId={maximizedId}
+              split={ws.split}
+              onSplitChange={(split) => edit(setDeskSplit(journal.data, split))}
               arrivals={tileArrivals}
               onArrivalConsumed={(id) => setTileArrivals((waiting) => waiting.filter((k) => k !== id))}
               pulse={pulse}
