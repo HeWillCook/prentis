@@ -99,8 +99,8 @@ export const sittingRun = z
       .min(1)
       .max(maxSittingItems)
       .refine((ids) => new Set(ids).size === ids.length),
-    // A bounded hash of each served item's prompt and key at start, so submit refuses to
-    // judge content that changed while the sitting ran.
+    // A bounded hash of each served item's full checker spec at start, so submit refuses
+    // to judge content or checking rules that changed while the sitting ran.
     served: z.record(itemId, servedItemHash).optional(),
     answers: z.record(itemId, sittingAnswer).optional(),
     flags: z.array(itemId).max(maxSittingItems).optional(),
@@ -116,6 +116,9 @@ export const sittingRun = z
       const record = run[field] as Record<string, unknown> | undefined
       const keys = record ? Object.keys(record) : []
       if (keys.length > maxSittingItems || !keys.every(inItems)) bad([field], 'Bad items.')
+    }
+    if (run.served && !run.itemIds.every((id) => Object.hasOwn(run.served!, id))) {
+      bad(['served'], 'Missing served item.')
     }
     for (const [key, value] of Object.entries(run.results ?? {})) {
       if (value.itemId !== key) bad(['results', key], 'Bad result.')

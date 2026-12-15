@@ -662,10 +662,12 @@ export const subject = z
     // The class's own conventions. Absent on subjects saved before there was a contract.
     contract: classContract.optional(),
     // The sitting in progress, or the last one's kept work and post-sitting stages.
-    // Absent on subjects saved before sittings existed.
-    sitting: sittingRun.optional(),
-    // Which methods or items the learner confused in mixed sets. Never evidence.
-    discrimination: z.array(discriminationRecord).max(maxDiscrimination).optional(),
+    // Absent on subjects saved before sittings existed; a malformed stored sitting degrades
+    // to absent so it can never block the subject from opening.
+    sitting: sittingRun.optional().catch(undefined),
+    // Which methods or items the learner confused in mixed sets. Never evidence. A malformed
+    // stored log degrades to absent for the same reason.
+    discrimination: z.array(discriminationRecord).max(maxDiscrimination).optional().catch(undefined),
     // Look and motion choices for this subject only. Absent keeps today's desk exactly.
     access,
     // Developer review notes for the dev-only visual check subject. Absent on normal subjects.

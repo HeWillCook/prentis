@@ -78,6 +78,7 @@ import {
   beat,
   blankWork,
   classContract,
+  sittingRun,
   subject,
   type BankEntry,
   type Beat,
@@ -231,7 +232,8 @@ test('startSitting needs an exam date and items, and an old subject without the 
     threads: [{ ...baseSubject().threads[0]!, entries: [localEntry()] }],
   }
   expect(startSitting(noItems, clock()).reason).toMatch(/needs at least one item/i)
-  expect(subject.safeParse({ ...baseSubject(), contract: { exam: { date: 'not-a-date' } } }).success).toBe(false)
+  const badDate = subject.parse({ ...baseSubject(), contract: { exam: { date: 'not-a-date' } } })
+  expect(badDate.contract?.exam?.date).toBeUndefined()
 })
 
 test('a sitting starts active with the clock hidden by default and can be shown on request', () => {
@@ -282,7 +284,7 @@ test('answer and flag keep the work, and an incomplete sitting abandons with no 
   ]
   const started = startSitting(data, clock(), { itemIds: ids })
   let live = answer(started.data, ids[0]!, '1', now + 1000).data
-  live = flag(live, ids[1]!, true).data
+  live = flag(live, ids[1]!, true, now + 1500).data
   expect(live.sitting?.answers?.[ids[0]!]).toMatchObject({ input: '1', at: now + 1000 })
   expect(live.sitting?.flags).toEqual([ids[1]!])
   const abandoned = abandon(live, clock(now + 2000))
@@ -307,7 +309,7 @@ test('submitting records per-item evidence under exam conditions and never write
   const started = startSitting(data, clock(), { itemIds: [baseId, areaId], timing: { mode: 'timed', minutes: 30 } })
   let live = answer(started.data, baseId, '1', now + 60_000).data
   live = answer(live, areaId, '5', now + 120_000).data
-  const submitted = submit(live, clock(now + 180_000))
+  const submitted = submit(live, clock(now + 180_000), dayOf)
   expect(submitted.reason).toBeUndefined()
   expect(submitted.data.sitting?.status).toBe('submitted')
   expect(submitted.data.sitting?.results?.[baseId]).toMatchObject({ correct: true, judged: true, keyed: true })
@@ -330,7 +332,7 @@ test('submitting records per-item evidence under exam conditions and never write
   const second = startSitting(submitted.data, clock(now + 300_000, '2026-12-15'), {
     itemIds: [baseId, areaId],
   })
-  const blank = submit(second.data, clock(now + 360_000, '2026-12-15'))
+  const blank = submit(second.data, clock(now + 360_000, '2026-12-15'), dayOf)
   expect((blank.data.evidence ?? []).length).toBe(records.length)
   expect(blank.data.sitting?.results?.[baseId]).toMatchObject({ answered: false, judged: false })
 })
@@ -339,7 +341,7 @@ test('a bank recall item keeps its sitting result only and writes no evidence re
   const data = baseSubject()
   const bankId = itemId(data, (i) => i.ref.kind === 'bank' && i.ref.entry === 'b-sheet')
   const started = startSitting(data, clock(), { itemIds: [bankId] })
-  const done = submit(answer(started.data, bankId, 'MSE = SSE / (n - p)', now + 1000).data, clock(now + 2000))
+  const done = submit(answer(started.data, bankId, 'MSE = SSE / (n - p)', now + 1000).data, clock(now + 2000), dayOf)
   expect(done.reason).toBeUndefined()
   expect(done.data.sitting?.results?.[bankId]).toMatchObject({ correct: true, judged: true, keyed: true })
   // The bank never records evidence: no record, and no phantom '' independent topic.
@@ -362,6 +364,7 @@ test('a previously seen answer is not independent, but an unseen fresh variant i
   const baseDone = submit(
     answer(baseStarted.data, baseId, '1', now + 1000).data,
     clock(now + 2000),
+    dayOf,
   )
   const seenRecord = baseDone.data.evidence!.at(-1)!
   expect(seenRecord).toMatchObject({ result: 'match', conditions: 'exam', help: { revealed: true } })
@@ -371,6 +374,7 @@ test('a previously seen answer is not independent, but an unseen fresh variant i
   const variantDone = submit(
     answer(variantStarted.data, variantId, '2', now + 1000).data,
     clock(now + 2000),
+    dayOf,
   )
   const freshRecord = variantDone.data.evidence!.at(-1)!
   expect(freshRecord).toMatchObject({ result: 'match', conditions: 'exam', help: { revealed: false } })
@@ -427,7 +431,7 @@ test('every help path is unreachable in a sitting; abandoning keeps the work', (
   const sittingItem = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
   const started = startSitting(data, clock(), { itemIds: [sittingItem] })
   let live = answer(started.data, sittingItem, '1', now + 1000).data
-  live = flag(live, sittingItem, true).data
+  live = flag(live, sittingItem, true, now + 1500).data
   const before = JSON.stringify(live)
   const at = { thread: 'first', board: 0, step: 0 }
   const check = (label: string, result: Subject | undefined) => {
@@ -540,7 +544,7 @@ test('every help path is unreachable in a sitting; abandoning keeps the work', (
 
   // Mixed set is also a desk activity: it refuses or does not include work? The gate on
   // help still covers the card; the sitting itself remains untouched.
-  expect(buildMixedSet(live, { size: 6, minTopics: 3, seed: 1, day }).reason).toBeDefined()
+  expect(buildMixedSet(live, { size: 6, minTopics: 3, seed: 1, day, dayOf }).reason).toBe('Mixed practice is off during a sitting.')
 
   // Nothing above changed the subject.
   expect(JSON.parse(JSON.stringify(live))).toEqual(JSON.parse(before))
@@ -564,8 +568,8 @@ test('blind review re-asks flagged items without exposing the key, then compares
   const started = startSitting(data, clock(), { itemIds: [baseId, areaId] })
   let live = answer(started.data, baseId, '1', now + 1000).data
   live = answer(live, areaId, '5', now + 2000).data
-  live = flag(live, areaId, true).data
-  const submitted = submit(live, clock(now + 3000)).data
+  live = flag(live, areaId, true, now + 2500).data
+  const submitted = submit(live, clock(now + 3000), dayOf).data
   const evidenceBefore = submitted.evidence
 
   // Only the flagged item appears, and its key is not in the projected item.
@@ -606,7 +610,7 @@ test('tagging misses records only the closed type and cause and rejects non-miss
   const started = startSitting(data, clock(), { itemIds: [baseId, areaId] })
   let live = answer(started.data, baseId, '1', now + 1000).data
   live = answer(live, areaId, '5', now + 2000).data
-  const submitted = submit(live, clock(now + 3000)).data
+  const submitted = submit(live, clock(now + 3000), dayOf).data
 
   const tagged = tagMiss(submitted, areaId, 'slip', clock(now + 4000))
   expect(tagged.reason).toBeUndefined()
@@ -620,20 +624,23 @@ test('tagging misses records only the closed type and cause and rejects non-miss
   expect(again.sitting?.misses?.[0]).toMatchObject({ cause: 'method-choice' })
   // A correct item is not a miss.
   expect(tagMiss(submitted, baseId, 'misread', clock()).reason).toMatch(/miss/i)
-  // Only the closed set is accepted by the subject schema.
-  expect(
-    subject.safeParse({
-      ...submitted,
-      sitting: { ...submitted.sitting!, misses: [{ itemId: areaId, type: 'numeric', cause: 'boredom', at: 1, day }] },
-    }).success,
-  ).toBe(false)
+  // Only the closed set is accepted by the sitting schema; a malformed stored record degrades
+  // to absent rather than blocking the subject from opening.
+  const badRun = {
+    ...submitted.sitting!,
+    misses: [{ itemId: areaId, type: 'numeric', cause: 'boredom', at: 1, day }],
+  }
+  expect(sittingRun.safeParse(badRun).success).toBe(false)
+  const degraded = subject.safeParse({ ...submitted, sitting: badRun })
+  expect(degraded.success).toBe(true)
+  expect(degraded.data?.sitting).toBeUndefined()
 })
 
 test('the three-question wrapper adjusts the plan through the review ladder and never writes evidence', () => {
   const data = baseSubject()
   const baseId = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
   const started = startSitting(data, clock(), { itemIds: [baseId] })
-  const submitted = submit(answer(started.data, baseId, '1', now + 1000).data, clock(now + 2000)).data
+  const submitted = submit(answer(started.data, baseId, '1', now + 1000).data, clock(now + 2000), dayOf).data
   const evidenceBefore = submitted.evidence
 
   expect(wrapperQuestions.map((q) => q.id)).toEqual(['pace', 'focus', 'when'])
@@ -670,7 +677,7 @@ test('the batched miss-review hook is typed data and sends nothing', () => {
   const data = baseSubject()
   const baseId = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
   const started = startSitting(data, clock(), { itemIds: [baseId] })
-  const submitted = submit(answer(started.data, baseId, '9', now + 1000).data, clock(now + 2000)).data
+  const submitted = submit(answer(started.data, baseId, '9', now + 1000).data, clock(now + 2000), dayOf).data
   const tagged = tagMiss(submitted, baseId, 'content-gap', clock(now + 3000)).data
   expect(sittingMissReview(tagged)).toMatchObject({
     sitting: tagged.sitting!.id,
@@ -691,7 +698,7 @@ test('the batched miss-review hook is typed data and sends nothing', () => {
 
 // ---- Review corrections ----
 
-test('startSitting refuses while a teacher turn or chat is in flight, then shelves every open card while the desk keeps working', () => {
+test('startSitting refuses while a teacher turn or chat is in flight, then shelves every open card while app desk state stays usable', () => {
   let data = baseSubject()
   data = addModule(data, createActivityModule('beat-2', geometry, 11, [], 'agent', 'geometry', 1))
   const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
@@ -732,7 +739,7 @@ test('startSitting refuses while a teacher turn or chat is in flight, then shelv
   // Submitting and abandoning are never gated.
   const answered = answer(started.data, id, '1', now + 1000)
   expect(answered.reason).toBeUndefined()
-  expect(submit(answered.data, clock(now + 2000)).reason).toBeUndefined()
+  expect(submit(answered.data, clock(now + 2000), dayOf).reason).toBeUndefined()
   expect(abandon(answered.data, clock(now + 2000)).reason).toBeUndefined()
 })
 
@@ -756,6 +763,11 @@ test('startSitting clamps to 200 items and refuses an explicit list over the cap
   expect(activeSitting(explicit.data)).toBeUndefined()
   const sized = startSitting(data, clock(), { size: 250 })
   expect(sized.data.sitting?.itemIds).toHaveLength(200)
+  // The cap reads the raw list before de-duplication.
+  const repeated = Array.from({ length: 201 }, () => all[0]!.id)
+  const rawOver = startSitting(data, clock(), { itemIds: repeated })
+  expect(rawOver.reason).toMatch(/at most 200/)
+  expect(activeSitting(rawOver.data)).toBeUndefined()
 })
 
 test('submit uses the answer’s own time for both at and day across midnight', () => {
@@ -810,12 +822,80 @@ test('submit refuses to judge an item whose prompt or key changed after the sitt
   expect(subject.safeParse(done.data).success).toBe(true)
 })
 
+test('the served snapshot covers the whole checker spec, tolerance, form, choices and config included', () => {
+  const data = baseSubject()
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const started = startSitting(data, clock(), { itemIds: [id] })
+  const answered = answer(started.data, id, '1', now + 1000).data
+  const withCheckpoint = (
+    patch: Record<string, unknown>,
+  ): Subject => ({
+    ...answered,
+    threads: answered.threads.map((thread) =>
+      thread.id === answered.active
+        ? {
+            ...thread,
+            entries: thread.entries.map((entry, i) =>
+              i === 0 && entry.tool?.kind === 'beat'
+                ? {
+                    ...entry,
+                    tool: {
+                      ...entry.tool,
+                      stages: entry.tool.stages.map((stage, si) =>
+                        si === 0
+                          ? {
+                              ...stage,
+                              blocks: stage.blocks.map((block, bi) =>
+                                bi === 0 && block.kind === 'checkpoint' ? { ...block, ...patch } : block,
+                              ),
+                            }
+                          : stage,
+                      ),
+                    },
+                  }
+                : entry,
+            ),
+          }
+        : thread,
+    ),
+  })
+  for (const [label, patch] of [
+    ['tolerance', { check: { value: 1, tolerance: 0.25 } }],
+    ['form', { form: 'factored' }],
+    ['choices', { traps: [{ expr: '0', cue: 'The fitted value.' }] }],
+    ['checker config', { hints: ['Check the sign.'] }],
+    ['checker property', { check: { property: { kind: 'orthogonal', vector: [1, 0] } } }],
+  ] as const) {
+    const changed = withCheckpoint(patch)
+    expect(subject.safeParse(changed).success, label).toBe(true)
+    const done = submit(changed, clock(now + 2000), dayOf)
+    expect(done.data.sitting?.results?.[id], label).toMatchObject({ changed: true, judged: false, answered: true })
+    expect(done.data.evidence ?? [], label).toEqual(changed.evidence ?? [])
+  }
+})
+
+test('a missing served snapshot for an item counts as changed', () => {
+  const data = baseSubject()
+  const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const started = startSitting(data, clock(), { itemIds: [id] })
+  const answered = answer(started.data, id, '1', now + 1000).data
+  for (const served of [undefined, {}]) {
+    const done = submit(
+      { ...answered, sitting: { ...answered.sitting!, ...(served === undefined ? { served: undefined } : { served }) } },
+      clock(now + 2000),
+      dayOf,
+    )
+    expect(done.data.sitting?.results?.[id]).toMatchObject({ changed: true, judged: false, answered: true })
+    expect(done.data.evidence ?? []).toEqual(data.evidence ?? [])
+  }
+})
+
 test('exam-conditions evidence is ordinary for progress, ladder, retention, brief and rollups', () => {
   const data = baseSubject()
   const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
   const answerAt = now + 1000
   const started = startSitting(data, clock(), { itemIds: [id] })
-  const done = submit(answer(started.data, id, '1', answerAt).data, clock(now + 2000))
+  const done = submit(answer(started.data, id, '1', answerAt).data, clock(now + 2000), dayOf)
   const record = done.data.evidence!.at(-1)!
   expect(record).toMatchObject({ conditions: 'exam', result: 'match', keyed: true })
   const records = done.data.evidence!
@@ -845,6 +925,63 @@ test('exam-conditions evidence is ordinary for progress, ladder, retention, brie
   expect(topic.level).toBe('independent')
   expect(topic.last?.conditions).toBe('exam')
   expect(topic.independent[0]?.conditions).toBe('exam')
+})
+
+test('submit sets retention on the record when a clean fresh-variant match has earned it', () => {
+  const data = baseSubject()
+  const task = evidenceTaskId(beatTaskKey(algebra, 0, 0, 'Find the residual for x = 2.'))
+  const priorAt = now - 8 * 86_400_000
+  const withPrior: Subject = {
+    ...data,
+    evidence: [evidenceFor(data, task, { at: priorAt, day: dayOf(priorAt), result: 'match', keyed: true })],
+  }
+  const variantId = itemId(withPrior, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 1)
+  const started = startSitting(withPrior, clock(), { itemIds: [variantId] })
+  const done = submit(
+    answer(started.data, variantId, '2', now + 1000).data,
+    clock(now + 2000),
+    dayOf,
+  )
+  const record = done.data.evidence!.at(-1)!
+  expect(record).toMatchObject({ result: 'match', keyed: true, conditions: 'exam' })
+  expect(record.retention).toBe(true)
+
+  // The original prompt is not a fresh variant, so it never claims retention.
+  const baseId = itemId(withPrior, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const originalStarted = startSitting(withPrior, clock(), { itemIds: [baseId] })
+  const originalDone = submit(
+    answer(originalStarted.data, baseId, '1', now + 1000).data,
+    clock(now + 2000),
+    dayOf,
+  )
+  expect(originalDone.data.evidence!.at(-1)!.retention).toBeUndefined()
+})
+
+test('subjects without exam evidence produce byte-identical briefs', () => {
+  const data = baseSubject()
+  const task = evidenceTaskId(beatTaskKey(algebra, 0, 0, 'Find the residual for x = 2.'))
+  const ordinary: Subject = { ...data, evidence: [evidenceFor(data, task)] }
+  const id = itemId(ordinary, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
+  const withExamState: Subject = {
+    ...ordinary,
+    contract: { exam: { date: '2026-12-20' } },
+    sitting: {
+      id: 'sit-past',
+      startedAt: now - 1000,
+      day,
+      status: 'incomplete',
+      endedAt: now,
+      timing: { mode: 'untimed' },
+      clockVisible: false,
+      itemIds: [id],
+      served: { [id]: '0123456789abcdef' },
+    },
+  }
+  for (const mode of ['lesson', 'check'] as const) {
+    expect(learnerBrief(withExamState, undefined, now, day, mode)).toBe(
+      learnerBrief(ordinary, undefined, now, day, mode),
+    )
+  }
 })
 
 test('saveSheet and every bank mutation freeze during a sitting with a reason', () => {
@@ -920,17 +1057,17 @@ test('applyModuleUpdate refuses during a sitting and never reports updated when 
   expect(noop.updated).toBe(false)
 })
 
-test('the subject schema bounds and checks every sitting record, and rejects impossible exam dates', () => {
+test('the subject schema bounds and checks every sitting record, and degrades impossible exam dates to absent', () => {
   const data = baseSubject()
   const id = itemId(data, (i) => i.ref.kind === 'checkpoint' && i.ref.variant === 0)
   const started = startSitting(data, clock(), { itemIds: [id] })
   const answered = answer(started.data, id, '1', now + 1000).data
-  const done = submit(answered, clock(now + 2000))
+  const done = submit(answered, clock(now + 2000), dayOf)
   const run = done.data.sitting!
   const result = run.results![id]!
-  const bad = (patch: Partial<typeof run>) =>
-    subject.safeParse({ ...done.data, sitting: { ...run, ...patch } }).success
+  const bad = (patch: Partial<typeof run>) => sittingRun.safeParse({ ...run, ...patch }).success
   expect(subject.safeParse(done.data).success).toBe(true)
+  expect(sittingRun.safeParse(run).success).toBe(true)
   expect(bad({ answers: { ...(run.answers ?? {}), bogus: { input: 'x', at: 1 } } })).toBe(false)
   expect(bad({ results: { ...(run.results ?? {}), bogus: { ...result, itemId: 'bogus' } } })).toBe(false)
   expect(bad({ results: { [id]: { ...result, itemId: 'not-' + id } } })).toBe(false)
@@ -946,9 +1083,27 @@ test('the subject schema bounds and checks every sitting record, and rejects imp
     }),
   ).toBe(false)
   expect(bad({ served: { bogus: '0123456789abcdef' } })).toBe(false)
+  // A present served map must cover every itemId, not only a subset.
+  expect(bad({ served: {} })).toBe(false)
+  expect(bad({ served: undefined })).toBe(true)
 
   for (const date of ['2026-02-30', '2026-13-99', '2026-02-29', 'not-a-date']) {
-    expect(subject.safeParse({ ...baseSubject(), contract: { exam: { date } } }).success, date).toBe(false)
+    const parsed = subject.safeParse({ ...baseSubject(), contract: { exam: { date } } })
+    expect(parsed.success, date).toBe(true)
+    expect(parsed.data?.contract?.exam?.date, date).toBeUndefined()
   }
   expect(subject.safeParse({ ...baseSubject(), contract: { exam: { date: '2024-02-29' } } }).success).toBe(true)
+})
+
+test('a bad sitting or discrimination log degrades to absent so the subject still opens', () => {
+  const data = baseSubject()
+  const parsed = subject.parse({
+    ...data,
+    sitting: { status: 'active' },
+    discrimination: [{ bogus: true }],
+  })
+  expect(parsed.sitting).toBeUndefined()
+  expect(parsed.discrimination).toBeUndefined()
+  expect(parsed.id).toBe(data.id)
+  expect(activeSitting(parsed)).toBeUndefined()
 })

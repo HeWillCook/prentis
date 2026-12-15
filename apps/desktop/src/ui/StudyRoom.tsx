@@ -16,6 +16,7 @@ import { ChatBubble, ModuleChat } from './ModuleChat'
 import { TeacherStatus } from './TeacherStatus'
 import { TiledWorkspace, type PulseTarget } from './TiledWorkspace'
 import { SurfaceBoundary } from './SurfaceBoundary'
+import { SittingBoundary } from './SittingBoundary'
 import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
@@ -41,7 +42,13 @@ import {
   stepAt,
   noteHelp,
   activeExplanation,
+  activeSitting,
+  answer as answerSitting,
+  abandon as abandonSitting,
   fitsWork,
+  flag as flagSitting,
+  submit as submitSitting,
+  toggleSittingClock,
   sittingAllows,
   canShareEntry,
   steerQuestion,
@@ -208,6 +215,9 @@ const hintAsk = (level: number) => 'Give me a level ' + level + ' hint (of 3) fo
 
 // The exam sheet is its own lazy chunk: the Bank, MathText and print styles are already
 // loaded, but a learner who never opens it never pays for its panel.
+const SittingSurface = lazy(() =>
+  import('./SittingSurface').then((module) => ({ default: module.SittingSurface })),
+)
 const SheetPanel = lazy(() => import('./SheetPanel').then((module) => ({ default: module.SheetPanel })))
 // The Practice card is its own lazy chunk for the same reason: a subject with nothing due
 // never loads the queue's card.
@@ -1539,6 +1549,8 @@ export function StudyRoom({
       draft.includes('My response was “' + entry.work.input + '”'))
   const full = thread.entries.length >= (busy ? 499 : 500)
   const locked = busy && !sending && !checking
+  // A sitting's own status line, separate from the desk's command notice.
+  const [sittingNotice, setSittingNotice] = useState('')
   // Today opens on an empty desk, or when the learner asked for it. It stays open while they
   // type in the composer, and closes when work arrives on the desk. A running turn, the
   // Practice card's own slot and a brand-new subject's calibration each keep it away.
@@ -1994,13 +2006,29 @@ export function StudyRoom({
   // ⌘K commands, ⌘O open, ⌘S save, ⌘, settings. Local only: none of these sends anything to the teacher.
   useEffect(() => {
     if (!visible) return
+    const sitting = activeSitting(journal.data)
     const keys = (e: KeyboardEvent) => {
       const mac = isMac()
-      if (!(e.metaKey || (!mac && e.ctrlKey)) || e.altKey || e.shiftKey || e.isComposing) return
+      const chord = (e.metaKey || (!mac && e.ctrlKey)) && !e.altKey && !e.shiftKey && !e.isComposing
       const key = e.key.toLowerCase()
+      // Slash commands belong to the composer, which is unmounted in a sitting. A bare slash
+      // from the sitting surface says why instead of opening anything.
+      if (sitting && !chord && e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const target = e.target
+        if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable="true"], dialog[open]')) return
+        e.preventDefault()
+        setSittingNotice('Help is off during the sitting.')
+        return
+      }
+      if (!chord) return
       if (key !== 'k' && key !== 'o' && key !== 's' && key !== ',') return
       e.preventDefault()
       if (document.querySelector('dialog[open]')) return
+      if (sitting) {
+        if (key === ',') showSubjectSettings(true)
+        else setSittingNotice('Help is off during the sitting.')
+        return
+      }
       if (key === ',') showSubjectSettings(true)
       else if (key === 's') saveFocused()
       else if (key === 'k') {
@@ -2018,6 +2046,138 @@ export function StudyRoom({
     return () => window.removeEventListener('keydown', keys)
   })
   if (!visible) return null
+  // A sitting takes over the whole room below the subject bar: this is the one early branch,
+  // so no desk, composer, chat, sheet, practice card, bank, palette, Today or overlay mounts.
+  const sitting = activeSitting(data)
+  if (sitting) {
+    const finishSitting = (kind: 'submit' | 'abandon') => {
+      const result =
+        kind === 'submit'
+          ? submitSitting(journal.data, localClock(), (at) => localDay(new Date(at)))
+          : abandonSitting(journal.data, localClock())
+      if (result.reason) {
+        setSittingNotice(result.reason)
+        return
+      }
+      setSittingNotice('')
+      edit(result.data)
+    }
+    const answerSittingItem = (itemId: string, input: string) => {
+      const result = answerSitting(journal.data, itemId, input, localClock().now)
+      if (result.reason) {
+        setSittingNotice(result.reason)
+        return
+      }
+      edit(result.data)
+    }
+    const flagSittingItem = (itemId: string, flagged = true) => {
+      const result = flagSitting(journal.data, itemId, flagged, localClock().now)
+      if (result.reason) {
+        setSittingNotice(result.reason)
+        return
+      }
+      edit(result.data)
+    }
+    const toggleSitting = () => {
+      const result = toggleSittingClock(journal.data)
+      if (result.reason) {
+        setSittingNotice(result.reason)
+        return
+      }
+      edit(result.data)
+    }
+    return (
+      <AccessScaleProvider scale={typeScale}>
+        <main ref={roomRoot} className="study-room" data-folder={folderColor(data.id)} {...accessData(data.access)}>
+          <div className="study-top">
+            <button
+              className="subjects-back"
+              onClick={async () => {
+                if (await flush()) {
+                  leave()
+                } else {
+                  confirmLeave(true)
+                }
+              }}
+            >
+              <ArrowLeft /> Subjects
+            </button>
+            <strong title={data.name}>
+              <BookOpen aria-hidden="true" />
+              {data.name}
+            </strong>
+            <small className="save-status" data-save={status} title={saveError || undefined}>
+              {root && status === 'Saved locally' ? 'Saved to folder' : status}
+            </small>
+            {status === 'Not saved' && (
+              <button className="retry-save" onClick={() => void release(generation.current)}>
+                Retry save
+              </button>
+            )}
+            <span className="top-spacer" aria-hidden="true" />
+            <button className="book-open" onClick={() => showSubjectSettings(true)}>
+              Settings
+            </button>
+          </div>
+          <p className="sitting-notice" role="status" aria-live="polite">
+            {sittingNotice}
+          </p>
+          <SittingBoundary onAbandon={() => finishSitting('abandon')}>
+            <Suspense fallback={<p className="sitting-notice" role="status">Opening sitting…</p>}>
+              <SittingSurface
+                data={data}
+                sitting={sitting}
+                answer={answerSittingItem}
+                flag={flagSittingItem}
+                toggleClock={toggleSitting}
+                onSubmit={() => finishSitting('submit')}
+                onAbandon={() => finishSitting('abandon')}
+              />
+            </Suspense>
+          </SittingBoundary>
+          {subjectSettings && (
+            <SurfaceBoundary close={() => showSubjectSettings(false)}>
+              <Suspense fallback={null}>
+                <SubjectSettings
+                  data={data}
+                  close={() => showSubjectSettings(false)}
+                  save={savePacks}
+                  saveContract={saveContract}
+                  saveAccess={saveAccess}
+                />
+              </Suspense>
+            </SurfaceBoundary>
+          )}
+          {leaveUnsaved && (
+            <Modal title="Couldn’t save recent changes" close={() => confirmLeave(false)}>
+              <p>{saveError || 'Your latest edit couldn’t be saved yet.'}</p>
+              <div className="study-line">
+                <button
+                  className="primary"
+                  onClick={async () => {
+                    if (await flush()) {
+                      confirmLeave(false)
+                      leave()
+                    }
+                  }}
+                >
+                  Retry save
+                </button>
+                <button
+                  onClick={() => {
+                    confirmLeave(false)
+                    leave('saved')
+                  }}
+                >
+                  Leave without saving
+                </button>
+              </div>
+            </Modal>
+          )}
+        </main>
+      </AccessScaleProvider>
+    )
+  }
   const provider = providerName(model)
   // A quick question in one module's chat: the fast lane, beside any lesson turn, never touching the desk.
   async function sendChat(moduleId: string, text: string) {

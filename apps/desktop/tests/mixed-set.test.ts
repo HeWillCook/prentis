@@ -71,6 +71,7 @@ function clock(at = 1000, day = '2026-12-14'): Clock {
   return { now: at, day, id: () => 'id-' + at + '-' + n++ }
 }
 
+const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10)
 const none = { hint: 0, walkthrough: false, visual: false, revealed: false }
 function record(at: number, task: string, patch: Partial<EvidenceRecord> = {}): EvidenceRecord {
   return {
@@ -90,7 +91,7 @@ function record(at: number, task: string, patch: Partial<EvidenceRecord> = {}): 
 }
 
 test('a mixed set picks 6–10 items from at least three topics with no topic labels', () => {
-  const result = buildMixedSet(data(), { size: 8, minTopics: 3, seed: 7, day: '2026-12-14' })
+  const result = buildMixedSet(data(), { size: 8, minTopics: 3, seed: 7, day: '2026-12-14', dayOf })
   expect(result.reason).toBeUndefined()
   expect(result.items).toHaveLength(8)
   expect(result.items.every((item) => !('topic' in item))).toBe(true)
@@ -101,10 +102,10 @@ test('a mixed set picks 6–10 items from at least three topics with no topic la
 })
 
 test('the same seed and day produces the same set; a different seed changes ties', () => {
-  const a = buildMixedSet(data(), { size: 6, minTopics: 3, seed: 42, day: '2026-12-14' })
-  const b = buildMixedSet(data(), { size: 6, minTopics: 3, seed: 42, day: '2026-12-14' })
+  const a = buildMixedSet(data(), { size: 6, minTopics: 3, seed: 42, day: '2026-12-14', dayOf })
+  const b = buildMixedSet(data(), { size: 6, minTopics: 3, seed: 42, day: '2026-12-14', dayOf })
   expect(b).toEqual(a)
-  const c = buildMixedSet(data(), { size: 6, minTopics: 3, seed: 43, day: '2026-12-14' })
+  const c = buildMixedSet(data(), { size: 6, minTopics: 3, seed: 43, day: '2026-12-14', dayOf })
   expect(c.items.map((i) => i.id)).not.toEqual(a.items.map((i) => i.id))
 })
 
@@ -120,7 +121,7 @@ test('a mixed set prefers due or weak items and uses fresh variants where availa
     ...source,
     evidence: [record(100, baseTask, { result: 'mismatch', day: '2026-12-01', topicId: 'algebra' })],
   }
-  const result = buildMixedSet(withEvidence, { size: 6, minTopics: 3, seed: 1, day: '2026-12-14' })
+  const result = buildMixedSet(withEvidence, { size: 6, minTopics: 3, seed: 1, day: '2026-12-14', dayOf })
   expect(result.reason).toBeUndefined()
   const pickedAlgebra = result.items.filter((item) => weak.find((i) => i.id === item.id)?.topic === 'algebra')
   expect(pickedAlgebra.length).toBeGreaterThanOrEqual(1)
@@ -133,7 +134,7 @@ test('a mixed set prefers due or weak items and uses fresh variants where availa
 
 test('a mixed set returns a plain reason when the subject is too small or too narrow', () => {
   const small = data(1) // 4 topics x 1 = 4 items
-  expect(buildMixedSet(small, { size: 6, minTopics: 3, seed: 1, day: '2026-12-14' })).toMatchObject({
+  expect(buildMixedSet(small, { size: 6, minTopics: 3, seed: 1, day: '2026-12-14', dayOf })).toMatchObject({
     items: [],
     reason: expect.stringContaining('Not enough items'),
   })
@@ -147,10 +148,10 @@ test('a mixed set returns a plain reason when the subject is too small or too na
       },
     ],
   }
-  const narrow = buildMixedSet(oneTopic, { size: 6, minTopics: 3, seed: 1, day: '2026-12-14' })
+  const narrow = buildMixedSet(oneTopic, { size: 6, minTopics: 3, seed: 1, day: '2026-12-14', dayOf })
   expect(narrow.items).toEqual([])
   expect(narrow.reason).toMatch(/Not enough topics/)
-  expect(buildMixedSet(data(), { size: 12, minTopics: 3, seed: 1, day: '2026-12-14' }).reason).toMatch(
+  expect(buildMixedSet(data(), { size: 12, minTopics: 3, seed: 1, day: '2026-12-14', dayOf }).reason).toMatch(
     /6 to 10/,
   )
 })
@@ -182,7 +183,7 @@ test('recordConfusion appends a discrimination record without writing evidence o
 
 
 test('mixed-set defaults are 8 items from at least 3 topics, and minTopics cannot go below 3', () => {
-  const defaults = buildMixedSet(data(), { day: '2026-12-14' })
+  const defaults = buildMixedSet(data(), { day: '2026-12-14', dayOf })
   expect(defaults.reason).toBeUndefined()
   expect(defaults.items).toHaveLength(8)
   const source = data()
@@ -199,7 +200,7 @@ test('mixed-set defaults are 8 items from at least 3 topics, and minTopics canno
       },
     ],
   }
-  const clamped = buildMixedSet(twoTopics, { size: 6, minTopics: 1, seed: 1, day: '2026-12-14' })
+  const clamped = buildMixedSet(twoTopics, { size: 6, minTopics: 1, seed: 1, day: '2026-12-14', dayOf })
   expect(clamped.items).toEqual([])
   expect(clamped.reason).toMatch(/Not enough topics.*need 3/)
 })
@@ -235,7 +236,7 @@ test('bank items use their drill due date for the due preference', () => {
     size: 6,
     seed: 1,
     day: '2026-12-14',
-    dayOf: (at) => new Date(at).toISOString().slice(0, 10),
+    dayOf,
   })
   expect(result.reason).toBeUndefined()
   expect(result.items).toHaveLength(6)
@@ -275,4 +276,8 @@ test('recordConfusion refuses during an active sitting', () => {
   )
   expect(result.reason).toMatch(/sitting/i)
   expect(result.data).toEqual(started.data)
+  expect(buildMixedSet(withExam, { day: '2026-12-14', dayOf }).reason).toBeUndefined()
+  const built = buildMixedSet(started.data, { day: '2026-12-14', dayOf })
+  expect(built.items).toEqual([])
+  expect(built.reason).toBe('Mixed practice is off during a sitting.')
 })

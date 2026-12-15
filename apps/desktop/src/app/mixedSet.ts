@@ -18,7 +18,7 @@ export type MixedSetOptions = {
   /** The learner's own calendar day. */
   day: string
   /** Turns a stored time into the learner's own calendar day, as review does. */
-  dayOf?: (at: number) => string
+  dayOf: (at: number) => string
 }
 
 export type MixedSet = {
@@ -133,11 +133,11 @@ function stripTopic(item: Item): Item {
 
 export function buildMixedSet(data: Subject, options: MixedSetOptions): MixedSet {
   const permission = sittingAllows(data, 'review')
-  if (!permission.allowed) return { items: [], reason: permission.refusal }
+  if (!permission.allowed) return { items: [], reason: 'Mixed practice is off during a sitting.' }
   const size = options.size ?? 8
   const requestedMinTopics = options.minTopics ?? 3
   const seed = seedNumber(options.seed ?? 1)
-  const dayOf = options.dayOf ?? ((at: number) => addDays('1970-01-01', Math.floor(at / 86_400_000)))
+  const dayOf = options.dayOf
   if (!Number.isInteger(size) || size < 6 || size > 10) {
     return { items: [], reason: 'A mixed set needs 6 to 10 items.' }
   }

@@ -90,9 +90,10 @@ export const classContract = z.strictObject({
       sheet: z.string().trim().min(1).max(contractLimits.text).optional(),
       calculator: z.boolean().optional(),
       notes: z.string().trim().min(1).max(contractLimits.examNotes).optional(),
-      // Optional so subjects saved before the exam kit parse unchanged. The Sitting mode
-      // appears only while the subject has this date and items.
-      date: examDay.optional(),
+      // Optional so subjects saved before the exam kit parse unchanged. An impossible stored
+      // date degrades to absent instead of blocking the subject from opening. The Sitting
+      // mode appears only while the subject has this date and items.
+      date: examDay.optional().catch(undefined),
     })
     .optional(),
   updatedAt: z.int().nonnegative().optional(),

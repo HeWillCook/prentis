@@ -17,7 +17,7 @@ import {
   type WrapperAnswers,
   type WrapperWhen,
 } from '../contracts'
-import { activeSitting, addDays, examDate, reviewLadder, sittingAllows, taskHash } from '../learning'
+import { activeSitting, addDays, earnsRetention, effectiveEvidence, examDate, reviewLadder, sittingAllows, taskHash } from '../learning'
 export {
   activeSitting,
   examDate,
@@ -33,12 +33,13 @@ import { checkItem, itemAnswerSeen, itemTaskId, locateItem, selectFreshItems, su
 import { bankLookupItems } from './palette'
 import { localAnswer } from './localAnswer'
 import { maxEvidence, type Clock } from './memory'
+import { reviewCandidates } from './review'
 import { ensureWorkspace, minimizeModule } from './workspace'
 
 // A Sitting is the strictest practice mode: one explicit run of items under exam rules.
-// The state machine is pure (every clock and id comes from the caller). Starting shelves open
-// cards as a desk takeover, while the desk itself keeps working; every help path is refused
-// through the one gate in learning/sitting.ts. Evidence it writes is marked under exam
+// The state machine is pure (every clock and id comes from the caller). While it is active
+// the room mounts only the sitting surface; the app-layer gate in learning/sitting.ts is the
+// second line of defence for every help path. Evidence it writes is marked under exam
 // conditions and counts as ordinary evidence; bank recall items keep only a sitting result.
 // Abandoning keeps all work and writes no evidence.
 
@@ -65,9 +66,71 @@ function findItem(data: Subject, id: string): Item | undefined {
   return subjectItems(data).find((item) => item.id === id)
 }
 
-/** A bounded hash of what the item asked and what it keys at the moment it is served. */
-function itemSnapshot(item: Item): string {
-  return taskHash(item.stem + '\n' + item.key)
+function stable(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stable)
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const item = (value as Record<string, unknown>)[key]
+      if (item !== undefined) out[key] = stable(item)
+    }
+    return out
+  }
+  return value
+}
+
+/**
+ * A bounded hash of everything the local checker reads for the item at the moment it is
+ * served: the shown stem, key, type and choices, plus the full checker spec (tolerance,
+ * form, traps/hints and any check configuration). A missing source cannot be snapshotted.
+ */
+function itemSnapshot(data: Subject, item: Item): string | undefined {
+  const located = locateItem(data, item)
+  if (!located) return undefined
+  let checker: unknown
+  if (located.kind === 'bank') {
+    checker = {
+      kind: located.entry.kind,
+      status: located.entry.status,
+      title: located.entry.title,
+      body: located.entry.body,
+      ...(located.entry.symbols ? { symbols: located.entry.symbols } : {}),
+      ...(located.entry.appliesWhen ? { appliesWhen: located.entry.appliesWhen } : {}),
+    }
+  } else {
+    const { block, variant } = located
+    const fresh = variant > 0 ? block.variants?.[variant - 1] : undefined
+    checker = fresh
+      ? {
+          prompt: fresh.prompt,
+          answerExpr: fresh.answerExpr,
+          form: block.form,
+          traps: fresh.traps ?? block.traps,
+          hints: fresh.hints,
+        }
+      : {
+          prompt: block.prompt,
+          answerExpr: block.answerExpr,
+          check: block.check,
+          form: block.form,
+          traps: block.traps,
+          hints: block.hints,
+        }
+  }
+  return taskHash(
+    JSON.stringify(
+      stable({
+        item: {
+          stem: item.stem,
+          key: item.key,
+          type: item.type,
+          ...(item.topic ? { topic: item.topic } : {}),
+          ...(item.distractors ? { distractors: item.distractors } : {}),
+        },
+        checker,
+      }),
+    ),
+  )
 }
 
 export function startSitting(
@@ -84,11 +147,12 @@ export function startSitting(
   let chosen: Item[]
   if (options.itemIds) {
     const byId = new Map(all.map((item) => [item.id, item]))
-    const ids = [...new Set(options.itemIds)]
-    if (!ids.length) return { data, reason: 'A sitting needs at least one item.' }
-    if (ids.length > maxSittingItems) {
+    // The cap reads the raw list, before duplicate ids are collapsed.
+    if (options.itemIds.length > maxSittingItems) {
       return { data, reason: `A sitting holds at most ${maxSittingItems} items.` }
     }
+    const ids = [...new Set(options.itemIds)]
+    if (!ids.length) return { data, reason: 'A sitting needs at least one item.' }
     const missing = ids.find((id) => !byId.has(id))
     if (missing) return { data, reason: 'That item is no longer in the subject.' }
     chosen = ids.map((id) => byId.get(id)!)
@@ -122,7 +186,13 @@ export function startSitting(
     timing,
     clockVisible: false,
     itemIds: chosen.map((item) => item.id),
-    served: Object.fromEntries(chosen.map((item) => [item.id, itemSnapshot(item)])),
+    served: Object.fromEntries(
+      chosen.map((item) => {
+        const snapshot = itemSnapshot(data, item)
+        if (!snapshot) throw new Error('A sitting item could not be snapshotted.')
+        return [item.id, snapshot]
+      }),
+    ),
   }
   let next: Subject = {
     ...data,
@@ -131,9 +201,9 @@ export function startSitting(
     // ordinary attempt and must not attach to a sitting item.
     pendingHelp: undefined,
   }
-  // The desk takes over at the start: every open card is shelved (minimized) so earlier
-  // revealed help is off-screen. The desk functions still work, so closing, focusing and
-  // opening the future Sitting card all remain available.
+  // Every open card is shelved (minimized) at the start. The room unmounts the desk while
+  // the sitting is active, and the cards stay shelved after submit or abandon; desk state
+  // functions remain pure so a later UI lane can open, focus or close cards if it needs to.
   for (const mod of ensureWorkspace(next).modules) {
     if (mod.open && !mod.minimized) next = minimizeModule(next, mod.id)
   }
@@ -193,11 +263,11 @@ export function answer(data: Subject, itemId: string, input: string, now: number
   return { data: { ...data, sitting: next }, sitting: next }
 }
 
-export function flag(data: Subject, itemId: string, flagged = true, now?: number): SittingResultResponse {
+export function flag(data: Subject, itemId: string, flagged: boolean, now: number): SittingResultResponse {
   const sitting = activeSitting(data)
   if (!sitting) return { data, reason: 'There is no sitting in progress.' }
   if (!sitting.itemIds.includes(itemId)) return { data, reason: 'That item is not part of this sitting.' }
-  if (now !== undefined && sittingTime(sitting, now).expired) {
+  if (sittingTime(sitting, now).expired) {
     return { data, reason: 'Time is up. Submit your sitting.' }
   }
   const current = new Set(sitting.flags ?? [])
@@ -217,7 +287,7 @@ function evidenceRecord(
   day: string,
   clock: Clock,
   sitting: SittingRun,
-  checked: { matches: boolean; keyed: boolean; slip?: EvidenceRecord['slip'] },
+  checked: { matches: boolean; keyed: boolean; slip?: EvidenceRecord['slip']; retention?: boolean },
 ): { record: EvidenceRecord; topicId?: string } | undefined {
   const located = locateItem(data, item)
   const task = itemTaskId(data, item)
@@ -241,6 +311,7 @@ function evidenceRecord(
       keyed: checked.keyed,
       ...(checked.slip && result === 'mismatch' ? { slip: checked.slip } : {}),
       help: { hint: 0, walkthrough: false, visual: false, reference: false, revealed: seen },
+      ...(checked.retention ? { retention: true } : {}),
       conditions: 'exam',
       sitting: sitting.id,
     },
@@ -250,11 +321,13 @@ function evidenceRecord(
 export function submit(
   data: Subject,
   clock: Clock,
-  dayOf: (at: number) => string = () => clock.day,
+  dayOf: (at: number) => string,
 ): SittingResultResponse {
   const sitting = activeSitting(data)
   if (!sitting) return { data, reason: 'There is no sitting in progress.' }
   const byId = new Map(subjectItems(data).map((item) => [item.id, item]))
+  const candidates = reviewCandidates(data)
+  const evidence = effectiveEvidence(data.evidence ?? [], data.keyDisputes)
   const results: Record<string, SittingResult> = {}
   const records: EvidenceRecord[] = []
   for (const itemId of sitting.itemIds) {
@@ -265,7 +338,7 @@ export function submit(
     const answered = !!stored && input.trim().length > 0
     const seen = item ? itemAnswerSeen(data, item) : false
     const snapshot = sitting.served?.[itemId]
-    const changed = !item || (snapshot !== undefined && itemSnapshot(item) !== snapshot)
+    const changed = !item || snapshot === undefined || itemSnapshot(data, item) !== snapshot
     if (changed) {
       // The served prompt or key changed after the sitting started: refuse to judge it and
       // write no evidence. The learner's answer is kept in the result for review.
@@ -320,7 +393,30 @@ export function submit(
     // Bank recall items keep their result in the sitting only: the bank never records evidence.
     if (item.ref.kind !== 'bank') {
       const day = dayOf(at)
-      const made = evidenceRecord(data, item, at, day, clock, sitting, checked)
+      const ref = item.ref
+      const candidate =
+        ref.kind === 'checkpoint'
+          ? candidates.find(
+              (entry) =>
+                entry.ref.kind === 'checkpoint' &&
+                entry.ref.thread === ref.thread &&
+                entry.ref.board === ref.board &&
+                entry.ref.block === ref.block,
+            )
+          : undefined
+      // Retention is earned exactly as on the Practice card: a clean keyed match on a fresh
+      // variant, a week after the item's last success with nothing attempted in between.
+      const retention =
+        checked.matches &&
+        checked.keyed &&
+        !seen &&
+        !!candidate &&
+        ref.kind === 'checkpoint' &&
+        earnsRetention(candidate, evidence, at, ref.variant)
+      const made = evidenceRecord(data, item, at, day, clock, sitting, {
+        ...checked,
+        ...(retention ? { retention: true } : {}),
+      })
       if (made) records.push(made.record)
     }
   }

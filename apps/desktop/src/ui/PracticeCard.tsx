@@ -5,7 +5,6 @@ import {
   dueReview,
   recallResult,
   reviewCheckpoint,
-  sittingAllows,
   type Recall,
   type ReviewAttempt,
   type ReviewItem,
@@ -175,11 +174,7 @@ export function PracticeCard({
   function checkCheckpoint(current: ReviewItem) {
     const found = reviewCheckpoint(data, current)
     if (!found) {
-      const permission = sittingAllows(data, 'review')
-      setReply({
-        tone: 'wrong',
-        text: permission.allowed ? 'That item is no longer on the board, so nothing was recorded.' : permission.refusal,
-      })
+      setReply({ tone: 'wrong', text: 'That item is no longer on the board, so nothing was recorded.' })
       setPhase('result')
       return
     }

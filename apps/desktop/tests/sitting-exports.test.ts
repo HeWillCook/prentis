@@ -144,7 +144,6 @@ const notHelp = [
   'beatSummary',
   'beatTaskKey',
   'blindReviewItems',
-  'buildSheet',
   'calibrationIntro',
   'canShareEntry',
   'canShareHelp',
@@ -154,7 +153,6 @@ const notHelp = [
   'chatAbout',
   'chatFocus',
   'checkExport',
-  'checkItem',
   'checkpoint',
   'clearBoardPendingHelp',
   'closeModule',
@@ -182,13 +180,11 @@ const notHelp = [
   'dismissModuleIntro',
   'dismissModuleNote',
   'distribution',
-  'drillPrompt',
   'drillableEntries',
   'drilledChange',
   'dueReview',
   'earnsRetention',
   'effectiveEvidence',
-  'ensureBankModule',
   'ensureWorkspace',
   'evidenceTaskId',
   'examDate',
@@ -251,7 +247,6 @@ const notHelp = [
   'openKeyDispute',
   'openModule',
   'openPractice',
-  'openSaved',
   'openingOffer',
   'overviewOf',
   'parkReturned',
@@ -259,7 +254,6 @@ const notHelp = [
   'parseLesson',
   'parseSlash',
   'pathLevels',
-  'pinBlockAsReference',
   'plainText',
   'planOlderSubject',
   'planReview',
@@ -268,7 +262,6 @@ const notHelp = [
   'quickItems',
   'rankToday',
   'reachBeatStage',
-  'recallResult',
   'reduceLesson',
   'registerFiles',
   'removeSaved',
@@ -290,7 +283,6 @@ const notHelp = [
   'saveModule',
   'savedFor',
   'savedItems',
-  'searchBank',
   'searchQuick',
   'searchWithPage',
   'selectFreshItems',
@@ -334,13 +326,26 @@ const notHelp = [
   'uniqueSectionIds',
   'unpark',
   'updateContract',
-  'updateModuleCompanionWork',
   'updateModuleDocument',
-  'updateModulePart',
   'usableBankEntries',
   'verificationWarnings',
-  'withWorkspace',
   'wrapperPlan',
+] as const
+
+// The reviewer named these: their only UI callers are unmounted during a sitting, so the
+// takeover tests cover them rather than each function carrying its own gate.
+const blockedByTakeover = [
+  'buildSheet',
+  'checkItem',
+  'drillPrompt',
+  'ensureBankModule',
+  'openSaved',
+  'pinBlockAsReference',
+  'recallResult',
+  'searchBank',
+  'updateModuleCompanionWork',
+  'updateModulePart',
+  'withWorkspace',
 ] as const
 
 const day = '2026-12-14'
@@ -458,7 +463,7 @@ const refusedCases: Record<(typeof sittingGated)[number], (f: ReturnType<typeof 
   },
   bankLookupItems: (f) => !!bankLookupItems(f.live.bank ?? [], 'Variance', f.live).reason,
   beatWalkthroughPatch: (f) => !!beatWalkthroughPatch(f.work.beat ?? { stage: 0 }, '0:0', 0, f.live).reason,
-  buildMixedSet: (f) => !!buildMixedSet(f.live, { day }).reason,
+  buildMixedSet: (f) => !!buildMixedSet(f.live, { day, dayOf: (at) => new Date(at).toISOString().slice(0, 10) }).reason,
   confirmBankEntry: (f) => !!confirmBankEntry(f.live, 'b-suggested', f.clock()).reason,
   deferReview: (f) => !!deferReview(f.live, 'any-item', '2026-12-15', f.clock()).reason,
   editBankEntry: (f) => !!editBankEntry(f.live, 'b-sheet', { title: 'X' }, f.clock()).reason,
@@ -557,7 +562,7 @@ const refusedCases: Record<(typeof sittingGated)[number], (f: ReturnType<typeof 
     updateModuleWork(f.live, 'beat-mod', { ...f.work, shown: true }) === f.live,
 }
 
-test('every exported function of app and learning is classified as sitting-gated or not help', () => {
+test('every exported function of app and learning is classified as sitting-gated, takeover-blocked or not help', () => {
   const functions = new Set<string>()
   for (const mod of [app, learning]) {
     for (const [name, value] of Object.entries(mod)) {
@@ -566,10 +571,13 @@ test('every exported function of app and learning is classified as sitting-gated
   }
   const gated = new Set<string>(sittingGated)
   const other = new Set<string>(notHelp)
-  expect([...gated].filter((name) => other.has(name))).toEqual([])
-  const unclassified = [...functions].filter((name) => !gated.has(name) && !other.has(name)).sort()
+  const blocked = new Set<string>(blockedByTakeover)
+  expect([...gated].filter((name) => other.has(name) || blocked.has(name))).toEqual([])
+  expect([...blocked].filter((name) => other.has(name))).toEqual([])
+  expect(blocked.size).toBe(blockedByTakeover.length)
+  const unclassified = [...functions].filter((name) => !gated.has(name) && !other.has(name) && !blocked.has(name)).sort()
   expect(unclassified).toEqual([])
-  const stale = [...gated, ...other].filter((name) => !functions.has(name)).sort()
+  const stale = [...gated, ...other, ...blocked].filter((name) => !functions.has(name)).sort()
   expect(stale).toEqual([])
 })
 
