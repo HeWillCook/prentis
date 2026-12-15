@@ -930,6 +930,9 @@ export function StudyRoom({
   // A /today request focuses the lead again each time, through the lazy card or bar.
   const [todayFocusToken, setTodayFocusToken] = useState(0)
   const [todayFocusPending, setTodayFocusPending] = useState(false)
+  // True when Today itself held focus as it was dismissed, so focus lands on the composer,
+  // never body. A control outside Today keeps its own focus.
+  const restoreTodayFocus = useRef(false)
   const restoring=useRef<number|undefined>(undefined)
   function changePane(open:boolean){
     showHistory(!open)
@@ -1015,6 +1018,8 @@ export function StudyRoom({
   const [error, fail] = useState('')
   // What a local command just did. It sits with the teacher's bubble and clears on the next command or message.
   const [notice, setNotice] = useState('')
+  // A room status that must stay readable over a saved draft (for example a Beat that left the desk).
+  const [deskNotice, setDeskNotice] = useState('')
   const [sessionStart, resetContext] = useState(mainThread(initial.data).entries.length)
   const [unavailable, setUnavailable] = useState(0)
   const [profile, setProfile] = useState<LearnerProfile>()
@@ -1043,6 +1048,12 @@ export function StudyRoom({
     if (!focusDraft.current) return
     focusDraft.current = false
     if (!document.querySelector('dialog[open]')) input.current?.focus()
+  })
+  useEffect(() => {
+    if (!restoreTodayFocus.current) return
+    restoreTodayFocus.current = false
+    const active = document.activeElement
+    if (!active || active === document.body || active === document.documentElement) input.current?.focus()
   })
   const log = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -1377,6 +1388,7 @@ export function StudyRoom({
   }
   function say(text: string) {
     fail('')
+    setDeskNotice('')
     setNotice(text)
   }
   function finishSave(moduleId: string, name: string) {
@@ -1405,6 +1417,7 @@ export function StudyRoom({
   }
   function runCommand(command: Command, arg: string, fromPalette = false) {
     const blocked = unavailableCommand(command.id)
+    setDeskNotice('')
     setNotice('')
     if (blocked) {
       fail(blocked)
@@ -1586,9 +1599,9 @@ export function StudyRoom({
     } else if (deskEmpty && !firstLesson && !locked) showToday(true)
   })
   const todayBlocked =
-    locked || busy || !!otherTeacher || practiceOpen || pending >= 0
+    locked || busy || !!otherTeacher || practiceOpen || pending >= 0 || firstLesson
   const todayBarOpen =
-    page === 'Learn' && showDesk && hasOpenCard && !todayBlocked && !todayClosed && !firstLesson
+    page === 'Learn' && showDesk && hasOpenCard && !todayBlocked && !todayClosed
   const todayFullOpen = !todayBlocked && !todayClosed && !hasOpenCard && (todayPinned || todayShown)
   const todayOpen = todayBarOpen || todayFullOpen
   // Opening the card with the pending draft is this session's one offer; Progress then waits
@@ -1600,6 +1613,9 @@ export function StudyRoom({
   // Esc and starting any action close Today for this visit. It is not a saved change: no
   // History chip, no evidence, and it comes back on the next visit.
   function dismissToday() {
+    const active = document.activeElement
+    restoreTodayFocus.current =
+      active instanceof Element && !!active.closest('.today-card, .today-bar, .today-shell')
     closeToday(true)
     pinToday(false)
     setTodayFocusPending(false)
@@ -1619,6 +1635,11 @@ export function StudyRoom({
   // shows the bar above the desk and focuses its lead, never routing away to Progress. A
   // draft is not work, so the card may still open over an unsent message.
   function openToday() {
+    if (firstLesson) {
+      go('Learn')
+      say('Finish the starting question first.')
+      return
+    }
     showPractice(false)
     setPracticeLookup(undefined)
     go('Learn')
@@ -1680,7 +1701,9 @@ export function StudyRoom({
     // id and never stop a turn. Say plainly that the Beat is no longer on the desk.
     if (item.moduleId || item.id.startsWith('beat:')) {
       go('Learn')
-      say('That Beat is no longer on your desk.')
+      fail('')
+      setNotice('')
+      setDeskNotice('That Beat is no longer on your desk.')
       return
     }
     resumeParked(item.id)
@@ -1728,9 +1751,11 @@ export function StudyRoom({
   )
   // The slim bar above open cards shares the plan, offer actions and Other options body.
   const todayBarView = (
-    <Suspense fallback={null}>
-      <TodayCard variant="bar" {...todayActions} />
-    </Suspense>
+    <SurfaceBoundary close={dismissToday}>
+      <Suspense fallback={<div className="today-bar-slot" aria-hidden="true" />}>
+        <TodayCard variant="bar" {...todayActions} />
+      </Suspense>
+    </SurfaceBoundary>
   )
   const canStart = library && !next && pending < 0 && !hasBoard && !draft.trim() && !thread.draft
   async function release(id: number) {
@@ -1746,9 +1771,8 @@ export function StudyRoom({
     request?: 'next' | 'recall',
     targetModuleId?: string,
   ) {
+    setDeskNotice('')
     setNotice('')
-    // A message or check is work starting, so Today steps aside and the reply has the desk to land on.
-    dismissToday()
     // A message that starts with / runs a command and never reaches the teacher, even mid-reply.
     let typed = draft
     if (!checkpoint && !directQuestion && (mode === 'send' || mode === 'steer')) {
@@ -1756,6 +1780,8 @@ export function StudyRoom({
       // The note under the message box already says why a blocked or unknown command did nothing.
       if (slash.kind === 'command') {
         if (unavailableCommand(slash.command.id)) return
+        // /today opens Today itself; every other command starts an action and steps aside.
+        if (slash.command.id !== 'today') dismissToday()
         compose('')
         // Run against the next render, so a teacher command sees the cleared box rather than "/next".
         const { command } = slash
@@ -1784,6 +1810,9 @@ export function StudyRoom({
       fail('Shorten your direction to fit the 4,000 character message limit.')
       return
     }
+    // A turn or local answer is work starting, so Today steps aside and the reply has the desk
+    // to land on. No-op sends above never close it.
+    dismissToday()
     // A mentioned card is opened before anything else: the question is about it, so it
     // belongs to the teacher rather than a bank lookup.
     if (!checkpoint && !directQuestion && mode === 'send' && !targetModuleId) {
@@ -2785,7 +2814,12 @@ export function StudyRoom({
                 </button>
               </div>
             )}
-            {todayBarOpen && todayBarView}
+            {todayBarOpen &&
+              (plan || todayLoadFailed ? (
+                todayBarView
+              ) : (
+                <div className="today-bar-slot" aria-hidden="true" />
+              ))}
             {(() => {
               const lastEntry = thread.entries.at(-1)
               // Desks saved before replies stopped setting status may still hold a module's message there
@@ -3664,6 +3698,7 @@ export function StudyRoom({
                 openBankEntry={openBankEntryFromComposer}
                 bankUnavailable={bankEntryBlocked()}
                 notice={notice}
+                deskNotice={deskNotice}
                 unavailableCommand={unavailableCommand}
               />
             </div>
@@ -3711,6 +3746,7 @@ export function StudyRoom({
                   openBankEntry={openBankEntryFromComposer}
                   bankUnavailable={bankEntryBlocked()}
                 notice={notice}
+                deskNotice={deskNotice}
                   unavailableCommand={unavailableCommand}
                 />
               </div>

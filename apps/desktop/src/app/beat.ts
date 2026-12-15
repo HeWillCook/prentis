@@ -29,6 +29,56 @@ export function reachBeatStage(bw: BeatWork, stage: number): BeatWork {
   return { ...bw, stage, reached: Math.max(bw.reached ?? 0, bw.stage, stage) }
 }
 
+// The BeatWork fields that count as real learner work. isBeatMidway and the Beat card's
+// timestamp share this one list, so passive reading never makes a stale Beat look fresh.
+export const beatWorkFields = [
+  'stage',
+  'reached',
+  'completed',
+  'inputs',
+  'hints',
+  'misses',
+  'classifications',
+  'predictions',
+  'spotted',
+  'milestoneRevealed',
+  'variantIndex',
+] as const
+export type BeatWorkField = (typeof beatWorkFields)[number]
+
+export function beatWorkHasRealWork(bw: BeatWork): boolean {
+  return beatWorkFields.some((field) => {
+    switch (field) {
+      case 'stage':
+        return bw.stage > 0
+      case 'reached':
+        return (bw.reached ?? 0) > 0
+      case 'completed':
+        return Object.keys(bw.completed ?? {}).length > 0
+      case 'inputs':
+        return Object.values(bw.inputs ?? {}).some((value) => value.trim().length > 0)
+      case 'hints':
+        return Object.values(bw.hints ?? {}).some((count) => count > 0)
+      case 'misses':
+        return Object.values(bw.misses ?? {}).some((miss) => miss.count > 0)
+      case 'classifications':
+        return Object.keys(bw.classifications ?? {}).length > 0
+      case 'predictions':
+        return Object.keys(bw.predictions ?? {}).length > 0
+      case 'spotted':
+        return Object.keys(bw.spotted ?? {}).length > 0
+      case 'milestoneRevealed':
+        return Object.keys(bw.milestoneRevealed ?? {}).length > 0
+      case 'variantIndex':
+        return Object.values(bw.variantIndex ?? {}).some((index) => index > 0)
+    }
+  })
+}
+
+export function beatWorkPatchAdvances(patch: Partial<BeatWork>): boolean {
+  return beatWorkFields.some((field) => patch[field] !== undefined)
+}
+
 // Every learner change to a Beat's work records when it changed, so Today can lead with the
 // Beat the learner was in most recently. The input is left untouched.
 export function touchBeatWork(bw: BeatWork, now: number): BeatWork {

@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
 import type { TodayPlan } from '../app'
 import { TodayCard } from './TodayCard'
@@ -456,4 +457,226 @@ test('the Today bar shows a failed load with Retry and Close', async () => {
   expect(retry).toHaveBeenCalledTimes(1)
   await user.click(screen.getByRole('button', { name: 'Close Today' }))
   expect(act.onDismiss).toHaveBeenCalledTimes(1)
+})
+
+test('the Today bar lead keeps its full accessible name and title when its text truncates', () => {
+  const longTitle = 'Integrating factors and variation of parameters across a long unit title'
+  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  render(
+    <TodayCard
+      variant="bar"
+      plan={plan({
+        lead: {
+          kind: 'step',
+          stepId: 's1',
+          title: longTitle,
+          task: 'Solve for the integrating factor',
+          reason: 'Not checked · midterm in 5 days',
+          minutes: 12,
+        },
+      })}
+      {...act}
+    />,
+  )
+  const lead = screen.getByRole('button', { name: new RegExp(longTitle) })
+  expect(lead).toHaveAttribute('title', `Start: ${longTitle}`)
+})
+
+test('Escape closes the open Today bar popover first and returns focus to Other options; a second Escape hides the bar', async () => {
+  const user = userEvent.setup()
+  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  render(<TodayCard variant="bar" plan={plan()} {...act} />)
+  const more = screen.getByRole('button', { name: /Other options/ })
+  await user.click(more)
+  expect(more).toHaveAttribute('aria-expanded', 'true')
+  const region = screen.getByRole('region', { name: 'Other options' })
+  within(region).getAllByRole('button', { name: 'Resume' })[0]!.focus()
+  await user.keyboard('{Escape}')
+  expect(act.onDismiss).not.toHaveBeenCalled()
+  expect(screen.queryByRole('region', { name: 'Other options' })).toBeNull()
+  expect(more).toHaveFocus()
+  await user.keyboard('{Escape}')
+  expect(act.onDismiss).toHaveBeenCalledTimes(1)
+})
+
+test('Other options names its labelled popover, which follows it before Close in tab order and closes on an outside click', async () => {
+  const user = userEvent.setup()
+  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  render(
+    <>
+      <button type="button">Outside control</button>
+      <TodayCard variant="bar" plan={plan()} {...act} />
+    </>,
+  )
+  const more = screen.getByRole('button', { name: /Other options/ })
+  const controls = more.getAttribute('aria-controls')
+  expect(controls).toBeTruthy()
+  await user.click(more)
+  const region = screen.getByRole('region', { name: 'Other options' })
+  expect(region).toHaveAttribute('id', controls)
+  const close = screen.getByRole('button', { name: 'Close Today' })
+  expect(more.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(region.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  more.focus()
+  await user.tab()
+  expect(region.contains(document.activeElement)).toBe(true)
+  await user.click(screen.getByRole('button', { name: 'Outside control' }))
+  expect(screen.queryByRole('region', { name: 'Other options' })).toBeNull()
+})
+
+function OfferHost({
+  variant,
+  act,
+}: {
+  variant: 'card' | 'bar'
+  act: ReturnType<typeof actions>
+}) {
+  const [offer, setOffer] = useState<{ text: string; count: number } | undefined>({
+    text: 'Watch for: sign flips when moving terms across =',
+    count: 3,
+  })
+  return (
+    <>
+      <input aria-label="Draft" />
+      <TodayCard
+        variant={variant}
+        plan={plan()}
+        offer={offer}
+        {...act}
+        onNotNow={() => {
+          act.onNotNow()
+          setOffer(undefined)
+        }}
+      />
+    </>
+  )
+}
+
+test.each(['card', 'bar'] as const)(
+  'when a focused offer button disappears from the %s, focus moves to the next sensible control instead of body',
+  async (variant) => {
+    const user = userEvent.setup()
+    const act = { ...actions(), focusLead: variant === 'card' }
+    render(<OfferHost variant={variant} act={act} />)
+    if (variant === 'card') {
+      await waitFor(() => expect(screen.getByRole('button', { name: /Start: First-order linear/ })).toHaveFocus())
+      await user.click(screen.getByText('Other options'))
+    } else {
+      await user.click(screen.getByRole('button', { name: /Other options/ }))
+    }
+    const notNow = screen.getByRole('button', { name: 'Not now' })
+    notNow.focus()
+    await user.click(notNow)
+    await waitFor(() => expect(document.querySelector('.today-offer')).toBeNull())
+    if (variant === 'card') {
+      expect(screen.getByText('Other options').closest('summary')).toHaveFocus()
+    } else {
+      expect(screen.getByRole('button', { name: /Other options/ })).toHaveFocus()
+    }
+    expect(document.activeElement).not.toBe(document.body)
+  },
+)
+
+test('when the last option disappears on an Ask lead, focus falls back to the lead', async () => {
+  const user = userEvent.setup()
+  const act = { ...actions(), focusLead: true }
+  function AskOffer() {
+    const [offer, setOffer] = useState<{ text: string; count: number } | undefined>({
+      text: 'Watch for: sign flips when moving terms across =',
+      count: 3,
+    })
+    return (
+      <TodayCard
+        plan={plan({
+          lead: { kind: 'ask', reason: 'Nothing is due and nothing is waiting.' },
+          due: undefined,
+          returns: [],
+        })}
+        offer={offer}
+        {...act}
+        onNotNow={() => {
+          act.onNotNow()
+          setOffer(undefined)
+        }}
+      />
+    )
+  }
+  render(<AskOffer />)
+  const lead = screen.getByRole('button', { name: /Ask for something new/ })
+  await waitFor(() => expect(lead).toHaveFocus())
+  await user.click(screen.getByText('Other options'))
+  const notNow = screen.getByRole('button', { name: 'Not now' })
+  notNow.focus()
+  await user.click(notNow)
+  await waitFor(() => expect(document.querySelector('.today-offer')).toBeNull())
+  expect(lead).toHaveFocus()
+})
+
+function box(top: number, height: number, width = 390): DOMRect {
+  return {
+    top,
+    bottom: top + height,
+    left: 0,
+    right: width,
+    width,
+    height,
+    x: 0,
+    y: top,
+    toJSON: () => ({}),
+  } as DOMRect
+}
+
+test('the Today bar popover stays above the composer on a short window and opens upward when above has the room', async () => {
+  const user = userEvent.setup()
+  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  const previous = window.innerHeight
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 230 })
+  try {
+    const { container } = render(
+      <>
+        <div className="study-compose">
+          <div className="question-form" />
+        </div>
+        <TodayCard variant="bar" plan={plan()} {...act} />
+      </>,
+    )
+    const bar = container.querySelector<HTMLElement>('.today-bar')!
+    bar.getBoundingClientRect = () => box(100, 45)
+    container.querySelector<HTMLElement>('.question-form')!.getBoundingClientRect = () => box(190, 40)
+    await user.click(screen.getByRole('button', { name: /Other options/ }))
+    const region = screen.getByRole('region', { name: 'Other options' })
+    expect(region).toHaveClass('up')
+    // Above the bar is 92px (100px top minus 8px gap) and the popover is capped to it.
+    expect(region.style.maxHeight).toBe('92px')
+  } finally {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: previous })
+  }
+})
+
+test('the Today bar popover opens downward but is capped before the composer when below has the room', async () => {
+  const user = userEvent.setup()
+  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  const previous = window.innerHeight
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 })
+  try {
+    const { container } = render(
+      <>
+        <div className="study-compose">
+          <div className="question-form" />
+        </div>
+        <TodayCard variant="bar" plan={plan()} {...act} />
+      </>,
+    )
+    const bar = container.querySelector<HTMLElement>('.today-bar')!
+    bar.getBoundingClientRect = () => box(10, 45)
+    container.querySelector<HTMLElement>('.question-form')!.getBoundingClientRect = () => box(180, 40)
+    await user.click(screen.getByRole('button', { name: /Other options/ }))
+    const region = screen.getByRole('region', { name: 'Other options' })
+    expect(region).not.toHaveClass('up')
+    // 180px composer top - 8px gap - 55px bar bottom = 117px, never reaching the composer.
+    expect(region.style.maxHeight).toBe('117px')
+    expect(55 + Number.parseInt(region.style.maxHeight, 10)).toBeLessThanOrEqual(180 - 8)
+  } finally {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: previous })
+  }
 })

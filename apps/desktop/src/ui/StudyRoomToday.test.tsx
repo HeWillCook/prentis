@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, beforeEach, expect, test, vi } from 'vitest'
 import {
@@ -154,11 +154,21 @@ function twoBeats(workA: BeatWork, workB: BeatWork): Subject {
   return { ...changed, workspace: ensureWorkspace(changed) }
 }
 
-function room(data: Subject, revision = 0) {
+function room(
+  data: Subject,
+  revision = 0,
+  extra: {
+    preview?: StudioPort['preview']
+    teach?: StudioPort['teach']
+    otherTeacher?: string
+  } = {},
+) {
   const saved = vi.fn(async (_data: Subject, revision: number) => revision + 1)
   const teacher = vi.fn(async () => {
     throw Error('The teacher must not be contacted.')
   })
+  const preview = extra.preview ?? teacher
+  const teach = extra.teach ?? teacher
   const port: StudioPort = {
     list: vi.fn(async () => []),
     load: vi.fn(async () => ({ data, revision })),
@@ -166,25 +176,27 @@ function room(data: Subject, revision = 0) {
     findMaterials: vi.fn(async () => []),
     readMaterial: vi.fn(async () => []),
     setup: vi.fn(async () => 'ready' as const),
-    preview: teacher,
-    teach: teacher,
+    preview,
+    teach,
     cancel: vi.fn(async () => {}),
   }
-  const view = render(
+  const element = (patch: { otherTeacher?: string } = {}) => (
     <StudyRoom
       port={port}
       saves={new Map()}
       working={vi.fn()}
       visible
+      otherTeacher={'otherTeacher' in patch ? patch.otherTeacher : extra.otherTeacher}
       notify={vi.fn()}
       initial={{ data, revision }}
       model={teacherModels[0]}
       install="local"
       setup={vi.fn()}
       home={vi.fn()}
-    />,
+    />
   )
-  return { saved, teacher, port, unmount: view.unmount }
+  const view = render(element())
+  return { saved, teacher, preview, teach, port, unmount: view.unmount, rerender: (patch?: { otherTeacher?: string }) => view.rerender(element(patch)) }
 }
 
 test('an empty desk opens on Today, and Enter starts the lead without asking the teacher', async () => {
@@ -804,3 +816,187 @@ test('opening a room on a Beat does not stamp touchedAt', async () => {
   await waitFor(() => expect(document.querySelector('.beat-view')).not.toBeNull())
   expect(saved).not.toHaveBeenCalled()
 })
+
+test('Escape closes the Today bar popover before the bar and focus never falls to body', async () => {
+  const user = userEvent.setup()
+  const data = {
+    ...withBeat(),
+    bank: [confirmed(Date.now() - dayMs)],
+    parked: [{ id: 'p1', thread: 'first', board: 0, step: 0, reason: 'Stuck.', returnBy: '2026-12-12' }],
+  }
+  room(data)
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  const more = within(bar).getByRole('button', { name: /Other options/ })
+  await user.click(more)
+  const options = within(bar).getByRole('region', { name: 'Other options' })
+  within(options).getByRole('button', { name: 'Resume' }).focus()
+  await user.keyboard('{Escape}')
+  expect(screen.getByRole('region', { name: 'Today' })).toBeVisible()
+  expect(screen.queryByRole('region', { name: 'Other options' })).toBeNull()
+  expect(more).toHaveFocus()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Ask the teacher')).toHaveFocus()
+})
+
+test('closing the Today bar moves focus to the composer instead of body', async () => {
+  const user = userEvent.setup()
+  const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
+  room(data)
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  await user.click(within(bar).getByRole('button', { name: 'Close Today' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Ask the teacher')).toHaveFocus()
+})
+
+test('an empty draft, unknown slash command or over-long message leaves Today standing', async () => {
+  const user = userEvent.setup()
+  const data = subject({ bank: [confirmed(Date.now() - dayMs)] })
+  const { teacher } = room(data)
+  await screen.findByRole('region', { name: 'Today' })
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.click(composer)
+  await user.keyboard('{Enter}')
+  expect(screen.getByRole('region', { name: 'Today' })).toBeVisible()
+  await user.keyboard('/zzz')
+  await user.keyboard('{Enter}')
+  expect(screen.getByRole('region', { name: 'Today' })).toBeVisible()
+  expect(screen.getByText(/No command/)).toBeVisible()
+  fireEvent.change(composer, { target: { value: 'x'.repeat(4001) } })
+  await user.keyboard('{Enter}')
+  expect(screen.getByRole('region', { name: 'Today' })).toBeVisible()
+  expect(teacher).not.toHaveBeenCalled()
+})
+
+test('a blocked send leaves Today undismissed so the bar returns when the other turn ends', async () => {
+  const user = userEvent.setup()
+  const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
+  const { rerender, teacher } = room(data, 0, { otherTeacher: 'Algebra' })
+  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.click(composer)
+  await user.keyboard('A blocked question{Enter}')
+  expect(teacher).not.toHaveBeenCalled()
+  rerender({ otherTeacher: undefined })
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  expect(bar).toHaveClass('today-bar')
+})
+
+test('a brand-new subject in calibration keeps Today away even from /today and says to finish first', async () => {
+  const user = userEvent.setup()
+  const { teacher } = room(newSubject('fresh', 'Brand new subject'))
+  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.click(composer)
+  await user.keyboard('/today')
+  await user.keyboard('{Enter}')
+  expect(await screen.findByText('Finish the starting question first.')).toBeVisible()
+  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+  expect(teacher).not.toHaveBeenCalled()
+})
+
+test('the “no longer on your desk” notice stays visible over a saved draft', async () => {
+  const user = userEvent.setup()
+  vi.mocked(loadToday).mockResolvedValueOnce({
+    today: () => ({
+      lead: { kind: 'reviews', reason: 'Due today. Review them while they’re still fresh.' },
+      due: { dueToday: 1, backlog: 1, estimateMinutes: 1 },
+      returns: [
+        {
+          id: 'beat:gone-module',
+          moduleId: 'gone-module',
+          stepId: 'first-order',
+          title: 'First-order linear',
+          reason: 'You were part-way through this Beat.',
+          leftDay: '2026-12-10',
+        },
+      ],
+    }),
+    sameTodayInputs: () => true,
+  } as unknown as Awaited<ReturnType<typeof loadToday>>)
+  const base = withBeat()
+  const data: Subject = {
+    ...base,
+    bank: [confirmed(Date.now() - dayMs)],
+    parked: [{ id: 'p1', thread: 'first', board: 0, step: 0, reason: 'Stuck.', returnBy: '2026-12-12' }],
+    threads: base.threads.map((thread) => ({ ...thread, draft: 'My unfinished question' })),
+  }
+  room(data)
+  const composer = await screen.findByLabelText('Ask the teacher')
+  expect(composer).toHaveValue('My unfinished question')
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  await user.click(within(bar).getByRole('button', { name: /Other options/ }))
+  await user.click(within(bar).getByRole('button', { name: 'Resume' }))
+  expect(await screen.findByText('That Beat is no longer on your desk.')).toBeVisible()
+  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('My unfinished question')
+})
+
+test('a teacher turn hides the Today bar and it stays hidden after the reply within the visit', async () => {
+  const user = userEvent.setup()
+  let approve!: (value: string) => void
+  const preview = vi.fn(
+    () =>
+      new Promise<string>((resolve) => {
+        approve = resolve
+      }),
+  )
+  const teach = vi.fn(async () => JSON.stringify({ text: 'Here is your answer.' }))
+  const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
+  room(data, 1, { preview, teach })
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  expect(bar).toHaveClass('today-bar')
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.type(composer, 'Why does this work?{Enter}')
+  await waitFor(() => expect(preview).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument())
+  await act(async () => approve('approved'))
+  await waitFor(() => expect(teach).toHaveBeenCalledTimes(1))
+  expect(await screen.findByText('Here is your answer.')).toBeVisible()
+  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+})
+
+test('typing in the composer does not re-rank Today', async () => {
+  const user = userEvent.setup()
+  const imported = await vi.importActual<typeof import('../app')>('../app')
+  const real = await imported.loadToday()
+  const today = vi.fn(real.today)
+  vi.mocked(loadToday).mockResolvedValueOnce({ ...real, today })
+  const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
+  room(data)
+  await screen.findByRole('region', { name: 'Today' })
+  await waitFor(() => expect(today).toHaveBeenCalledTimes(1))
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.type(composer, 'a question still being typed')
+  expect(today).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('region', { name: 'Today' })).toBeVisible()
+})
+
+test('a late Today bar reserves its slot and leaves focus in the composer when the plan arrives', async () => {
+  const user = userEvent.setup()
+  const imported = await vi.importActual<typeof import('../app')>('../app')
+  const real = await imported.loadToday()
+  let resolveLoad!: (value: Awaited<ReturnType<typeof imported.loadToday>>) => void
+  vi.mocked(loadToday).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveLoad = resolve
+      }),
+  )
+  const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
+  room(data)
+  await waitFor(() => expect(document.querySelector('.today-bar-slot')).not.toBeNull())
+  const slot = document.querySelector<HTMLElement>('.today-bar-slot')!
+  expect(slot).toHaveAttribute('aria-hidden', 'true')
+  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.click(composer)
+  await user.keyboard('Half-written')
+  expect(composer).toHaveFocus()
+  await act(async () => resolveLoad(real))
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  expect(bar).toHaveClass('today-bar')
+  expect(document.querySelector('.today-bar-slot')).toBeNull()
+  expect(composer).toHaveFocus()
+  expect(composer).toHaveValue('Half-written')
+})
+

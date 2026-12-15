@@ -663,6 +663,8 @@
   position:absolute;overflow:visible;
   transition:left .42s cubic-bezier(.22,1,.36,1),top .42s cubic-bezier(.22,1,.36,1),width .42s cubic-bezier(.22,1,.36,1),height .42s cubic-bezier(.22,1,.36,1);
 }
+/* A stage-size change (window resize, bar appears/disappears) moves cards without sliding. */
+.desk-stage[data-size-change] .desk-window{transition:none}
 
 /* Module kind color accents — vibrant yet legible on Blueprint & Paper */
 .module-tile{

@@ -1,6 +1,6 @@
 import type { Beat, BeatWork, Overview, StudyThread, Subject } from '../contracts'
 import { rankToday, type TodayExam, type TodayInterrupted, type TodayPlan, type TodayStep } from '../learning'
-import { isBeatComplete } from './beat'
+import { beatWorkHasRealWork, isBeatComplete } from './beat'
 import { guidance } from './guidance'
 import { overviewOf, pathLevels } from './memory'
 import { dueReview } from './review'
@@ -44,17 +44,7 @@ function nextExam(overview: Overview | undefined, day: string): TodayExam | unde
 // it is stale whenever due review waits.
 export function isBeatMidway(tool: Beat, bw: BeatWork): boolean {
   if (isBeatComplete(tool, bw)) return false
-  const progressed = Math.max(bw.reached ?? 0, bw.stage) > 0
-  const answered = Object.keys(bw.completed ?? {}).length > 0
-  const typed = Object.values(bw.inputs ?? {}).some((value) => value.trim().length > 0)
-  const hinted = Object.values(bw.hints ?? {}).some((count) => count > 0)
-  const missed = Object.values(bw.misses ?? {}).some((miss) => miss.count > 0)
-  const classified = Object.keys(bw.classifications ?? {}).length > 0
-  const predicted = Object.keys(bw.predictions ?? {}).length > 0
-  const spotted = Object.keys(bw.spotted ?? {}).length > 0
-  const revealed = Object.keys(bw.milestoneRevealed ?? {}).length > 0
-  const varied = Object.values(bw.variantIndex ?? {}).some((index) => index > 0)
-  return progressed || answered || typed || hinted || missed || classified || predicted || spotted || revealed || varied
+  return beatWorkHasRealWork(bw)
 }
 
 // The Beat the learner was just in: the focused unfinished Beat with real work when there is

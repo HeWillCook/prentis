@@ -199,14 +199,27 @@ button.today-lead.primary {
   padding: 6px 12px;
 }
 button.today-lead.today-bar-lead.primary {
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
   width: auto;
   min-height: 32px;
   padding: 4px 10px;
+  overflow: hidden;
   font-size: 0.9rem;
   line-height: 1.3;
 }
-.today-bar-lead .today-lead-name { white-space: nowrap; }
+.today-bar-lead .today-lead-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.today-bar-lead [data-time] {
+  flex: none;
+  white-space: nowrap;
+}
 .today-bar-reason {
   flex: 1 1 auto;
   min-width: 0;
@@ -240,6 +253,18 @@ button.today-lead.today-bar-lead.primary {
   border-radius: 0 0 12px 12px;
   background: var(--sheet);
   box-shadow: 0 14px 30px -12px var(--shadow);
+}
+.today-bar-options.up {
+  top: auto;
+  bottom: 100%;
+  border-radius: 12px 12px 0 0;
+  box-shadow: 0 -14px 30px -12px var(--shadow);
+}
+/* The slot the slim bar will fill while the lazy ranking loads, so the desk below never jumps. */
+.today-bar-slot {
+  flex: none;
+  height: 45px;
+  border-bottom: 1px solid transparent;
 }
 .today-bar-error {
   display: flex;

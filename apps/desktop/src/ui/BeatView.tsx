@@ -34,6 +34,7 @@ import {
   beatMilestoneKey,
   beatSummary,
   beatTaskKey,
+  beatWorkPatchAdvances,
   freshBeatVariant,
   interactiveBeatEntries,
   isBeatComplete,
@@ -488,7 +489,8 @@ export function BeatView({
     const merged: BeatWork = { ...bw, ...patch, stage: bw.stage }
     const nextBeat: BeatWork =
       patch.stage === undefined ? merged : reachBeatStage(merged, patch.stage)
-    change({ ...extra, index: nextBeat.stage, beat: touchBeatWork(nextBeat, localClock().now) })
+    const stamped = beatWorkPatchAdvances(patch) ? touchBeatWork(nextBeat, localClock().now) : nextBeat
+    change({ ...extra, index: nextBeat.stage, beat: stamped })
   }
 
   const goToStage = (next: number) => {

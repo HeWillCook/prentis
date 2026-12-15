@@ -65,6 +65,8 @@ type Props = {
   bankUnavailable?: string
   // What the last local command did. Shown under the box, where it stays visible during a reply.
   notice?: string
+  // A persistent room notice that stays visible even while the learner has a draft.
+  deskNotice?: string
 }
 
 // Names for an @mention. Every typed word must appear in the name, and once the text after @
@@ -126,6 +128,7 @@ export function ComposerDock({
   openBankEntry,
   bankUnavailable,
   notice,
+  deskNotice,
 }: Props) {
   const list = useId()
   const [caret, setCaret] = useState(0)
@@ -430,6 +433,11 @@ export function ComposerDock({
       {note && !suggestions.length && (
         <small className="composer-command-note" role="status">
           {note}
+        </small>
+      )}
+      {deskNotice && (
+        <small className="composer-command-note" role="status">
+          {deskNotice}
         </small>
       )}
       {sending && hasCurrentRequest && draft.trim() && !note && (

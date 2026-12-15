@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { beat, blankWork, type Beat } from '../contracts'
+import { beat, blankWork, type Beat, type BeatWork } from '../contracts'
 import { BeatView } from './BeatView'
 
 // Beat work stamps touchedAt from the room's clock helper, not a raw Date.now, and merely
@@ -75,3 +75,65 @@ test('a learner change in BeatView stamps touchedAt from the room clock helper',
   expect(patch.beat?.touchedAt).toBe(NOW)
   expect(patch.beat?.inputs).toEqual({ '0:0': '1' })
 })
+
+test('passive explanation stepping and quick taps never stamp touchedAt', () => {
+  const explain = beat.parse({
+    kind: 'beat',
+    version: 1,
+    title: 'Explanations',
+    archetype: 'intuition',
+    stages: [
+      {
+        id: 'read',
+        label: 'Read',
+        blocks: [
+          {
+            kind: 'explain',
+            steps: [
+              { say: 'First idea.' },
+              {
+                say: 'Second idea.',
+                ask: { prompt: 'Which is right?', choices: ['A', 'B'], answer: 'A', why: 'Because it follows.' },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+  const change = vi.fn()
+  const work = { ...blankWork, beat: { stage: 0 } }
+  const view = render(
+    <BeatView
+      identity="s1:m1"
+      tool={explain}
+      work={work}
+      change={change}
+      ask={vi.fn()}
+      onEvidence={vi.fn()}
+      onEscalate={vi.fn()}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
+  const afterStep = (change.mock.calls.at(-1)![0] as { beat: BeatWork }).beat
+  expect(afterStep.explained).toEqual({ '0:0': 1 })
+  expect(afterStep.touchedAt).toBeUndefined()
+
+  view.rerender(
+    <BeatView
+      identity="s1:m1"
+      tool={explain}
+      work={{ ...work, beat: afterStep }}
+      change={change}
+      ask={vi.fn()}
+      onEvidence={vi.fn()}
+      onEscalate={vi.fn()}
+    />,
+  )
+  const group = screen.getByRole('group', { name: 'Quick check' })
+  fireEvent.click(within(group).getByRole('button', { name: 'A' }))
+  const afterTap = (change.mock.calls.at(-1)![0] as { beat: BeatWork }).beat
+  expect(afterTap.taps).toEqual({ '0:0:1': 'A' })
+  expect(afterTap.touchedAt).toBeUndefined()
+})
+

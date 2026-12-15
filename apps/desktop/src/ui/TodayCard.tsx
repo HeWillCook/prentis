@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight } from 'lucide-react'
 import type { TodayPlan, TodayReturn } from '../app'
 import { reviewLeadLabel, todayLeadLabel } from '../app'
@@ -194,8 +194,18 @@ export function TodayCard(props: TodayActions) {
     frame = false,
   } = props
   const lead = useRef<HTMLButtonElement>(null)
+  const rootRef = useRef<HTMLElement>(null)
+  const moreRef = useRef<HTMLButtonElement>(null)
+  const optionsRef = useRef<HTMLDivElement>(null)
+  const lastInside = useRef<HTMLElement | null>(null)
   const heading = useId()
+  const optionsId = useId()
   const [barOpen, setBarOpen] = useState(false)
+  const barOpenRef = useRef(false)
+  barOpenRef.current = barOpen
+  const [placement, setPlacement] = useState<'up' | 'down'>('down')
+  const [optionsMaxHeight, setOptionsMaxHeight] = useState<number>()
+  const hasOther = plan ? hasOtherOptions(plan, offer) : false
   // The room hands a new callback each render; the window listener reads the latest one
   // without being torn down and rebuilt on every keystroke elsewhere in the room.
   const dismiss = useRef(onDismiss)
@@ -236,6 +246,7 @@ export function TodayCard(props: TodayActions) {
       onFocusServed?.()
     }
   }, [focusRequest, onFocusServed])
+  // Escape closes the bar's popover first and returns focus to Other options; a second
   // Escape dismisses Today from anywhere, including while the composer holds focus after
   // /today. A dialog, the palette or a card's own chat keeps its Escape for itself, and a
   // field that already handled the key is left alone.
@@ -244,18 +255,112 @@ export function TodayCard(props: TodayActions) {
       if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
       if (document.querySelector('dialog[open], .bank-lookup')) return
       if (event.target instanceof Element && event.target.closest('[role="dialog"], .module-chat')) return
+      if (barOpenRef.current) {
+        event.preventDefault()
+        setBarOpen(false)
+        moreRef.current?.focus()
+        return
+      }
       event.preventDefault()
       dismiss.current?.()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  // A click outside the open bar popover closes it; its own buttons keep it open.
+  useEffect(() => {
+    if (!barOpen) return
+    const onDown = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (optionsRef.current?.contains(target) || moreRef.current?.contains(target)) return
+      setBarOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('mousedown', onDown)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      document.removeEventListener('mousedown', onDown)
+    }
+  }, [barOpen])
+  // The popover opens down into the desk or up over the bar whichever keeps it clear of
+  // the composer and inside the window, and is capped to that side's room on short windows.
+  useEffect(() => {
+    if (!barOpen) {
+      setOptionsMaxHeight(undefined)
+      return
+    }
+    const place = () => {
+      const bar = rootRef.current
+      if (!bar) return
+      const rect = bar.getBoundingClientRect()
+      if (!rect.height || !rect.width) return
+      const composer =
+        document.querySelector<HTMLElement>('.study-compose .question-form') ??
+        document.querySelector<HTMLElement>('.study-compose')
+      const composerRect = composer?.getBoundingClientRect()
+      const gap = 8
+      const viewport = window.innerHeight || document.documentElement.clientHeight || 0
+      const bottomLimit =
+        composerRect && composerRect.height > 0 && composerRect.top > rect.top
+          ? Math.min(viewport || composerRect.top, composerRect.top - gap)
+          : (viewport || rect.bottom + 420) - gap
+      const below = Math.max(0, bottomLimit - rect.bottom)
+      const above = Math.max(0, rect.top - gap)
+      const up = below < 140 && above > below
+      setPlacement(up ? 'up' : 'down')
+      setOptionsMaxHeight(Math.floor(Math.min(420, up ? above : below)))
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [barOpen])
+  useEffect(() => {
+    if (!hasOther && barOpen) setBarOpen(false)
+  }, [hasOther, barOpen])
+  // Whenever a focused control inside Today disappears (an offer button after an answer,
+  // the popover closing, a disclosure going away), focus moves to the next sensible control
+  // in Today or to the composer, never body.
+  const recoverFocus = () => {
+    const root = rootRef.current
+    if (!root) return
+    const next = root.querySelector<HTMLElement>('.today-bar-more, .today-more > summary')
+    if (next && !next.hasAttribute('disabled')) {
+      next.focus()
+      return
+    }
+    if (lead.current && lead.current.isConnected) {
+      lead.current.focus()
+      return
+    }
+    const composer = document.querySelector<HTMLTextAreaElement>(
+      '.study-compose textarea, textarea[aria-label="Ask the teacher"]',
+    )
+    composer?.focus()
+  }
+  const trackFocus = (event: { target: EventTarget | null }) => {
+    if (event.target instanceof HTMLElement) lastInside.current = event.target
+  }
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && root.contains(active)) {
+      lastInside.current = active
+      return
+    }
+    const previous = lastInside.current
+    lastInside.current = null
+    if (!previous || previous.isConnected) return
+    if (active && active !== document.body && active !== document.documentElement) return
+    recoverFocus()
+  })
 
   let content: ReactNode = null
   if (failed) {
     content =
       variant === 'bar' ? (
-        <div className="today-bar today-bar-error" role="region" aria-label="Today">
+        <div ref={(el) => { rootRef.current = el }} onFocusCapture={trackFocus} className="today-bar today-bar-error" role="region" aria-label="Today">
           <p className="today-reason">Today couldn&#39;t load.</p>
           <button type="button" className="suggestion" onClick={() => retry?.()}>
             Retry
@@ -265,7 +370,7 @@ export function TodayCard(props: TodayActions) {
           </button>
         </div>
       ) : (
-        <article className="today-card" role="region" aria-label="Today">
+        <article ref={rootRef} onFocusCapture={trackFocus} className="today-card" role="region" aria-label="Today">
           <header className="today-head">
             <h2>Today</h2>
             <button type="button" className="today-close" aria-label="Close Today" onClick={onDismiss}>
@@ -285,53 +390,70 @@ export function TodayCard(props: TodayActions) {
   } else {
     const leadAction = plan.lead
     const minutes = leadMinutes(plan)
-    const hasOther = hasOtherOptions(plan, offer)
+    const leadLabel = todayLeadLabel(plan)
     if (variant === 'bar') {
       content = (
-        <section className="today-bar" role="region" aria-label="Today">
+        <section ref={rootRef} onFocusCapture={trackFocus} className="today-bar" role="region" aria-label="Today">
           <div className="today-bar-row">
-            <button ref={lead} type="button" className="primary today-lead today-bar-lead" onClick={onLead}>
+            <button
+              ref={lead}
+              type="button"
+              className="primary today-lead today-bar-lead"
+              title={leadLabel}
+              onClick={onLead}
+            >
               <span className="today-lead-name">
-                <MathText>{todayLeadLabel(plan)}</MathText>
+                <MathText>{leadLabel}</MathText>
               </span>
               {minutes !== undefined && minutes > 0 && <span data-time> · ~{minutes} min</span>}
             </button>
             <span className="today-reason today-bar-reason">{leadAction.reason}</span>
             {hasOther && (
               <button
+                ref={moreRef}
                 type="button"
                 className="today-bar-more"
                 aria-expanded={barOpen}
+                aria-controls={optionsId}
                 onClick={() => setBarOpen((open) => !open)}
               >
                 Other options
               </button>
             )}
+            {hasOther && barOpen && (
+              <div
+                ref={optionsRef}
+                id={optionsId}
+                className={'today-bar-options' + (placement === 'up' ? ' up' : '')}
+                role="region"
+                aria-label="Other options"
+                style={optionsMaxHeight !== undefined ? { maxHeight: `${optionsMaxHeight}px` } : undefined}
+              >
+                <div className="today-more-body">
+                  <TodayOptions
+                    plan={plan}
+                    offer={offer}
+                    onReviews={onReviews}
+                    onResume={onResume}
+                    onKeepOffer={onKeepOffer}
+                    onNotNow={onNotNow}
+                    onNever={onNever}
+                    onAsk={onAsk}
+                  />
+                </div>
+              </div>
+            )}
             <button type="button" className="today-close" aria-label="Close Today" onClick={onDismiss}>
               Close
             </button>
           </div>
-          {hasOther && barOpen && (
-            <div className="today-bar-options">
-              <div className="today-more-body">
-                <TodayOptions
-                  plan={plan}
-                  offer={offer}
-                  onReviews={onReviews}
-                  onResume={onResume}
-                  onKeepOffer={onKeepOffer}
-                  onNotNow={onNotNow}
-                  onNever={onNever}
-                  onAsk={onAsk}
-                />
-              </div>
-            </div>
-          )}
         </section>
       )
     } else {
       content = (
         <article
+          ref={rootRef}
+          onFocusCapture={trackFocus}
           className="today-card"
           role="region"
           aria-labelledby={heading}
@@ -342,9 +464,9 @@ export function TodayCard(props: TodayActions) {
               Close
             </button>
           </header>
-          <button ref={lead} type="button" className="primary today-lead" onClick={onLead}>
+          <button ref={lead} type="button" className="primary today-lead" title={leadLabel} onClick={onLead}>
             <span className="today-lead-name">
-              <MathText>{todayLeadLabel(plan)}</MathText>
+              <MathText>{leadLabel}</MathText>
             </span>
             {minutes !== undefined && minutes > 0 && <span data-time> · ~{minutes} min</span>}
             <ArrowRight className="today-lead-arrow" aria-hidden="true" />
