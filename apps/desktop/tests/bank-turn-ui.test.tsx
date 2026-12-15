@@ -127,6 +127,17 @@ test('choosing a suggested entry opens it in the Bank module expanded and focuse
   const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
   expect(toggle).toHaveAttribute('aria-expanded', 'true')
   await waitFor(() => expect(toggle).toHaveFocus())
+
+  // The reveal is consumed once: remounting the desk does not expand or focus it again.
+  await click('Hide workbench')
+  await click('Show workbench')
+  const again = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const againModule = again.closest('[data-tile-id]') as HTMLElement
+  const againToggle = within(againModule)
+    .getByRole('article', { name: 'Standard error of the mean' })
+    .querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(againToggle).toHaveAttribute('aria-expanded', 'false')
+  expect(againToggle).not.toHaveFocus()
 })
 
 const twoSuggestions = JSON.stringify({
@@ -206,3 +217,84 @@ test('removing a kept entry in the Bank shows the offer row as Removed with no U
   expect(within(offer).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   expect(within(offer).queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument()
 })
+
+test('Kept and its inline Undo survive the desk, Chat log and History', async () => {
+  const user = userEvent.setup()
+  const { teach, click, ask, saved } = room(desk())
+  await click('Diff Eq')
+  teach.mockResolvedValueOnce(teacherSuggestion)
+  await ask('What is the standard error?')
+  let offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  await user.click(within(offer).getByRole('button', { name: 'Keep' }))
+  await waitFor(() => expect(saved().bank?.[0]?.status).toBe('confirmed'))
+  await waitFor(() => expect(within(offer).getByRole('button', { name: 'Undo' })).toHaveFocus())
+  expect(offer.textContent).toContain('Kept Standard error of the mean')
+  expect(within(offer).getByRole('button', { name: 'Undo' })).toBeVisible()
+
+  // Chat log.
+  await click('Hide workbench')
+  offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  expect(offer.textContent).toContain('Kept Standard error of the mean')
+  expect(within(offer).getByRole('button', { name: 'Undo' })).toBeVisible()
+
+  // Notebook History, then back through the chat log and the desk.
+  await click('Notebook')
+  const book = await screen.findByRole('dialog', { name: 'Notebook' })
+  await user.click(within(book).getByRole('button', { name: 'History' }))
+  expect(within(book).getByRole('button', { name: 'History' })).toHaveAttribute('aria-pressed', 'true')
+  await user.click(within(book).getByRole('button', { name: 'Close' }))
+  offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  expect(within(offer).getByRole('button', { name: 'Undo' })).toBeVisible()
+  await click('Show workbench')
+  offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  expect(offer.textContent).toContain('Kept Standard error of the mean')
+  expect(within(offer).getByRole('button', { name: 'Undo' })).toBeVisible()
+})
+
+test('inline Undo clears the reply’s saved chip for the same operation', async () => {
+  const user = userEvent.setup()
+  const { teach, click, ask, saved } = room(desk())
+  await click('Diff Eq')
+  teach.mockResolvedValueOnce(teacherSuggestion)
+  await ask('What is the standard error?')
+  await click('Hide workbench')
+  const offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  await user.click(within(offer).getByRole('button', { name: 'Keep' }))
+  await waitFor(() => expect(saved().bank?.[0]?.status).toBe('confirmed'))
+  expect(await screen.findByText('Bank entry kept')).toBeVisible()
+  expect(screen.getByText('Bank entry kept').closest('.saved-chip')).toBeTruthy()
+
+  // Undo from the inline offer is the same operation as the chip, so the chip goes too.
+  await user.click(within(offer).getByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(saved().bank?.[0]?.status).toBe('unverified'))
+  await waitFor(() => expect(screen.queryByText('Bank entry kept')).not.toBeInTheDocument())
+})
+
+test('a refused chip Undo keeps the chip with the reason visible', async () => {
+  const user = userEvent.setup()
+  const { teach, click, ask, saved } = room(desk())
+  await click('Diff Eq')
+  teach.mockResolvedValueOnce(teacherSuggestion)
+  await ask('What is the standard error?')
+  let offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  await user.click(within(offer).getByRole('button', { name: 'Keep' }))
+  await waitFor(() => expect(saved().bank?.[0]?.status).toBe('confirmed'))
+
+  // Pin the entry in the Bank: that later change owns its Undo now.
+  await user.click(within(offer).getByRole('button', { name: 'Standard error of the mean' }))
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'Standard error of the mean' })
+  await user.click(within(article).getByRole('button', { name: 'Pin' }))
+  await waitFor(() => expect(saved().bank?.[0]?.pinned).toBe(true))
+
+  await click('Hide workbench')
+  offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  const chip = screen.getByText('Bank entry kept').closest('.saved-chip') as HTMLElement
+  expect(chip).toBeTruthy()
+  await user.click(within(chip).getByRole('button', { name: 'Undo' }))
+  expect(await within(chip).findByRole('alert')).toHaveTextContent(/changed since|no longer the latest/)
+  expect(screen.getByText('Bank entry kept').closest('.saved-chip')).toBe(chip)
+  expect(saved().bank?.[0]).toMatchObject({ status: 'confirmed', pinned: true })
+})
+

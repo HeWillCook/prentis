@@ -271,6 +271,40 @@ describe('the exam sheet panel', () => {
     expect(screen.queryByText('A sheet holds up to 120 entries.')).not.toBeInTheDocument()
   })
 
+  test('with more than 120 kept entries, only 120 start ticked and the count line says 120', () => {
+    const bank = Array.from({ length: 121 }, (_, index) =>
+      entry({ id: 'e' + index, title: 'Fact ' + index, body: 'x = ' + index }),
+    )
+    render(<SheetPanel data={{ ...data(), bank }} close={vi.fn()} save={vi.fn(() => undefined)} />)
+    const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
+    expect(within(check).getByText('121 kept')).toBeVisible()
+    const boxes = within(check).getAllByRole('checkbox') as HTMLInputElement[]
+    expect(boxes).toHaveLength(121)
+    expect(boxes.filter((box) => box.checked)).toHaveLength(120)
+    expect(screen.getByText('Starting with your 120 kept entries. Untick any you won’t bring.')).toBeVisible()
+  })
+
+  test('opening with an unsaved pre-ticked preview writes nothing', () => {
+    const save = vi.fn(() => undefined)
+    const subjectData = data()
+    render(<SheetPanel data={subjectData} close={vi.fn()} save={save} />)
+    const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
+    expect(within(check).getByRole('checkbox', { name: 'Integrating factor' })).toBeChecked()
+    expect(save).not.toHaveBeenCalled()
+    expect(subjectData.sheet).toBeUndefined()
+  })
+
+  test('an explicitly saved empty sheet reopens with nothing ticked and no pre-tick line', () => {
+    const empty = { ...data(), sheet: { entryIds: [], updatedAt: 10 } }
+    render(<SheetPanel data={empty} close={vi.fn()} save={vi.fn(() => undefined)} />)
+    const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
+    const boxes = within(check).getAllByRole('checkbox') as HTMLInputElement[]
+    expect(boxes.length).toBeGreaterThan(0)
+    expect(boxes.every((box) => !box.checked)).toBe(true)
+    expect(screen.queryByText(/Starting with your/)).not.toBeInTheDocument()
+    expect(screen.getByText('Nothing on the sheet yet. Tick entries to add them.')).toBeVisible()
+  })
+
   test('move and checkbox names are readable text, not raw LaTeX', () => {
     const latex = entry({ id: 'l', title: '\\mu(x)', body: 'y' })
     render(<SheetPanel data={{ ...data(), bank: [latex] }} close={vi.fn()} save={vi.fn(() => undefined)} />)
@@ -381,5 +415,30 @@ test('/sheet on a writing-only subject stays out of the palette and is refused i
   expect(
     await screen.findByText('That command belongs to a pack that is off for this subject. Turn it on in Settings (⌘,).'),
   ).toBeVisible()
+  expect(teacher).not.toHaveBeenCalled()
+})
+
+
+test('saving with nothing ticked stores an explicit empty sheet and it stays empty on reopen', async () => {
+  const user = userEvent.setup()
+  const { teacher, saved } = room(withDesk(data()))
+  const box = await screen.findByLabelText('Ask the teacher')
+  await user.type(box, '/sheet {Enter}')
+  let dialog = await screen.findByRole('dialog', { name: 'Exam sheet' })
+  const check = within(dialog).getByRole('region', { name: 'Your kept Bank entries' })
+  await user.click(within(check).getByRole('checkbox', { name: /Integrating factor/ }))
+  await user.click(within(check).getByRole('checkbox', { name: 'Always state the interval' }))
+  expect(within(check).queryAllByRole('checkbox').filter((node) => (node as HTMLInputElement).checked)).toHaveLength(0)
+  await user.click(within(dialog).getByRole('button', { name: 'Save sheet' }))
+  await waitFor(() => expect(saved().sheet).toEqual({ entryIds: [], updatedAt: expect.any(Number) }))
+  expect(within(dialog).getByRole('button', { name: 'Save sheet' })).toBeVisible()
+  await user.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!)
+
+  await user.type(screen.getByLabelText('Ask the teacher'), '/sheet {Enter}')
+  dialog = await screen.findByRole('dialog', { name: 'Exam sheet' })
+  const reopened = within(dialog).getByRole('region', { name: 'Your kept Bank entries' })
+  const boxes = within(reopened).getAllByRole('checkbox') as HTMLInputElement[]
+  expect(boxes.every((node) => !node.checked)).toBe(true)
+  expect(within(dialog).queryByText(/Starting with your/)).not.toBeInTheDocument()
   expect(teacher).not.toHaveBeenCalled()
 })

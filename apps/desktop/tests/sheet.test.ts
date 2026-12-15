@@ -230,18 +230,37 @@ test('saving a sheet is one saved change with its own Undo, and a later save ref
   expect(first.saved!.undo!(later)).toBe(later)
 })
 
-test('an empty pick clears the sheet, an already-empty sheet changes nothing, and onSheet reads the picks', () => {
+test('saving an empty pick stores an explicit empty sheet, and onSheet reads only saved picks', () => {
   const saved = saveSheet(newSubject('s', 'Diff Eq'), ['a', 'b'], at()).data
   expect(onSheet(saved, 'a')).toBe(true)
   expect(onSheet(saved, 'c')).toBe(false)
   expect(onSheet(newSubject('s', 'Diff Eq'), 'a')).toBe(false)
   const cleared = saveSheet(saved, [], at(2))
-  expect(cleared.data.sheet).toBeUndefined()
+  expect(cleared.data.sheet).toEqual({ entryIds: [], updatedAt: 2 })
   expect(cleared.saved).toMatchObject({ kind: 'sheet', label: 'Sheet cleared' })
+  expect(onSheet(cleared.data, 'a')).toBe(false)
+  // Saving the explicit empty sheet again is a no-op, so it stays empty instead of reverting.
+  expect(saveSheet(cleared.data, [], at(3)).saved).toBeUndefined()
+  expect(cleared.data.sheet?.entryIds).toEqual([])
+  // Undo restores the sheet that was there before the clear.
+  expect(cleared.saved!.undo!(cleared.data).sheet).toEqual({ entryIds: ['a', 'b'], updatedAt: 1000 })
 
-  // Clearing a sheet that was never saved has nothing to record, so it cannot claim one.
-  const nothing = saveSheet(newSubject('s', 'Diff Eq'), [], at())
-  expect(nothing.saved).toBeUndefined()
-  expect(nothing.reason).toBeUndefined()
-  expect(nothing.data.sheet).toBeUndefined()
+  // A subject that never saved a sheet can still save an explicit empty one; undo makes it absent again.
+  const firstEmpty = saveSheet(newSubject('s', 'Diff Eq'), [], at())
+  expect(firstEmpty.data.sheet).toEqual({ entryIds: [], updatedAt: 1000 })
+  expect(firstEmpty.saved).toMatchObject({ kind: 'sheet', label: 'Sheet cleared' })
+  expect(firstEmpty.saved!.undo!(firstEmpty.data).sheet).toBeUndefined()
+  expect(subject.safeParse(firstEmpty.data).success).toBe(true)
+  expect(subject.safeParse(JSON.parse(JSON.stringify(firstEmpty.data))).success).toBe(true)
+})
+
+test('old subjects without a sheet parse, and an unsaved preview never exempts a lookup or writes', () => {
+  const old = newSubject('s', 'Diff Eq')
+  expect(subject.safeParse(JSON.parse(JSON.stringify(old))).success).toBe(true)
+  expect(old.sheet).toBeUndefined()
+  expect(saveSheet(old, ['a'], at()).data.sheet).toEqual({ entryIds: ['a'], updatedAt: 1000 })
+  // A built preview does not become the stored sheet: only saving writes it.
+  const previewed = buildSheet(withBank([entry({ id: 'a' })]))
+  expect(previewed.entries.map((item) => item.id)).toEqual(['a'])
+  expect(onSheet(withBank([entry({ id: 'a' })]), 'a')).toBe(false)
 })

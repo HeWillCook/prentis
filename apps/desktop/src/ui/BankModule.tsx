@@ -259,6 +259,41 @@ function symbolColor(symbol: BankSymbol, index: number) {
   return symbol.color ?? formulaPigments[index % formulaPigments.length]!
 }
 
+function orderedEntries(
+  query: string,
+  confirmedEntries: readonly BankEntry[],
+  unconfirmedEntries: readonly BankEntry[],
+  lookupOnly?: boolean,
+): BankEntry[] {
+  if (highlightTerms(query).length) {
+    const confirmed = searchBank([...confirmedEntries], query).map((match) => match.entry)
+    if (lookupOnly) return confirmed
+    const unconfirmed = searchBank([...unconfirmedEntries], query).map((match) => match.entry)
+    return [...confirmed, ...unconfirmed]
+  }
+  const byPinThenTime = (list: readonly BankEntry[]) =>
+    [...list].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.createdAt - a.createdAt)
+  return [...byPinThenTime(confirmedEntries), ...byPinThenTime(unconfirmedEntries)]
+}
+
+function pagedShown(
+  ordered: readonly BankEntry[],
+  revealId?: string,
+): { confirmedShown: BankEntry[]; unconfirmedShown: BankEntry[]; shown: BankEntry[] } {
+  const confirmedShown = ordered.filter((entry) => entry.status === 'confirmed').slice(0, 200)
+  const unconfirmedShown = ordered.filter((entry) => entry.status !== 'confirmed').slice(0, 200)
+  if (revealId) {
+    const target = ordered.find((entry) => entry.id === revealId)
+    if (target?.status === 'confirmed' && !confirmedShown.some((entry) => entry.id === target.id)) {
+      confirmedShown.push(target)
+    }
+    if (target?.status !== 'confirmed' && target && !unconfirmedShown.some((entry) => entry.id === target.id)) {
+      unconfirmedShown.push(target)
+    }
+  }
+  return { confirmedShown, unconfirmedShown, shown: [...confirmedShown, ...unconfirmedShown] }
+}
+
 export function BankModule({
   entries,
   request,
@@ -271,6 +306,7 @@ export function BankModule({
   onUndo,
   tokenFor,
   undone,
+  onRevealHandled,
   onHighlightHandled,
   lookupOnly,
 }: {
@@ -293,6 +329,8 @@ export function BankModule({
   /** History undid this exact change, so its inline row clears wherever it is mounted. */
   undone?: { token: string; nonce: number }
   /** The reveal has been handled once; the room consumes it so a remount cannot replay it. */
+  onRevealHandled?: (nonce: number) => void
+  /** Older name for the same acknowledgement, kept for callers that only reveal entries. */
   onHighlightHandled?: (nonce: number) => void
   /** During an open attempt the bank's search answers lookups from kept entries only. */
   lookupOnly?: boolean
@@ -313,7 +351,6 @@ export function BankModule({
   const revealFocus = useRef<string | undefined>(undefined)
   // The revealed entry's own active-row scroll is skipped; the flash does that scroll.
   const skipActiveScroll = useRef<string | undefined>(undefined)
-  const revealing = useRef(false)
   const input = useRef<HTMLInputElement>(null)
   const items = useRef(new Map<string, HTMLElement>())
   const controls = useRef(new Map<string, HTMLButtonElement>())
@@ -338,32 +375,14 @@ export function BankModule({
   const searching = terms.length > 0
   const confirmedEntries = useMemo(() => entries.filter((entry) => entry.status === 'confirmed'), [entries])
   const unconfirmedEntries = useMemo(() => entries.filter((entry) => entry.status !== 'confirmed'), [entries])
-  const ordered = useMemo(() => {
-    if (searching) {
-      const confirmed = searchBank(confirmedEntries, appliedQuery).map((match) => match.entry)
-      if (lookupOnly) return confirmed
-      const unconfirmed = searchBank(unconfirmedEntries, appliedQuery).map((match) => match.entry)
-      return [...confirmed, ...unconfirmed]
-    }
-    const byPinThenTime = (list: readonly BankEntry[]) =>
-      [...list].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.createdAt - a.createdAt)
-    return [...byPinThenTime(confirmedEntries), ...byPinThenTime(unconfirmedEntries)]
-  }, [appliedQuery, confirmedEntries, lookupOnly, searching, unconfirmedEntries])
+  const ordered = useMemo(
+    () => orderedEntries(appliedQuery, confirmedEntries, unconfirmedEntries, lookupOnly),
+    [appliedQuery, confirmedEntries, lookupOnly, unconfirmedEntries],
+  )
   // Keep the module responsive on a full 2,000-entry bank: show up to 200 of each group,
   // so kept entries can never bury the suggested section. A revealed entry is always kept
   // in view even when it sits past that page.
-  const confirmedShown = ordered.filter((entry) => entry.status === 'confirmed').slice(0, 200)
-  const unconfirmedShown = ordered.filter((entry) => entry.status !== 'confirmed').slice(0, 200)
-  if (highlight?.entryId) {
-    const target = ordered.find((entry) => entry.id === highlight.entryId)
-    if (target?.status === 'confirmed' && !confirmedShown.some((entry) => entry.id === target.id)) {
-      confirmedShown.push(target)
-    }
-    if (target?.status !== 'confirmed' && target && !unconfirmedShown.some((entry) => entry.id === target.id)) {
-      unconfirmedShown.push(target)
-    }
-  }
-  const shown = [...confirmedShown, ...unconfirmedShown]
+  const { confirmedShown, unconfirmedShown, shown } = pagedShown(ordered, highlight?.entryId)
   const removedRow = undoRow?.verb === 'Removed' ? undoRow : undefined
   const hiddenId = removedRow?.entryId
   const visibleShown = hiddenId ? shown.filter((entry) => entry.id !== hiddenId) : shown
@@ -413,6 +432,9 @@ export function BankModule({
     lastRequest.current = request.nonce
     commitQuery(request.query)
     if (request.focus !== false) input.current?.focus({ preventScroll: true })
+    // The reveal is consumed once here too, so a remount with the same request cannot
+    // replay it and steal focus again.
+    onRevealHandled?.(request.nonce)
   }, [request])
 
   useEffect(() => {
@@ -427,11 +449,12 @@ export function BankModule({
     commitQuery('')
     setExpanded((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
     setUndoRow(undefined)
-    const index = visibleShown.findIndex((entry) => entry.id === id)
+    // The cleared ordering, not the searched one, decides the active row this render.
+    const cleared = pagedShown(orderedEntries('', confirmedEntries, unconfirmedEntries, lookupOnly), id)
+    const index = cleared.shown.findIndex((entry) => entry.id === id)
     setActive(Math.max(0, index))
     setFlash({ id, nonce: highlight.nonce })
     skipActiveScroll.current = id
-    revealing.current = true
     if (highlight.focus) revealFocus.current = id
     if (highlight.read) {
       const target = entries.find((entry) => entry.id === id)
@@ -439,39 +462,44 @@ export function BankModule({
     }
     // The reveal is consumed once here; a remount with the same highlight must not read,
     // expand or focus it again.
+    onRevealHandled?.(highlight.nonce)
     onHighlightHandled?.(highlight.nonce)
-    const timer = window.setTimeout(() => {
-      setFlash((current) => (current?.id === id && current.nonce === highlight.nonce ? undefined : current))
-    }, 1800)
-    return () => window.clearTimeout(timer)
   }, [highlight])
 
+  // The flash clears on its own clock; consuming the reveal above must not cancel it.
   useEffect(() => {
     if (!flash) return
-    const node = items.current.get(flash.id)
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
-    node?.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
-    if (revealFocus.current === flash.id) {
-      revealFocus.current = undefined
-      controls.current.get(flash.id)?.focus({ preventScroll: true })
-    }
-  }, [flash])
+    const { id, nonce } = flash
+    const timer = window.setTimeout(() => {
+      setFlash((current) => (current?.id === id && current.nonce === nonce ? undefined : current))
+    }, 1800)
+    return () => window.clearTimeout(timer)
+  }, [flash?.id, flash?.nonce])
 
   useEffect(() => {
     const current = visibleShown[active]
     if (!current) return
     // The reveal scrolls its own entry; the active-row effect must not scroll the first
-    // entry back under it on that commit.
-    if (revealing.current) {
-      revealing.current = false
-      return
-    }
+    // entry back under it on that commit. Clearing the skip when the flash runs means an
+    // unchanged active row never latches the flag onto the next ArrowDown.
     if (skipActiveScroll.current === current.id) {
       skipActiveScroll.current = undefined
       return
     }
     items.current.get(current.id)?.scrollIntoView?.({ block: 'nearest' })
   }, [active])
+
+  useEffect(() => {
+    if (!flash) return
+    const node = items.current.get(flash.id)
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
+    node?.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
+    if (skipActiveScroll.current === flash.id) skipActiveScroll.current = undefined
+    if (revealFocus.current === flash.id) {
+      revealFocus.current = undefined
+      controls.current.get(flash.id)?.focus({ preventScroll: true })
+    }
+  }, [flash])
 
   function toggle(entry: BankEntry) {
     const opening = !expanded.has(entry.id)

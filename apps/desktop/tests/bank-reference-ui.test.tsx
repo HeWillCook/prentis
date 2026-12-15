@@ -825,7 +825,13 @@ test('a reveal is consumed once, so remounting the desk does not re-read it on t
 
   await user.click(screen.getByRole('button', { name: 'Hide workbench' }))
   await user.click(await screen.findByRole('button', { name: 'Show workbench' }))
-  await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const remountedSearch = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const remountedModule = remountedSearch.closest('[data-tile-id]') as HTMLElement
+  const remountedToggle = within(remountedModule)
+    .getByRole('article', { name: 'MSE' })
+    .querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(remountedToggle).toHaveAttribute('aria-expanded', 'false')
+  expect(remountedToggle).not.toHaveFocus()
   data = await flush()
   expect(data?.pendingHelp?.reference ?? false).toBe(false)
   expect(data?.pendingHelp?.block).toBeUndefined()
@@ -833,4 +839,45 @@ test('a reveal is consumed once, so remounting the desk does not re-read it on t
   const second = screen.getAllByLabelText(/^Final answer · /)[1]!
   await user.type(second, '0.6{Enter}')
   expect(screen.getByText('Unaided')).toBeInTheDocument()
+})
+
+test('/f search reveal is consumed once, so remounting the desk does not re-search or steal focus', async () => {
+  const user = userEvent.setup()
+  room({ ...newSubject('stats-1', 'Statistics'), bank: [confirmed, unconfirmed] })
+  await screen.findByRole('region', { name: 'Today' })
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f zzzz{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(search).toHaveValue('zzzz')
+  await waitFor(() => expect(search).toHaveFocus())
+
+  await user.click(screen.getByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Show workbench' }))
+  const again = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  expect(again).toHaveValue('')
+  expect(again).not.toHaveFocus()
+})
+
+test('an answer card’s Open in Bank reveal is consumed once across a desk remount', async () => {
+  const user = userEvent.setup()
+  room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
+  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  const card = await screen.findByRole('region', { name: 'From your bank' })
+  await user.click(within(card).getByRole('button', { name: 'Open in Bank' }))
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'MSE' })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await waitFor(() => expect(toggle).toHaveFocus())
+
+  await user.click(screen.getByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Show workbench' }))
+  const again = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const againModule = again.closest('[data-tile-id]') as HTMLElement
+  const againToggle = within(againModule)
+    .getByRole('article', { name: 'MSE' })
+    .querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(againToggle).toHaveAttribute('aria-expanded', 'false')
+  expect(againToggle).not.toHaveFocus()
 })

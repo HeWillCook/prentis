@@ -1054,8 +1054,9 @@ test('/f on a confirmed entry opens the Bank module expanded and focused even wh
   expect(bankMod?.minimized).toBeUndefined()
 })
 
-test('an inline Undo names its exact change and is refused when that change is no longer latest', async () => {
+test('an inline Undo passes the exact token and succeeds while latest, refuses once superseded', async () => {
   const user = userEvent.setup()
+  const seen: string[] = []
   const suggestion = entry({
     id: 's1',
     title: 'Suggested',
@@ -1066,18 +1067,20 @@ test('an inline Undo names its exact change and is refused when that change is n
   })
   function Harness() {
     const [entries, setEntries] = useState([suggestion])
-    const latest = useRef('keep-1')
+    const latest = useRef('keep-0')
+    const keeps = useRef(0)
     return (
       <>
         <BankModule
           entries={entries}
           onClose={() => {}}
           onConfirm={() => {
-            latest.current = 'keep-1'
+            latest.current = 'keep-' + ++keeps.current
             setEntries((current) => current.map((item) => ({ ...item, status: 'confirmed' as const, pinned: true })))
             return undefined
           }}
           onUndo={(token) => {
+            seen.push(token)
             if (token !== latest.current) {
               return 'That bank change is no longer the latest for this entry, so it cannot be undone.'
             }
@@ -1089,7 +1092,7 @@ test('an inline Undo names its exact change and is refused when that change is n
         <button
           type="button"
           onClick={() => {
-            latest.current = 'pin-2'
+            latest.current = 'pin-9'
             setEntries((current) => current.map((item) => ({ ...item, status: 'confirmed' as const })))
           }}
         >
@@ -1101,9 +1104,18 @@ test('an inline Undo names its exact change and is refused when that change is n
   render(<Harness />)
   await user.click(screen.getByRole('button', { name: 'Keep' }))
   expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus()
+  await user.click(screen.getByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Keep' })).toBeVisible())
+  expect(seen).toEqual(['keep-1'])
+  expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  expect(screen.getByRole('article', { name: 'Suggested' }).querySelector('.bank-status')).not.toBeNull()
+
+  await user.click(screen.getByRole('button', { name: 'Keep' }))
+  expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus()
   await user.click(screen.getByRole('button', { name: 'Supersede' }))
   await user.click(screen.getByRole('button', { name: 'Undo' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('no longer the latest')
+  expect(seen).toEqual(['keep-1', 'keep-2'])
   // The row cleared, and the later change was not undone: the entry is still kept.
   expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Suggested' })).toHaveAttribute('aria-expanded', 'false')
@@ -1248,6 +1260,48 @@ test('a reveal makes its own entry active and scrolls it, never the first entry 
   }
 })
 
+
+test('a reveal clears the search before computing its active entry', async () => {
+  const older = entry({ id: 'older', title: 'Older', body: 'x = 1', status: 'confirmed', createdAt: 1 })
+  const newer = entry({ id: 'newer', title: 'Newer', body: 'x = 2', status: 'confirmed', createdAt: 2 })
+  const view = render(
+    <BankModule entries={[older, newer]} onClose={() => {}} request={{ query: 'newer', nonce: 1 }} />,
+  )
+  expect(screen.getByRole('article', { name: 'Newer' }).className).toContain('is-active')
+  view.rerender(
+    <BankModule entries={[older, newer]} onClose={() => {}} highlight={{ entryId: 'older', nonce: 2 }} />,
+  )
+  await waitFor(() => expect(screen.getByRole('article', { name: 'Older' }).className).toContain('is-active'))
+  expect(screen.getByRole('article', { name: 'Newer' }).className).not.toContain('is-active')
+})
+
+test('after revealing the first entry, ArrowDown scrolls the next row', async () => {
+  const scrolls: string[] = []
+  const original = HTMLElement.prototype.scrollIntoView
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+    scrolls.push(this.getAttribute('data-bank-entry-id') ?? this.id)
+  }
+  try {
+    const first = entry({ id: 'first', title: 'First', body: 'x = 1', status: 'confirmed', createdAt: 2 })
+    const second = entry({ id: 'second', title: 'Second', body: 'x = 2', status: 'confirmed', createdAt: 1 })
+    render(
+      <BankModule
+        entries={[first, second]}
+        onClose={() => {}}
+        highlight={{ entryId: 'first', nonce: 1 }}
+      />,
+    )
+    await waitFor(() => expect(scrolls).toContain('first'))
+    expect(screen.getByRole('article', { name: 'First' }).className).toContain('is-active')
+    scrolls.length = 0
+    const search = screen.getByRole('searchbox', { name: 'Search the bank' })
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    await waitFor(() => expect(scrolls).toContain('second'))
+    expect(screen.getByRole('article', { name: 'Second' }).className).toContain('is-active')
+  } finally {
+    HTMLElement.prototype.scrollIntoView = original
+  }
+})
 test('a plain symbol list is a pigment-outlined term-over-meaning card with a readable separator', async () => {
   const user = userEvent.setup()
   const note = entry({

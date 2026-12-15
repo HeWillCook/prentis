@@ -316,10 +316,11 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i])
 }
 
-// Save the learner's pick and its order. An empty pick removes the sheet rather than keeping
-// an empty record, the same way an empty bank leaves its field unset. Undo puts back exactly
-// the sheet that was there before, and refuses when a later save moved it on. A save that
-// would write the same picks again returns no change, so the caller can say "Nothing changed."
+// Save the learner's pick and its order, including an explicit empty sheet when nothing
+// was ticked: only a subject that has never saved a sheet gets the kept-entry preview
+// pre-ticked. Undo puts back exactly the sheet that was there before (absent if it never
+// existed), and refuses when a later save moved it on. A save that would write the same
+// picks again returns no change, so the caller can say "Nothing changed."
 export function saveSheet(data: Subject, entryIds: readonly string[], clock: Clock): SheetResult {
   const picked: string[] = []
   const seen = new Set<string>()
@@ -332,18 +333,18 @@ export function saveSheet(data: Subject, entryIds: readonly string[], clock: Clo
     return { data, reason: `A sheet holds up to ${maxSheetEntries} entries.` }
   }
   const before = data.sheet
-  const after = picked.length ? { entryIds: picked, updatedAt: clock.now } : undefined
-  if ((!before && !after) || (before && after && sameIds(before.entryIds, after.entryIds))) return { data }
+  const after = { entryIds: picked, updatedAt: clock.now }
+  if (before && sameIds(before.entryIds, after.entryIds)) return { data }
   const refusal = (live: Subject): SheetRefusal | undefined => {
     const current = live.sheet
-    if (!current) return after ? changedRefusal : undefined
-    return after && sameIds(current.entryIds, after.entryIds) ? undefined : changedRefusal
+    if (!current) return changedRefusal
+    return sameIds(current.entryIds, after.entryIds) ? undefined : changedRefusal
   }
   return {
     data: { ...data, sheet: after },
     saved: {
       kind: 'sheet',
-      label: after ? (before ? 'Sheet changed' : 'Sheet saved') : 'Sheet cleared',
+      label: picked.length ? (before ? 'Sheet changed' : 'Sheet saved') : 'Sheet cleared',
       refusal,
       undo: (live) => {
         if (refusal(live)) return live

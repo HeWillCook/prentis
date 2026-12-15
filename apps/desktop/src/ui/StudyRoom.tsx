@@ -161,14 +161,13 @@ import { answerKeys, findSpoiler } from '../teaching-tools'
 import { localClock, localDay } from './clock'
 import { isMac } from './platform'
 import type { ContractSaveOutcome } from './ContractSettings'
-import { bank, bankRuntime, type SuggestionOffer } from './bankRuntime'
+import { useBankState, type SuggestionOffer } from './useBankState'
 import './access.css'
 import { Modal } from './StudySetup'
 import { ExplanationView, anotherWay } from './Explanation'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
 import { MathBench, MathText } from './MathBench'
 import { useSubject } from './useSubject'
-import type { BankModuleHighlight, BankModuleRequest } from './BankModule'
 import { useReadingFocus } from './useReadingFocus'
 import { AccessScaleProvider } from './accessScale'
 
@@ -217,7 +216,6 @@ const TodayCard = lazy(() => import('./TodayCard').then((module) => ({ default: 
 const SubjectSettings = lazy(() => import('./SubjectSettings').then((module) => ({ default: module.SubjectSettings })))
 const BankLookup = lazy(() => import('./BankLookup').then((module) => ({ default: module.BankLookup })))
 const DeskBankModule = lazy(() => import('./BankModule').then((module) => ({ default: module.BankModule })))
-const BankStateBridge = lazy(() => import('./BankStateBridge').then((module) => ({ default: module.BankStateBridge })))
 const loadBankAnswer = () =>
   import('./BankAnswer').then((module) => ({ default: module.BankAnswer }))
 const BankAnswer = lazy(loadBankAnswer)
@@ -259,8 +257,15 @@ export function changesNote(items: { label: string; undo?: () => void }[]): stri
 }
 
 // A chip's Undo asks the change first: when the record has moved past it, the refusal
-// is announced and the chip stays instead of vanishing with nothing undone.
-export type SavedChip = { label: string; undo?: () => void; refusal?: (data: Subject) => Refusal | undefined }
+// is announced, kept visibly with the chip, and the chip stays instead of vanishing with
+// nothing undone.
+export type SavedChip = {
+  label: string
+  undo?: () => void
+  refusal?: (data: Subject) => Refusal | undefined
+  /** Why this chip's last Undo was refused, shown in place beside the chip. */
+  error?: string
+}
 export function undoChip(chip: SavedChip, data: Subject, announce: (note: string) => void): boolean {
   if (!chip.undo) return true
   const refusal = chip.refusal?.(data)
@@ -398,15 +403,27 @@ export function StudyRoom({
   const showTiles = (ids: (string | undefined)[]) =>
     setMaximizedId((current) => (current && ids.some((id) => id && id !== current) ? undefined : current))
   const [tileArrivals, setTileArrivals] = useState<string[]>([])
-  // The one Bank module's search request and the entry Add to bank just showed.
-  const [bankRequest, setBankRequest] = useState<BankModuleRequest>()
-  const [bankHighlight, setBankHighlight] = useState<BankModuleHighlight>()
-  const bankNonce = useRef(0)
   // Teacher proposals from the latest turn, shown inline on that reply and left as
   // suggestions if the learner chooses Not now. The offer belongs to the reply object
-  // itself, not an array index, and which rows were put off lives here so switching
-  // between the desk, the chat log and History never resets it.
+  // itself, not an array index, and which rows were put off lives in the Bank state so
+  // switching between the desk, the chat log and History never resets it.
   const [suggestionOffer, setSuggestionOffer] = useState<SuggestionOffer>()
+  // The visible room owns all Bank state: operations, exact Undo tokens, reveal nonce,
+  // and the inline offer's dismissed rows. Plain props go down; nothing is global.
+  const bankState = useBankState({
+    data,
+    live: () => journal.data,
+    edit,
+    go,
+    showTiles,
+    setTileArrivals,
+    showHistory,
+    record: (next, change) => recordSaved(thread.current, next, change),
+    pushChip,
+    say,
+    noteOrigin: noteBankOrigin,
+    reveal,
+  })
   // Where focus was before the Bank module opened, so closing it returns there.
   const bankReturnFocus = useRef<HTMLElement | null>(null)
   // The card the Bank module was opened from, when it was a live Beat tile.
@@ -496,6 +513,7 @@ export function StudyRoom({
     edit(result.data)
     const item = {
       label: saved.label,
+      refusal: saved.refusal,
       undo: () => {
         // A claim settled since was withdrawn or corrected; its old Undo must say so, never
         // un-correct a key.
@@ -549,6 +567,7 @@ export function StudyRoom({
     edit(result.data)
     const item = {
       label: change.label,
+      refusal: change.refusal,
       ...(undo
         ? {
             undo: () => {
@@ -682,6 +701,7 @@ export function StudyRoom({
     const entry = mod.entryIndex ?? thread.current
     const item = {
       label: 'Added to bank: ' + title,
+      refusal: change.refusal,
       undo: () => {
         const refusal = change.refusal?.(journal.data)
         if (refusal) {
@@ -701,9 +721,18 @@ export function StudyRoom({
   function recordSaved(
     entry: number,
     next: Subject,
-    change: { label: string; undo: (live: Subject) => Subject; refusal?: (live: Subject) => string | undefined },
+    change: { label: string; undo: (live: Subject) => Subject; refusal?: (live: Subject) => Refusal | undefined },
   ): () => string | undefined {
     edit(next)
+    const item: SavedChip = { label: change.label, refusal: change.refusal }
+    // One shared operation: when its Undo succeeds from a Bank row or an inline offer,
+    // this reply's chip is the same change, so it clears with the row instead of lingering.
+    const clearChip = () =>
+      setChips((previous) =>
+        previous && previous.items.includes(item)
+          ? { ...previous, items: previous.items.filter((chip) => chip !== item) }
+          : previous,
+      )
     const runUndo = (): string | undefined => {
       // A later save moved it on: the old Undo says so rather than reverting newer work.
       const refusal = change.refusal?.(journal.data)
@@ -712,13 +741,11 @@ export function StudyRoom({
         return refusal
       }
       edit(change.undo(journal.data))
+      clearChip()
       return undefined
     }
-    const item = {
-      label: change.label,
-      undo: () => {
-        runUndo()
-      },
+    item.undo = () => {
+      runUndo()
     }
     pushChip(item, entry)
     return runUndo
@@ -1372,16 +1399,7 @@ export function StudyRoom({
         // reference help for an open checkpoint, never the search itself.
         if (arg.trim()) say('Searching your bank · nothing was sent.')
         rememberBankReturnFocus()
-        noteBankOrigin(journal.data)
-        const opened = openBankModule(journal.data, Date.now())
-        edit(opened.data)
-        showTiles([opened.moduleId])
-        setTileArrivals((prev) => [...prev, opened.moduleId])
-        setBankHighlight(undefined)
-        setBankRequest({ query: arg, nonce: ++bankNonce.current, focus: true })
-        go('Learn')
-        reveal()
-        showHistory(false)
+        bankState.openBankSearch(arg)
         showBook(false)
         showPractice(false)
         return
@@ -2049,32 +2067,23 @@ export function StudyRoom({
       bankOriginModuleId.current = origin.id
   }
 
-  // The one way every route reaches the one Bank module: open or restore it, clear a search
-  // that could hide an entry, and optionally reveal one entry expanded and focused. Called
-  // with no entry it opens the whole Suggested group.
-  function openBank(entryId?: string) {
-    const live = journal.data
-    if (entryId && !(live.bank ?? []).some((item) => item.id === entryId)) return
-    noteBankOrigin(live)
-    const opened = openBankModule(live, Date.now())
-    edit(opened.data)
-    showTiles([opened.moduleId])
-    const nonce = ++bankNonce.current
-    if (entryId) {
-      setBankHighlight({ entryId, nonce, focus: true, read: true })
-    } else {
-      setBankRequest({ query: '', nonce })
-      setBankHighlight(undefined)
-    }
-    go('Learn')
-    reveal()
-    showHistory(false)
-  }
-  // One reply's inline offer; the slot's state lives in its own lazy chunk.
+  // One reply's inline offer; its state is owned by the visible room and passed as props.
   const offerSlot = (entry: Entry) =>
     suggestionOffer?.reply === entry ? (
       <Suspense fallback={null}>
-        <SuggestionOfferSlot offer={suggestionOffer} entry={entry} say={say} />
+        <SuggestionOfferSlot
+          offer={suggestionOffer}
+          entry={entry}
+          say={say}
+          bank={bankState.entries}
+          dismissed={bankState.offerDismissed(suggestionOffer.rows)}
+          undoInfo={bankState.info}
+          keep={bankState.confirm}
+          undo={bankState.undo}
+          dismiss={(entryId) => bankState.dismissOffer(suggestionOffer.rows, entryId)}
+          reveal={bankState.openBank}
+          revealMore={() => bankState.openBank()}
+        />
       </Suspense>
     ) : null
 
@@ -2087,7 +2096,7 @@ export function StudyRoom({
     const sheetEntryIds = live.sheet?.entryIds ?? []
     // No answer field open: reveal the entry in the Bank module itself.
     if (!target?.isConnected) {
-      openBank(chosen.id)
+      bankState.openBank(chosen.id)
       return
     }
     const block = target?.closest('[data-answer-block]')?.getAttribute('data-answer-block') ?? undefined
@@ -2146,7 +2155,7 @@ export function StudyRoom({
     }
     compose('')
     if (todayOpen) dismissToday()
-    openBank(entry.id)
+    bankState.openBank(entry.id)
   }
   const offer = !offerClosed && !busy && !thread.returnTo && !todayOpen ? openingOffer(data, localDay()) : undefined
   function tryOne() {
@@ -2327,7 +2336,7 @@ export function StudyRoom({
                                   openInBank={
                                     bankAnswer.stale
                                       ? undefined
-                                      : () => openBank(bankAnswer.entry.id)
+                                      : () => bankState.openBank(bankAnswer.entry.id)
                                   }
                                 />
                               </Suspense>
@@ -2364,14 +2373,37 @@ export function StudyRoom({
                               chips.items.map((chip, c) => (
                                 <span className="saved-chip" key={c} role="status">
                                   <span>{chip.label}</span>
+                                  {chip.error && (
+                                    <span className="saved-chip-reason" role="alert">
+                                      {chip.error}
+                                    </span>
+                                  )}
                                   {chip.undo && (
                                     <>
                                       {' · '}
                                       <button
                                         disabled={locked}
                                         onClick={() => {
-                                          if (undoChip(chip, journal.data, announceChanges))
-                                            setChips({ ...chips, items: chips.items.filter((_, k) => k !== c) })
+                                          if (undoChip(chip, journal.data, announceChanges)) {
+                                            setChips((previous) =>
+                                              previous
+                                                ? { ...previous, items: previous.items.filter((item) => item !== chip) }
+                                                : previous,
+                                            )
+                                            return
+                                          }
+                                          const reason = chip.refusal?.(journal.data)
+                                          if (!reason) return
+                                          setChips((previous) =>
+                                            previous
+                                              ? {
+                                                  ...previous,
+                                                  items: previous.items.map((item) =>
+                                                    item === chip ? { ...item, error: reason } : item,
+                                                  ),
+                                                }
+                                              : previous,
+                                          )
                                         }}
                                       >
                                         Undo
@@ -2606,7 +2638,7 @@ export function StudyRoom({
             start={start}
             viewingFile={viewingFile}
             onViewFile={setViewingFile}
-            bank={bank}
+            bank={bankState}
             edit={edit}
             openParked={(parkId) => {
               stop()
@@ -2666,7 +2698,7 @@ export function StudyRoom({
                   openInBank={(entryId) => {
                     showPractice(false)
                     setPracticeLookup(undefined)
-                    openBank(entryId)
+                    bankState.openBank(entryId)
                   }}
                 />
               </Suspense>
@@ -2819,7 +2851,7 @@ export function StudyRoom({
                   body = mod.bankModule ? (
                     <SurfaceBoundary
                       close={() => {
-                        setBankRequest(undefined)
+                        bankState.clearReveal()
                         if (maximizedId === mod.id) setMaximizedId(undefined)
                         edit(closeModule(journal.data, mod.id))
                         restoreBankReturnFocus()
@@ -2828,21 +2860,19 @@ export function StudyRoom({
                       <Suspense fallback={<p className="viewer-loading" role="status">Opening your bank…</p>}>
                         <DeskBankModule
                           entries={data.bank ?? []}
-                          request={bankRequest}
-                          highlight={bankHighlight}
+                          request={bankState.request}
+                          highlight={bankState.highlight}
                           lookupOnly={!!openBeatAttemptForReference(journal.data)}
                           onEntryRead={bankEntryRead}
-                          onRemove={bank.remove}
-                          onConfirm={bank.confirm}
-                          onPin={bank.pin}
-                          onUndo={bank.undo}
-                          tokenFor={bank.undoToken}
-                          undone={bank.undone}
-                          onHighlightHandled={(nonce) => {
-                            if (nonce === bankNonce.current) setBankHighlight(undefined)
-                          }}
+                          onRemove={bankState.remove}
+                          onConfirm={bankState.confirm}
+                          onPin={bankState.pin}
+                          onUndo={bankState.undo}
+                          tokenFor={bankState.undoToken}
+                          undone={bankState.undone}
+                          onRevealHandled={bankState.onRevealHandled}
                           onClose={() => {
-                            setBankRequest(undefined)
+                            bankState.clearReveal()
                             if (maximizedId === mod.id) setMaximizedId(undefined)
                             edit(closeModule(journal.data, mod.id))
                             restoreBankReturnFocus()
@@ -3100,10 +3130,8 @@ export function StudyRoom({
                             edit(opened.data)
                             setTileArrivals((prev) => [...prev, opened.moduleId])
                             showTiles([opened.moduleId])
-                            setBankRequest(undefined)
-                            if (result.entryId) {
-                              setBankHighlight({ entryId: result.entryId, nonce: ++bankNonce.current })
-                            }
+                            bankState.clearReveal()
+                            if (result.entryId) bankState.revealEntry(result.entryId)
                             return result.outcome
                           }}
                           onEvidence={(ev) => {
@@ -3502,7 +3530,7 @@ export function StudyRoom({
                     }}
                     onClose={() => {
                       if (mod.kind === 'reference' && mod.bankModule) {
-                        setBankRequest(undefined)
+                        bankState.clearReveal()
                         restoreBankReturnFocus()
                       }
                       if (maximizedId === mod.id) setMaximizedId(undefined)
@@ -3730,7 +3758,7 @@ export function StudyRoom({
               openInBank={() => {
                 const entryId = lookup.entry.id
                 closeLookup()
-                openBank(entryId)
+                bankState.openBank(entryId)
               }}
             />
           </Suspense>
@@ -3916,25 +3944,6 @@ export function StudyRoom({
           </div>
         </Modal>
       )}
-      <Suspense fallback={null}>
-        <BankStateBridge
-          room={{
-            data,
-            edit,
-            go,
-            showTiles,
-            setTileArrivals,
-            showHistory,
-            record: (next, change) => recordSaved(thread.current, next, change),
-            pushChip,
-            say,
-            noteOrigin: noteBankOrigin,
-            setRequest: setBankRequest,
-            setHighlight: setBankHighlight,
-            reveal,
-          }}
-        />
-      </Suspense>
     </main>
     </AccessScaleProvider>
   )

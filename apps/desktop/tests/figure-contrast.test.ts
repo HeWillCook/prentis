@@ -254,16 +254,18 @@ test('every formula term colour has an equally strong underline token in both th
   expect(decl(term, 'cursor')).toBe('pointer')
   expect(decl(term, 'background-image')).toContain('linear-gradient(var(--term-line, var(--term)), var(--term-line, var(--term)))')
   expect(decl(term, 'background-size')).toBe('100% 2.5px')
-  // The hit box is the term's own box, widened to a usable target for a single letter. It
-  // lays out beside its neighbours, so no padded halo overlaps the next term's glyph.
-  expect(decl(term, 'display')).toBe('inline-block')
-  expect(decl(term, 'min-width')).toBe('0.85em')
-  expect(decl(term, 'padding')).toBe('0 0 0.18em')
-  expect(decl(term, 'margin')).toBe('0 0 -0.18em')
-  // The underline band sits at the bottom of that padding, which is below the glyph box:
-  // descenders such as y or g keep their clearance instead of running through the line.
-  expect(decl(term, 'background-position')).toBe('0 100%')
-  expect(parseFloat(/0\.18em/.exec(decl(term, 'padding-bottom') || decl(term, 'padding'))![0])).toBeGreaterThan(0)
+  // The term stays inline exactly as KaTeX set it; geometric hit-testing gives small symbols
+  // a generous target without changing layout or overlapping neighbours.
+  expect(decl(term, 'display')).toBe('')
+  expect(decl(term, 'min-width')).toBe('')
+  const position = decl(term, 'background-position')
+  expect(position).toMatch(/^0 calc\(100% - ([\d.]+)em\)$/)
+  const bottomOffsetEm = Number(/calc\(100% - ([\d.]+)em\)/.exec(position)?.[1] ?? NaN)
+  const padding = decl(term, 'padding').split(/\s+/)
+  const bottomPaddingEm = Number((padding[2] ?? '0').replace('em', ''))
+  // The 2.5px band (and the 3.5px active band) must sit fully inside the bottom padding even
+  // at a conservative 14px term font size, below the glyph box including descenders.
+  expect(bottomPaddingEm * 14).toBeGreaterThanOrEqual(bottomOffsetEm * 14 + 3.5)
   const active = cssBody(beat, /\.eq-math \.eq-term\.active,\s*\.eq-math \.eq-term:hover\s*\{([^}]*)\}/)
   expect(decl(active, 'background-size')).toBe('100% 3.5px')
   expect(decl(active, 'background-color')).toBeTruthy()

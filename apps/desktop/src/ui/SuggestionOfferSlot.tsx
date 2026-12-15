@@ -1,51 +1,51 @@
-import { useEffect, useState } from 'react'
 import type { Entry } from '../contracts'
+import type { BankEntry } from '../contracts'
 import { BankSuggestionOffer } from './BankSuggestionOffer'
-import { bankRuntime, type SuggestionOffer } from './bankRuntime'
-
-const dismissedByOffer = new WeakMap<object, ReadonlySet<string>>()
+import type { SuggestionOffer } from './useBankState'
 
 /**
- * The inline offer for one reply. The Bank's actions and dismissal state live in lazy
- * chunks, so the room's first bundle only names the reply; switching views remounts this
- * slot and the offer still remembers which rows were put off.
+ * The inline offer for one reply. Its dismissal state and Bank actions are owned by the
+ * visible StudyRoom and arrive as plain props, so switching views never resets them and
+ * two mounted rooms never share them.
  */
 export function SuggestionOfferSlot({
   offer,
   entry,
   say,
+  bank,
+  dismissed,
+  undoInfo,
+  keep,
+  undo,
+  dismiss,
+  reveal,
+  revealMore,
 }: {
   offer?: SuggestionOffer
   entry: Entry
   say: (text: string) => void
+  bank: readonly BankEntry[]
+  dismissed: ReadonlySet<string>
+  undoInfo: (entryId: string) => { token: string; kind: string; at: number } | undefined
+  keep: (entryId: string) => string | undefined
+  undo?: (token: string) => string | undefined
+  dismiss: (entryId: string) => void
+  reveal: (entryId: string) => void
+  revealMore: () => void
 }) {
-  const key = offer?.rows
-  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(
-    () => (key ? dismissedByOffer.get(key) ?? new Set() : new Set()),
-  )
-  useEffect(() => {
-    if (!key) return
-    setDismissed(dismissedByOffer.get(key) ?? new Set())
-  }, [key])
-  const runtime = bankRuntime.current
-  if (!offer || offer.reply !== entry || !runtime) return null
-  const dismiss = (entryId: string) => {
-    const next = new Set(dismissed).add(entryId)
-    dismissedByOffer.set(offer.rows, next)
-    setDismissed(next)
-  }
+  if (!offer || offer.reply !== entry) return null
   return (
     <BankSuggestionOffer
       rows={offer.rows}
-      bank={runtime.entries}
+      bank={bank}
       dismissed={dismissed}
-      undoInfo={runtime.info}
-      keep={runtime.confirm}
-      undo={runtime.undo}
+      undoInfo={undoInfo}
+      keep={keep}
+      undo={undo}
       dismiss={dismiss}
       say={say}
-      reveal={runtime.openBank}
-      revealMore={() => runtime.openBank()}
+      reveal={reveal}
+      revealMore={revealMore}
     />
   )
 }

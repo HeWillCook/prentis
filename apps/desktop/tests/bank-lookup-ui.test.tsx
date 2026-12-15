@@ -409,4 +409,34 @@ test('Open in Bank reveals the looked-up entry in the desk Bank module, expanded
   const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
   expect(toggle).toHaveAttribute('aria-expanded', 'true')
   await waitFor(() => expect(toggle).toHaveFocus())
+
+  // The reveal was consumed once: remounting the desk must not expand or focus it again.
+  await user.click(screen.getByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Show workbench' }))
+  const again = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const againModule = again.closest('[data-tile-id]') as HTMLElement
+  const againToggle = within(againModule)
+    .getByRole('article', { name: 'MSE' })
+    .querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(againToggle).toHaveAttribute('aria-expanded', 'false')
+  expect(againToggle).not.toHaveFocus()
+})
+
+test('an unsaved pre-ticked sheet never exempts a lookup from reference help and writes nothing', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat())
+  await user.type(screen.getByLabelText('Ask the teacher'), '/sheet {Enter}')
+  const dialog = await screen.findByRole('dialog', { name: 'Exam sheet' })
+  expect(within(dialog).getByRole('checkbox', { name: 'MSE' })).toBeChecked()
+  await user.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!)
+  const untouched = await flush()
+  expect(untouched?.sheet).toBeUndefined()
+
+  const answer = screen.getByLabelText('Final answer')
+  const card = await lookUpMse(user, answer)
+  expect(within(card).getByText('Reading this counts as with reference, not independent.')).toBeVisible()
+  await user.type(answer, '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  const data = await flush()
+  expect(data?.sheet).toBeUndefined()
 })

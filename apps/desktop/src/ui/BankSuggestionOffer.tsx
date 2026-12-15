@@ -176,7 +176,10 @@ export function BankSuggestionOffer({
           )
           if (row.state === 'kept') {
             const canUndo =
-              !!row.token && !expired.has(row.token) && (row.expiresAt === undefined || row.expiresAt > Date.now())
+              !!onUndo &&
+              !!row.token &&
+              !expired.has(row.token) &&
+              (row.expiresAt === undefined || row.expiresAt > Date.now())
             return (
               <li key={row.id} data-offer-id={row.id}>
                 <span className="bank-suggestion-state">Kept </span>

@@ -265,3 +265,38 @@ test('the card is its own lazy chunk, never part of the room’s first load', ()
   // The command it answers to is local, so /review can never message the teacher.
   expect(paletteSource).toMatch(/slash: 'review', title: 'Start today’s review', uses: 'local'/)
 })
+
+test('Open in Bank from the Practice card reveals once and consumes the reveal on remount', async () => {
+  const { user, saved } = enter(reviewSubject({ evidence: false, bankDue: true }))
+  await user.click(await screen.findByRole('button', { name: 'Stats' }))
+  const box = await screen.findByLabelText('Ask the teacher')
+  await user.type(box, '/review{Enter}')
+  expect(await screen.findByText('Recall · from your bank')).toBeVisible()
+
+  const field = screen.getByLabelText('Your answer')
+  await user.click(field)
+  await user.keyboard('{Meta>}k{/Meta}')
+  const palette = await screen.findByRole('dialog', { name: 'Look up in your bank' })
+  await user.type(within(palette).getByRole('combobox'), 'mse')
+  await user.keyboard('{Enter}')
+  const card = await screen.findByRole('complementary', { name: /Bank · MSE/ })
+  await user.click(within(card).getByRole('button', { name: 'Open in Bank' }))
+
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'MSE' })
+  const toggle = article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await waitFor(() => expect(toggle).toHaveFocus())
+
+  await user.click(screen.getByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Show workbench' }))
+  const again = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const againModule = again.closest('[data-tile-id]') as HTMLElement
+  const againToggle = within(againModule)
+    .getByRole('article', { name: 'MSE' })
+    .querySelector<HTMLButtonElement>('button.bank-module-toggle')!
+  expect(againToggle).toHaveAttribute('aria-expanded', 'false')
+  expect(againToggle).not.toHaveFocus()
+  expect(saved().sheet).toBeUndefined()
+})

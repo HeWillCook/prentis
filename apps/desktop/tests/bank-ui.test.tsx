@@ -497,9 +497,11 @@ test('undoing a confirm after the entry changed refuses and leaves the bank alon
   await user.click(screen.getByRole('button', { name: 'Learn' }))
   const undos = await screen.findAllByRole('button', { name: 'Undo' })
   await user.click(undos[0]!)
-  expect(
-    await screen.findByText('That bank entry changed since, so this can no longer be undone.'),
-  ).toBeVisible()
+  const reasons = await screen.findAllByText('That bank entry changed since, so this can no longer be undone.')
+  expect(reasons.some((node) => node.classList.contains('saved-chip-reason') && node.getAttribute('role') === 'alert')).toBe(
+    true,
+  )
+  expect(reasons.find((node) => node.classList.contains('saved-chip-reason'))).toBeVisible()
   expect(saved.mock.calls.length).toBe(writes)
   expect(saved.mock.calls.at(-1)?.[0].bank?.[0]).toMatchObject({ title: 'MSE, corrected' })
   expect(teacher).not.toHaveBeenCalled()

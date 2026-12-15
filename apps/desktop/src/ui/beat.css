@@ -231,17 +231,15 @@
   background-color: color-mix(in srgb, var(--term-line, var(--term)) 7%, transparent);
   background-image: linear-gradient(var(--term-line, var(--term)), var(--term-line, var(--term)));
   background-repeat: no-repeat;
-  /* A term's own box is its hit box: an inline-block can be widened to a usable target for
-     a single-letter symbol, and adjacent terms then lay out beside it instead of overlapping.
-     The underline sits in bottom padding, below the glyph box, so descenders stay clear. */
-  display: inline-block;
-  min-width: 0.85em;
-  text-align: center;
-  background-position: 0 100%;
+  /* The term stays inline exactly as KaTeX set it: no display or min-width change, so
+     spacing is unchanged. Hover and click pick the nearest glyph geometrically instead.
+     The underline band sits inside bottom padding, below the glyph box including
+     descenders; the active 3.5px band stays fully inside that padding too. */
+  background-position: 0 calc(100% - 0.11em);
   background-size: 100% 2.5px;
-  border-radius: 2px;
-  padding: 0 0 0.18em;
-  margin: 0 0 -0.18em;
+  border-radius: 3px;
+  padding: 0 0 0.38em;
+  margin: 0 0 -0.38em;
   transition: background-color 0.15s ease, background-size 0.15s ease;
 }
 .eq-math .eq-term.active,

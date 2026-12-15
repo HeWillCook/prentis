@@ -84,7 +84,7 @@ export function migrateBankModules(data: Subject): Subject {
 
   let bankChanged = false
   const nextBank = bank.map((entry) => {
-    if (!pinnedIds.has(entry.id) || entry.pinned === true) return entry
+    if (!pinnedIds.has(entry.id) || entry.pinned === true || entry.status !== 'confirmed') return entry
     bankChanged = true
     return { ...entry, pinned: true }
   })
