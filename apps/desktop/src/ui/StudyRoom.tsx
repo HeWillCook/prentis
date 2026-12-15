@@ -3215,6 +3215,17 @@ export function StudyRoom({
                                       onDone={() =>
                                         edit(visualCheckModule.completeVisualCheck(journal.data, Date.now()))
                                       }
+                                      onJump={(sectionId) => {
+                                        const target = visualCheckModule.visualCheckModuleId(sectionId)
+                                        if (maximizedId === mod.id) setMaximizedId(target)
+                                        edit(
+                                          visualCheckModule.jumpToVisualCheckSection(
+                                            journal.data,
+                                            mod.id,
+                                            sectionId,
+                                          ),
+                                        )
+                                      }}
                                       onOpen={(commandId, arg) => {
                                         const target = commands.find((candidate) => candidate.id === commandId)
                                         if (!target) {

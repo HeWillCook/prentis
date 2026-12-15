@@ -133,3 +133,76 @@ test('review-notes flattens sections, prints section titles as headers, and keep
   expect(out).toContain('Page: orphan')
   expect(out).toContain('Orphan note')
 })
+
+test('review-notes summarizes cant-test, area, and checklist progress including unchecked steps', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'prentis-review-notes-'))
+  tempDirs.push(dir)
+  const db = join(dir, 'study.sqlite3')
+  const contentFile = join(dir, 'content.json')
+  writeFileSync(
+    contentFile,
+    JSON.stringify({
+      version: '4',
+      title: 'Trial 4 check',
+      sections: [
+        {
+          id: 'bank',
+          title: 'Bank',
+          pages: [
+            {
+              id: 'undo-row',
+              title: 'Inline undo',
+              area: 'Bank',
+              steps: ['Open Bank', 'Remove entry', 'Click Undo'],
+              check: 'Check undo.',
+            },
+            {
+              id: 'sitting-gate',
+              title: 'Sitting gate',
+              area: 'Exam sitting',
+              steps: ['Start sitting', 'Check /f'],
+              check: 'Check sitting.',
+            },
+            {
+              id: 'untested-page',
+              title: 'Untested',
+              check: 'Check untested.',
+            },
+          ],
+        },
+      ],
+    }),
+  )
+  const body = JSON.stringify({
+    version: 1,
+    id: 'prentis-visual-check',
+    name: 'Prentis visual check',
+    visualCheck: {
+      version: '4',
+      notes: {
+        'undo-row': { status: 'broken', text: 'Undo disappeared', at: 1700000001000, checked: [0, 1] },
+        'sitting-gate': { status: 'cant-test', text: 'No sitting UI yet', at: 1700000002000, checked: [] },
+      },
+    },
+  })
+  const sql = [
+    'CREATE TABLE study_subjects(id TEXT PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL);',
+    `INSERT INTO study_subjects VALUES('prentis-visual-check','Prentis visual check',1,'${body.replace(/'/g, "''")}');`,
+  ].join('\n')
+  execFileSync('sqlite3', [db], { input: sql })
+
+  const result = spawnSync(process.execPath, [script, '--db', db, '--content', contentFile], {
+    cwd: resolve(desktop, '../..'),
+    encoding: 'utf8',
+  })
+  expect(result.status).toBe(0)
+  const out = result.stdout
+  expect(out).toContain('Summary: 2/3 reviewed (looks-right: 0, needs-work: 0, broken: 1, cant-test: 1)')
+  expect(out).toContain('Area: Bank')
+  expect(out).toContain('Checklist: 2/3')
+  expect(out).toContain('Unchecked: 3. Click Undo')
+  expect(out).toContain('Area: Exam sitting')
+  expect(out).toContain('Status: cant-test')
+  expect(out).toContain('Checklist: 0/2')
+  expect(out).toContain('Unchecked: 1. Start sitting | 2. Check /f')
+})

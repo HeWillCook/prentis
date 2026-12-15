@@ -81,6 +81,8 @@ export const devOnlyStrings = [
   'VisualCheckPanel',
   'seedBank',
   'Looks right',
+  'Couldn’t test',
+  'Go to the first unreviewed section',
   'Done reviewing',
   'Review notes for',
 ]
