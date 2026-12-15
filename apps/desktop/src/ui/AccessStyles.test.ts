@@ -144,7 +144,9 @@ test('forced colours give the desk divider a visible system line and Highlight o
   expect(forced).toMatch(/\.desk-stage\.rz \.desk-divider[^{]*::after/)
   expect(forced).toMatch(/background:\s*Highlight/)
   // The divider that holds pointer capture stays interactive while a drag is live.
-  expect(rule(board, '.desk-stage.rz .desk-divider')).not.toMatch(/pointer-events:\s*none/)
+  expect(board).not.toMatch(/\.desk-stage\.rz \.desk-divider[^{}]*\{[^}]*pointer-events:\s*none/)
+  expect(rule(board, '.desk-divider')).not.toBe('')
+  expect(rule(board, '.desk-divider')).not.toMatch(/pointer-events:\s*none/)
 })
 
 test('forced colours keep the active line visible with system colours', () => {

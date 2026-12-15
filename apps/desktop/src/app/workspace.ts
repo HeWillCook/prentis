@@ -1,6 +1,7 @@
 import {
   activity,
   blankWork,
+  deskSideLimit,
   workMatchesTool,
   type Activity,
   type AnchorTarget,
@@ -104,8 +105,9 @@ function sideShares(count: number, stored?: number[]): number[] {
   const floor = sideShareFloor(count)
   const raw = Array.from({ length: count }, (_, i) => {
     const value = stored?.[i]
-    return value && Number.isFinite(value) && value > 0 ? value : 1
+    return value !== undefined && Number.isFinite(value) && value >= 0 ? value : 1
   })
+  if (!raw.some((value) => value > 0)) raw.fill(1)
   if (floor * count >= 1) return raw.map(() => floor)
   // Water-filling projection: pin shares under the floor, redistribute the rest proportionally.
   const pinned = raw.map(() => false)
@@ -125,7 +127,11 @@ function sideShares(count: number, stored?: number[]): number[] {
     })
     if (!changed) break
   }
-  return shares.map((share) => Math.max(floor, round4(share)))
+  const rounded = shares.map((share) => Math.max(floor, round4(share)))
+  // Rounding can leave the stack a hair short of full: the largest share takes the difference.
+  const largest = rounded.indexOf(Math.max(...rounded))
+  rounded[largest] = round4(rounded[largest]! + 1 - rounded.reduce((sum, share) => sum + share, 0))
+  return rounded
 }
 
 // The two-column desk arrangement: the primary (Beat) card on the left and side cards stacked
@@ -367,12 +373,16 @@ export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspac
   }
 }
 
+// A legacy desk can hold more side cards than the stored split allows; keep the first ones.
+const storable = (split: DeskSplit): DeskSplit =>
+  split.sides ? { ...split, sides: split.sides.slice(0, deskSideLimit) } : split
+
 // Saves the learner's divider proportions, clamped to usable bounds and normalized for the
 // cards currently on the desk.
 export function setDeskSplit(data: Subject, split: DeskSplit): Subject {
   return withWorkspace(data, (ws) => ({
     ...ws,
-    split: deskLayout(ws.modules, split)?.split ?? { main: clampDeskMain(split.main ?? DESK.d) },
+    split: storable(deskLayout(ws.modules, split)?.split ?? { main: clampDeskMain(split.main ?? DESK.d) }),
   }))
 }
 

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import {
+  deskLayout,
   addModule,
   addModuleNote,
   applyModuleUpdate,
@@ -25,7 +26,7 @@ import {
   updateModulePart,
   updateModuleWork,
 } from '../src/app'
-import { activity, blankWork, subject, type Subject } from '../src/contracts'
+import { activity, blankWork, deskSplit, subject, type Subject } from '../src/contracts'
 
 const openIds = (d: Subject) => d.workspace!.modules.filter((m) => m.open && !m.minimized).map((m) => m.id)
 
@@ -425,18 +426,64 @@ test('saved desk proportions persist, survive new cards and are clamped to usabl
   expect(subject.safeParse(low).success).toBe(true)
 })
 
-test('workspace split rejects non-finite, out-of-range and over-long stored proportions at parse', () => {
+test('an unusable stored split is dropped, and the subject still opens', () => {
   let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
   data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
   const ws = ensureWorkspace(data)
   const withSplit = (split: unknown) => ({ ...data, workspace: { ...ws, split } })
 
-  expect(subject.safeParse(withSplit({ main: 2, sides: [0, -1, 1e9] })).success).toBe(false)
-  expect(subject.safeParse(withSplit({ main: Number.POSITIVE_INFINITY })).success).toBe(false)
-  expect(subject.safeParse(withSplit({ main: Number.NaN })).success).toBe(false)
-  expect(subject.safeParse(withSplit({ main: 0.5, sides: Array.from({ length: 9 }, () => 0.1) })).success).toBe(false)
-  expect(subject.safeParse(withSplit({ main: 0, sides: [0, 1] })).success).toBe(true)
-  expect(subject.safeParse(withSplit({ main: 1, sides: Array.from({ length: 8 }, () => 0.125) })).success).toBe(true)
+  const split = (value: unknown) => {
+    const opened = subject.safeParse(withSplit(value))
+    expect(opened.success).toBe(true)
+    return opened.data!.workspace!.split
+  }
+  for (const bad of [
+    { main: 1.2 },
+    { main: 2, sides: [0, -1, 1e9] },
+    { main: Number.POSITIVE_INFINITY },
+    { main: Number.NaN },
+    { main: 0.5, sides: Array.from({ length: 9 }, () => 0.1) },
+    { main: 0.5, extra: 1 },
+    'wide',
+  ])
+    expect(split(bad)).toBeUndefined()
+  expect(split({ main: 0, sides: [0, 1] })).toEqual({ main: 0, sides: [0, 1] })
+  expect(split({ main: 1, sides: Array.from({ length: 8 }, () => 0.125) })).toBeDefined()
+})
+
+test('a split never stores more side shares than it can hold', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r0', laplaceSheet, 2))
+  const ws = ensureWorkspace(data)
+  const card = ws.modules.find((m) => m.id === 'r0')!
+  const crowded = {
+    ...data,
+    workspace: {
+      ...ws,
+      modules: [
+        ...ws.modules.map((m) => ({ ...m, open: true, minimized: false })),
+        ...Array.from({ length: 10 }, (_, i) => ({ ...card, id: `extra${i}`, open: true, minimized: false })),
+      ],
+    },
+  }
+  expect(deskLayout(crowded.workspace.modules)!.ids).toHaveLength(11)
+  const resized = setDeskSplit(crowded, { main: 0.5 })
+  expect(resized.workspace!.split!.main).toBe(0.5)
+  expect(resized.workspace!.split!.sides!.length).toBeLessThanOrEqual(8)
+  expect(deskSplit.parse(resized.workspace!.split)).toEqual(resized.workspace!.split)
+})
+
+test('side shares always fill the stack: a stored zero means the minimum, and all zeros mean equal', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  data = addModule(data, createReferenceModule('r2', { ...laplaceSheet, title: 'Two' }, 3))
+  const modules = ensureWorkspace(data).modules
+  const shares = (sides?: number[]) => deskLayout(modules, { sides })!.shares
+  expect(shares([0, 1])).toEqual([0.22, 0.78])
+  expect(shares([0, 0])).toEqual([0.5, 0.5])
+  data = addModule(data, createReferenceModule('r3', { ...laplaceSheet, title: 'Three' }, 4))
+  const three = deskLayout(ensureWorkspace(data).modules)!.shares
+  expect(three.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 9)
 })
 
 test('extreme stored side proportions rebalance so no share falls below the minimum', () => {

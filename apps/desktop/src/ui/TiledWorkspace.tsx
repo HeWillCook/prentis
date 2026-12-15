@@ -19,6 +19,7 @@ import {
   type PixelRect,
   type TeacherBehavior,
 } from './teacherPresence'
+import { assemble, glideToTarget } from './assembly'
 import { TeacherStatusBubble } from './TeacherStatus'
 
 export type PulseTarget = {
@@ -231,28 +232,21 @@ export function TiledWorkspace({
     if (!ready.length) return
     // A stacked desk can be taller than the window: bring the newest card into view.
     ready.at(-1)!.el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-    let active = true
-    void import('./assembly').then(({ assemble }) => {
-      if (!active) return
-      const carrier = ready[0]!
-      const { seq } = beginGesture({ kind: 'assemble', moduleId: carrier.id })
-      for (const { id, el } of ready) {
-        const carries = id === carrier.id
-        let settled = false
-        const finish = assemble(el, {
-          stage: stageRef.current,
-          onFinish: () => {
-            settled = true
-            activeBuilds.current.delete(id)
-            if (carries) dispatchPresence({ type: 'PERFORM_FINISH', seq })
-          },
-        })
-        if (!settled) activeBuilds.current.set(id, finish)
-        onArrivalConsumed(id)
-      }
-    })
-    return () => {
-      active = false
+    const carrier = ready[0]!
+    const { seq } = beginGesture({ kind: 'assemble', moduleId: carrier.id })
+    for (const { id, el } of ready) {
+      const carries = id === carrier.id
+      let settled = false
+      const finish = assemble(el, {
+        stage: stageRef.current,
+        onFinish: () => {
+          settled = true
+          activeBuilds.current.delete(id)
+          if (carries) dispatchPresence({ type: 'PERFORM_FINISH', seq })
+        },
+      })
+      if (!settled) activeBuilds.current.set(id, finish)
+      onArrivalConsumed(id)
     }
   }, [arrivals.join(','), visibleIdsKey, teacherBusy])
 
@@ -260,7 +254,7 @@ export function TiledWorkspace({
   useLayoutEffect(() => {
     if (!pulse || !stageRef.current || teacherBusy || playedPulse.current === pulse.key) return
     // A card from this same reply is still settling in: its note is already there, so leave it be.
-    if (activeBuilds.current.size > 0 || arrivals.length) {
+    if (activeBuilds.current.size > 0) {
       playedPulse.current = pulse.key
       return
     }
@@ -277,22 +271,15 @@ export function TiledWorkspace({
         : null) ??
       tile.querySelector<HTMLElement>('.tile-header') ??
       tile
-    let active = true
-    void import('./assembly').then(({ glideToTarget }) => {
-      if (!active) return
-      const { seq } = beginGesture({
-        kind: 'point',
-        moduleId: pulse.moduleId,
-        target: pulse.target,
-        key: pulse.key,
-      })
-      activeGlide.current = glideToTarget(target, () => {
-        dispatchPresence({ type: 'PERFORM_FINISH', seq })
-      })
+    const { seq } = beginGesture({
+      kind: 'point',
+      moduleId: pulse.moduleId,
+      target: pulse.target,
+      key: pulse.key,
     })
-    return () => {
-      active = false
-    }
+    activeGlide.current = glideToTarget(target, () => {
+      dispatchPresence({ type: 'PERFORM_FINISH', seq })
+    })
   }, [pulse?.key, teacherBusy])
 
   useEffect(
@@ -508,8 +495,12 @@ export function TiledWorkspace({
       const upper = upperMod.frame
       if (!upper || !lower) return
       const budget = layout.shares[index]! + layout.shares[index + 1]!
-      const a = upperMod.title
-      const b = sideMods[index + 1]!.title
+      const named = (at: number) => {
+        const title = sideMods[at]!.title
+        return sideMods.filter((mod) => mod.title === title).length > 1 ? `${title} (${at + 1})` : title
+      }
+      const a = named(index)
+      const b = named(index + 1)
       const upperShare = Math.round(layout.shares[index]! * 100)
       const lowerShare = Math.round(layout.shares[index + 1]! * 100)
       dividers.push({

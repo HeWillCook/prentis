@@ -226,6 +226,11 @@ test('mutations from a desk divider drag do not schedule reading-focus rescans',
       frames.flush()
     }
     expect(scanQuery).not.toHaveBeenCalled()
+    // Letting go ends the pause: the blocks are measured again once.
+    stage.classList.remove('rz')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    frames.flush()
+    expect(scanQuery).toHaveBeenCalled()
     scanQuery.mockRestore()
   } finally {
     frames.restore()

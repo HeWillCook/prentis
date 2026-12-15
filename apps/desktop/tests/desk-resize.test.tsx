@@ -120,6 +120,16 @@ test('keyboard resizing the column divider updates and persists the split, with 
   expect(splitOf().main).toBe(0.61)
 })
 
+test('two side cards with the same title get separators that can be told apart', async () => {
+  let data = desk()
+  data = addModule(data, createReferenceModule('twin', { ...sheet }, 9))
+  render(<DeskHarness initial={data} />)
+  await screen.findAllByRole('separator')
+  const names = screen.getAllByRole('separator').map((node) => node.getAttribute('aria-label'))
+  expect(new Set(names).size).toBe(names.length)
+  expect(names.some((name) => /\(\d\)/.test(name!))).toBe(true)
+})
+
 test('keyboard resizing stacked side cards updates their stored proportions within bounds', async () => {
   render(<DeskHarness initial={desk()} />)
   const divider = await screen.findByRole('separator', {
