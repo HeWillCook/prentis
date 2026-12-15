@@ -781,6 +781,8 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       if (!(target instanceof Element)) return true
       return target.matches(READING_BLOCK_SELECTOR) || !!target.querySelector(READING_BLOCK_SELECTOR)
     }
+    // A divider drag writes --dz on the desk stage every frame; that preview is not a new
+    // reading structure, so it must not trigger a full rescan per frame.
     const isLayoutAttribute = (record: MutationRecord) => {
       if (record.type !== ATTRS || record.target !== host) return false
       const name = record.attributeName
@@ -806,6 +808,12 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
             if (activeBlock) candidates.add(activeBlock)
             if (highlightBlock) candidates.add(highlightBlock)
             for (const record of records) {
+              if (
+                record.type === ATTRS &&
+                record.target instanceof Element &&
+                record.target.matches('.desk-stage.rz')
+              )
+                continue
               if (isLayoutAttribute(record)) {
                 invalidateAllBlocks()
                 continue

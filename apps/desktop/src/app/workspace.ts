@@ -97,21 +97,35 @@ function mainCard(visible: WorkspaceModule[]): WorkspaceModule | undefined {
 
 export const clampDeskMain = (share: number) => round4(Math.min(DESK.hi, Math.max(DESK.lo, share)))
 
+export const sideShareFloor = (count: number) => (count ? Math.min(DESK.s, 1 / count) : 0)
+
 function sideShares(count: number, stored?: number[]): number[] {
-  let shares = Array.from({ length: count }, (_, i) => {
+  if (!count) return []
+  const floor = sideShareFloor(count)
+  const raw = Array.from({ length: count }, (_, i) => {
     const value = stored?.[i]
-    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1
+    return value && Number.isFinite(value) && value > 0 ? value : 1
   })
-  const floor = count ? Math.min(DESK.s, 1 / count) : 0
+  if (floor * count >= 1) return raw.map(() => floor)
+  // Water-filling projection: pin shares under the floor, redistribute the rest proportionally.
+  const pinned = raw.map(() => false)
+  let shares = raw
   for (let pass = 0; pass < count; pass++) {
-    const total = shares.reduce((a, b) => a + b, 0)
-    shares = shares.map((share) => share / total)
-    const low = shares.findIndex((share) => share < floor)
-    if (low < 0) break
-    const rest = 1 - shares[low]!
-    shares = shares.map((share, i) => (i === low ? floor : (share * (1 - floor)) / rest))
+    const mass = 1 - floor * pinned.filter(Boolean).length
+    const total = raw.reduce((sum, value, i) => (pinned[i] ? sum : sum + value), 0)
+    let changed = false
+    shares = raw.map((value, i) => {
+      if (pinned[i]) return floor
+      const share = (mass * value) / total
+      if (share < floor - 1e-12) {
+        pinned[i] = true
+        changed = true
+      }
+      return share
+    })
+    if (!changed) break
   }
-  return shares.map(round4)
+  return shares.map((share) => Math.max(floor, round4(share)))
 }
 
 // The two-column desk arrangement: the primary (Beat) card on the left and side cards stacked

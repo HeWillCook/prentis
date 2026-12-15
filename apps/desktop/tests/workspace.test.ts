@@ -425,6 +425,38 @@ test('saved desk proportions persist, survive new cards and are clamped to usabl
   expect(subject.safeParse(low).success).toBe(true)
 })
 
+test('workspace split rejects non-finite, out-of-range and over-long stored proportions at parse', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  const ws = ensureWorkspace(data)
+  const withSplit = (split: unknown) => ({ ...data, workspace: { ...ws, split } })
+
+  expect(subject.safeParse(withSplit({ main: 2, sides: [0, -1, 1e9] })).success).toBe(false)
+  expect(subject.safeParse(withSplit({ main: Number.POSITIVE_INFINITY })).success).toBe(false)
+  expect(subject.safeParse(withSplit({ main: Number.NaN })).success).toBe(false)
+  expect(subject.safeParse(withSplit({ main: 0.5, sides: Array.from({ length: 9 }, () => 0.1) })).success).toBe(false)
+  expect(subject.safeParse(withSplit({ main: 0, sides: [0, 1] })).success).toBe(true)
+  expect(subject.safeParse(withSplit({ main: 1, sides: Array.from({ length: 8 }, () => 0.125) })).success).toBe(true)
+})
+
+test('extreme stored side proportions rebalance so no share falls below the minimum', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  data = addModule(data, createReferenceModule('r2', { ...laplaceSheet, title: 'Two' }, 3))
+  data = addModule(data, createReferenceModule('r3', { ...laplaceSheet, title: 'Three' }, 4))
+  for (const sides of [
+    [0.98, 0.01, 0.01],
+    [100, 0.0001, 1],
+    [0, -1, 1e9],
+  ]) {
+    const next = setDeskSplit(data, { main: 0.6, sides })
+    const shares = next.workspace!.split!.sides!
+    expect(shares).toHaveLength(3)
+    expect(shares.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 3)
+    for (const share of shares) expect(share).toBeGreaterThanOrEqual(0.22 - 1e-9)
+  }
+})
+
 test('stacked side proportions persist and each side card keeps a usable minimum height', () => {
   let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
   data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))

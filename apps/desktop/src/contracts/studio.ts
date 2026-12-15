@@ -460,10 +460,10 @@ export type SavedArtifact = z.infer<typeof savedArtifact>
 export const savedLimit = 150
 // Learner-sized desk proportions. `main` is the primary column's share of the width between
 // the left and right columns; `sides` are relative shares for stacked side cards in order.
-// Layout code clamps both, so older or hand-edited values are still accepted safely.
+// Bounded at parse like the other workspace fields; layout code still clamps and rebalances.
 export const deskSplit = z.strictObject({
-  main: z.number().optional(),
-  sides: z.array(z.number()).optional(),
+  main: z.number().min(0).max(1).optional(),
+  sides: z.array(z.number().min(0).max(1)).max(8).optional(),
 })
 export type DeskSplit = z.infer<typeof deskSplit>
 export const workspace = z

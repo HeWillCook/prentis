@@ -24,6 +24,16 @@ test('the section explains itself and offers labelled choices, not a wall of swi
   expect(screen.getByRole('checkbox', { name: 'Show clocks and timers' })).toBeVisible()
 })
 
+test('the line focus hint describes pointer lines and Tab whole blocks, not arrow-key line stepping', () => {
+  show()
+  const hint = screen.getByText(/Dims the other lines while you read/)
+  expect(hint).toHaveTextContent(
+    'Dims the other lines while you read. The line under your pointer comes forward. With the keyboard, Tab brings a whole block forward.',
+  )
+  expect(hint).not.toHaveTextContent(/[↑↓]/)
+  expect(hint).not.toHaveTextContent(/line by line/i)
+})
+
 test('the preview follows the draft before anything is saved', async () => {
   const user = userEvent.setup()
   show()

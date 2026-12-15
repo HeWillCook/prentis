@@ -199,6 +199,40 @@ test('Tab focus highlights the whole block; mouse move afterwards restores the l
   }
 })
 
+test('mutations from a desk divider drag do not schedule reading-focus rescans', async () => {
+  const frames = installManualFrames()
+  function DeskDragHarness() {
+    const ref = useRef<HTMLDivElement>(null)
+    useReadingFocus(ref, true)
+    return (
+      <div ref={ref}>
+        <div className="desk-stage rz">
+          <p className="beat-explain-say">First readable block has two lines.</p>
+        </div>
+      </div>
+    )
+  }
+  const view = render(<DeskDragHarness />)
+  try {
+    const host = view.container.firstElementChild as HTMLElement
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    const stage = view.container.querySelector<HTMLElement>('.desk-stage')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    frames.flush()
+    const scanQuery = vi.spyOn(host, 'querySelectorAll')
+    for (let i = 1; i <= 4; i++) {
+      stage.style.setProperty('--dz', `${i * 4}px`)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      frames.flush()
+    }
+    expect(scanQuery).not.toHaveBeenCalled()
+    scanQuery.mockRestore()
+  } finally {
+    frames.restore()
+    view.unmount()
+  }
+})
+
 test('arrow keys under keyboard focus do not move or paint a line highlight', async () => {
   render(<Harness enabled />)
   const [first] = screen.getAllByText(/readable block/)
