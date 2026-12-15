@@ -74,7 +74,10 @@ export type TodayReturn = {
   moduleId?: string
   title: string
   reason: string
-  returnBy: string
+  /** Returned parks only: the day the step comes back, sorted soonest first. */
+  returnBy?: string
+  /** A stale unfinished Beat only: the local day its work last changed; absent on legacy work. */
+  leftDay?: string
   minutes?: number
 }
 
@@ -87,7 +90,10 @@ export type TodayPlan = {
   lead: TodayAction
   /** Present only while something is due; the card shows one due line from it. */
   due?: TodayDue
-  /** Returned parks and any stale mid-way Beat behind Other options, soonest first, at most three. */
+  /**
+   * Returned parks and any stale mid-way Beat behind Other options: up to three returned
+   * parks sorted soonest first, then at most one stale Beat (so it never crowds a park out).
+   */
   returns: TodayReturn[]
   /** At most one, and only the one this session may show. The caller decides that. */
   offer?: TodayOffer
@@ -96,13 +102,15 @@ export type TodayPlan = {
 // A Beat the learner started and left before finishing. It outranks a due review while it is
 // fresh, so Today leads with Continue instead of making them remember the half-finished work;
 // one untouched for more than two local days returns as a Resume option behind Other options.
+// Legacy work with no touched day is treated as stale whenever due review is waiting, so it
+// can never lead forever; with nothing due, it may still lead.
 export type TodayInterrupted = {
   title: string
   task?: string
   stepId?: string
   moduleId?: string
   minutes?: number
-  /** Local day the Beat's work last changed; absent on older work, which is not known stale. */
+  /** Local day the Beat's work last changed; absent on legacy work. */
   touchedDay?: string
 }
 
@@ -174,8 +182,8 @@ export function rankToday(input: TodayInput, today: string): TodayPlan {
   const staleInterrupted =
     !!input.interrupted &&
     !!due &&
-    !!input.interrupted.touchedDay &&
-    todayNumber - dayNumber(input.interrupted.touchedDay) > beatStaleDays
+    (!input.interrupted.touchedDay ||
+      todayNumber - dayNumber(input.interrupted.touchedDay) > beatStaleDays)
   const parkReturns: TodayReturn[] = input.parked
     .filter((park) => parkReturned(park.returnBy, today))
     .map((park) => {
@@ -198,14 +206,22 @@ export function rankToday(input: TodayInput, today: string): TodayPlan {
             ...(input.interrupted.moduleId ? { moduleId: input.interrupted.moduleId } : {}),
             title: input.interrupted.title,
             reason: 'You were part-way through this Beat.',
-            returnBy: input.interrupted.touchedDay ?? today,
+            ...(input.interrupted.touchedDay ? { leftDay: input.interrupted.touchedDay } : {}),
             ...(input.interrupted.minutes !== undefined ? { minutes: input.interrupted.minutes } : {}),
           },
         ]
       : []
-  const returns: TodayReturn[] = [...parkReturns, ...beatReturns]
-    .sort((left, right) => dayNumber(left.returnBy) - dayNumber(right.returnBy) || left.id.localeCompare(right.id))
-    .slice(0, todayReturnLimit)
+  // Returned parks keep the three slots, soonest first. A stale Beat follows them, so its
+  // old touched day can never push a returned park out of Today; the Beat stays reachable.
+  const returns: TodayReturn[] = [
+    ...parkReturns
+      .toSorted(
+        (left, right) =>
+          dayNumber(left.returnBy!) - dayNumber(right.returnBy!) || left.id.localeCompare(right.id),
+      )
+      .slice(0, todayReturnLimit),
+    ...beatReturns,
+  ]
 
   const firstReturn = returns[0]
 
@@ -245,7 +261,7 @@ export function rankToday(input: TodayInput, today: string): TodayPlan {
       ...(firstReturn.stepId ? { stepId: firstReturn.stepId } : {}),
       title: firstReturn.title,
       reason: 'Its return day has passed.',
-      returnBy: firstReturn.returnBy,
+      returnBy: firstReturn.returnBy ?? today,
       ...(firstReturn.minutes !== undefined ? { minutes: firstReturn.minutes } : {}),
     }
   } else if (unchecked) {

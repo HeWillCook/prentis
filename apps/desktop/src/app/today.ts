@@ -37,10 +37,12 @@ function nextExam(overview: Overview | undefined, day: string): TodayExam | unde
 }
 
 // A Beat is mid-way only when the learner has done something in it and it is not complete:
-// reached a stage past the first (reading forward counts), or left an answer, input, hint,
-// miss or answered/revealed block. Opening a Beat, or only reading its explanations at the
-// first stage, is not work yet.
-function isBeatMidway(tool: Beat, bw: BeatWork): boolean {
+// reached a stage past the first (reading forward counts), or left a partial answer, input,
+// hint, miss, classification, prediction, spot, revealed milestone, fresh variant or partial
+// completed work. Opening a Beat, or only reading its explanations at the first stage, is not
+// work yet. Legacy work without touchedAt still counts as mid-way here; the ranking decides
+// it is stale whenever due review waits.
+export function isBeatMidway(tool: Beat, bw: BeatWork): boolean {
   if (isBeatComplete(tool, bw)) return false
   const progressed = Math.max(bw.reached ?? 0, bw.stage) > 0
   const answered = Object.keys(bw.completed ?? {}).length > 0

@@ -277,7 +277,7 @@ test('a return whose day has passed offers Resume; the lead’s own park is not 
   expect(act.onResume).toHaveBeenCalledWith(expect.objectContaining({ id: 'p2' }))
 })
 
-test('a stale Beat return offers Resume with its module, so the room can reopen it', async () => {
+test('a stale Beat return offers Resume with its module and says when it was left, not a past back date', async () => {
   const user = userEvent.setup()
   const act = actions()
   render(
@@ -290,7 +290,7 @@ test('a stale Beat return offers Resume with its module, so the room can reopen 
             stepId: 'logistic',
             title: 'Logistic growth',
             reason: 'You were part-way through this Beat.',
-            returnBy: '2026-12-10',
+            leftDay: '2026-12-10',
             minutes: 15,
           },
         ],
@@ -299,8 +299,38 @@ test('a stale Beat return offers Resume with its module, so the room can reopen 
     />,
   )
   await user.click(screen.getByText('Other options'))
+  const row = document.querySelector('.today-returns li')!
+  expect(row.textContent).toContain('left 2026-12-10')
+  expect(row.textContent).not.toContain('back 2026-12-10')
   await user.click(screen.getByRole('button', { name: 'Resume' }))
   expect(act.onResume).toHaveBeenCalledWith(expect.objectContaining({ id: 'beat:act-1', moduleId: 'act-1' }))
+})
+
+test('three returned parks and a stale Beat are all reachable from Other options', async () => {
+  const user = userEvent.setup()
+  const act = actions()
+  render(
+    <TodayCard
+      plan={plan({
+        returns: [
+          { id: 'p1', stepId: 'logistic', title: 'Logistic growth', reason: 'Stuck.', returnBy: '2026-12-12' },
+          { id: 'p2', title: 'Step 3', reason: 'Ran out.', returnBy: '2026-12-13' },
+          { id: 'p3', title: 'Step 4', reason: 'Later.', returnBy: '2026-12-13' },
+          {
+            id: 'beat:act-1',
+            moduleId: 'act-1',
+            title: 'Prediction intervals',
+            reason: 'You were part-way through this Beat.',
+            leftDay: '2026-12-10',
+          },
+        ],
+      })}
+      {...act}
+    />,
+  )
+  await user.click(screen.getByText('Other options'))
+  expect(document.querySelectorAll('.today-returns li')).toHaveLength(4)
+  expect(screen.getAllByRole('button', { name: 'Resume' })).toHaveLength(4)
 })
 
 test('the offer is a suggestion inside Other options with the slips feature’s three answers', async () => {
@@ -389,4 +419,41 @@ test('every estimate sits inside the room’s clock-off hook', async () => {
   const times = [...container.querySelectorAll('[data-time]')]
   expect(times.length).toBeGreaterThan(1)
   for (const time of times) expect(time.textContent).toMatch(/~\d+ min|back \d{4}-\d{2}-\d{2}/)
+})
+
+
+test('the Today bar shows one line of lead, why-now, Other options and Close without taking focus', async () => {
+  const user = userEvent.setup()
+  const act = { ...actions(), focusLead: false, forceLeadFocus: false }
+  const served = vi.fn()
+  const { rerender } = render(<TodayCard variant="bar" plan={plan()} {...act} focusRequest={0} onFocusServed={served} />)
+  const lead = screen.getByRole('button', { name: /Start: First-order linear/ })
+  expect(lead.textContent).toContain('~12 min')
+  expect(lead).not.toHaveFocus()
+  expect(document.querySelector('.today-bar-reason')!.textContent).toBe('Not checked · midterm in 5 days')
+  expect(screen.getByRole('button', { name: /Other options/ })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Close Today' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: /Other options/ }))
+  expect(screen.getByRole('button', { name: /Review 7 items/ })).toBeVisible()
+  expect(screen.getAllByRole('button', { name: 'Resume' })).toHaveLength(2)
+  expect(screen.getByRole('button', { name: /Ask for something new/ })).toBeVisible()
+
+  // A /today request focuses the bar lead, and confirms so the room clears its pending flag.
+  rerender(<TodayCard variant="bar" plan={plan()} {...act} focusRequest={1} onFocusServed={served} />)
+  await waitFor(() => expect(lead).toHaveFocus())
+  expect(served).toHaveBeenCalledTimes(1)
+  await user.click(screen.getByRole('button', { name: 'Close Today' }))
+  expect(act.onDismiss).toHaveBeenCalledTimes(1)
+})
+
+test('the Today bar shows a failed load with Retry and Close', async () => {
+  const user = userEvent.setup()
+  const act = actions()
+  const retry = vi.fn()
+  render(<TodayCard variant="bar" failed retry={retry} {...act} />)
+  expect(screen.getByText("Today couldn't load.")).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(retry).toHaveBeenCalledTimes(1)
+  await user.click(screen.getByRole('button', { name: 'Close Today' }))
+  expect(act.onDismiss).toHaveBeenCalledTimes(1)
 })

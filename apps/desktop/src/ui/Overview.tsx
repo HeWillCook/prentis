@@ -41,7 +41,7 @@ type Props = {
   ask?: (text: string) => void
   showProfile?: () => void
   // /errors, /watch and /today land here, without a pop-up.
-  focus?: { kind: 'ledger' | 'watch' | 'today'; nonce: number }
+  focus?: { kind: 'ledger' | 'watch'; nonce: number }
   // Keeping a draft goes through the room's saved change and Undo.
   keepDraft?: (draft: WatchForDraft) => void
   // At most one watch-for draft is offered per session. The room holds the class already
@@ -49,10 +49,13 @@ type Props = {
   draftOffer?: DraftOffer
   // The Practice card, opened from the due line. Without it the line is not shown at all.
   openReview?: () => void
-  // Today's derived plan and the lead's own button. Progress borrows one line from it: when
-  // the desk has work, Today never takes the desk, so this line is where /today lands.
+  // Today's derived plan and the lead's own button. Progress also keeps one line naming the
+  // same lead the card or bar shows.
   today?: TodayPlan
   startToday?: () => void
+  /** Today's ranking failed to load: say so here too, with the same Retry as the card/bar. */
+  todayLoadFailed?: boolean
+  retryToday?: () => void
 }
 
 function countdown(date: string, today: string) {
@@ -61,7 +64,7 @@ function countdown(date: string, today: string) {
 }
 
 // What this subject is for and what's next, kept by the app and the teacher together.
-export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile, focus, keepDraft, draftOffer, openReview, today: plan, startToday }: Props) {
+export function Overview({ data, edit, go, openParked, withdrawDispute, ask, showProfile, focus, keepDraft, draftOffer, openReview, today: plan, startToday, todayLoadFailed, retryToday }: Props) {
   const today = localDay()
   // The day's review queue, derived once per subject change. It is the same count the card
   // serves, and the estimate is deliberately rough.
@@ -82,15 +85,12 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
   const [draftAttempts, setDraftAttempts] = useState(false)
   const watchSection = useRef<HTMLElement>(null)
   const ledgerSection = useRef<HTMLElement | null>(null)
-  const todayLine = useRef<HTMLButtonElement>(null)
   const openedFor = useRef<number | undefined>(undefined)
-  // /errors opens the ledger, /watch brings Watch for into view, and /today focuses the line
-  // that names the same lead the card would. The nonce makes a second command run even while
-  // the same section is already open.
+  // /errors opens the ledger, /watch brings Watch for into view. The nonce makes a second
+  // command run even while the same section is already open.
   useEffect(() => {
     if (!focus) return
     if (focus.kind === 'ledger') setLedgerOpen(true)
-    else if (focus.kind === 'today') todayLine.current?.focus()
     else watchSection.current?.scrollIntoView?.({ block: 'nearest' })
   }, [focus])
   // The ledger's chunk arrives after the command, so the section itself scrolls into view the
@@ -210,11 +210,19 @@ export function Overview({ data, edit, go, openParked, withdrawDispute, ask, sho
           ))}
         </ul>
       )}
-      {plan && startToday && (
+      {plan && startToday && !todayLoadFailed && (
         <p className="today-line">
           Today:{' '}
-          <button ref={todayLine} className="suggestion" onClick={startToday}>
+          <button className="suggestion" onClick={startToday}>
             {todayLeadLabel(plan)}
+          </button>
+        </p>
+      )}
+      {todayLoadFailed && retryToday && (
+        <p className="today-line">
+          Today couldn&#39;t load.{' '}
+          <button type="button" className="suggestion" onClick={retryToday}>
+            Retry
           </button>
         </p>
       )}

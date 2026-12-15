@@ -3,7 +3,7 @@ import { beat, blankWork, type BankEntry, type BeatWork, type EvidenceRecord, ty
 import { changeMain } from './guidance'
 import { ensureWorkspace, openModule, updateModuleWork } from './workspace'
 import { localEntry, newSubject } from './studio'
-import { sameTodayInputs, today } from './today'
+import { isBeatMidway, sameTodayInputs, today } from './today'
 import { reviewCountLabel, todayLeadLabel } from './todayLabels'
 
 // Today as the app derives it: the path, the review queue, the overview's date and the
@@ -172,7 +172,7 @@ describe('today from a subject', () => {
 
   it('lets a mid-way Beat lead over due reviews', () => {
     const data: Subject = {
-      ...withBeat({ stage: 0, inputs: { '0:0': '1' } }),
+      ...withBeat({ stage: 0, inputs: { '0:0': '1' }, touchedAt: now }),
       bank: [entry()],
     }
     const plan = today(data, now, todayDay, dayOf)
@@ -195,7 +195,8 @@ describe('today from a subject', () => {
   })
 
   it('counts a Beat as mid-way only after real work in it', () => {
-    const leadOf = (work: BeatWork) => today({ ...withBeat(work), bank: [entry()] }, now, todayDay, dayOf).lead.kind
+    const leadOf = (work: BeatWork) =>
+      today({ ...withBeat({ touchedAt: now, ...work }), bank: [entry()] }, now, todayDay, dayOf).lead.kind
     // Just opened, or only passively read at the first stage: not mid-way yet.
     expect(leadOf({ stage: 0 })).toBe('reviews')
     expect(leadOf({ stage: 0, explained: { '0:0': 2 } })).toBe('reviews')
@@ -298,7 +299,7 @@ describe('today from a subject', () => {
         moduleId: stale.workspace!.modules[0]!.id,
         title: 'First-order linear',
         reason: 'You were part-way through this Beat.',
-        returnBy: '2026-12-11',
+        leftDay: '2026-12-11',
       }),
     )
   })
@@ -338,6 +339,74 @@ describe('today from a subject', () => {
     })
     const plan = today({ ...legacy, bank: [entry()] }, noon('2026-12-14'), todayDay, utcDay)
     expect(plan.lead).toMatchObject({ kind: 'continue', title: 'First-order linear' })
+  })
+
+  it('treats legacy Beat work without touchedAt as stale when due review waits, otherwise lets it lead', () => {
+    const legacy = withBeat({ stage: 0, inputs: { '0:0': '1' } })
+    const withDue = today({ ...legacy, bank: [entry()] }, now, todayDay, dayOf)
+    expect(withDue.lead.kind).toBe('reviews')
+    expect(withDue.returns).toContainEqual(
+      expect.objectContaining({
+        moduleId: legacy.workspace!.modules[0]!.id,
+        title: 'First-order linear',
+        reason: 'You were part-way through this Beat.',
+      }),
+    )
+    expect(withDue.returns.find((item) => item.id.startsWith('beat:'))).not.toHaveProperty('returnBy')
+    expect(withDue.returns.find((item) => item.id.startsWith('beat:'))).not.toHaveProperty('leftDay')
+    expect(today(legacy, now, todayDay, dayOf).lead).toMatchObject({ kind: 'continue', title: 'First-order linear' })
+  })
+
+  it('uses local calendar days near midnight for the 2-local-day stale rule', () => {
+    // The day callback is the learner's own local-day boundary, so the boundary itself is
+    // what decides stale: here a moment before midnight and a moment after midnight are on
+    // different local days even though almost no wall time passed, while a long gap that
+    // never crosses past 2 local days stays fresh.
+    const boundary = (at: number) => (at < 1_500 ? '2026-12-11' : at < 200_000_000 ? '2026-12-14' : '2026-12-13')
+    const staleNow = 2_000
+    const stale = {
+      ...withBeat({ stage: 0, inputs: { '0:0': '1' }, touchedAt: 999 }),
+      bank: [entry()],
+    }
+    const stalePlan = today(stale, staleNow, boundary(staleNow), boundary)
+    expect(stalePlan.lead.kind).toBe('reviews')
+    expect(stalePlan.returns).toContainEqual(expect.objectContaining({ leftDay: '2026-12-11' }))
+    const freshNow = 250_000_000
+    const fresh = {
+      ...withBeat({ stage: 0, inputs: { '0:0': '1' }, touchedAt: 999 }),
+      bank: [entry()],
+    }
+    expect(today(fresh, freshNow, boundary(freshNow), boundary).lead.kind).toBe('continue')
+  })
+
+  it('isBeatMidway counts every real work field and only partial completed work', () => {
+    const tool = beat.parse({
+      kind: 'beat',
+      version: 1,
+      title: 'Two checks',
+      archetype: 'synthesis',
+      stages: [
+        {
+          id: 'solve',
+          label: 'Solve',
+          blocks: [
+            { kind: 'checkpoint', id: 'cp1', prompt: 'Find residual 1.', answerExpr: '1', why: 'Subtract.' },
+            { kind: 'checkpoint', id: 'cp2', prompt: 'Find residual 2.', answerExpr: '2', why: 'Subtract.' },
+          ],
+        },
+      ],
+    })
+    const cases: BeatWork[] = [
+      { stage: 0, classifications: { '0:0': { item: 'cat' } } },
+      { stage: 0, predictions: { '0:0': 'cat' } },
+      { stage: 0, spotted: { '0:0': 1 } },
+      { stage: 0, milestoneRevealed: { '0:0': true } },
+      { stage: 0, variantIndex: { '0:0': 1 } },
+      { stage: 0, completed: { '0:0': 'clean' } },
+    ]
+    for (const work of cases) expect(isBeatMidway(tool, work)).toBe(true)
+    expect(isBeatMidway(tool, { stage: 0 })).toBe(false)
+    expect(isBeatMidway(tool, { stage: 0, completed: { '0:0': 'clean', '0:1': 'assisted' } })).toBe(false)
   })
 
   it('ignores a date that has already passed', () => {

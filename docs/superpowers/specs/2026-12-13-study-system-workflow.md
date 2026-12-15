@@ -117,7 +117,7 @@ The 27 primary-card features collapse into six kinds. All of them share the Beat
 | Card | Absorbs | Stage rail |
 | --- | --- | --- |
 | **Beat** (exists) | Every slot-1 block | As today |
-| **Today** | Plan for today (X16), offers | No rail. It shows one lead action and one count, and appears only on an empty desk |
+| **Today** | Plan for today (X16), offers | No rail. It shows one lead action and one count: the full card when no card is open on the desk, and a slim one-line bar above open cards |
 | **Practice** | Review queue (X2), mixed set (X7), timed set (MA25), exam-task trainers (LA25), mock interview (CS27) | Item 1 … n → Done |
 | **Sitting** | Sitting runner (TP1), pacing (TP5), flags (TP20), blind review (TP2), error log (TP3), wrapper (TP17), routing rehearsal (TP25), accommodations (TP28), timer with rubric pacing (HU25), CPA simulation (SO24) | Answer → Blind review → Tag misses → Wrapper |
 | **Draft** | Draft (X15), lab report (PH25), case brief (SO10), law outline (SO4) | Outline → Draft → Self-check → Coach |
@@ -255,15 +255,16 @@ Seven loops replace "ask, wait, work". Each one says what triggers it, where it 
 
 ### 1. Arrive: Today
 
-- **Trigger:** opening a subject with an empty desk, or `/today`.
-- **Where:** one **Today card**, the same size as a lone Beat. It leads with one large primary action naming a verb, the thing and roughly how long, e.g. "Review 4 items · ~6 min", "Continue: Prediction intervals · ~10 min", with one plain line of why now underneath. Everything else sits behind a small **Other options** disclosure, closed by default:
+- **Trigger:** opening a subject with no card open on the desk (no modules, or all of them closed or minimized), closing the last open card, or `/today`.
+- **Where — full card:** when no card is open on the desk, one **Today card**, the same size as a lone Beat, stands on the desk exactly as on an empty desk. It leads with one large primary action naming a verb, the thing and roughly how long, e.g. "Review 4 items · ~6 min", "Continue: Prediction intervals · ~10 min", with one plain line of why now underneath. Everything else sits behind a small **Other options** disclosure, closed by default:
   - the due review when it is not the lead (first option when Continue leads), and anything still waiting for later days;
-  - anything parked whose return date has passed;
+  - every returned park whose return date has passed, and any stale interrupted Beat, each reachable;
   - at most one offer;
   - *Ask for something new* (which focuses the composer).
-- **Ranking:** a Beat interrupted mid-way (real work done, not complete, not a practice copy) leads as **Continue** and review is the first other option; the Beat the learner was focused on wins, otherwise the one touched most recently. When a due review waits, a Beat untouched for more than 2 local days no longer leads over it and appears behind Other options as Resume. Due review leads whenever items are due within the daily ceiling. With nothing due, an assessment label (exam, midterm, final, quiz, test) within 3 days promotes the path's next unchecked step over a returned park; otherwise a returned park leads, then the next unchecked step, and any other upcoming date explains why now rather than changing the lead.
-- **Keys:** the lead action's button has focus, so `Enter` starts it. `Tab` reaches *Other options*; once opened, Tab reaches its actions in order. `Esc` or Close dismisses the card.
-- If the desk already has work on it, Today appears only as a line on Progress and in ⌘K. It never takes over the desk.
+- **Where — slim bar:** when cards are open on the desk, Today shows as one slim bar above the desk: the same lead button with its estimate, the why-now line when it fits on one line, an **Other options** control opening the same disclosure content in a small popover, and **Close**. The bar takes its own height in the desk column and never covers or moves cards more than its own height. It never takes focus on open, because the learner may already be typing; only `/today` focuses its lead. It never shows during a teacher turn, locked state, the Practice card, a brand-new subject's calibration, or with Line focus. Starting an action or a message, or Close/`Esc`, hides Today for this visit.
+- **Ranking:** a Beat interrupted mid-way (real work done, not complete, not a practice copy) leads as **Continue** and review is the first other option; the Beat the learner was focused on wins, otherwise the one touched most recently. When a due review waits, a Beat untouched for more than 2 local days no longer leads over it and appears behind Other options as Resume; legacy Beat work with no stored touched day is treated as stale whenever due review is waiting (so it can never lead forever), while with nothing due it may still lead. Returned parks keep the three return slots, soonest first, and a stale Beat follows them rather than crowding a park out; a stale Beat row says "left <day>" rather than a past "back" date. Due review leads whenever items are due within the daily ceiling. With nothing due, an assessment label (exam, midterm, final, quiz, test) within 3 days promotes the path's next unchecked step over a returned park; otherwise a returned park leads, then the next unchecked step, and any other upcoming date explains why now rather than changing the lead.
+- **Keys:** on the full card the lead action's button has focus when the composer is empty, so `Enter` starts it; a saved draft keeps the composer. `Tab` reaches *Other options*; once opened (or expanded in the bar), Tab reaches its actions in order. `/today` shows the bar over open cards (or the card on an empty desk) and focuses its lead instead of routing to Progress; pressing `/today` again re-focuses the lead. `Esc` or Close dismisses Today for the visit. Progress keeps its own one-line Today lead.
+- **Load failure:** if the ranking fails to load, the full card, the bar and Progress's line each say "Today couldn't load." with Retry; a throw inside the load callback is caught the same way.
 - **Local:** all of it. The ranking reads evidence, return dates, due items and exam proximity. It is `openingOffer` grown up.
 - **Teacher:** none, until the learner picks a step that needs a new Beat.
 - **Evidence:** none.
@@ -481,7 +482,7 @@ These extend ADR 12's palette with the same cost column. Pack commands appear on
 
 | Command | Cost | Pack | Does |
 | --- | --- | --- | --- |
-| `/today` | local | core | Today card |
+| `/today` | local | core | Today card or bar |
 | `/f <name>` · ⌘K `f:` | local | core | Bank lookup; ⌘K in an answer field starts here |
 | ⌘⇧A · `/bank` | local | core | Add the focused formula, table or selection to the bank's verify queue |
 | ⌘, · `/settings` | local | core | Settings card (contract, packs, review, accessibility) |

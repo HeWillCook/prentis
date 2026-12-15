@@ -59,6 +59,7 @@ describe('the Today ranking', () => {
           task: 'Predict an interval from a fitted model',
           minutes: 10,
           moduleId: 'mod-prediction',
+          touchedDay: today,
         },
       }),
       today,
@@ -92,26 +93,71 @@ describe('the Today ranking', () => {
         moduleId: 'mod-prediction',
         title: 'Prediction intervals',
         reason: 'You were part-way through this Beat.',
-        returnBy: '2026-12-11',
+        leftDay: '2026-12-11',
       }),
     )
+    expect(plan.returns.find((item) => item.id === 'beat:mod-prediction')).not.toHaveProperty('returnBy')
   })
 
   it('keeps a freshly touched interrupted Beat leading over due review', () => {
-    for (const touchedDay of ['2026-12-12', undefined]) {
-      const plan = rankToday(
-        input({
-          due: sevenDue,
-          interrupted: {
-            title: 'Prediction intervals',
-            moduleId: 'mod-prediction',
-            ...(touchedDay ? { touchedDay } : {}),
-          },
-        }),
-        today,
-      )
-      expect(plan.lead).toMatchObject({ kind: 'continue', moduleId: 'mod-prediction' })
-    }
+    const plan = rankToday(
+      input({
+        due: sevenDue,
+        interrupted: {
+          title: 'Prediction intervals',
+          moduleId: 'mod-prediction',
+          touchedDay: '2026-12-12',
+        },
+      }),
+      today,
+    )
+    expect(plan.lead).toMatchObject({ kind: 'continue', moduleId: 'mod-prediction' })
+  })
+
+  it('treats legacy Beat work with no touched day as stale only when due review waits', () => {
+    const due = rankToday(
+      input({
+        due: sevenDue,
+        interrupted: { title: 'Prediction intervals', moduleId: 'mod-prediction' },
+      }),
+      today,
+    )
+    expect(due.lead.kind).toBe('reviews')
+    expect(due.returns).toContainEqual(
+      expect.objectContaining({ moduleId: 'mod-prediction', title: 'Prediction intervals' }),
+    )
+    const quiet = rankToday(
+      input({ interrupted: { title: 'Prediction intervals', moduleId: 'mod-prediction' } }),
+      today,
+    )
+    expect(quiet.lead).toMatchObject({ kind: 'continue', moduleId: 'mod-prediction' })
+  })
+
+  it('keeps returned parks in all three slots before a stale Beat, which stays reachable after them', () => {
+    const plan = rankToday(
+      input({
+        due: sevenDue,
+        parked: [
+          { id: 'p3', step: 2, topicId: 'repeated', reason: 'C.', returnBy: '2026-12-13' },
+          { id: 'p1', step: 0, topicId: 'first-order', reason: 'A.', returnBy: '2026-12-12' },
+          { id: 'p2', step: 1, topicId: 'logistic', reason: 'B.', returnBy: '2026-12-13' },
+        ],
+        interrupted: {
+          title: 'Prediction intervals',
+          moduleId: 'mod-prediction',
+          touchedDay: '2026-12-10',
+        },
+      }),
+      today,
+    )
+    expect(todayReturnLimit).toBe(3)
+    expect(plan.returns.map((item) => item.id)).toEqual(['p1', 'p2', 'p3', 'beat:mod-prediction'])
+    expect(plan.returns.slice(0, 3).every((item) => item.returnBy !== undefined)).toBe(true)
+    expect(plan.returns[3]).toMatchObject({
+      moduleId: 'mod-prediction',
+      leftDay: '2026-12-10',
+    })
+    expect(plan.returns[3]).not.toHaveProperty('returnBy')
   })
 
   it('names an exam that is today without inventing a day count', () => {

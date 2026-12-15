@@ -59,6 +59,7 @@ import { AnnotatedEquation } from './AnnotatedEquation'
 import { ExplainBlock, scrollPageToTop } from './ExplainBlock'
 import { seededShuffle } from './shuffle'
 import { isMac } from './platform'
+import { localClock } from './clock'
 import './beat.css'
 
 export type BeatEvidenceEvent = {
@@ -487,7 +488,7 @@ export function BeatView({
     const merged: BeatWork = { ...bw, ...patch, stage: bw.stage }
     const nextBeat: BeatWork =
       patch.stage === undefined ? merged : reachBeatStage(merged, patch.stage)
-    change({ ...extra, index: nextBeat.stage, beat: touchBeatWork(nextBeat, Date.now()) })
+    change({ ...extra, index: nextBeat.stage, beat: touchBeatWork(nextBeat, localClock().now) })
   }
 
   const goToStage = (next: number) => {

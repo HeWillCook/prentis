@@ -170,7 +170,7 @@ type Props = {
   openParked: (parkId: string) => void
   withdrawDispute?: (disputeId: string) => void
   showProfile?: () => void
-  focus?: { kind: 'ledger' | 'watch' | 'today'; nonce: number }
+  focus?: { kind: 'ledger' | 'watch'; nonce: number }
   keepDraft?: (draft: WatchForDraft) => void
   draftOffer?: DraftOffer
   /** Opens the Practice card from the Progress due line. */
@@ -178,6 +178,8 @@ type Props = {
   /** Today's derived plan, so Progress can name its lead in one line and start it. */
   today?: TodayPlan
   startToday?: () => void
+  todayLoadFailed?: boolean
+  retryToday?: () => void
   materials: (r: Reference | null) => void
   start: () => void
   viewingFile?: StoredMaterial
@@ -207,6 +209,8 @@ export function SubjectViews({
   openReview,
   today,
   startToday,
+  todayLoadFailed,
+  retryToday,
   viewingFile,
   onViewFile,
   onOpenDocument,
@@ -509,6 +513,8 @@ export function SubjectViews({
                 openReview={openReview}
                 today={today}
                 startToday={startToday}
+                todayLoadFailed={todayLoadFailed}
+                retryToday={retryToday}
               />
             )}
             {!!steps.length && !data.calibrating && (

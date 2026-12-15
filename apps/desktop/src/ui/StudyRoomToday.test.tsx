@@ -31,9 +31,9 @@ vi.mock('../app', async (importOriginal) => {
   return { ...actual, loadToday: vi.fn(actual.loadToday) }
 })
 
-// The Today card in the room: an empty desk shows it, work on the desk only gets a line on
-// Progress, /today never takes that work over, and one offer per session is shared with
-// Progress.
+// The Today card in the room: no open card shows the full card on the desk, open cards show
+// the slim bar above the desk without taking focus, /today focuses the lead, and one offer
+// per session is shared with Progress.
 
 const platform = Object.getOwnPropertyDescriptor(window.navigator, 'platform')
 Object.defineProperty(window.navigator, 'platform', { configurable: true, get: () => 'MacIntel' })
@@ -202,44 +202,37 @@ test('an empty desk opens on Today, and Enter starts the lead without asking the
   expectNoEvidenceChange(data, saved)
 })
 
-test('work on the desk keeps Today away, and /today names the same lead on Progress without taking the desk', async () => {
+test('open cards show the slim Today bar without taking focus, and Progress keeps its one-line lead', async () => {
   const user = userEvent.setup()
-  // A due entry leads, so the spec's own path (its line, then Enter) is local and observable.
   const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
   const { teacher, saved } = room(data)
   await waitFor(() => expect(document.querySelector('.desk-stage')).not.toBeNull())
-  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  expect(bar).toHaveClass('today-bar')
+  expect(document.querySelector('.today-card')).toBeNull()
+  expect(bar.querySelector('.today-bar-reason')!.textContent).toContain('Due today')
+  const lead = within(bar).getByRole('button', { name: /Review 1 item/ })
+  expect(within(bar).getByRole('button', { name: /Other options/ })).toBeVisible()
+  expect(within(bar).getByRole('button', { name: 'Close Today' })).toBeVisible()
+  // Opening the room with cards does not pull focus from the learner.
+  expect(lead).not.toHaveFocus()
 
-  // /today over work on the desk lands on Progress, on the line that names the same lead.
-  const draft = screen.getByLabelText('Ask the teacher')
-  await user.click(draft)
-  await user.keyboard('/today')
-  await user.keyboard('{Enter}')
+  // Progress still borrows the same one-line lead, and its button starts it locally.
+  await user.click(screen.getByRole('button', { name: 'Progress' }))
   const line = await screen.findByText(/^Today:/)
   expect(line.parentElement!.textContent).toContain('Review 1 item')
-  const lead = screen.getByRole('button', { name: 'Review 1 item' })
-  await waitFor(() => expect(lead).toHaveFocus())
-  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
-
-  // The desk's own work was never replaced: Learn still shows the Beat, not the card.
-  await user.click(screen.getByRole('button', { name: 'Learn' }))
-  await waitFor(() => expect(document.querySelector('.desk-stage')).not.toBeNull())
-  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
-
-  // The line's button starts the lead: reviews are local, so the teacher is never asked.
-  await user.click(screen.getByRole('button', { name: 'Progress' }))
-  await user.click(await screen.findByRole('button', { name: 'Review 1 item' }))
+  await user.click(within(line.parentElement!).getByRole('button', { name: 'Review 1 item' }))
   await waitFor(() => expect(document.querySelector('.practice')).not.toBeNull())
   expect(teacher).not.toHaveBeenCalled()
   expectNoEvidenceChange(data, saved)
 })
 
-test('a mid-way Beat leads over a due review, and Continue reopens the Beat instead of review', async () => {
+test('a mid-way Beat leads over a due review in the bar, and Continue reopens the Beat instead of review', async () => {
   const user = userEvent.setup()
   const base = withBeat()
   const entry = base.threads[0]!.entries[0]!
   const started = changeMain(base, {
-    entries: [{ ...entry, work: { ...entry.work, beat: { stage: 0, inputs: { '0:1': '1' } } } }],
+    entries: [{ ...entry, work: { ...entry.work, beat: { stage: 0, inputs: { '0:1': '1' }, touchedAt: Date.now() } } }],
     current: 0,
   })
   const data: Subject = {
@@ -248,18 +241,11 @@ test('a mid-way Beat leads over a due review, and Continue reopens the Beat inst
     bank: [confirmed(Date.now() - dayMs)],
   }
   const { teacher, saved } = room(data)
-  await waitFor(() => expect(document.querySelector('.desk-stage')).not.toBeNull())
-  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
-
-  const draft = screen.getByLabelText('Ask the teacher')
-  await user.click(draft)
-  await user.keyboard('/today')
-  await user.keyboard('{Enter}')
-  const line = await screen.findByText(/^Today:/)
-  expect(line.parentElement!.textContent).toContain('Continue: First-order linear')
-  expect(line.parentElement!.textContent).not.toContain('Review 1 item')
-  const lead = screen.getByRole('button', { name: 'Continue: First-order linear' })
-  await waitFor(() => expect(lead).toHaveFocus())
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  expect(bar.querySelector('.today-bar-reason')!.textContent).toContain('part-way through this Beat')
+  const lead = within(bar).getByRole('button', { name: /Continue: First-order linear/ })
+  expect(lead.textContent).toContain('Continue: First-order linear')
+  expect(within(bar).queryByRole('button', { name: /Review 1 item/ })).toBeNull()
   await user.click(lead)
   await waitFor(() => expect(document.querySelector('.beat-view')).not.toBeNull())
   expect(document.querySelector('.practice')).toBeNull()
@@ -376,8 +362,7 @@ test('reopening Today over a saved draft keeps the composer, and Enter sends tha
   expectNoEvidenceChange(data, saved)
 })
 
-test('a board with no card open still counts as work: no Today card, and the offer stays unspent', async () => {
-  const user = userEvent.setup()
+test('a subject with no open card shows the full Today card on the desk', async () => {
   const at = Date.now()
   const day = (offset: number) => localDay(new Date(at - offset * dayMs))
   // An entry with a tool but no module left on the desk, as after deleting the card.
@@ -391,16 +376,13 @@ test('a board with no card open still counts as work: no Today card, and the off
     ],
   }
   room(data)
-  await waitFor(() => expect(screen.getByLabelText('Ask the teacher')).toBeVisible())
-  // The entry's own board is work, so Today never stands on it.
-  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
-  // And a card that never rendered cannot spend this session's one offer: Progress still has it.
-  await user.click(screen.getByRole('button', { name: 'Progress' }))
-  expect(await screen.findByText(/sign flips/)).toBeVisible()
-  expect(document.querySelector('.overview-draft')).not.toBeNull()
+  const card = await screen.findByRole('region', { name: 'Today' })
+  expect(card).toHaveClass('today-card')
+  expect(card.querySelector('.today-offer')!.textContent).toContain('sign flips')
 })
 
-test('a card closed into the tray still keeps its desk, and the teacher bubble is not suppressed', async () => {
+test('a subject whose only cards are closed shows the full Today card on open, and closing it hides it for the visit', async () => {
+  const user = userEvent.setup()
   const at = Date.now()
   const day = (offset: number) => localDay(new Date(at - offset * dayMs))
   const base = withBeat()
@@ -425,11 +407,15 @@ test('a card closed into the tray still keeps its desk, and the teacher bubble i
     ],
   }
   room(data)
-  // The tray still holds the learner's work, so Today does not take the desk.
-  await waitFor(() => expect(document.querySelector('.desk-stage')).not.toBeNull())
-  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
-  // The bubble that Today would have hidden is the room's own nudge, not a card.
-  expect(await screen.findByText(/Last time this took a hint/)).toBeVisible()
+  const card = await screen.findByRole('region', { name: 'Today' })
+  expect(card).toHaveClass('today-card')
+  expect(document.querySelector('.today-bar')).toBeNull()
+  const lead = card.querySelector<HTMLButtonElement>('.today-lead')!
+  expect(lead).toBeVisible()
+  await waitFor(() => expect(lead).toHaveFocus())
+  // Closing the full card hides it for this visit.
+  await user.click(within(card).getByRole('button', { name: 'Close Today' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument())
 })
 
 test('an Ask lead renders, and Escape dismisses it, without writing anything or asking the teacher', async () => {
@@ -537,15 +523,9 @@ test('Continue opens the Beat the learner was just in, after another Beat was cr
   })
   data = { ...data, bank: [confirmed(Date.now() - dayMs)] }
   const { teacher, saved } = room(data)
-  await waitFor(() => expect(document.querySelector('.desk-stage')).not.toBeNull())
-
-  const draft = screen.getByLabelText('Ask the teacher')
-  await user.click(draft)
-  await user.keyboard('/today')
-  await user.keyboard('{Enter}')
-  const line = await screen.findByText(/^Today:/)
-  expect(line.parentElement!.textContent).toContain('Continue: First-order linear')
-  await user.click(screen.getByRole('button', { name: 'Continue: First-order linear' }))
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  expect(within(bar).getByRole('button', { name: /Continue: First-order linear/ })).toBeVisible()
+  await user.click(within(bar).getByRole('button', { name: /Continue: First-order linear/ }))
   await waitFor(() => expect(document.querySelector('.beat-view')).not.toBeNull())
   await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].workspace?.focused).toBe(modA.id))
   const after = saved.mock.calls.at(-1)![0] as Subject
@@ -577,14 +557,11 @@ test('Continue reopens a minimized or closed Beat and focuses it', async () => {
     const mod = data.workspace!.modules[0]!
     data = collapse === 'minimize' ? minimizeModule(data, mod.id) : closeModule(data, mod.id)
     const { teacher, saved, unmount } = room(data)
-    await waitFor(() => expect(document.querySelector('.desk-stage')).not.toBeNull())
+    const card = await screen.findByRole('region', { name: 'Today' })
+    expect(card).toHaveClass('today-card')
     expect(document.querySelector('.beat-view')).toBeNull()
 
-    const draft = screen.getByLabelText('Ask the teacher')
-    await user.click(draft)
-    await user.keyboard('/today')
-    await user.keyboard('{Enter}')
-    const lead = await screen.findByRole('button', { name: 'Continue: First-order linear' })
+    const lead = within(card).getByRole('button', { name: /Continue: First-order linear/ })
     await user.click(lead)
     await waitFor(() => expect(document.querySelector('.beat-view')).not.toBeNull())
     await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].workspace?.focused).toBe(mod.id))
@@ -597,39 +574,42 @@ test('Continue reopens a minimized or closed Beat and focuses it', async () => {
   }
 })
 
-test('a stale Beat does not lead over due review in the room', async () => {
+test('a stale Beat does not lead over due review, returns behind Other options in the bar, and Resume opens that module focused', async () => {
   const user = userEvent.setup()
-  const base = withBeat()
-  const entry = base.threads[0]!.entries[0]!
-  const started = changeMain(base, {
+  const at = Date.now()
+  // A second open card keeps the bar on the desk while the stale Beat itself is closed.
+  const changed = changeMain(subject(), {
     entries: [
-      {
-        ...entry,
-        work: {
-          ...entry.work,
-          beat: { stage: 0, inputs: { '0:1': '1' }, touchedAt: Date.now() - 3 * dayMs },
-        },
-      },
+      { ...localEntry(beatTool('Linear models A')), topicId: 'first-order', work: { ...blankWork, beat: { stage: 0, inputs: { '0:1': '1' }, touchedAt: at - 3 * dayMs } } },
+      { ...localEntry(beatTool('Linear models B')), topicId: 'logistic', work: { ...blankWork, beat: { stage: 0 } } },
     ],
     current: 0,
   })
+  const withOpen: Subject = { ...changed, workspace: ensureWorkspace(changed) }
+  const modA = withOpen.workspace!.modules.find((mod) => mod.topicId === 'first-order')!
+  const modB = withOpen.workspace!.modules.find((mod) => mod.topicId === 'logistic')!
   const data: Subject = {
-    ...started,
-    workspace: ensureWorkspace(started),
-    bank: [confirmed(Date.now() - dayMs)],
+    ...openModule(closeModule(withOpen, modA.id), modB.id),
+    bank: [confirmed(at - dayMs)],
   }
-  const { teacher, saved } = room(data)
-  await waitFor(() => expect(document.querySelector('.desk-stage')).not.toBeNull())
-  const draft = screen.getByLabelText('Ask the teacher')
-  await user.click(draft)
-  await user.keyboard('/today')
-  await user.keyboard('{Enter}')
-  const line = await screen.findByText(/^Today:/)
-  expect(line.parentElement!.textContent).toContain('Review 1 item')
-  expect(line.parentElement!.textContent).not.toContain('Continue:')
-  expect(await screen.findByRole('button', { name: 'Review 1 item' })).toBeVisible()
+  const { teacher, saved, unmount } = room(data)
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  expect(within(bar).getByRole('button', { name: /Review 1 item/ })).toBeVisible()
+  expect(within(bar).queryByRole('button', { name: /Continue:/ })).toBeNull()
+  await user.click(within(bar).getByRole('button', { name: /Other options/ }))
+  const returns = bar.querySelector('.today-returns')!
+  expect(returns.textContent).toContain('First-order linear')
+  expect(returns.textContent).toMatch(/left \d{4}-\d{2}-\d{2}/)
+  expect(returns.textContent).not.toMatch(/back \d{4}-\d{2}-\d{2}/)
+  await user.click(within(bar).getByRole('button', { name: 'Resume' }))
+  await waitFor(() => expect(saved.mock.calls.at(-1)?.[0].workspace?.focused).toBe(modA.id))
+  const after = saved.mock.calls.at(-1)![0] as Subject
+  expect(after.workspace?.modules.find((mod) => mod.id === modA.id)).toMatchObject({ open: true })
+  expect(after.workspace?.modules.find((mod) => mod.id === modA.id)?.minimized).toBeUndefined()
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument())
   expect(teacher).not.toHaveBeenCalled()
   expectNoEvidenceChange(data, saved)
+  unmount()
 })
 
 test('the Today card reports a failed ranking load and Retry loads it again', async () => {
@@ -645,7 +625,7 @@ test('the Today card reports a failed ranking load and Retry loads it again', as
   expect(lead).toBeVisible()
 })
 
-test('/today retries a failed ranking load instead of leaving focus pending forever', async () => {
+test('/today retries a failed ranking load and focuses the bar lead after Retry succeeds', async () => {
   const user = userEvent.setup()
   const mocked = vi.mocked(loadToday)
   let rejectFirst!: (reason: Error) => void
@@ -665,9 +645,164 @@ test('/today retries a failed ranking load instead of leaving focus pending fore
   await user.click(draft)
   await user.keyboard('/today')
   await user.keyboard('{Enter}')
-  const line = await screen.findByText(/^Today:/)
-  expect(line.parentElement!.textContent).toContain('Review 1 item')
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Review 1 item' })).toHaveFocus())
+  const lead = await screen.findByRole('button', { name: /Review 1 item/ })
+  await waitFor(() => expect(lead).toHaveFocus())
   expect(mocked).toHaveBeenCalledTimes(2)
   expectNoEvidenceChange(data, saved)
+})
+
+
+test('closing the bar hides Today for the visit, even when the last open card closes', async () => {
+  const user = userEvent.setup()
+  const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
+  room(data)
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  expect(bar).toHaveClass('today-bar')
+  await user.click(within(bar).getByRole('button', { name: 'Close Today' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument())
+  await user.click(screen.getByRole('button', { name: 'Close Linear models' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Close Linear models' })).not.toBeInTheDocument(),
+  )
+  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+})
+
+test('closing the last open card leaves the full Today card on the desk', async () => {
+  const user = userEvent.setup()
+  const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
+  room(data)
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  expect(bar).toHaveClass('today-bar')
+  await user.click(screen.getByRole('button', { name: 'Close Linear models' }))
+  const card = await screen.findByRole('region', { name: 'Today' })
+  expect(card).toHaveClass('today-card')
+  expect(within(card).getByRole('button', { name: /Review 1 item/ })).toBeVisible()
+})
+
+test('/today focuses the bar lead and pressing it again re-focuses the lead', async () => {
+  const user = userEvent.setup()
+  const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
+  room(data)
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  const lead = within(bar).getByRole('button', { name: /Review 1 item/ })
+  expect(lead).not.toHaveFocus()
+  await user.click(screen.getByLabelText('Ask the teacher'))
+  await user.keyboard('/today')
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(lead).toHaveFocus())
+  expect(document.querySelector('.desk-stage')).not.toBeNull()
+  expect(screen.queryByText(/^Today:/)).not.toBeInTheDocument()
+  await user.click(screen.getByLabelText('Ask the teacher'))
+  await user.keyboard('/today')
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(lead).toHaveFocus())
+})
+
+test('/today pressed again on the full card re-focuses its lead', async () => {
+  const user = userEvent.setup()
+  room(subject({ bank: [confirmed(Date.now() - dayMs)] }))
+  const card = await screen.findByRole('region', { name: 'Today' })
+  const lead = within(card).getByRole('button', { name: /Review 1 item/ })
+  await waitFor(() => expect(lead).toHaveFocus())
+  const other = within(card).getByText('Other options')
+  other.focus()
+  expect(lead).not.toHaveFocus()
+  await user.click(screen.getByLabelText('Ask the teacher'))
+  await user.keyboard('/today')
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(lead).toHaveFocus())
+})
+
+test('Line focus keeps both the Today bar and the full Today card away', async () => {
+  const data = withBeat()
+  const view = room({ ...data, bank: [confirmed(Date.now() - dayMs)], access: { lineFocus: true } })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Close Linear models' })).toBeVisible())
+  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+  view.unmount()
+  const ws = ensureWorkspace(data)
+  const closed = closeModule({ ...data, workspace: ws }, ws.modules[0]!.id)
+  room({ ...closed, bank: [confirmed(Date.now() - dayMs)], access: { lineFocus: true } })
+  await waitFor(() => expect(document.querySelector('.desk-stage')).not.toBeNull())
+  expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument()
+})
+
+test('the bar shows a failed ranking load with Retry, and a throw inside the load callback is caught too', async () => {
+  const user = userEvent.setup()
+  const mocked = vi.mocked(loadToday)
+  mocked.mockRejectedValueOnce(new Error('chunk failed'))
+  const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
+  const first = room(data)
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  expect(within(bar).getByText("Today couldn't load.")).toBeVisible()
+  await user.click(within(bar).getByRole('button', { name: 'Retry' }))
+  const retried = await screen.findByRole('region', { name: 'Today' })
+  expect(await within(retried).findByRole('button', { name: /Review 1 item/ })).toBeVisible()
+  first.unmount()
+
+  mocked.mockResolvedValueOnce({
+    today: () => {
+      throw new Error('ranking threw')
+    },
+    sameTodayInputs: () => true,
+  } as unknown as Awaited<ReturnType<typeof loadToday>>)
+  room(data)
+  const failed = await screen.findByRole('region', { name: 'Today' })
+  expect(await within(failed).findByText("Today couldn't load.")).toBeVisible()
+  expect(within(failed).getByRole('button', { name: 'Retry' })).toBeVisible()
+})
+
+test('Progress shows a failed Today load with Retry too', async () => {
+  const user = userEvent.setup()
+  vi.mocked(loadToday).mockRejectedValueOnce(new Error('chunk failed'))
+  const data = { ...withBeat(), bank: [confirmed(Date.now() - dayMs)] }
+  room(data)
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  await within(bar).findByText("Today couldn't load.")
+  await user.click(screen.getByRole('button', { name: 'Progress' }))
+  expect(await screen.findByText("Today couldn't load.")).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  const line = await screen.findByText(/^Today:/)
+  expect(line.parentElement!.textContent).toContain('Review 1 item')
+})
+
+test('Resuming a stale Beat whose module is gone shows a plain notice without unparking a beat id or stopping', async () => {
+  const user = userEvent.setup()
+  vi.mocked(loadToday).mockResolvedValueOnce({
+    today: () => ({
+      lead: { kind: 'reviews', reason: 'Due today — review now while they’re fresh.' },
+      due: { dueToday: 1, backlog: 1, estimateMinutes: 1 },
+      returns: [
+        {
+          id: 'beat:gone-module',
+          moduleId: 'gone-module',
+          stepId: 'first-order',
+          title: 'First-order linear',
+          reason: 'You were part-way through this Beat.',
+          leftDay: '2026-12-10',
+        },
+      ],
+    }),
+    sameTodayInputs: () => true,
+  } as unknown as Awaited<ReturnType<typeof loadToday>>)
+  const data = {
+    ...withBeat(),
+    bank: [confirmed(Date.now() - dayMs)],
+    parked: [{ id: 'p1', thread: 'first', board: 0, step: 0, reason: 'Stuck.', returnBy: '2026-12-12' }],
+  }
+  const { teacher, saved, port } = room(data)
+  const bar = await screen.findByRole('region', { name: 'Today' })
+  await user.click(within(bar).getByRole('button', { name: /Other options/ }))
+  await user.click(within(bar).getByRole('button', { name: 'Resume' }))
+  expect(await screen.findByText('That Beat is no longer on your desk.')).toBeVisible()
+  expect(saved).not.toHaveBeenCalled()
+  expect(port.cancel).not.toHaveBeenCalled()
+  expect(teacher).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Close Linear models' })).toBeVisible()
+})
+
+test('opening a room on a Beat does not stamp touchedAt', async () => {
+  const data = withBeat()
+  const { saved } = room(data)
+  await waitFor(() => expect(document.querySelector('.beat-view')).not.toBeNull())
+  expect(saved).not.toHaveBeenCalled()
 })
