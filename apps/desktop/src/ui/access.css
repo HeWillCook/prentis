@@ -26,13 +26,14 @@
   max-width: 60ch;
 }
 
-/* Line focus dims only the active readable block to the muted text token and paints the
-   current line with the strongest ink through the CSS custom highlight API. Blocks with no
-   active line are not dimmed; the reading-focus hook puts blocks in the Tab order, follows
-   the hovered or focused block's line, and leaves questions, feedback and controls fully
-   visible. Older webviews without CSS.highlights keep the tinted band and dimmed inactive
-   blocks, marked by data-reading-focus='band'. Text colour changes without a transition;
-   the fallback's opacity fades only where reduced motion allows it. */
+/* Line focus paints the hovered line with the strongest ink through the CSS custom
+   highlight API, dimming the rest of that block to the muted text token. Blocks with no
+   active line are not dimmed; the reading-focus hook puts blocks in the Tab order, shows a
+   keyboard-focused block whole in full-strength text, follows the pointer line, and leaves
+   questions, feedback and controls fully visible. Older webviews without CSS.highlights
+   keep the tinted band and dimmed inactive blocks, marked by data-reading-focus='band'.
+   Text colour changes without a transition; the fallback's opacity fades only where reduced
+   motion allows it. */
 .study-room[data-line-focus='on'] [data-reading-block][data-reading-dim] {
   color: var(--muted);
 }
@@ -51,7 +52,8 @@
   transition: opacity 0.15s ease;
   border-radius: 3px;
 }
-.study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block][data-reading-current] {
+.study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block][data-reading-current],
+.study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block]:focus-visible {
   opacity: 1;
 }
 .reading-line-band {

@@ -398,7 +398,7 @@ The teacher does fewer turns, and each one leaves more behind: a Beat plus bank 
 
 ## How the desk changes
 
-The desk still lays itself out (ADR 10); learners maximize or close cards and never drag them. The new card kinds fit the existing roles:
+The desk still lays itself out (ADR 10); learners maximize or close cards, never drag them, and can resize the column divider between the primary and side columns and the dividers between stacked side cards. The new card kinds fit the existing roles:
 
 | Role | Today | Proposed occupants |
 | --- | --- | --- |
@@ -512,7 +512,7 @@ AGENTS.md asks for conflicts to be raised before building. None is resolved here
 | 7 | **PRODUCT principle 5:** says plainly what every message carries | The contract and the cited bank ids ride along | Update the disclosure line; Settings shows the contract as "sent with every message" |
 | 8 | **PRODUCT principle 5:** no background observation of typing | Hint dwell (LX10), per-item sitting timing (TP5) | Sittings are explicitly timed by the learner's choice. Dwell measures only between explicit presses, is shown to the learner and deletable, or is dropped |
 | 9 | **PRODUCT:** avoid a dashboard of competing actions | Today, coverage map, sitting ledger, weekly review | The [surface budget](#experience-architecture): one lead action per screen, Progress keeps its six sections, everything else behind a count, a link or ⌘K |
-| 10 | **ADR 10:** desk lays itself out; one primary Beat | Practice, Draft, Reader, Sitting as primaries | Same layout rules and the same frame for every primary. The Sitting is the only whole-desk lock, and it is explicit |
+| 10 | **ADR 10:** desk lays itself out; one primary Beat | Practice, Draft, Reader, Sitting as primaries | Same layout rules and the same frame for every primary, with the learner's resizable column and side-card dividers persisting on `workspace.split`. The Sitting is the only whole-desk lock, and it is explicit |
 | 11 | **Teacher prompt budget** (~29k, already over) | Many new block kinds | Packs as prompt vocabularies, each with a byte budget |
 | 12 | **ARCHITECTURE / rule 3:** no executing generated code | Learner-code runner (X14) | Needs its own ADR. Not part of this workflow's core |
 | 13 | **PRODUCT:** tablet companion is out of scope | Phone review pairing (CO12) | Stays future. Listed only so the review queue's data shape doesn't block it |

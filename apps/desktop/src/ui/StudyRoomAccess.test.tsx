@@ -96,7 +96,7 @@ test('line focus is off by default: readable blocks stay out of the Tab order', 
   }
 })
 
-test('line focus puts readable blocks in the Tab order and highlights the focused block', async () => {
+test('line focus puts readable blocks in the Tab order and shows a focused block whole', async () => {
   room(withAccess({ lineFocus: true }))
   await waitFor(() => {
     expect(document.querySelector('.study-log article p[data-reading-block]')).not.toBeNull()
@@ -110,7 +110,9 @@ test('line focus puts readable blocks in the Tab order and highlights the focuse
   for (const block of blocks) expect(block).toHaveAttribute('tabindex', '0')
   const block = blocks[0]!
   block.focus()
-  expect(block).toHaveAttribute('data-reading-current')
+  expect(block).not.toHaveAttribute('data-reading-dim')
+  expect(block).not.toHaveAttribute('data-reading-current')
+  expect(document.querySelector('.reading-line-band')).toBeNull()
   expect(screen.getByLabelText('Ask the teacher')).not.toHaveAttribute('tabindex')
 })
 

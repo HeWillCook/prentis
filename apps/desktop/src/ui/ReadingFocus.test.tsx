@@ -140,7 +140,7 @@ test('off by default: no readable block enters the Tab order and no line band ap
   expect(document.querySelector('.reading-line-band')).toBeNull()
 })
 
-test('keyboard path: Tab moves between readable blocks, which highlight their first line', async () => {
+test('keyboard path: Tab moves between readable blocks, showing each whole with no line highlight', async () => {
   const user = userEvent.setup()
   render(<Harness enabled />)
   const [first, second] = screen.getAllByText(/readable block/)
@@ -150,36 +150,108 @@ test('keyboard path: Tab moves between readable blocks, which highlight their fi
   // Questions, feedback and status blocks never become extra Tab stops.
   expect(screen.getByRole('status')).not.toHaveAttribute('data-reading-block')
 
-  first!.focus()
-  expect(first).toHaveAttribute('data-reading-current')
-  const band = document.querySelector('.reading-line-band') as HTMLElement
-  expect(band).not.toBeNull()
-  expect(band.style.display).toBe('block')
-  expect(band.style.top).toBe('20px')
+  await user.tab()
+  expect(first).toHaveFocus()
+  expect(first).not.toHaveAttribute('data-reading-dim')
+  expect(first).not.toHaveAttribute('data-reading-current')
+  expect(document.querySelector('.reading-line-band')).toBeNull()
 
   await user.tab()
   expect(second).toHaveFocus()
-  expect(second).toHaveAttribute('data-reading-current')
+  expect(second).not.toHaveAttribute('data-reading-dim')
+  expect(second).not.toHaveAttribute('data-reading-current')
   expect(first).not.toHaveAttribute('data-reading-current')
-  expect(band.style.top).toBe('80px')
+  expect(document.querySelector('.reading-line-band')).toBeNull()
 })
 
-test('arrow keys move the highlighted line inside the focused block', async () => {
+test('Tab focus highlights the whole block; mouse move afterwards restores the line highlight', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  try {
+    const user = userEvent.setup()
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+
+    await user.tab()
+    expect(first).toHaveFocus()
+    expect(first).not.toHaveAttribute('data-reading-dim')
+    expect(first).not.toHaveAttribute('data-reading-current')
+    expect(highlightedText()).toBeNull()
+    expect(registry.has('reading-line')).toBe(false)
+
+    // Arrow keys no longer paint a line under keyboard focus.
+    fireEvent.keyDown(first!, { key: 'ArrowDown' })
+    expect(first).not.toHaveAttribute('data-reading-dim')
+    expect(highlightedText()).toBeNull()
+    expect(document.querySelector('.reading-line-band')).toBeNull()
+
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-dim'))
+    expect(first).toHaveAttribute('data-reading-current')
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    expect(document.querySelector('.reading-line-band')).toBeNull()
+
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 50 })
+    await waitFor(() => expect(highlightedText()).toBe('has two lines.'))
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+test('mutations from a desk divider drag do not schedule reading-focus rescans', async () => {
+  const frames = installManualFrames()
+  function DeskDragHarness() {
+    const ref = useRef<HTMLDivElement>(null)
+    useReadingFocus(ref, true)
+    return (
+      <div ref={ref}>
+        <div className="desk-stage rz">
+          <p className="beat-explain-say">First readable block has two lines.</p>
+        </div>
+      </div>
+    )
+  }
+  const view = render(<DeskDragHarness />)
+  try {
+    const host = view.container.firstElementChild as HTMLElement
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    const stage = view.container.querySelector<HTMLElement>('.desk-stage')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    frames.flush()
+    const scanQuery = vi.spyOn(host, 'querySelectorAll')
+    for (let i = 1; i <= 4; i++) {
+      stage.style.setProperty('--dz', `${i * 4}px`)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      frames.flush()
+    }
+    expect(scanQuery).not.toHaveBeenCalled()
+    // Letting go ends the pause: the blocks are measured again once.
+    stage.classList.remove('rz')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    frames.flush()
+    expect(scanQuery).toHaveBeenCalled()
+    scanQuery.mockRestore()
+  } finally {
+    frames.restore()
+    view.unmount()
+  }
+})
+
+test('arrow keys under keyboard focus do not move or paint a line highlight', async () => {
   render(<Harness enabled />)
   const [first] = screen.getAllByText(/readable block/)
   await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
   first!.focus()
-  const band = document.querySelector('.reading-line-band') as HTMLElement
-  expect(band.style.top).toBe('20px')
+  expect(first).not.toHaveAttribute('data-reading-current')
+  expect(document.querySelector('.reading-line-band')).toBeNull()
 
   fireEvent.keyDown(first!, { key: 'ArrowDown' })
-  expect(band.style.top).toBe('42px')
-
   fireEvent.keyDown(first!, { key: 'ArrowUp' })
-  expect(band.style.top).toBe('20px')
-
   fireEvent.keyDown(first!, { key: 'End' })
-  expect(band.style.top).toBe('42px')
+  expect(first).not.toHaveAttribute('data-reading-current')
+  expect(first).not.toHaveAttribute('data-reading-dim')
+  expect(document.querySelector('.reading-line-band')).toBeNull()
 })
 
 test('pointer path: the highlighted line follows the line under the pointer', async () => {
@@ -330,7 +402,7 @@ function installManualFrames() {
   }
 }
 
-test('CSS custom highlights dim the active block and paint the current line ink without a band', async () => {
+test('CSS custom highlights dim the hovered block and paint the current line ink without a band', async () => {
   const { registry, highlightedText, restore } = installHighlights()
   try {
     const view = render(<Harness enabled />)
@@ -339,26 +411,25 @@ test('CSS custom highlights dim the active block and paint the current line ink 
 
     const host = view.container.firstElementChild as HTMLElement
     expect(host).toHaveAttribute('data-reading-focus', 'highlight')
-    first!.focus()
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-current'))
     expect(document.querySelector('.reading-line-band')).toBeNull()
-    expect(first).toHaveAttribute('data-reading-current')
     expect(first).toHaveAttribute('data-reading-dim')
     expect(second).not.toHaveAttribute('data-reading-dim')
     expect(highlightedText()?.trim()).toBe('First readable block')
     expect(registry.get('reading-line')?.ranges).toHaveLength(1)
 
-    fireEvent.keyDown(first!, { key: 'ArrowDown' })
-    expect(highlightedText()).toBe('has two lines.')
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 50 })
+    await waitFor(() => expect(highlightedText()).toBe('has two lines.'))
 
-    fireEvent.keyDown(first!, { key: 'ArrowUp' })
-    expect(highlightedText()?.trim()).toBe('First readable block')
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(highlightedText()?.trim()).toBe('First readable block'))
 
-    await userEvent.setup().tab()
-    expect(second).toHaveFocus()
+    fireEvent.pointerMove(second!, { clientX: 40, clientY: 90 })
+    await waitFor(() => expect(second).toHaveAttribute('data-reading-current'))
     expect(first).not.toHaveAttribute('data-reading-dim')
     expect(first).not.toHaveAttribute('data-reading-current')
     expect(second).toHaveAttribute('data-reading-dim')
-    expect(second).toHaveAttribute('data-reading-current')
     expect(highlightedText()?.trim()).toBe('Second readable block')
 
     fireEvent.pointerMove(second!, { clientX: 40, clientY: 112 })
@@ -387,14 +458,14 @@ test('CSS highlight ranges span inline elements on the measured line', async () 
     const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
     const strong = block.querySelector('strong')!
     await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
-    block.focus()
-    expect(highlightedText()?.trim()).toBe('First line words')
+    fireEvent.pointerMove(block, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(highlightedText()?.trim()).toBe('First line words'))
     const line0 = (registry.get('reading-line') as unknown as { ranges: Range[] }).ranges
     expect(line0.map((range) => range.toString())).toEqual(['First line words '])
     expect(line0.every((range) => range.startContainer.parentElement !== strong)).toBe(true)
 
-    fireEvent.keyDown(block, { key: 'ArrowDown' })
-    expect(highlightedText()).toBe('second line ends here.')
+    fireEvent.pointerMove(block, { clientX: 40, clientY: 50 })
+    await waitFor(() => expect(highlightedText()).toBe('second line ends here.'))
     const line1 = (registry.get('reading-line') as unknown as { ranges: Range[] }).ranges
     expect(line1.map((range) => range.toString())).toEqual(['second line', ' ends here.'])
     expect((line1[0]!.startContainer as Text).parentElement).toBe(strong)
@@ -430,9 +501,9 @@ test('turning line focus off removes the CSS highlight and dim attribute', async
     const view = render(<Harness enabled />)
     const [first] = screen.getAllByText(/readable block/)
     await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
-    first!.focus()
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-dim'))
     expect(highlightedText()).not.toBeNull()
-    expect(first).toHaveAttribute('data-reading-dim')
 
     view.rerender(<Harness enabled={false} />)
     await waitFor(() => expect(first).not.toHaveAttribute('data-reading-block'))
@@ -446,11 +517,17 @@ test('turning line focus off removes the CSS highlight and dim attribute', async
   }
 })
 
-test('without CSS.highlights the band fallback still renders the active line', async () => {
+test('without CSS.highlights the band fallback still renders the pointer line and leaves keyboard focus whole', async () => {
   const view = render(<Harness enabled />)
   const [first] = screen.getAllByText(/readable block/)
   await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
   first!.focus()
+  expect(first).not.toHaveAttribute('data-reading-dim')
+  expect(first).not.toHaveAttribute('data-reading-current')
+  expect(document.querySelector('.reading-line-band')).toBeNull()
+
+  fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+  await waitFor(() => expect(first).toHaveAttribute('data-reading-current'))
   const band = document.querySelector('.reading-line-band') as HTMLElement
   expect(band).not.toBeNull()
   expect(band.style.display).toBe('block')
@@ -525,8 +602,8 @@ test('a block that becomes excluded loses its reading-focus marks and tab stop',
   const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
   await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
   expect(block).toHaveAttribute('tabindex', '0')
-  block.focus()
-  expect(block).toHaveAttribute('data-reading-current')
+  fireEvent.pointerMove(block, { clientX: 40, clientY: 25 })
+  await waitFor(() => expect(block).toHaveAttribute('data-reading-current'))
 
   view.rerender(<ExclusionToggle excluded />)
   await waitFor(() => expect(block).not.toHaveAttribute('data-reading-block'))
@@ -534,27 +611,29 @@ test('a block that becomes excluded loses its reading-focus marks and tab stop',
   expect(block).not.toHaveAttribute('data-reading-current')
 })
 
-test('hovering another block does not steal the focused block’s line after the pointer leaves', async () => {
+test('the pointer line highlight clears when the pointer leaves and keyboard focus never adds one', async () => {
   const view = render(<Harness enabled />)
   const [first, second] = screen.getAllByText(/readable block/)
   await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
   first!.focus()
-  expect(first).toHaveAttribute('data-reading-current')
-  const band = document.querySelector('.reading-line-band') as HTMLElement
-  expect(band.style.top).toBe('20px')
+  expect(first).not.toHaveAttribute('data-reading-current')
 
   fireEvent.pointerMove(second!, { clientX: 40, clientY: 90 })
   await waitFor(() => expect(second).toHaveAttribute('data-reading-current'))
   expect(first).not.toHaveAttribute('data-reading-current')
+  const band = document.querySelector('.reading-line-band') as HTMLElement
+  expect(band.style.top).toBe('80px')
 
   fireEvent.pointerLeave(view.container.firstElementChild!)
-  await waitFor(() => expect(first).toHaveAttribute('data-reading-current'))
-  expect(second).not.toHaveAttribute('data-reading-current')
-  expect(band.style.top).toBe('20px')
+  await waitFor(() => expect(second).not.toHaveAttribute('data-reading-current'))
+  expect(first).not.toHaveAttribute('data-reading-current')
+  const cleared = document.querySelector<HTMLElement>('.reading-line-band')
+  expect(cleared).not.toBeNull()
+  expect(cleared!.style.display).toBe('none')
 
   fireEvent.keyDown(first!, { key: 'ArrowDown' })
-  expect(band.style.top).toBe('42px')
-  expect(first).toHaveAttribute('data-reading-current')
+  expect(first).not.toHaveAttribute('data-reading-current')
+  expect(cleared!.style.display).toBe('none')
 })
 
 function NestedScrollerHarness() {
@@ -569,7 +648,7 @@ function NestedScrollerHarness() {
   )
 }
 
-test('arrow keys scroll the nearest nested scroller by the delta needed to show the active line', async () => {
+test('arrow keys under keyboard focus leave scrolling and line highlighting alone', async () => {
   const view = render(<NestedScrollerHarness />)
   const scroller = view.container.querySelector<HTMLElement>('.nested-scroller')!
   Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1000 })
@@ -581,15 +660,17 @@ test('arrow keys scroll the nearest nested scroller by the delta needed to show 
   await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
   block.focus()
   fireEvent.keyDown(block, { key: 'ArrowDown' })
-  // Second line's bottom is 362; its nearest scroller ends at 300 with an 8px margin.
-  expect(scroller.scrollTop).toBe(70)
+  expect(scroller.scrollTop).toBe(0)
+  expect(block).not.toHaveAttribute('data-reading-current')
+  expect(document.querySelector('.reading-line-band')).toBeNull()
 })
 
 test('document scroll repositions the active line band from cached line boxes', async () => {
   render(<Harness enabled />)
   const [first] = screen.getAllByText(/readable block/)
   await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
-  first!.focus()
+  fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+  await waitFor(() => expect(first).toHaveAttribute('data-reading-current'))
   const band = document.querySelector('.reading-line-band') as HTMLElement
   expect(band.style.top).toBe('20px')
 
@@ -608,8 +689,8 @@ test('a text-size layout change repaints the active highlight without new input'
     const view = render(<Harness enabled />)
     const [first] = screen.getAllByText(/readable block/)
     await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
-    first!.focus()
-    expect(highlightedText()?.trim()).toBe('First readable block')
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(highlightedText()?.trim()).toBe('First readable block'))
 
     // Larger type rewraps the block; changing the root factor must invalidate and repaint.
     firstLineEnd = 6
@@ -636,8 +717,8 @@ test.each([
     const host = view.container.firstElementChild as HTMLElement
     const [first] = screen.getAllByText(/readable block/)
     await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
-    first!.focus()
-    expect(highlightedText()?.trim()).toBe('First readable block')
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(highlightedText()?.trim()).toBe('First readable block'))
 
     firstLineEnd = 6
     const before = rectCalls
@@ -658,8 +739,8 @@ test('an unrelated root style write does not invalidate measured blocks', async 
     const view = render(<Harness enabled />)
     const [first] = screen.getAllByText(/readable block/)
     await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
-    first!.focus()
-    expect(highlightedText()?.trim()).toBe('First readable block')
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(highlightedText()?.trim()).toBe('First readable block'))
     const before = rectCalls
     const activeHighlight = registry.get('reading-line')
 
@@ -687,8 +768,8 @@ test('the initial ResizeObserver notification does not clear the active highligh
     const view = render(<Harness enabled />)
     const [first] = screen.getAllByText(/readable block/)
     await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
-    first!.focus()
-    expect(highlightedText()?.trim()).toBe('First readable block')
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(highlightedText()?.trim()).toBe('First readable block'))
     const activeHighlight = registry.get('reading-line')
     const ro = resize.instances[0]!
     expect(ro.targets.has(first!)).toBe(true)
@@ -715,7 +796,8 @@ test('a resized block keeps its highlight registered until the next refresh fram
     const view = render(<Harness enabled />)
     const [first] = screen.getAllByText(/readable block/)
     await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
-    first!.focus()
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    frames.flush()
     expect(highlightedText()?.trim()).toBe('First readable block')
     const ro = resize.instances[0]!
     const initialHighlight = registry.get('reading-line')
@@ -764,7 +846,8 @@ test('generic hidden nodes are excluded from measurement and highlight ranges', 
     const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
     await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
     customLayouts.set(block, [mockLine(0, (block.textContent ?? '').length, 20, 10, 400)])
-    block.focus()
+    fireEvent.pointerMove(block, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(registry.get('reading-line')).toBeTruthy())
     const highlight = (registry.get('reading-line') as unknown as { ranges: Range[] }).ranges
     const text = highlight.map((range) => range.toString()).join('')
     expect(text).toContain('Before')
@@ -802,8 +885,8 @@ test('toggling hidden inside the active block refreshes ranges on the next frame
     const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
     await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
     customLayouts.set(block, [mockLine(0, (block.textContent ?? '').length, 20, 10, 400)])
-    block.focus()
-    expect(highlightedText()).toContain('Before')
+    fireEvent.pointerMove(block, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(highlightedText()).toContain('Before'))
     expect(highlightedText()).not.toContain('secret words')
 
     const span = view.getByTestId('toggle')
@@ -866,9 +949,9 @@ test('turning line focus off disconnects the resize and both mutation observers'
     const host = view.container.firstElementChild as HTMLElement
     const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
     await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
-    block.focus()
+    fireEvent.pointerMove(block, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(resize.instances[0]!.targets.has(block)).toBe(true))
     expect(resize.instances).toHaveLength(1)
-    expect(resize.instances[0]!.targets.has(block)).toBe(true)
     const hookObservers = [...tracked.observed].filter(
       ([observer, target]) =>
         !tracked.disconnected.has(observer) &&
@@ -895,7 +978,8 @@ test('hiding the room disconnects the resize and both mutation observers', async
     const host = view.container.firstElementChild as HTMLElement
     const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
     await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
-    block.focus()
+    fireEvent.pointerMove(block, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(resize.instances[0]!.targets.has(block)).toBe(true))
     expect(resize.instances).toHaveLength(1)
     const hookObservers = [...tracked.observed].filter(
       ([observer, target]) =>
@@ -922,8 +1006,8 @@ test('content mutation in the active block refreshes the highlight on the next f
     const view = render(<Harness enabled />)
     const [first] = screen.getAllByText(/readable block/)
     await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
-    first!.focus()
-    expect(highlightedText()?.trim()).toBe('First readable block')
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(highlightedText()?.trim()).toBe('First readable block'))
 
     first!.textContent = 'Second readable block has two lines.'
     await waitFor(() => expect(highlightedText()?.trim()).toBe('Second readable block'))
@@ -941,8 +1025,8 @@ test('unmount deletes only a highlight this hook owns', async () => {
     const view = render(<Harness enabled />)
     const [first] = screen.getAllByText(/readable block/)
     await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
-    first!.focus()
-    expect(registry.get('reading-line')).toBeTruthy()
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(registry.get('reading-line')).toBeTruthy())
 
     const HighlightCtor = (globalThis as unknown as { Highlight: new () => { ranges: Range[] } }).Highlight
     const foreign = new HighlightCtor()
@@ -953,8 +1037,9 @@ test('unmount deletes only a highlight this hook owns', async () => {
     const ownedView = render(<Harness enabled />)
     const [second] = screen.getAllByText(/readable block/)
     await waitFor(() => expect(second).toHaveAttribute('data-reading-block'))
-    second!.focus()
-    expect(registry.has('reading-line')).toBe(true)
+    fireEvent.pointerMove(second!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(second).toHaveAttribute('data-reading-dim'))
+    expect(registry.get('reading-line')).not.toBe(foreign)
     ownedView.unmount()
     expect(registry.has('reading-line')).toBe(false)
   } finally {
@@ -986,7 +1071,8 @@ test('KaTeX MathML and annotation text is excluded from measurement and ranges',
     expect(block.querySelector('.katex-mathml')!.textContent).toContain('frac')
     const fullText = block.textContent ?? ''
     customLayouts.set(block, [mockLine(0, fullText.length, 20, 10, 400)])
-    block.focus()
+    fireEvent.pointerMove(block, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(registry.get('reading-line')).toBeTruthy())
     const highlight = (registry.get('reading-line') as unknown as { ranges: Range[] }).ranges
     expect(highlight.length).toBeGreaterThan(0)
     const text = highlight.map((range) => range.toString()).join('')
@@ -1030,7 +1116,8 @@ test('whitespace-only and zero-width nodes create no spurious line ranges', asyn
     const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
     await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
     customLayouts.set(block, [mockLine(0, (block.textContent ?? '').length, 20)])
-    block.focus()
+    fireEvent.pointerMove(block, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(registry.get('reading-line')).toBeTruthy())
     const highlight = (registry.get('reading-line') as unknown as { ranges: Range[] }).ranges
     expect(highlight).toHaveLength(1)
     expect(highlight[0]!.toString()).toBe('Visible words')
@@ -1063,13 +1150,17 @@ test('a line containing only non-text content stays dimmed with an empty highlig
       value: () => makeRects([[10, 60, 50, 80]]),
     })
     customLayouts.set(block, [mockLine(0, (block.textContent ?? '').length, 20)])
-    block.focus()
-    expect((registry.get('reading-line') as unknown as { ranges: Range[] }).ranges.length).toBeGreaterThan(0)
+    fireEvent.pointerMove(block, { clientX: 40, clientY: 25 })
+    await waitFor(() =>
+      expect((registry.get('reading-line') as unknown as { ranges: Range[] } | undefined)?.ranges.length).toBeGreaterThan(0),
+    )
 
-    fireEvent.keyDown(block, { key: 'ArrowDown' })
+    fireEvent.pointerMove(block, { clientX: 40, clientY: 75 })
+    await waitFor(() =>
+      expect((registry.get('reading-line') as unknown as { ranges: Range[] } | undefined)?.ranges).toHaveLength(0),
+    )
     expect(block).toHaveAttribute('data-reading-dim')
     expect(block).toHaveAttribute('data-reading-current')
-    expect((registry.get('reading-line') as unknown as { ranges: Range[] }).ranges).toHaveLength(0)
     view.unmount()
   } finally {
     restore()
@@ -1095,8 +1186,8 @@ test('measuring a 3,000-character block scales with words, not characters', asyn
   customLayouts.set(block, lines)
   const words = block.textContent!.trim().split(/\s+/).length
   rectCalls = 0
-  block.focus()
-  expect(rectCalls).toBeGreaterThan(0)
+  fireEvent.pointerMove(block, { clientX: 40, clientY: 25 })
+  await waitFor(() => expect(rectCalls).toBeGreaterThan(0))
   expect(rectCalls).toBeLessThanOrEqual(words + lines.length)
   expect(rectCalls).toBeLessThan(block.textContent!.length / 2)
 })
@@ -1105,8 +1196,8 @@ test('turning line focus off restores the original Tab order and removes the ban
   const view = render(<Harness enabled />)
   const [first] = screen.getAllByText(/readable block/)
   await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
-  first!.focus()
-  expect(document.querySelector('.reading-line-band')).not.toBeNull()
+  fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+  await waitFor(() => expect(document.querySelector('.reading-line-band')).not.toBeNull())
   view.rerender(<Harness enabled={false} />)
   await waitFor(() => expect(first).not.toHaveAttribute('data-reading-block'))
   expect(first).not.toHaveAttribute('tabindex')
@@ -1242,35 +1333,26 @@ function InteractiveHarness() {
   )
 }
 
-test('reading keys ignore handled events, shift-selection and interactive descendants', async () => {
+test('keyboard focus shows the whole block and leaves interactive descendants their keys', async () => {
   const view = render(<InteractiveHarness />)
   const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
   await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
   block.focus()
-  const band = document.querySelector('.reading-line-band') as HTMLElement
-  expect(band.style.top).toBe('20px')
-
-  // Shift+Arrow is how a learner extends a text selection.
-  expect(fireEvent.keyDown(block, { key: 'ArrowDown', shiftKey: true })).toBe(true)
-  expect(band.style.top).toBe('20px')
-
-  // A keydown another handler already consumed is left alone.
-  const stop = (event: KeyboardEvent) => event.preventDefault()
-  block.addEventListener('keydown', stop)
-  fireEvent.keyDown(block, { key: 'ArrowDown' })
-  block.removeEventListener('keydown', stop)
-  expect(band.style.top).toBe('20px')
+  expect(block).not.toHaveAttribute('data-reading-current')
+  expect(document.querySelector('.reading-line-band')).toBeNull()
 
   // Interactive descendants keep their own keys.
   const interactive = block.querySelectorAll<HTMLElement>('a, button, input, textarea, select, [contenteditable]')
   expect(interactive).toHaveLength(6)
   for (const target of interactive) {
     expect(fireEvent.keyDown(target, { key: 'ArrowDown' })).toBe(true)
-    expect(band.style.top).toBe('20px')
+    expect(document.querySelector('.reading-line-band')).toBeNull()
   }
-  // The reading block itself still moves between lines.
-  fireEvent.keyDown(block, { key: 'ArrowDown' })
-  expect(band.style.top).toBe('42px')
+
+  fireEvent.pointerMove(block, { clientX: 40, clientY: 25 })
+  await waitFor(() => expect(block).toHaveAttribute('data-reading-current'))
+  const band = document.querySelector('.reading-line-band') as HTMLElement
+  expect(band.style.top).toBe('20px')
 })
 
 function ExistingTabIndexHarness({ enabled, excluded }: { enabled: boolean; excluded?: boolean }) {
@@ -1342,8 +1424,8 @@ test('disabling removes every reading-focus listener and a later scroll recreate
     const host = view.container.firstElementChild as HTMLElement
     const [first] = screen.getAllByText(/readable block/)
     await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
-    first!.focus()
-    expect(document.querySelector('.reading-line-band')).not.toBeNull()
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(document.querySelector('.reading-line-band')).not.toBeNull())
     const relevant = () =>
       [...active.values()].filter((entry) => entry.target === host || entry.target === window)
     expect(relevant().length).toBeGreaterThan(0)
@@ -1355,6 +1437,7 @@ test('disabling removes every reading-focus listener and a later scroll recreate
 
     fireEvent.scroll(document)
     first!.focus()
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
     fireEvent.keyDown(first!, { key: 'ArrowDown' })
     await new Promise((resolve) => setTimeout(resolve, 40))
     expect(document.querySelector('.reading-line-band')).toBeNull()

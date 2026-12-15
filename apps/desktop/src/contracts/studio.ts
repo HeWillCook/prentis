@@ -458,12 +458,23 @@ export const savedArtifact = z.discriminatedUnion('kind', [
 ])
 export type SavedArtifact = z.infer<typeof savedArtifact>
 export const savedLimit = 150
+// Learner-sized desk proportions. `main` is the primary column's share of the width between
+// the left and right columns; `sides` are relative shares for stacked side cards in order.
+// Bounded, and dropped when out of bounds: a cosmetic size must never keep a subject from opening.
+export const deskSideLimit = 8
+export const deskSplit = z.strictObject({
+  main: z.number().min(0).max(1).optional(),
+  sides: z.array(z.number().min(0).max(1)).max(deskSideLimit).optional(),
+})
+export type DeskSplit = z.infer<typeof deskSplit>
 export const workspace = z
   .strictObject({
     modules: z.array(workspaceModule).max(80),
     // Older subjects stored a split-tree layout. Nothing reads it now and the next write drops it,
     // so accept any stored value rather than refuse to open the subject.
     layout: z.unknown().optional(),
+    // Chosen divider proportions, reused when cards open, close or arrive. Absent on older subjects.
+    split: deskSplit.optional().catch(undefined),
     focused: id.optional(),
     status: z.string().max(1000).optional(),
     // Set once the one-time legacy pin-card migration has run, so it never re-evaluates
