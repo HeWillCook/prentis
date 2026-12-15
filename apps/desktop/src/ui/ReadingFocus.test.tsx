@@ -21,37 +21,100 @@ function makeRects(lines: Array<[number, number, number, number]>) {
   })) as unknown as DOMRectList
 }
 
+type MockLine = { start: number; end: number; left: number; right: number; top: number; bottom: number }
+
 const originalRects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects')
-let firstOffset = 0
+let firstLineEnd = 21
+let rectCalls = 0
+let customLayouts = new WeakMap<Element, MockLine[]>()
+
+function mockLine(start: number, end: number, top: number, left = 10, right = 200): MockLine {
+  return { start, end, left, right, top, bottom: top + 20 }
+}
+
+function defaultLayoutFor(block: Element): MockLine[] | null {
+  const text = block.textContent ?? ''
+  if (text.startsWith('First readable')) {
+    return [mockLine(0, firstLineEnd, 20), mockLine(firstLineEnd, text.length, 42, 10, 180)]
+  }
+  if (text.startsWith('Second readable')) {
+    return [mockLine(0, 22, 80), mockLine(22, text.length, 102, 10, 190)]
+  }
+  if (text.startsWith('Nested scroller block')) {
+    return [mockLine(0, 22, 320), mockLine(22, text.length, 342, 10, 190)]
+  }
+  if (text.startsWith('First line words')) {
+    return [mockLine(0, 17, 20), mockLine(17, text.length, 42, 10, 180)]
+  }
+  return null
+}
+
+function closestReadingBlock(element: Element): HTMLElement | null {
+  return (
+    element.closest<HTMLElement>('[data-reading-block]') ??
+    element.closest<HTMLElement>('.beat-explain-say, .md-paragraph, p')
+  )
+}
+
+function blockForTextNode(node: Text): HTMLElement | null {
+  return node.parentElement ? closestReadingBlock(node.parentElement) : null
+}
+
+function offsetWithinBlock(block: Element, node: Text, offset: number) {
+  let total = 0
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  let current = walker.nextNode()
+  while (current) {
+    if (current === node) return total + offset
+    total += (current as Text).data.length
+    current = walker.nextNode()
+  }
+  return total + offset
+}
 
 beforeEach(() => {
-  firstOffset = 0
+  firstLineEnd = 21
+  rectCalls = 0
+  customLayouts = new WeakMap()
+  document.documentElement.style.removeProperty('--access-type')
 })
 
 beforeAll(() => {
   Object.defineProperty(Range.prototype, 'getClientRects', {
     configurable: true,
     value: function (this: Range) {
+      rectCalls++
       const node = this.commonAncestorContainer
-      const element = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement
-      const text = element?.textContent ?? ''
-      if (text.startsWith('First readable'))
-        return makeRects([
-          [10, 20 + firstOffset, 200, 40 + firstOffset],
-          [10, 42 + firstOffset, 180, 62 + firstOffset],
-        ])
-      if (text.startsWith('Second readable')) return makeRects([[10, 80, 200, 100], [10, 102, 190, 122]])
-      if (text.startsWith('Nested scroller block'))
-        return makeRects([
-          [10, 320, 200, 340],
-          [10, 342, 190, 362],
-        ])
-      return makeRects([])
+      if (node.nodeType === Node.TEXT_NODE) {
+        const textNode = node as Text
+        const block = blockForTextNode(textNode)
+        if (!block) return makeRects([])
+        const lines = customLayouts.get(block) ?? defaultLayoutFor(block)
+        if (!lines?.length) return makeRects([])
+        const start = offsetWithinBlock(block, textNode, this.startOffset)
+        const end = offsetWithinBlock(block, textNode, this.endOffset)
+        if (end <= start) return makeRects([])
+        const rects: Array<[number, number, number, number]> = []
+        for (const line of lines) {
+          if (Math.min(end, line.end) > Math.max(start, line.start)) {
+            rects.push([line.left, line.top, line.right, line.bottom])
+          }
+        }
+        return makeRects(rects)
+      }
+      const element =
+        node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : (node.parentElement as HTMLElement | null)
+      if (!element) return makeRects([])
+      const block = closestReadingBlock(element) ?? element
+      const lines = customLayouts.get(block) ?? defaultLayoutFor(block)
+      if (!lines?.length) return makeRects([])
+      return makeRects(lines.map((line) => [line.left, line.top, line.right, line.bottom]))
     },
   })
 })
 
 afterAll(() => {
+  document.documentElement.style.removeProperty('--access-type')
   if (originalRects) Object.defineProperty(Range.prototype, 'getClientRects', originalRects)
   else delete (Range.prototype as unknown as Record<string, unknown>).getClientRects
 })
@@ -131,6 +194,269 @@ test('pointer path: the highlighted line follows the line under the pointer', as
   fireEvent.pointerMove(second!, { clientX: 40, clientY: 112 })
   await waitFor(() => expect(band.style.top).toBe('102px'))
   expect(band.style.height).toBe('20px')
+})
+
+type FakeHighlightRegistry = Map<string, { ranges: Array<{ toString(): string }> }>
+
+function installHighlights() {
+  const registry: FakeHighlightRegistry = new Map()
+  const api = {
+    set(name: string, highlight: { ranges: Array<{ toString(): string }> }) {
+      registry.set(name, highlight)
+    },
+    delete(name: string) {
+      registry.delete(name)
+    },
+    get(name: string) {
+      return registry.get(name)
+    },
+    clear() {
+      registry.clear()
+    },
+  }
+  const previousCSS = Object.getOwnPropertyDescriptor(globalThis, 'CSS')
+  const previousHighlight = Object.getOwnPropertyDescriptor(globalThis, 'Highlight')
+  class FakeHighlight {
+    ranges: Range[]
+    constructor(...ranges: Range[]) {
+      this.ranges = ranges
+    }
+  }
+  Object.defineProperty(globalThis, 'CSS', {
+    configurable: true,
+    writable: true,
+    value: { ...((globalThis as { CSS?: object }).CSS ?? {}), highlights: api },
+  })
+  Object.defineProperty(globalThis, 'Highlight', { configurable: true, writable: true, value: FakeHighlight })
+  const highlightedText = () =>
+    registry
+      .get('reading-line')
+      ?.ranges.map((range) => range.toString())
+      .join('') ?? null
+  const restore = () => {
+    registry.clear()
+    if (previousCSS) Object.defineProperty(globalThis, 'CSS', previousCSS)
+    else delete (globalThis as { CSS?: object }).CSS
+    if (previousHighlight) Object.defineProperty(globalThis, 'Highlight', previousHighlight)
+    else delete (globalThis as { Highlight?: object }).Highlight
+  }
+  return { registry, highlightedText, restore }
+}
+
+type MockResizeObserver = {
+  callback: ResizeObserverCallback
+  targets: Set<Element>
+  observe: ReturnType<typeof vi.fn>
+  unobserve: ReturnType<typeof vi.fn>
+  disconnect: ReturnType<typeof vi.fn>
+}
+
+function installResizeObserver() {
+  const instances: MockResizeObserver[] = []
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver')
+  class FakeResizeObserver {
+    callback: ResizeObserverCallback
+    targets = new Set<Element>()
+    observe = vi.fn((target: Element) => {
+      this.targets.add(target)
+    })
+    unobserve = vi.fn((target: Element) => {
+      this.targets.delete(target)
+    })
+    disconnect = vi.fn()
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback
+      instances.push(this as unknown as MockResizeObserver)
+    }
+  }
+  Object.defineProperty(globalThis, 'ResizeObserver', {
+    configurable: true,
+    writable: true,
+    value: FakeResizeObserver,
+  })
+  const notify = (
+    instance: MockResizeObserver,
+    entries: Array<{ target: Element; width?: number; height?: number }>,
+  ) => {
+    instance.callback(
+      entries.map(({ target, width = 300, height = 40 }) => ({
+        target,
+        contentRect: { width, height } as DOMRectReadOnly,
+      })) as unknown as ResizeObserverEntry[],
+      {} as ResizeObserver,
+    )
+  }
+  const restore = () => {
+    if (previous) Object.defineProperty(globalThis, 'ResizeObserver', previous)
+    else delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+  }
+  return { instances, notify, restore }
+}
+
+function installManualFrames() {
+  const previousRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame')
+  const previousCancel = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame')
+  const queued = new Map<number, FrameRequestCallback>()
+  let nextId = 1
+  Object.defineProperty(globalThis, 'requestAnimationFrame', {
+    configurable: true,
+    writable: true,
+    value: (callback: FrameRequestCallback) => {
+      const id = nextId++
+      queued.set(id, callback)
+      return id
+    },
+  })
+  Object.defineProperty(globalThis, 'cancelAnimationFrame', {
+    configurable: true,
+    writable: true,
+    value: (id: number) => {
+      queued.delete(id)
+    },
+  })
+  return {
+    pending: () => queued.size,
+    flush: () => {
+      const callbacks = [...queued.values()]
+      queued.clear()
+      for (const callback of callbacks) callback(0)
+    },
+    restore: () => {
+      if (previousRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', previousRaf)
+      else delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame
+      if (previousCancel) Object.defineProperty(globalThis, 'cancelAnimationFrame', previousCancel)
+      else delete (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame
+    },
+  }
+}
+
+test('CSS custom highlights dim the active block and paint the current line ink without a band', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  try {
+    const view = render(<Harness enabled />)
+    const [first, second] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+
+    const host = view.container.firstElementChild as HTMLElement
+    expect(host).toHaveAttribute('data-reading-focus', 'highlight')
+    first!.focus()
+    expect(document.querySelector('.reading-line-band')).toBeNull()
+    expect(first).toHaveAttribute('data-reading-current')
+    expect(first).toHaveAttribute('data-reading-dim')
+    expect(second).not.toHaveAttribute('data-reading-dim')
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    expect(registry.get('reading-line')?.ranges).toHaveLength(1)
+
+    fireEvent.keyDown(first!, { key: 'ArrowDown' })
+    expect(highlightedText()).toBe('has two lines.')
+
+    fireEvent.keyDown(first!, { key: 'ArrowUp' })
+    expect(highlightedText()?.trim()).toBe('First readable block')
+
+    await userEvent.setup().tab()
+    expect(second).toHaveFocus()
+    expect(first).not.toHaveAttribute('data-reading-dim')
+    expect(first).not.toHaveAttribute('data-reading-current')
+    expect(second).toHaveAttribute('data-reading-dim')
+    expect(second).toHaveAttribute('data-reading-current')
+    expect(highlightedText()?.trim()).toBe('Second readable block')
+
+    fireEvent.pointerMove(second!, { clientX: 40, clientY: 112 })
+    await waitFor(() => expect(highlightedText()).toBe('has two lines.'))
+    expect(document.querySelector('.reading-line-band')).toBeNull()
+  } finally {
+    restore()
+  }
+})
+
+test('CSS highlight ranges span inline elements on the measured line', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  function InlineHarness() {
+    const ref = useRef<HTMLDivElement>(null)
+    useReadingFocus(ref, true)
+    return (
+      <div ref={ref}>
+        <p className="beat-explain-say">
+          First line words <strong>second line</strong> ends here.
+        </p>
+      </div>
+    )
+  }
+  try {
+    const view = render(<InlineHarness />)
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    const strong = block.querySelector('strong')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    block.focus()
+    expect(highlightedText()?.trim()).toBe('First line words')
+    const line0 = (registry.get('reading-line') as unknown as { ranges: Range[] }).ranges
+    expect(line0.map((range) => range.toString())).toEqual(['First line words '])
+    expect(line0.every((range) => range.startContainer.parentElement !== strong)).toBe(true)
+
+    fireEvent.keyDown(block, { key: 'ArrowDown' })
+    expect(highlightedText()).toBe('second line ends here.')
+    const line1 = (registry.get('reading-line') as unknown as { ranges: Range[] }).ranges
+    expect(line1.map((range) => range.toString())).toEqual(['second line', ' ends here.'])
+    expect((line1[0]!.startContainer as Text).parentElement).toBe(strong)
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+test('leaving the reading block clears the dim attribute and CSS highlight', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  try {
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    fireEvent.pointerMove(first!, { clientX: 40, clientY: 25 })
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-dim'))
+    expect(highlightedText()?.trim()).toBe('First readable block')
+
+    fireEvent.pointerLeave(view.container.firstElementChild!)
+    await waitFor(() => expect(first).not.toHaveAttribute('data-reading-dim'))
+    expect(first).not.toHaveAttribute('data-reading-current')
+    expect(highlightedText()).toBeNull()
+    expect(registry.has('reading-line')).toBe(false)
+  } finally {
+    restore()
+  }
+})
+
+test('turning line focus off removes the CSS highlight and dim attribute', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  try {
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(highlightedText()).not.toBeNull()
+    expect(first).toHaveAttribute('data-reading-dim')
+
+    view.rerender(<Harness enabled={false} />)
+    await waitFor(() => expect(first).not.toHaveAttribute('data-reading-block'))
+    expect(first).not.toHaveAttribute('data-reading-dim')
+    expect(first).not.toHaveAttribute('data-reading-current')
+    expect(highlightedText()).toBeNull()
+    expect(registry.has('reading-line')).toBe(false)
+    expect(view.container.firstElementChild).not.toHaveAttribute('data-reading-focus')
+  } finally {
+    restore()
+  }
+})
+
+test('without CSS.highlights the band fallback still renders the active line', async () => {
+  const view = render(<Harness enabled />)
+  const [first] = screen.getAllByText(/readable block/)
+  await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+  first!.focus()
+  const band = document.querySelector('.reading-line-band') as HTMLElement
+  expect(band).not.toBeNull()
+  expect(band.style.display).toBe('block')
+  expect(band.style.top).toBe('20px')
+  expect(first).not.toHaveAttribute('data-reading-dim')
+  expect(view.container.firstElementChild).toHaveAttribute('data-reading-focus', 'band')
 })
 
 function ExclusionsHarness() {
@@ -259,7 +585,7 @@ test('arrow keys scroll the nearest nested scroller by the delta needed to show 
   expect(scroller.scrollTop).toBe(70)
 })
 
-test('document scroll repositions the active line band', async () => {
+test('document scroll repositions the active line band from cached line boxes', async () => {
   render(<Harness enabled />)
   const [first] = screen.getAllByText(/readable block/)
   await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
@@ -267,9 +593,512 @@ test('document scroll repositions the active line band', async () => {
   const band = document.querySelector('.reading-line-band') as HTMLElement
   expect(band.style.top).toBe('20px')
 
-  firstOffset = 100
+  // Scrolling moves the block in the viewport; the block-relative line mapping is reused.
+  first!.getBoundingClientRect = () =>
+    ({ top: 100, bottom: 140, left: 0, right: 300, width: 300, height: 40, x: 0, y: 100, toJSON: () => ({}) }) as DOMRect
+  const before = rectCalls
   fireEvent.scroll(document)
   await waitFor(() => expect(band.style.top).toBe('120px'))
+  expect(rectCalls).toBe(before)
+})
+
+test('a text-size layout change repaints the active highlight without new input', async () => {
+  const { highlightedText, restore } = installHighlights()
+  try {
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(highlightedText()?.trim()).toBe('First readable block')
+
+    // Larger type rewraps the block; changing the root factor must invalidate and repaint.
+    firstLineEnd = 6
+    const before = rectCalls
+    document.documentElement.style.setProperty('--access-type', '1.16')
+    await waitFor(() => expect(highlightedText()?.trim()).toBe('First'))
+    expect(rectCalls).toBeGreaterThan(before)
+    expect(first).toHaveAttribute('data-reading-dim')
+    expect(first).toHaveAttribute('data-reading-current')
+    view.unmount()
+  } finally {
+    document.documentElement.style.removeProperty('--access-type')
+    restore()
+  }
+})
+
+test.each([
+  ['data-spacing', 'roomy'],
+  ['data-measure', 'narrow'],
+])('a host %s layout change invalidates and repaints the active highlight', async (attribute, value) => {
+  const { highlightedText, restore } = installHighlights()
+  try {
+    const view = render(<Harness enabled />)
+    const host = view.container.firstElementChild as HTMLElement
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(highlightedText()?.trim()).toBe('First readable block')
+
+    firstLineEnd = 6
+    const before = rectCalls
+    host.setAttribute(attribute!, value!)
+    await waitFor(() => expect(highlightedText()?.trim()).toBe('First'))
+    expect(rectCalls).toBeGreaterThan(before)
+    expect(first).toHaveAttribute('data-reading-dim')
+    expect(first).toHaveAttribute('data-reading-current')
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+test('an unrelated root style write does not invalidate measured blocks', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  try {
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    const before = rectCalls
+    const activeHighlight = registry.get('reading-line')
+
+    document.documentElement.style.setProperty('--unrelated-root', '1')
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(rectCalls).toBe(before)
+    expect(registry.get('reading-line')).toBe(activeHighlight)
+    expect(highlightedText()?.trim()).toBe('First readable block')
+
+    document.documentElement.style.removeProperty('--unrelated-root')
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(rectCalls).toBe(before)
+    expect(registry.get('reading-line')).toBe(activeHighlight)
+    view.unmount()
+  } finally {
+    document.documentElement.style.removeProperty('--unrelated-root')
+    restore()
+  }
+})
+
+test('the initial ResizeObserver notification does not clear the active highlight', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  const resize = installResizeObserver()
+  try {
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    const activeHighlight = registry.get('reading-line')
+    const ro = resize.instances[0]!
+    expect(ro.targets.has(first!)).toBe(true)
+    const before = rectCalls
+
+    resize.notify(ro, [{ target: first!, width: 300, height: 40 }])
+    expect(registry.get('reading-line')).toBe(activeHighlight)
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    expect(rectCalls).toBe(before)
+    expect(first).toHaveAttribute('data-reading-dim')
+    expect(first).toHaveAttribute('data-reading-current')
+    view.unmount()
+  } finally {
+    resize.restore()
+    restore()
+  }
+})
+
+test('a resized block keeps its highlight registered until the next refresh frame replaces it', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  const resize = installResizeObserver()
+  const frames = installManualFrames()
+  try {
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    const ro = resize.instances[0]!
+    const initialHighlight = registry.get('reading-line')
+    resize.notify(ro, [{ target: first!, width: 300, height: 40 }])
+    expect(registry.get('reading-line')).toBe(initialHighlight)
+
+    firstLineEnd = 6
+    resize.notify(ro, [{ target: first!, width: 180, height: 40 }])
+    // Before the scheduled frame, the old active highlight stays registered (no blink to dim).
+    expect(registry.get('reading-line')).toBe(initialHighlight)
+    expect(highlightedText()?.trim()).toBe('First readable block')
+    expect(first).toHaveAttribute('data-reading-dim')
+    expect(frames.pending()).toBeGreaterThan(0)
+
+    frames.flush()
+    expect(highlightedText()?.trim()).toBe('First')
+    expect(registry.get('reading-line')).not.toBe(initialHighlight)
+    expect(first).toHaveAttribute('data-reading-dim')
+    expect(first).toHaveAttribute('data-reading-current')
+    view.unmount()
+  } finally {
+    frames.restore()
+    resize.restore()
+    restore()
+  }
+})
+
+function HiddenChildrenHarness() {
+  const ref = useRef<HTMLDivElement>(null)
+  useReadingFocus(ref, true)
+  return (
+    <div ref={ref}>
+      <p className="beat-explain-say">
+        Before <span hidden>hidden words</span>
+        <span style={{ display: 'none' }}> display words</span>
+        <span style={{ visibility: 'hidden' }}> visibility words</span> after.
+      </p>
+    </div>
+  )
+}
+
+test('generic hidden nodes are excluded from measurement and highlight ranges', async () => {
+  const { registry, restore } = installHighlights()
+  try {
+    const view = render(<HiddenChildrenHarness />)
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    customLayouts.set(block, [mockLine(0, (block.textContent ?? '').length, 20, 10, 400)])
+    block.focus()
+    const highlight = (registry.get('reading-line') as unknown as { ranges: Range[] }).ranges
+    const text = highlight.map((range) => range.toString()).join('')
+    expect(text).toContain('Before')
+    expect(text).toContain('after')
+    for (const hiddenText of ['hidden words', 'display words', 'visibility words']) {
+      expect(text).not.toContain(hiddenText)
+    }
+    const hiddenTextNodes = new Set<Node>()
+    for (const span of block.querySelectorAll('span')) {
+      if (span.firstChild) hiddenTextNodes.add(span.firstChild)
+    }
+    expect(highlight.every((range) => !hiddenTextNodes.has(range.startContainer))).toBe(true)
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+function HiddenAttributeHarness() {
+  const ref = useRef<HTMLDivElement>(null)
+  useReadingFocus(ref, true)
+  return (
+    <div ref={ref}>
+      <p className="beat-explain-say">
+        Before <span data-testid="toggle" hidden>secret words</span> after.
+      </p>
+    </div>
+  )
+}
+
+test('toggling hidden inside the active block refreshes ranges on the next frame', async () => {
+  const { highlightedText, restore } = installHighlights()
+  try {
+    const view = render(<HiddenAttributeHarness />)
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    customLayouts.set(block, [mockLine(0, (block.textContent ?? '').length, 20, 10, 400)])
+    block.focus()
+    expect(highlightedText()).toContain('Before')
+    expect(highlightedText()).not.toContain('secret words')
+
+    const span = view.getByTestId('toggle')
+    const before = rectCalls
+    span.removeAttribute('hidden')
+    await waitFor(() => expect(highlightedText()).toContain('secret words'))
+    expect(rectCalls).toBeGreaterThan(before)
+
+    span.setAttribute('hidden', '')
+    await waitFor(() => expect(highlightedText()).not.toContain('secret words'))
+    expect(highlightedText()).toContain('Before')
+    expect(highlightedText()).toContain('after')
+    expect(block).toHaveAttribute('data-reading-dim')
+    expect(block).toHaveAttribute('data-reading-current')
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+function RoomFocusHarness({ lineFocus, visible }: { lineFocus: boolean; visible: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useReadingFocus(ref, visible && lineFocus)
+  return (
+    <div ref={ref} hidden={!visible}>
+      <p className="beat-explain-say">First readable block has two lines.</p>
+    </div>
+  )
+}
+
+function trackObservers() {
+  const observed = new Map<MutationObserver, Node>()
+  const disconnected = new Set<MutationObserver>()
+  const originalObserve = MutationObserver.prototype.observe
+  const originalDisconnect = MutationObserver.prototype.disconnect
+  const observeSpy = vi
+    .spyOn(MutationObserver.prototype, 'observe')
+    .mockImplementation(function (this: MutationObserver, target: Node, options?: MutationObserverInit) {
+      observed.set(this, target)
+      return originalObserve.call(this, target, options)
+    })
+  const disconnectSpy = vi
+    .spyOn(MutationObserver.prototype, 'disconnect')
+    .mockImplementation(function (this: MutationObserver) {
+      disconnected.add(this)
+      return originalDisconnect.call(this)
+    })
+  const restore = () => {
+    observeSpy.mockRestore()
+    disconnectSpy.mockRestore()
+  }
+  return { observed, disconnected, restore }
+}
+
+test('turning line focus off disconnects the resize and both mutation observers', async () => {
+  const resize = installResizeObserver()
+  const tracked = trackObservers()
+  try {
+    const view = render(<RoomFocusHarness lineFocus visible />)
+    const host = view.container.firstElementChild as HTMLElement
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    block.focus()
+    expect(resize.instances).toHaveLength(1)
+    expect(resize.instances[0]!.targets.has(block)).toBe(true)
+    const hookObservers = [...tracked.observed].filter(
+      ([observer, target]) =>
+        !tracked.disconnected.has(observer) &&
+        (target === host || target === document.documentElement),
+    )
+    expect(hookObservers).toHaveLength(2)
+
+    view.rerender(<RoomFocusHarness lineFocus={false} visible />)
+    await waitFor(() => expect(block).not.toHaveAttribute('data-reading-block'))
+    expect(resize.instances[0]!.disconnect).toHaveBeenCalledTimes(1)
+    expect(hookObservers.every(([observer]) => tracked.disconnected.has(observer))).toBe(true)
+    view.unmount()
+  } finally {
+    tracked.restore()
+    resize.restore()
+  }
+})
+
+test('hiding the room disconnects the resize and both mutation observers', async () => {
+  const resize = installResizeObserver()
+  const tracked = trackObservers()
+  try {
+    const view = render(<RoomFocusHarness lineFocus visible />)
+    const host = view.container.firstElementChild as HTMLElement
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    block.focus()
+    expect(resize.instances).toHaveLength(1)
+    const hookObservers = [...tracked.observed].filter(
+      ([observer, target]) =>
+        !tracked.disconnected.has(observer) &&
+        (target === host || target === document.documentElement),
+    )
+    expect(hookObservers).toHaveLength(2)
+
+    view.rerender(<RoomFocusHarness lineFocus visible={false} />)
+    await waitFor(() => expect(block).not.toHaveAttribute('data-reading-block'))
+    expect(resize.instances[0]!.disconnect).toHaveBeenCalledTimes(1)
+    expect(hookObservers.every(([observer]) => tracked.disconnected.has(observer))).toBe(true)
+    expect(block).not.toHaveAttribute('data-reading-current')
+    view.unmount()
+  } finally {
+    tracked.restore()
+    resize.restore()
+  }
+})
+
+test('content mutation in the active block refreshes the highlight on the next frame', async () => {
+  const { registry, highlightedText, restore } = installHighlights()
+  try {
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(highlightedText()?.trim()).toBe('First readable block')
+
+    first!.textContent = 'Second readable block has two lines.'
+    await waitFor(() => expect(highlightedText()?.trim()).toBe('Second readable block'))
+    expect(registry.get('reading-line')).toBeTruthy()
+    expect(first).toHaveAttribute('data-reading-dim')
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+test('unmount deletes only a highlight this hook owns', async () => {
+  const { registry, restore } = installHighlights()
+  try {
+    const view = render(<Harness enabled />)
+    const [first] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+    first!.focus()
+    expect(registry.get('reading-line')).toBeTruthy()
+
+    const HighlightCtor = (globalThis as unknown as { Highlight: new () => { ranges: Range[] } }).Highlight
+    const foreign = new HighlightCtor()
+    registry.set('reading-line', foreign)
+    view.unmount()
+    expect(registry.get('reading-line')).toBe(foreign)
+
+    const ownedView = render(<Harness enabled />)
+    const [second] = screen.getAllByText(/readable block/)
+    await waitFor(() => expect(second).toHaveAttribute('data-reading-block'))
+    second!.focus()
+    expect(registry.has('reading-line')).toBe(true)
+    ownedView.unmount()
+    expect(registry.has('reading-line')).toBe(false)
+  } finally {
+    restore()
+  }
+})
+
+test('KaTeX MathML and annotation text is excluded from measurement and ranges', async () => {
+  const { registry, restore } = installHighlights()
+  function MathHarness() {
+    const ref = useRef<HTMLDivElement>(null)
+    useReadingFocus(ref, true)
+    return (
+      <div ref={ref}>
+        <p className="beat-explain-say">
+          <MathText>{'Before $\\frac{a}{b}$ after.'}</MathText>
+        </p>
+      </div>
+    )
+  }
+  try {
+    const view = render(<MathHarness />)
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    await waitFor(() => {
+      expect(block).toHaveAttribute('data-reading-block')
+      expect(block.querySelector('.katex-mathml')).not.toBeNull()
+      expect(block.querySelector('.katex-html')).not.toBeNull()
+    })
+    expect(block.querySelector('.katex-mathml')!.textContent).toContain('frac')
+    const fullText = block.textContent ?? ''
+    customLayouts.set(block, [mockLine(0, fullText.length, 20, 10, 400)])
+    block.focus()
+    const highlight = (registry.get('reading-line') as unknown as { ranges: Range[] }).ranges
+    expect(highlight.length).toBeGreaterThan(0)
+    const text = highlight.map((range) => range.toString()).join('')
+    expect(text).toContain('Before')
+    expect(text).toContain('after')
+    expect(text).not.toContain('\\frac')
+    expect(text).not.toContain('frac')
+    // The visible KaTeX HTML copy (aria-hidden on .katex-html itself) is still measured.
+    expect(
+      highlight.some((range) => (range.startContainer as Text).parentElement?.closest('.katex-html')),
+    ).toBe(true)
+    for (const range of highlight) {
+      const container = range.startContainer
+      const element = container.nodeType === Node.TEXT_NODE ? (container as Text).parentElement : (container as Element)
+      expect(element?.closest('.katex-mathml, annotation')).toBeNull()
+      const ariaHidden = element?.closest('[aria-hidden="true"]')
+      if (ariaHidden) expect(ariaHidden.classList.contains('katex-html')).toBe(true)
+    }
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+test('whitespace-only and zero-width nodes create no spurious line ranges', async () => {
+  const { registry, restore } = installHighlights()
+  function ZeroWidthHarness() {
+    const ref = useRef<HTMLDivElement>(null)
+    useReadingFocus(ref, true)
+    return (
+      <div ref={ref}>
+        <p className="beat-explain-say">
+          Visible words<span>   </span>
+          <span>{'\u200b'}</span>
+        </p>
+      </div>
+    )
+  }
+  try {
+    const view = render(<ZeroWidthHarness />)
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    customLayouts.set(block, [mockLine(0, (block.textContent ?? '').length, 20)])
+    block.focus()
+    const highlight = (registry.get('reading-line') as unknown as { ranges: Range[] }).ranges
+    expect(highlight).toHaveLength(1)
+    expect(highlight[0]!.toString()).toBe('Visible words')
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+test('a line containing only non-text content stays dimmed with an empty highlight', async () => {
+  const { registry, restore } = installHighlights()
+  function NonTextHarness() {
+    const ref = useRef<HTMLDivElement>(null)
+    useReadingFocus(ref, true)
+    return (
+      <div ref={ref}>
+        <p className="beat-explain-say">
+          First line words <img alt="" />
+        </p>
+      </div>
+    )
+  }
+  try {
+    const view = render(<NonTextHarness />)
+    const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+    const img = block.querySelector('img')!
+    await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+    Object.defineProperty(img, 'getClientRects', {
+      configurable: true,
+      value: () => makeRects([[10, 60, 50, 80]]),
+    })
+    customLayouts.set(block, [mockLine(0, (block.textContent ?? '').length, 20)])
+    block.focus()
+    expect((registry.get('reading-line') as unknown as { ranges: Range[] }).ranges.length).toBeGreaterThan(0)
+
+    fireEvent.keyDown(block, { key: 'ArrowDown' })
+    expect(block).toHaveAttribute('data-reading-dim')
+    expect(block).toHaveAttribute('data-reading-current')
+    expect((registry.get('reading-line') as unknown as { ranges: Range[] }).ranges).toHaveLength(0)
+    view.unmount()
+  } finally {
+    restore()
+  }
+})
+
+test('measuring a 3,000-character block scales with words, not characters', async () => {
+  function LongBlockHarness() {
+    const ref = useRef<HTMLDivElement>(null)
+    useReadingFocus(ref, true)
+    return (
+      <div ref={ref}>
+        <p className="beat-explain-say">{'alpha '.repeat(500)}</p>
+      </div>
+    )
+  }
+  const view = render(<LongBlockHarness />)
+  const block = view.container.querySelector<HTMLElement>('.beat-explain-say')!
+  await waitFor(() => expect(block).toHaveAttribute('data-reading-block'))
+  expect(block.textContent).toHaveLength(3000)
+  const lines: MockLine[] = []
+  for (let i = 0; i < 50; i++) lines.push(mockLine(i * 60, (i + 1) * 60, 20 + i * 22))
+  customLayouts.set(block, lines)
+  const words = block.textContent!.trim().split(/\s+/).length
+  rectCalls = 0
+  block.focus()
+  expect(rectCalls).toBeGreaterThan(0)
+  expect(rectCalls).toBeLessThanOrEqual(words + lines.length)
+  expect(rectCalls).toBeLessThan(block.textContent!.length / 2)
 })
 
 test('turning line focus off restores the original Tab order and removes the band', async () => {
@@ -524,7 +1353,6 @@ test('disabling removes every reading-focus listener and a later scroll recreate
     expect(document.querySelector('.reading-line-band')).toBeNull()
     expect(relevant()).toEqual([])
 
-    firstOffset = 100
     fireEvent.scroll(document)
     first!.focus()
     fireEvent.keyDown(first!, { key: 'ArrowDown' })

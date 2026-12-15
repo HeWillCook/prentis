@@ -53,3 +53,104 @@ test('the maximized tile bottom reserve scales with the root text size', () => {
 test('standard text size keeps the previous 15px root default', () => {
   expect(css('theme.css')).toMatch(/:root \{[\s\S]*--access-type: 1;[\s\S]*font-size: calc\(15px \* var\(--access-type, 1\)\)/)
 })
+
+function declarations(block: string): Record<string, string> {
+  const vars: Record<string, string> = {}
+  for (const match of block.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) vars[match[1]!] = match[2]!.trim()
+  return vars
+}
+
+function resolveVar(vars: Record<string, string>, value: string, depth = 0): string {
+  if (depth > 6) return value
+  const ref = /^var\(--([\w-]+)\)$/.exec(value.trim())
+  if (!ref) return value.trim()
+  return resolveVar(vars, vars[ref[1]!] ?? '', depth + 1)
+}
+
+function hexVars(block: string, base: Record<string, string> = {}): Record<string, string> {
+  const merged = { ...base, ...declarations(block) }
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(merged)) {
+    const resolved = resolveVar(merged, value)
+    if (/^#[0-9a-fA-F]{3,8}$/.test(resolved)) out[key] = resolved
+  }
+  return out
+}
+
+function luminance(hex: string) {
+  const value = hex.length === 4 ? '#' + hex.slice(1).split('').map((c) => c + c).join('') : hex
+  const channels = [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16) / 255)
+  const linear = channels.map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!
+}
+
+function contrast(a: string, b: string) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi! + 0.05) / (lo! + 0.05)
+}
+
+test('line focus uses theme text tokens whose dimmed and active colours stay readable', () => {
+  const stocks = css('paper-stocks.css')
+  const drafting = css('drafting-room.css')
+  const blueprintBlock = /:root\s*\{([^}]*)\}/.exec(stocks)?.[1] ?? ''
+  const paperBlock = /:root\[data-theme=light\]\s*\{([^}]*)\}/.exec(stocks)?.[1] ?? ''
+  const blueprint = hexVars(blueprintBlock)
+  const paper = hexVars(paperBlock, blueprint)
+  // The drafting room defines --surface as the key face; cards and the room canvas are the
+  // two backgrounds reading text sits on.
+  expect(drafting).toMatch(/--surface:\s*var\(--key-face\)/)
+  for (const [theme, vars] of Object.entries({ Blueprint: blueprint, Paper: paper })) {
+    expect(vars.ink, theme).toBeTruthy()
+    expect(vars.muted, theme).toBeTruthy()
+    expect(vars.canvas, theme).toBeTruthy()
+    expect(vars['key-face'], theme).toBeTruthy()
+    for (const background of [vars.canvas!, vars['key-face']!]) {
+      // Dimmed text stays readable, and the active line is the stronger contrast.
+      expect(contrast(vars.muted!, background), `${theme} muted`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(vars.ink!, background), `${theme} ink`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(vars.ink!, background), `${theme} active line`).toBeGreaterThan(
+        contrast(vars.muted!, background),
+      )
+    }
+  }
+  const access = css('access.css')
+  expect(access).toMatch(/\[data-reading-block\]\[data-reading-dim\]\s*\{[^}]*color:\s*var\(--muted\)/)
+  expect(access).toMatch(/::highlight\(reading-line\)\s*\{[^}]*color:\s*var\(--ink\)/)
+  expect(access).toMatch(/@media \(forced-colors: active\)/)
+})
+
+function mediaBlock(cssText: string, query: string) {
+  const start = cssText.indexOf(`@media (${query})`)
+  if (start < 0) return ''
+  const open = cssText.indexOf('{', start)
+  let depth = 0
+  for (let i = open; i < cssText.length; i++) {
+    if (cssText[i] === '{') depth++
+    if (cssText[i] === '}') {
+      depth--
+      if (depth === 0) return cssText.slice(open + 1, i)
+    }
+  }
+  return ''
+}
+
+test('forced colours keep the active line visible with system colours', () => {
+  const forced = mediaBlock(css('access.css'), 'forced-colors: active')
+  expect(forced).not.toBe('')
+  // Dimming is replaced by inherited system text, but the active line keeps a system cue.
+  expect(forced).toMatch(
+    /\[data-reading-block\]\[data-reading-dim\]\s*(?:,\s*[^{]+)?\{[^}]*color:\s*inherit/,
+  )
+  expect(rule(forced, '::highlight(reading-line)')).toMatch(
+    /(?:background-color|background):\s*(?:Highlight|Mark)\b/,
+  )
+  expect(rule(forced, '::highlight(reading-line)')).toMatch(/color:\s*(?:HighlightText|MarkText)\b/)
+  const band = rule(forced, '.reading-line-band')
+  expect(band).not.toBe('')
+  // The fixed band sits above the text, so forced colours must not paint an opaque fill
+  // over the active line; a transparent background plus a system-colour ring keeps it visible.
+  const bandBackground = /background(?:-color)?\s*:\s*([^;]+)/.exec(band)?.[1]?.trim()
+  expect(bandBackground).toBe('transparent')
+  expect(band).not.toMatch(/background(?:-color)?\s*:\s*(?:Highlight|Mark)\b/)
+  expect(band).toMatch(/(?:outline|border)\s*:\s*[^;]*\b(?:Highlight|Mark)\b/)
+})
