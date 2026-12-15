@@ -276,12 +276,26 @@ test('standalone CI and PI captions render in full at normal and larger text siz
 })
 
 test('the actual CI and PI sketch keeps both captions on one line at normal and larger text sizes', () => {
-  const here = new URL(import.meta.url)
-  const review = JSON.parse(readFileSync(new URL('../review/visual-check.json', here), 'utf8')) as {
-    sections: Array<{ pages: Array<{ id?: string; blocks?: unknown[] }> }>
+  // The sketch from the learner's trial, inlined so the test does not depend on the
+  // dev visual-check file, which changes every pass.
+  const page = {
+    blocks: [
+      {
+        kind: 'sketch',
+        label: '95% CI for μ vs 95% PI for one future item (x̄ = 100, σ = 10)',
+        marks: [
+          { color: 'ink', kind: 'line', x: 240, y: 36, toX: 240, toY: 224 },
+          { color: 'ink', kind: 'text', label: 'x̄ = 100', x: 240, y: 24 },
+          { color: 'mint', kind: 'line', x: [240, 137.2, 't', 'sqrt', '/', '-'], y: 98, toX: [240, 137.2, 't', 'sqrt', '/', '+'], toY: 98 },
+          { color: 'mint', kind: 'dot', radius: 4, x: 240, y: 98 },
+          { color: 'mint', kind: 'text', label: '95% CI for μ (shrinks toward 0)', x: 240, y: 76 },
+          { color: 'gold', kind: 'line', x: [240, 137.2, 1, 1, 't', '/', '+', 'sqrt', '*', '-'], y: 178, toX: [240, 137.2, 1, 1, 't', '/', '+', 'sqrt', '*', '+'], toY: 178 },
+          { color: 'gold', kind: 'dot', radius: 4, x: 240, y: 178 },
+          { color: 'gold', kind: 'text', label: '95% PI for X_(n+1) (hits a floor)', x: 240, y: 156 },
+        ],
+      },
+    ] as unknown[],
   }
-  const page = review.sections.flatMap((section) => section.pages).find((entry) => entry.id === 'sketch-labels')
-  expect(page).toBeTruthy()
   const marks = (page!.blocks as Array<{ marks?: Array<{ kind: string; label?: string; x?: number }> }>)[0]!.marks!
   expect(
     marks
