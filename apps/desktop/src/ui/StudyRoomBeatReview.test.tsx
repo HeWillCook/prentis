@@ -143,6 +143,7 @@ test('Later from the Beat ending’s Practice card writes no evidence', async ()
   const user = userEvent.setup()
   const { saved, save } = room({ ...finishedBeat(), bank: [confirmed(Date.now() - dayMs)] })
   const summary = await screen.findByRole('region', { name: 'Beat summary' })
+  await waitFor(() => expect(within(summary).getByRole('button', { name: /Review now/ })).toBeVisible())
   await user.click(within(summary).getByRole('button', { name: /Review now/ }))
   const practice = await screen.findByRole('region', { name: 'Review' })
   const beforeEvidence = saved().evidence

@@ -74,6 +74,46 @@ describe('the Today ranking', () => {
     expect(plan.due).toEqual(sevenDue)
   })
 
+  it('demotes an interrupted Beat untouched for more than 2 local days below due review', () => {
+    const plan = rankToday(
+      input({
+        due: sevenDue,
+        interrupted: {
+          title: 'Prediction intervals',
+          moduleId: 'mod-prediction',
+          touchedDay: '2026-12-11',
+        },
+      }),
+      today,
+    )
+    expect(plan.lead.kind).toBe('reviews')
+    expect(plan.returns).toContainEqual(
+      expect.objectContaining({
+        moduleId: 'mod-prediction',
+        title: 'Prediction intervals',
+        reason: 'You were part-way through this Beat.',
+        returnBy: '2026-12-11',
+      }),
+    )
+  })
+
+  it('keeps a freshly touched interrupted Beat leading over due review', () => {
+    for (const touchedDay of ['2026-12-12', undefined]) {
+      const plan = rankToday(
+        input({
+          due: sevenDue,
+          interrupted: {
+            title: 'Prediction intervals',
+            moduleId: 'mod-prediction',
+            ...(touchedDay ? { touchedDay } : {}),
+          },
+        }),
+        today,
+      )
+      expect(plan.lead).toMatchObject({ kind: 'continue', moduleId: 'mod-prediction' })
+    }
+  })
+
   it('names an exam that is today without inventing a day count', () => {
     const plan = rankToday(input({ exam: { day: today, label: 'Midterm' } }), today)
     expect(plan.lead.kind === 'step' && plan.lead.reason).toBe('Not checked · Midterm is today')
@@ -107,10 +147,15 @@ describe('the Today ranking', () => {
     }
   })
 
-  it('promotes a step for any assessment label, whatever its other words', () => {
+  it('promotes a step ahead of a returned park for any assessment label, whatever its other words', () => {
+    const parked = [{ id: 'p1', step: 1, topicId: 'logistic', reason: 'Stuck.', returnBy: '2026-12-12' }]
     for (const label of ['Quiz 2', 'Test 1', 'Final exam', 'Chem final']) {
-      const plan = rankToday(input({ exam: { day: '2026-12-16', label } }), today)
+      const plan = rankToday(input({ exam: { day: '2026-12-16', label }, parked }), today)
       expect(plan.lead).toMatchObject({ kind: 'step', reason: `Not checked · ${label} in 2 days` })
+    }
+    for (const label of ['Reading week', 'HW 3 due']) {
+      const plan = rankToday(input({ exam: { day: '2026-12-16', label }, parked }), today)
+      expect(plan.lead).toMatchObject({ kind: 'resume', parkId: 'p1' })
     }
   })
 

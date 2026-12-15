@@ -1,4 +1,4 @@
-import type { Overview, StudyThread, Subject } from '../contracts'
+import type { Beat, BeatWork, Overview, StudyThread, Subject } from '../contracts'
 import { rankToday, type TodayExam, type TodayInterrupted, type TodayPlan, type TodayStep } from '../learning'
 import { isBeatComplete } from './beat'
 import { guidance } from './guidance'
@@ -6,12 +6,13 @@ import { overviewOf, pathLevels } from './memory'
 import { dueReview } from './review'
 import { isPracticeCopy } from './saved'
 import { slipDraftFor } from './slips'
+import { ensureWorkspace } from './workspace'
 
 // Today, as the app can see it: the path, the evidence, the parked steps, the review queue
 // and the exam date, read from one subject and handed to the portable ranking in
 // learning/today.ts. Everything is derived on the read — no field is written, and no teacher
-// is asked. The card that renders it is lazy; this module is small and stays eager because
-// Progress's one-line "Today: …" needs the same answer.
+// is asked. The ranking is loaded lazily when a room mounts, so this module is not part of
+// the initial bundle; Progress's one-line "Today: …" reads the same plan after that load.
 
 export type {
   TodayAction,
@@ -35,26 +36,68 @@ function nextExam(overview: Overview | undefined, day: string): TodayExam | unde
   return soonest ? { day: soonest.date, label: soonest.label } : undefined
 }
 
-// A Beat the learner started and left before finishing, in the workspace. Its title follows
-// the path step it belongs to when one does, so Continue names the topic the learner knows.
-function interruptedBeat(data: Subject, steps: readonly TodayStep[]): TodayInterrupted | undefined {
+// A Beat is mid-way only when the learner has done something in it and it is not complete:
+// reached a stage past the first (reading forward counts), or left an answer, input, hint,
+// miss or answered/revealed block. Opening a Beat, or only reading its explanations at the
+// first stage, is not work yet.
+function isBeatMidway(tool: Beat, bw: BeatWork): boolean {
+  if (isBeatComplete(tool, bw)) return false
+  const progressed = Math.max(bw.reached ?? 0, bw.stage) > 0
+  const answered = Object.keys(bw.completed ?? {}).length > 0
+  const typed = Object.values(bw.inputs ?? {}).some((value) => value.trim().length > 0)
+  const hinted = Object.values(bw.hints ?? {}).some((count) => count > 0)
+  const missed = Object.values(bw.misses ?? {}).some((miss) => miss.count > 0)
+  const classified = Object.keys(bw.classifications ?? {}).length > 0
+  const predicted = Object.keys(bw.predictions ?? {}).length > 0
+  const spotted = Object.keys(bw.spotted ?? {}).length > 0
+  const revealed = Object.keys(bw.milestoneRevealed ?? {}).length > 0
+  const varied = Object.values(bw.variantIndex ?? {}).some((index) => index > 0)
+  return progressed || answered || typed || hinted || missed || classified || predicted || spotted || revealed || varied
+}
+
+// The Beat the learner was just in: the focused unfinished Beat with real work when there is
+// one, otherwise the unfinished Beat touched most recently. Missing timestamps sort oldest and
+// ties fall back to module order; practice and detour copies never count. Legacy subjects with
+// no stored workspace use the same derived modules ensureWorkspace would show, without writing.
+function interruptedBeat(
+  data: Subject,
+  steps: readonly TodayStep[],
+  dayOf: (at: number) => string,
+): TodayInterrupted | undefined {
+  const workspace = ensureWorkspace(data)
   const active = data.threads.find((thread) => thread.id === data.active)
-  const mod = [...(data.workspace?.modules ?? [])].reverse().find(
-    (candidate) =>
-      candidate.kind === 'activity' &&
-      candidate.tool.kind === 'beat' &&
-      !isPracticeCopy(candidate) &&
-      !!candidate.work.beat &&
-      Object.keys(candidate.work.beat).some((key) => key !== 'stage') &&
-      !isBeatComplete(candidate.tool, candidate.work.beat),
+  const candidates = workspace.modules.flatMap((mod, index) =>
+    mod.kind === 'activity' &&
+    mod.tool.kind === 'beat' &&
+    !isPracticeCopy(mod) &&
+    !!mod.work.beat &&
+    isBeatMidway(mod.tool, mod.work.beat)
+      ? [{ mod, index, work: mod.work.beat }]
+      : [],
   )
-  if (!mod || mod.kind !== 'activity' || mod.tool.kind !== 'beat') return undefined
+  if (!candidates.length) return undefined
+  const focused = candidates.find(
+    ({ mod }) => mod.id === workspace.focused && mod.open && !mod.minimized,
+  )
+  const chosen =
+    focused ??
+    candidates.reduce((best, candidate) => {
+      const bestAt = best.work.touchedAt ?? -Infinity
+      const candidateAt = candidate.work.touchedAt ?? -Infinity
+      if (candidateAt > bestAt) return candidate
+      if (candidateAt === bestAt && candidate.index > best.index) return candidate
+      return best
+    })
+  const { mod, work } = chosen
   const entry = active?.entries[mod.entryIndex ?? active.current]
   const step = steps.find((candidate) => candidate.id === (mod.topicId ?? entry?.topicId))
+  const touchedDay =
+    typeof work.touchedAt === 'number' && Number.isFinite(work.touchedAt) ? dayOf(work.touchedAt) : undefined
   return {
     title: step?.topic ?? mod.title,
     ...(step ? { stepId: step.id, task: step.task, minutes: step.minutes } : {}),
     moduleId: mod.id,
+    ...(touchedDay ? { touchedDay } : {}),
   }
 }
 
@@ -70,7 +113,7 @@ export function today(
   const { steps, next } = guidance(data)
   const due = dueReview(data, now, day, dayOf)
   const exam = nextExam(overviewOf(data), day)
-  const interrupted = interruptedBeat(data, steps)
+  const interrupted = interruptedBeat(data, steps, dayOf)
   const plan = rankToday(
     {
       steps,

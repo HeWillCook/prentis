@@ -41,6 +41,7 @@ import {
   nextBeatHint,
   nextMilestoneHint,
   reachBeatStage,
+  touchBeatWork,
   isInteractiveBeatBlock,
 } from '../app'
 import {
@@ -484,8 +485,9 @@ export function BeatView({
 
   const updateBeat = (patch: Partial<BeatWork>, extra?: Partial<Work>) => {
     const merged: BeatWork = { ...bw, ...patch, stage: bw.stage }
-    const nextBeat: BeatWork = patch.stage === undefined ? merged : reachBeatStage(merged, patch.stage)
-    change({ ...extra, index: nextBeat.stage, beat: nextBeat })
+    const nextBeat: BeatWork =
+      patch.stage === undefined ? merged : reachBeatStage(merged, patch.stage)
+    change({ ...extra, index: nextBeat.stage, beat: touchBeatWork(nextBeat, Date.now()) })
   }
 
   const goToStage = (next: number) => {

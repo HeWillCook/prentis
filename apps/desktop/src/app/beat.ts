@@ -29,6 +29,12 @@ export function reachBeatStage(bw: BeatWork, stage: number): BeatWork {
   return { ...bw, stage, reached: Math.max(bw.reached ?? 0, bw.stage, stage) }
 }
 
+// Every learner change to a Beat's work records when it changed, so Today can lead with the
+// Beat the learner was in most recently. The input is left untouched.
+export function touchBeatWork(bw: BeatWork, now: number): BeatWork {
+  return { ...bw, touchedAt: now }
+}
+
 // A stage with questions is done when they are answered. A read-through stage is done once the
 // learner has moved past it, and stays done if they come back to it.
 export function beatStageDone(tool: Beat, bw: BeatWork, stageIdx: number): boolean {

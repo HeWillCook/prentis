@@ -58,19 +58,24 @@ export function TodayCard({
   // without being torn down and rebuilt on every keystroke elsewhere in the room.
   const dismiss = useRef(onDismiss)
   dismiss.current = onDismiss
-  // The lead action holds focus, so Enter starts it and Tab reaches Other options. It never
-  // steals focus from a composer that already holds a saved draft, where Enter sends the
-  // message. Read once, on open: emptying the composer later must not pull focus out of it.
+  // The lead action holds focus, so Enter starts it and Tab reaches Other options. On open it
+  // only takes focus from the page itself (body/null), never from a control the learner already
+  // chose; an explicit /today with an empty composer can force it, including after mount. The
+  // open-time setting is read once: emptying a composer later must not pull focus out of it.
   const focusOnOpen = useRef(focusLead)
-  const forceFocus = useRef(forceLeadFocus)
+  const wasForced = useRef(false)
   useEffect(() => {
+    if (forceLeadFocus) {
+      if (!wasForced.current) lead.current?.focus()
+      wasForced.current = true
+      return
+    }
+    wasForced.current = false
     if (!focusOnOpen.current) return
     const active = document.activeElement
-    const inField =
-      active instanceof HTMLElement &&
-      !!active.closest('input, textarea, select, [contenteditable="true"]')
-    if (forceFocus.current || !inField) lead.current?.focus()
-  }, [])
+    const free = !active || active === document.body || active === document.documentElement
+    if (free) lead.current?.focus()
+  }, [forceLeadFocus])
   // Escape dismisses the card from anywhere, including while the composer holds focus after
   // /today. A dialog, the palette or a card's own chat keeps its Escape for itself, and a
   // field that already handled the key is left alone.
@@ -124,7 +129,16 @@ export function TodayCard({
 
       {hasOther && (
         <details className="today-more">
-          <summary>Other options</summary>
+          <summary
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return
+              event.preventDefault()
+              const details = event.currentTarget.parentElement
+              if (details instanceof HTMLDetailsElement) details.open = !details.open
+            }}
+          >
+            Other options
+          </summary>
           <div className="today-more-body">
             {dueOption && plan.due && (
               <p className="today-due">
@@ -145,7 +159,7 @@ export function TodayCard({
             )}
 
             {returned.length > 0 && (
-              <ul className="today-returns" aria-label="Steps whose return day has passed">
+              <ul className="today-returns" aria-label="Steps and work to come back to">
                 {returned.map((item) => (
                   <li key={item.id}>
                     <span className="today-return-name">

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { beat, blankWork, type BankEntry, type BeatWork, type EvidenceRecord, type Subject } from '../contracts'
 import { changeMain } from './guidance'
-import { ensureWorkspace } from './workspace'
+import { ensureWorkspace, openModule, updateModuleWork } from './workspace'
 import { localEntry, newSubject } from './studio'
 import { sameTodayInputs, today } from './today'
 import { reviewCountLabel, todayLeadLabel } from './todayLabels'
@@ -13,6 +13,15 @@ const todayDay = '2026-12-14'
 const now = 1_000_000
 const yesterday = '2026-12-13'
 const dayOf = () => yesterday
+// Synthetic local-day stamps: no wall clock in a portable app test.
+const dayStamps = [
+  [1000, '2026-12-11'],
+  [2000, '2026-12-12'],
+  [3000, '2026-12-13'],
+  [4000, '2026-12-14'],
+] as const
+const noon = (day: string) => dayStamps.find(([, stamp]) => stamp === day)![0]
+const utcDay = (at: number) => dayStamps.find(([start]) => at >= start && at < start + 1000)?.[1] ?? yesterday
 
 const none = { hint: 0, walkthrough: false, visual: false, revealed: false }
 
@@ -61,6 +70,11 @@ const beatTool = beat.parse({
         { kind: 'checkpoint', id: 'cp1', prompt: 'Find the residual for x = 2.', answerExpr: '1', why: 'Subtract.' },
       ],
     },
+    {
+      id: 'reflect',
+      label: 'Explain your check',
+      blocks: [{ kind: 'note', text: 'Check the residual against the plot.' }],
+    },
   ],
 })
 
@@ -68,6 +82,19 @@ function withBeat(work: BeatWork = { stage: 0 }): Subject {
   const changed = changeMain(pathSubject(), {
     entries: [{ ...localEntry(beatTool), topicId: 'first-order', work: { ...blankWork, beat: work } }],
     current: 0,
+  })
+  return { ...changed, workspace: ensureWorkspace(changed) }
+}
+
+function twoBeats(workA: BeatWork, workB: BeatWork): Subject {
+  const toolA = { ...beatTool, title: 'Linear models A' }
+  const toolB = { ...beatTool, title: 'Linear models B' }
+  const changed = changeMain(pathSubject(), {
+    entries: [
+      { ...localEntry(toolA), topicId: 'first-order', work: { ...blankWork, beat: workA } },
+      { ...localEntry(toolB), topicId: 'logistic', work: { ...blankWork, beat: workB } },
+    ],
+    current: 1,
   })
   return { ...changed, workspace: ensureWorkspace(changed) }
 }
@@ -165,6 +192,152 @@ describe('today from a subject', () => {
     expect(today({ ...withBeat(), bank: [entry()] }, now, todayDay, dayOf).lead.kind).toBe('reviews')
     const finished = withBeat({ stage: 0, completed: { '0:0': 'clean' } })
     expect(today({ ...finished, bank: [entry()] }, now, todayDay, dayOf).lead.kind).toBe('reviews')
+  })
+
+  it('counts a Beat as mid-way only after real work in it', () => {
+    const leadOf = (work: BeatWork) => today({ ...withBeat(work), bank: [entry()] }, now, todayDay, dayOf).lead.kind
+    // Just opened, or only passively read at the first stage: not mid-way yet.
+    expect(leadOf({ stage: 0 })).toBe('reviews')
+    expect(leadOf({ stage: 0, explained: { '0:0': 2 } })).toBe('reviews')
+    expect(leadOf({ stage: 0, walkthroughOpen: { '0:0': 0 } })).toBe('reviews')
+    // Reaching a later stage counts even without a stored `reached` stamp, and reading forward counts.
+    expect(leadOf({ stage: 1 })).toBe('continue')
+    expect(leadOf({ stage: 0, reached: 1 })).toBe('continue')
+    // Any answer, input, hint or miss counts.
+    expect(leadOf({ stage: 0, inputs: { '0:0': '1' } })).toBe('continue')
+    expect(leadOf({ stage: 0, hints: { '0:0': 1 } })).toBe('continue')
+    expect(leadOf({ stage: 0, misses: { '0:0': { count: 1 } } })).toBe('continue')
+    // A finished Beat is never mid-way.
+    expect(leadOf({ stage: 0, completed: { '0:0': 'clean' } })).toBe('reviews')
+  })
+
+  it('leads with the Beat the learner was just in after another Beat was created', () => {
+    const first = noon('2026-12-13')
+    const second = noon('2026-12-14')
+    const worked = second + 500
+    // A was started first, then B arrived and tucked A away; both are mid-way.
+    const initial = twoBeats(
+      { stage: 0, inputs: { '0:0': '1' }, touchedAt: first },
+      { stage: 0, inputs: { '0:0': '2' }, touchedAt: second },
+    )
+    expect(today(initial, worked, todayDay, utcDay).lead).toMatchObject({
+      kind: 'continue',
+      title: 'Logistic growth',
+    })
+    // The learner reopens A and works in it.
+    const modA = initial.workspace!.modules.find((mod) => mod.topicId === 'first-order')!
+    const opened = openModule(initial, modA.id)
+    const liveA = opened.workspace!.modules.find((mod) => mod.id === modA.id)!
+    if (liveA.kind !== 'activity') throw new Error('expected an activity')
+    const again = updateModuleWork(opened, modA.id, {
+      ...liveA.work,
+      beat: { stage: 0, inputs: { '0:0': '1' }, touchedAt: worked },
+    })
+    expect(today(again, worked, todayDay, utcDay).lead).toMatchObject({
+      kind: 'continue',
+      title: 'First-order linear',
+      moduleId: modA.id,
+    })
+  })
+
+  it('picks the most recently touched unfinished Beat when none is focused', () => {
+    const older = noon('2026-12-13')
+    const newer = noon('2026-12-14')
+    const base = twoBeats(
+      { stage: 0, inputs: { '0:0': '1' }, touchedAt: newer },
+      { stage: 0, inputs: { '0:0': '2' }, touchedAt: older },
+    )
+    const { focused: _focused, ...workspace } = base.workspace!
+    const closed = {
+      ...base,
+      workspace: { ...workspace, modules: workspace.modules.map((mod) => ({ ...mod, open: false })) },
+    }
+    expect(today(closed, newer, todayDay, utcDay).lead).toMatchObject({
+      kind: 'continue',
+      title: 'First-order linear',
+    })
+    // Work without a timestamp sorts oldest; ties fall back to module order deterministically.
+    const missing = twoBeats(
+      { stage: 0, inputs: { '0:0': '1' } },
+      { stage: 0, inputs: { '0:0': '2' }, touchedAt: older },
+    )
+    const { focused: _focused2, ...missingWs } = missing.workspace!
+    const missingClosed = {
+      ...missing,
+      workspace: { ...missingWs, modules: missingWs.modules.map((mod) => ({ ...mod, open: false })) },
+    }
+    expect(today(missingClosed, newer, todayDay, utcDay).lead).toMatchObject({
+      kind: 'continue',
+      title: 'Logistic growth',
+    })
+    const tied = twoBeats(
+      { stage: 0, inputs: { '0:0': '1' } },
+      { stage: 0, inputs: { '0:0': '2' } },
+    )
+    const { focused: _focused3, ...tiedWs } = tied.workspace!
+    const tiedClosed = {
+      ...tied,
+      workspace: { ...tiedWs, modules: tiedWs.modules.map((mod) => ({ ...mod, open: false })) },
+    }
+    expect(today(tiedClosed, newer, todayDay, utcDay).lead).toMatchObject({
+      kind: 'continue',
+      title: 'Logistic growth',
+    })
+  })
+
+  it('drops a Beat untouched for more than 2 local days below due review, still offering Resume', () => {
+    const stale = {
+      ...withBeat({ stage: 0, inputs: { '0:0': '1' }, touchedAt: noon('2026-12-11') }),
+      bank: [entry()],
+    }
+    const plan = today(stale, noon('2026-12-14'), todayDay, utcDay)
+    expect(plan.lead).toMatchObject({ kind: 'reviews' })
+    expect(plan.due?.dueToday).toBe(1)
+    expect(plan.returns).toContainEqual(
+      expect.objectContaining({
+        moduleId: stale.workspace!.modules[0]!.id,
+        title: 'First-order linear',
+        reason: 'You were part-way through this Beat.',
+        returnBy: '2026-12-11',
+      }),
+    )
+  })
+
+  it('keeps a Beat touched within the last 2 local days leading over due review', () => {
+    const fresh = {
+      ...withBeat({ stage: 0, inputs: { '0:0': '1' }, touchedAt: noon('2026-12-12') }),
+      bank: [entry()],
+    }
+    expect(today(fresh, noon('2026-12-14'), todayDay, utcDay).lead.kind).toBe('continue')
+  })
+
+  it('never counts a practice or detour Beat copy', () => {
+    const base = withBeat({ stage: 0, inputs: { '0:0': '1' }, touchedAt: noon('2026-12-14') })
+    const ws = base.workspace!
+    const variants = [
+      ws.modules.map((mod) => (mod.kind === 'activity' ? { ...mod, role: 'detour' as const } : mod)),
+      ws.modules.map((mod) => (mod.kind === 'activity' ? { ...mod, role: 'saved-detour' as const } : mod)),
+      ws.modules.map((mod) => (mod.kind === 'activity' ? { ...mod, savedId: 'sv1' } : mod)),
+    ]
+    for (const modules of variants) {
+      const plan = today(
+        { ...base, workspace: { ...ws, modules }, bank: [entry()] },
+        noon('2026-12-14'),
+        todayDay,
+        utcDay,
+      )
+      expect(plan.lead.kind).toBe('reviews')
+    }
+  })
+
+  it('finds a mid-way Beat on a legacy subject with no stored workspace', () => {
+    const { workspace: _workspace, ...legacy } = withBeat({
+      stage: 0,
+      inputs: { '0:0': '1' },
+      touchedAt: noon('2026-12-14'),
+    })
+    const plan = today({ ...legacy, bank: [entry()] }, noon('2026-12-14'), todayDay, utcDay)
+    expect(plan.lead).toMatchObject({ kind: 'continue', title: 'First-order linear' })
   })
 
   it('ignores a date that has already passed', () => {
@@ -266,7 +439,14 @@ describe('the review line’s words', () => {
 describe('the lead’s words', () => {
   it('names a verb, the thing and never a bare count', () => {
     const step = today(pathSubject(), now, todayDay, dayOf)
-    expect(todayLeadLabel(step)).toBe('Continue: First-order linear')
+    expect(todayLeadLabel(step)).toBe('Start: First-order linear')
+    const midWay = today(
+      { ...withBeat({ stage: 0, inputs: { '0:0': '1' }, touchedAt: noon('2026-12-14') }), bank: [entry()] },
+      noon('2026-12-14'),
+      todayDay,
+      utcDay,
+    )
+    expect(todayLeadLabel(midWay)).toBe('Continue: First-order linear')
     const reviews = today(pathSubject({ bank: [entry()] }), now, todayDay, dayOf)
     expect(todayLeadLabel(reviews)).toBe('Review 1 item')
     const many = today(

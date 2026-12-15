@@ -98,7 +98,7 @@ A named mistake the local checker was confident about, such as a sign flip, a mi
 _Avoid_: Error score, weakness
 
 **Today card**:
-The one obvious next step when a subject opens on an empty desk, or after `/today`: one large primary action naming a verb, the thing and roughly how long, with one plain line of why now. Due review leads unless a Beat was interrupted mid-way, when Continue leads. Everything else — due review when it is not the lead, parked steps whose return day has passed, at most one offer, and Ask — sits behind an **Other options** disclosure. It is derived on every read, writes no evidence and asks no teacher. When the desk has work it never takes over; it becomes one line on Progress and a command in ⌘K.
+The one obvious next step when a subject opens on an empty desk, or after `/today`: one large primary action naming a verb, the thing and roughly how long, with one plain line of why now. Due review leads unless a Beat was interrupted mid-way, when Continue leads; Ask is the lead itself only when nothing else applies. Everything else — due review when it is not the lead, parked steps whose return day has passed, and at most one offer — sits behind an **Other options** disclosure, along with Ask when it is not the lead. It is derived on every read, writes no evidence and asks no teacher. When the desk has work it never takes over; it becomes one line on Progress and a command in ⌘K.
 _Avoid_: Dashboard, daily plan, agenda
 
 **Session summary**:

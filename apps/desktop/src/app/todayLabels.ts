@@ -24,5 +24,6 @@ export function todayLeadLabel(plan: TodayPlan): string {
   if (plan.lead.kind === 'reviews') return plan.due ? reviewLeadLabel(plan.due) : 'Start reviews'
   if (plan.lead.kind === 'ask') return 'Ask for something new'
   if (plan.lead.kind === 'resume') return 'Resume: ' + plan.lead.title
-  return 'Continue: ' + plan.lead.title
+  if (plan.lead.kind === 'continue') return 'Continue: ' + plan.lead.title
+  return 'Start: ' + plan.lead.title
 }

@@ -211,12 +211,10 @@ const SheetPanel = lazy(() => import('./SheetPanel').then((module) => ({ default
 // The Practice card is its own lazy chunk for the same reason: a subject with nothing due
 // never loads the queue's card.
 const PracticeCard = lazy(() => import('./PracticeCard').then((module) => ({ default: module.PracticeCard })))
-// Today is lazy for the same reason: the ranking is eager (Progress names its lead), but the
-// card itself is only fetched on an empty desk or from /today.
+// Today is lazy for the same reason: the card itself is only fetched on an empty desk or from
+// /today. The ranking is its own lazy chunk too, requested when a room mounts so Progress's
+// line and the card share one loaded module without the initial bundle paying for it.
 const TodayCard = lazy(() => import('./TodayCard').then((module) => ({ default: module.TodayCard })))
-// Today's ranking arrives in its own lazy chunk as soon as a room mounts. The card and
-// Progress share this one promise, so the initial bundle never pays for the ranking.
-const todayReady = loadToday()
 
 // Surfaces a learner opens on purpose: settings, the bank's lookup card, the folder panel,
 // Notebook and the command palette. None is needed for the first paint, so each fetches its
@@ -841,31 +839,58 @@ export function StudyRoom({
   // path, the evidence, the parked steps, the queue, the overview and the bank; it never
   // reads the composer's draft, which every keystroke writes into the same journal. So rank
   // again only when one of those reads has changed, rather than on every letter typed. The
-  // ranking module is lazy, so the plan arrives just after the room's first paint.
+  // ranking module is lazy and requested on room mount, so the plan arrives just after the
+  // room's first paint; a failed load shows a plain Retry on the card instead of loading forever.
   const clockDay = localDay()
+  const [todayModule, setTodayModule] = useState<Awaited<ReturnType<typeof loadToday>>>()
+  const [todayLoadFailed, setTodayLoadFailed] = useState(false)
+  const [todayLoadAttempt, retryTodayLoad] = useState(0)
   const [plan, setPlan] = useState<TodayPlan>()
   const ranked = useRef<{ data: Subject; day: string; plan: TodayPlan } | undefined>(undefined)
   const pendingTodayFocus = useRef(false)
   useEffect(() => {
     let live = true
-    const data = journal.data
-    void todayReady.then(({ today, sameTodayInputs }) => {
-      if (!live) return
-      if (ranked.current && ranked.current.day === clockDay && sameTodayInputs(ranked.current.data, data)) {
-        return
-      }
-      const next = {
-        data,
-        day: clockDay,
-        plan: today(data, localClock().now, clockDay, (at) => localDay(new Date(at))),
-      }
-      ranked.current = next
-      setPlan(next.plan)
-    })
+    setTodayLoadFailed(false)
+    void loadToday().then(
+      (module) => {
+        if (!live) return
+        setTodayModule(() => module)
+        const data = journal.data
+        if (ranked.current && ranked.current.day === clockDay && module.sameTodayInputs(ranked.current.data, data)) {
+          return
+        }
+        const next = {
+          data,
+          day: clockDay,
+          plan: module.today(data, localClock().now, clockDay, (at) => localDay(new Date(at))),
+        }
+        ranked.current = next
+        setPlan(next.plan)
+      },
+      () => {
+        if (!live) return
+        pendingTodayFocus.current = false
+        setTodayLoadFailed(true)
+      },
+    )
     return () => {
       live = false
     }
-  }, [journal.data, clockDay])
+  }, [todayLoadAttempt])
+  useEffect(() => {
+    if (!todayModule) return
+    const data = journal.data
+    if (ranked.current && ranked.current.day === clockDay && todayModule.sameTodayInputs(ranked.current.data, data)) {
+      return
+    }
+    const next = {
+      data,
+      day: clockDay,
+      plan: todayModule.today(data, localClock().now, clockDay, (at) => localDay(new Date(at))),
+    }
+    ranked.current = next
+    setPlan(next.plan)
+  }, [todayModule, journal.data, clockDay])
   useEffect(() => {
     if (!pendingTodayFocus.current || !plan) return
     pendingTodayFocus.current = false
@@ -1568,7 +1593,10 @@ export function StudyRoom({
     if (hasBoard || pending >= 0) {
       go('Progress')
       if (plan) setProgressFocus({ kind: 'today', nonce: Date.now() })
-      else pendingTodayFocus.current = true
+      else {
+        pendingTodayFocus.current = true
+        if (todayLoadFailed) retryTodayLoad((attempt) => attempt + 1)
+      }
       return
     }
     closeToday(false)
@@ -1612,6 +1640,12 @@ export function StudyRoom({
   }
   function resumeToday(item: TodayReturn) {
     dismissToday()
+    if (item.moduleId && ensureWorkspace(journal.data).modules.some((mod) => mod.id === item.moduleId)) {
+      edit(openModule(journal.data, item.moduleId))
+      go('Learn')
+      showActivity()
+      return
+    }
     resumeParked(item.id)
   }
   // Ask is the composer's own gesture: focus it and send nothing.
@@ -1631,14 +1665,27 @@ export function StudyRoom({
   }
   // One element for both places the card can stand: the empty desk's centre, or the chat
   // pane on a subject whose desk has never had a card. The chunk lands on the first visit.
-  // The lead takes focus on open, except over a saved draft or a field the learner already
-  // chose; an explicit /today with an empty composer takes focus back.
+  // The lead takes focus on open only from the page itself, never from a control the learner
+  // already chose; an explicit /today with an empty composer takes focus back.
   const emptyDraft = !thread.draft.trim() && !thread.nextDraft?.trim()
   const todayView = (
     <div className="today-shell">
       <SurfaceBoundary close={dismissToday}>
         <Suspense fallback={<p className="practice-loading" role="status">Opening Today…</p>}>
-          {plan ? (
+          {todayLoadFailed ? (
+            <article className="today-card" role="region" aria-label="Today">
+              <header className="today-head">
+                <h2>Today</h2>
+                <button type="button" className="today-close" aria-label="Close Today" onClick={dismissToday}>
+                  Close
+                </button>
+              </header>
+              <p className="today-reason">Today couldn&#39;t load.</p>
+              <button type="button" className="suggestion" onClick={() => retryTodayLoad((attempt) => attempt + 1)}>
+                Retry
+              </button>
+            </article>
+          ) : plan ? (
             <TodayCard
               plan={plan}
               offer={shownOffer ? { text: shownOffer.draft.text, count: shownOffer.draft.count } : undefined}

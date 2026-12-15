@@ -1,4 +1,5 @@
 import { workMatchesTool, type AnchorTarget, type ModuleNote, type Share, type Subject, type TeacherReply } from '../contracts'
+import { touchBeatWork } from './beat'
 import { changeMain, mainThread } from './guidance'
 import type { Clock, SavedChange } from './memory'
 import { settleCorrectedKeys } from './memory'
@@ -263,7 +264,10 @@ export function applyWorkspaceTurn(
           if (isUnkeyed) {
             const nextWork = {
               ...mod.work,
-              beat: { ...bw, completed: { ...(bw.completed ?? {}), [bKey]: 'assisted' as const } },
+              beat: touchBeatWork(
+                { ...bw, completed: { ...(bw.completed ?? {}), [bKey]: 'assisted' as const } },
+                clock.now,
+              ),
             }
             next = updateModuleWork(next, mod.id, nextWork)
             if (mod.entryIndex !== undefined && mod.role !== 'detour' && mod.role !== 'saved-detour') {

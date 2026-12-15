@@ -44,7 +44,7 @@ test('the lead holds focus, so Enter starts it, and it is the only primary actio
   const user = userEvent.setup()
   const act = actions()
   const { container } = render(<TodayCard plan={plan()} {...act} />)
-  const lead = screen.getByRole('button', { name: /Continue: First-order linear/ })
+  const lead = screen.getByRole('button', { name: /Start: First-order linear/ })
   expect(lead.textContent).toContain('~12 min')
   await waitFor(() => expect(lead).toHaveFocus())
   expect(container.querySelectorAll('button.primary')).toHaveLength(1)
@@ -57,7 +57,35 @@ test('the lead holds focus, so Enter starts it, and it is the only primary actio
 
 test('a saved draft keeps the composer: the lead does not take focus on open', () => {
   render(<TodayCard plan={plan()} {...actions()} focusLead={false} />)
-  expect(screen.getByRole('button', { name: /Continue: First-order linear/ })).not.toHaveFocus()
+  expect(screen.getByRole('button', { name: /Start: First-order linear/ })).not.toHaveFocus()
+})
+
+test('a focused button keeps focus when Today mounts', () => {
+  render(<button type="button">Other control</button>)
+  const other = screen.getByRole('button', { name: 'Other control' })
+  other.focus()
+  render(<TodayCard plan={plan()} {...actions()} />)
+  expect(other).toHaveFocus()
+  expect(screen.getByRole('button', { name: /Start: First-order linear/ })).not.toHaveFocus()
+})
+
+test('turning forceLeadFocus on after mount takes focus for the lead', async () => {
+  const { rerender } = render(
+    <>
+      <input aria-label="Draft" autoFocus />
+      <TodayCard plan={plan()} {...actions()} forceLeadFocus={false} />
+    </>,
+  )
+  expect(screen.getByLabelText('Draft')).toHaveFocus()
+  rerender(
+    <>
+      <input aria-label="Draft" autoFocus />
+      <TodayCard plan={plan()} {...actions()} forceLeadFocus />
+    </>,
+  )
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /Start: First-order linear/ })).toHaveFocus(),
+  )
 })
 
 test('an auto-opened card leaves focus in a field the learner already chose; /today can take it back', async () => {
@@ -76,7 +104,7 @@ test('an auto-opened card leaves focus in a field the learner already chose; /to
     </>,
   )
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: /Continue: First-order linear/ })).toHaveFocus(),
+    expect(screen.getByRole('button', { name: /Start: First-order linear/ })).toHaveFocus(),
   )
 })
 
@@ -102,6 +130,23 @@ test('other options are a closed disclosure by default, holding reviews, returns
   expect(screen.getByRole('button', { name: /Ask for something new/ })).toBeVisible()
   await user.click(review)
   expect(act.onReviews).toHaveBeenCalledTimes(1)
+  expect(act.onLead).not.toHaveBeenCalled()
+})
+
+test('Enter on the Other options summary toggles the disclosure and never starts the lead', async () => {
+  const user = userEvent.setup()
+  const act = actions()
+  const { container } = render(<TodayCard plan={plan()} {...act} />)
+  const more = container.querySelector('details.today-more')!
+  const summary = screen.getByText('Other options')
+  await waitFor(() => expect(screen.getByRole('button', { name: /Start: First-order linear/ })).toHaveFocus())
+  await user.tab()
+  expect(document.activeElement).toBe(summary)
+  await user.keyboard('{Enter}')
+  expect(more.hasAttribute('open')).toBe(true)
+  expect(act.onLead).not.toHaveBeenCalled()
+  await user.keyboard('{Enter}')
+  expect(more.hasAttribute('open')).toBe(false)
   expect(act.onLead).not.toHaveBeenCalled()
 })
 
@@ -185,7 +230,7 @@ test('Tab reaches Other options, and once open the due review, returns, offer an
       {...act}
     />,
   )
-  await waitFor(() => expect(screen.getByRole('button', { name: /Continue: First-order linear/ })).toHaveFocus())
+  await waitFor(() => expect(screen.getByRole('button', { name: /Start: First-order linear/ })).toHaveFocus())
   await user.tab()
   expect(document.activeElement).toBe(screen.getByText('Other options'))
   await user.keyboard('{Enter}')
@@ -232,6 +277,32 @@ test('a return whose day has passed offers Resume; the lead’s own park is not 
   expect(act.onResume).toHaveBeenCalledWith(expect.objectContaining({ id: 'p2' }))
 })
 
+test('a stale Beat return offers Resume with its module, so the room can reopen it', async () => {
+  const user = userEvent.setup()
+  const act = actions()
+  render(
+    <TodayCard
+      plan={plan({
+        returns: [
+          {
+            id: 'beat:act-1',
+            moduleId: 'act-1',
+            stepId: 'logistic',
+            title: 'Logistic growth',
+            reason: 'You were part-way through this Beat.',
+            returnBy: '2026-12-10',
+            minutes: 15,
+          },
+        ],
+      })}
+      {...act}
+    />,
+  )
+  await user.click(screen.getByText('Other options'))
+  await user.click(screen.getByRole('button', { name: 'Resume' }))
+  expect(act.onResume).toHaveBeenCalledWith(expect.objectContaining({ id: 'beat:act-1', moduleId: 'act-1' }))
+})
+
 test('the offer is a suggestion inside Other options with the slips feature’s three answers', async () => {
   const user = userEvent.setup()
   const act = actions()
@@ -267,7 +338,7 @@ test('Esc dismisses the card for this visit', async () => {
   const user = userEvent.setup()
   const act = actions()
   render(<TodayCard plan={plan()} {...act} />)
-  await waitFor(() => expect(screen.getByRole('button', { name: /Continue: First-order linear/ })).toHaveFocus())
+  await waitFor(() => expect(screen.getByRole('button', { name: /Start: First-order linear/ })).toHaveFocus())
   await user.keyboard('{Escape}')
   expect(act.onDismiss).toHaveBeenCalledTimes(1)
   // Dismissing is not an action: no lead, no reviews, no teacher.

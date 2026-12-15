@@ -70,6 +70,8 @@ export type TodayAction =
 export type TodayReturn = {
   id: string
   stepId?: string
+  /** Set when Resume opens a Beat module (a stale unfinished Beat) rather than unparks a step. */
+  moduleId?: string
   title: string
   reason: string
   returnBy: string
@@ -85,20 +87,23 @@ export type TodayPlan = {
   lead: TodayAction
   /** Present only while something is due; the card shows one due line from it. */
   due?: TodayDue
-  /** Parked steps whose return day has passed, soonest first, at most three. */
+  /** Returned parks and any stale mid-way Beat behind Other options, soonest first, at most three. */
   returns: TodayReturn[]
   /** At most one, and only the one this session may show. The caller decides that. */
   offer?: TodayOffer
 }
 
-// A Beat the learner started and left before finishing. It outranks a due review until it
-// is done, so Today leads with Continue instead of making them remember the half-finished work.
+// A Beat the learner started and left before finishing. It outranks a due review while it is
+// fresh, so Today leads with Continue instead of making them remember the half-finished work;
+// one untouched for more than two local days returns as a Resume option behind Other options.
 export type TodayInterrupted = {
   title: string
   task?: string
   stepId?: string
   moduleId?: string
   minutes?: number
+  /** Local day the Beat's work last changed; absent on older work, which is not known stale. */
+  touchedDay?: string
 }
 
 export type TodayInput = {
@@ -112,13 +117,16 @@ export type TodayInput = {
   interrupted?: TodayInterrupted
 }
 
-// An exam this close changes what leads: a topic not yet checked is worth more than the
-// queue, because the queue comes back tomorrow and the exam does not.
+// An assessment this close changes what leads when nothing is due: the next unchecked step
+// is worth more than a returned park, because the exam date will not come back. A due review
+// queue still keeps the lead over it; any upcoming date explains why now.
 export const examLeadDays = 3
+// A Beat untouched for more than this many local days no longer leads over a due review.
+export const beatStaleDays = 2
 // Today never lists more than three returns: one action, one count, not a second backlog.
 export const todayReturnLimit = 3
-// Only an assessment promotes a step over due reviews. A reading week or a homework deadline
-// still explains a step's why-now, but the queue keeps the lead: it is the thing that decays.
+// Only an assessment promotes a step over a returned park. A reading week or a homework
+// deadline still explains a step's why-now, and the due queue keeps the lead over both.
 const examLike = /\b(exam|midterm|final|quiz|test)s?\b/i
 
 function isExamLike(label: string) {
@@ -162,10 +170,14 @@ export function rankToday(input: TodayInput, today: string): TodayPlan {
     (nextStep && (input.levels.get(nextStep.id) ?? 'not checked') === 'not checked' ? nextStep : undefined) ??
     input.steps.find((step) => (input.levels.get(step.id) ?? 'not checked') === 'not checked')
 
-  const returns: TodayReturn[] = input.parked
+  const due = input.due.dueToday > 0 ? input.due : undefined
+  const staleInterrupted =
+    !!input.interrupted &&
+    !!due &&
+    !!input.interrupted.touchedDay &&
+    todayNumber - dayNumber(input.interrupted.touchedDay) > beatStaleDays
+  const parkReturns: TodayReturn[] = input.parked
     .filter((park) => parkReturned(park.returnBy, today))
-    .sort((left, right) => dayNumber(left.returnBy) - dayNumber(right.returnBy) || left.id.localeCompare(right.id))
-    .slice(0, todayReturnLimit)
     .map((park) => {
       const step = input.steps.find((candidate) => candidate.id === park.topicId)
       return {
@@ -177,12 +189,28 @@ export function rankToday(input: TodayInput, today: string): TodayPlan {
         ...(step ? { minutes: step.minutes } : {}),
       }
     })
+  const beatReturns: TodayReturn[] =
+    staleInterrupted && input.interrupted
+      ? [
+          {
+            id: 'beat:' + (input.interrupted.moduleId ?? input.interrupted.title),
+            ...(input.interrupted.stepId ? { stepId: input.interrupted.stepId } : {}),
+            ...(input.interrupted.moduleId ? { moduleId: input.interrupted.moduleId } : {}),
+            title: input.interrupted.title,
+            reason: 'You were part-way through this Beat.',
+            returnBy: input.interrupted.touchedDay ?? today,
+            ...(input.interrupted.minutes !== undefined ? { minutes: input.interrupted.minutes } : {}),
+          },
+        ]
+      : []
+  const returns: TodayReturn[] = [...parkReturns, ...beatReturns]
+    .sort((left, right) => dayNumber(left.returnBy) - dayNumber(right.returnBy) || left.id.localeCompare(right.id))
+    .slice(0, todayReturnLimit)
 
-  const due = input.due.dueToday > 0 ? input.due : undefined
   const firstReturn = returns[0]
 
   let lead: TodayAction
-  if (input.interrupted) {
+  if (input.interrupted && !staleInterrupted) {
     const { title, task, stepId, moduleId, minutes } = input.interrupted
     lead = {
       kind: 'continue',
@@ -195,7 +223,8 @@ export function rankToday(input: TodayInput, today: string): TodayPlan {
     }
   } else if (due) {
     // Due review is the one routine step a learner forgets to open, so it leads whenever it
-    // is waiting; the exam can still explain the next step when nothing is due.
+    // is waiting; a stale interrupted Beat returns as Resume, and an exam can still explain
+    // the next step when nothing is due.
     lead = {
       kind: 'reviews',
       reason: 'Due today — review now while they’re fresh.',
