@@ -47,7 +47,7 @@ test('one bank chip names what was added, and its Undo removes exactly those ent
   )
   await ask('What is the integrating factor?')
   // Saved changes and their Undo live in History, not under the bubble.
-  await click('Hide workbench')
+  await click('Chat log')
   expect(await screen.findByText('Bank: 1 added, not yet kept')).toBeVisible()
   await click('Undo')
   await waitFor(() => expect(saved().bank).toBeUndefined())
@@ -63,7 +63,7 @@ test('a turn that kept no proposal still says so and promises no Undo', async ()
     }),
   )
   await ask('Save that formula.')
-  await click('Hide workbench')
+  await click('Chat log')
   // The announcement repeats the chip's words; the chip itself is in the transcript.
   const notes = await screen.findAllByText('Bank: nothing added · 1 left out')
   expect(notes.some((node) => !!node.closest('.saved-chip'))).toBe(true)

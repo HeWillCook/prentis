@@ -302,7 +302,7 @@ it('opens a claim from a mismatch, prepares a teacher check, and undoes it from 
   expect(pathLevels(saved!, Date.now()).get('original-0')).toBe('not checked')
 
   // The claim's Undo rides in History, like every other saved change.
-  await user.click(screen.getByRole('button', { name: /Hide workbench|Back to chat/ }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   const chip = screen.getByText('Key dispute opened').closest('.saved-chip')
   expect(chip).not.toBeNull()
   await user.click(within(chip as HTMLElement).getByRole('button', { name: 'Undo' }))
@@ -312,7 +312,7 @@ it('opens a claim from a mismatch, prepares a teacher check, and undoes it from 
   expect(pathLevels(saved!, Date.now()).get('original-0')).toBe('independent')
 
   // Back on the desk the learner can still withdraw a fresh claim as standing.
-  await user.click(screen.getByRole('button', { name: /Open workbench|Show workbench/ }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   const board = screen.getByRole('article', { name: 'Key dispute practice' })
   await user.click(within(board).getByRole('button', { name: 'I think the key is wrong' }))
   await user.click(within(board).getByRole('button', { name: /Send/ }))
@@ -447,7 +447,7 @@ it('withdraws a claim from Progress with the same saved change and Undo', async 
 
   // Its Undo is the same one the block offers, in History.
   await user.click(screen.getByRole('button', { name: 'Learn' }))
-  await user.click(screen.getByRole('button', { name: /Hide workbench|Back to chat/ }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   const chip = screen.getByText('Key stands').closest('.saved-chip')
   expect(chip).not.toBeNull()
   await user.click(within(chip as HTMLElement).getByRole('button', { name: 'Undo' }))

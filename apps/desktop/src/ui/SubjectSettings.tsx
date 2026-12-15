@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { packLabels, type ClassContract, type PackId, type Subject } from '../contracts'
 import { packOrder, type Access } from '../app'
 import { AccessSettings } from './AccessSettings'
+import { Appearance } from './Appearance'
 import { ContractSettings, type ContractSaveOutcome } from './ContractSettings'
 import { Modal } from './StudySetup'
 import './settings.css'
@@ -174,6 +175,10 @@ export function SubjectSettings({
             Save packs
           </button>
         </div>
+      </section>
+      <section aria-labelledby="settings-appearance">
+        <h3 id="settings-appearance">Appearance</h3>
+        <Appearance />
       </section>
       <ContractSettings
         contract={data.contract}

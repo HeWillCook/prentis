@@ -1,7 +1,6 @@
 import { folderColor } from './folderColor'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import {
-  FolderOpen,
   ArrowLeft,
   BookOpen,
   PanelRight,
@@ -19,7 +18,7 @@ import { TiledWorkspace, type PulseTarget } from './TiledWorkspace'
 import { SurfaceBoundary } from './SurfaceBoundary'
 import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
-import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
+import { SubjectTabs, ProposalView, ReviewItem, type Page } from './SubjectViews'
 import type { DraftOffer } from './Overview'
 import type { BankActions } from './BankView'
 import {
@@ -98,6 +97,7 @@ import {
   isBankModule,
   saveModule,
   savedFor,
+  savedItems,
   openSaved,
   renameSaved,
   removeSaved,
@@ -126,7 +126,6 @@ import {
   bankBodyKeys,
   findBankDuplicate,
   saveSheet,
-  leavingSummary,
   addDays,
   recordReviewResult,
   deferReview,
@@ -138,7 +137,6 @@ import {
   type PaletteScope,
   type QuickItem,
   type Refusal,
-  type SessionSummary,
 } from '../app'
 import {
   blankWork,
@@ -189,7 +187,7 @@ type Props = {
   model: TeacherModel
   install: Install
   setup: () => void
-  home: (summary?: SessionSummary) => void
+  home: () => void
 }
 // The same test the host uses to send a keyed submission to the short checkpoint prompt.
 function fastCheck(focus?: string) {
@@ -217,14 +215,15 @@ const PracticeCard = lazy(() => import('./PracticeCard').then((module) => ({ def
 const TodayCard = lazy(() => import('./TodayCard').then((module) => ({ default: module.TodayCard })))
 
 // Surfaces a learner opens on purpose: settings, the bank's lookup card, the folder panel,
-// Notebook and the command palette. None is needed for the first paint, so each fetches its
+// Library, Progress and the command palette. None is needed for the first paint, so each fetches its
 // own chunk on the keystroke or click that opens it. Contract and access settings ride with
 // subject settings, and SaveDialog shares the palette's chunk.
 const SubjectSettings = lazy(() => import('./SubjectSettings').then((module) => ({ default: module.SubjectSettings })))
+const SubjectProgress = lazy(() => import('./SubjectProgress').then((module) => ({ default: module.SubjectProgress })))
+const SubjectLibrary = lazy(() => import('./SubjectLibrary').then((module) => ({ default: module.SubjectLibrary })))
 const BankLookup = lazy(() => import('./BankLookup').then((module) => ({ default: module.BankLookup })))
 const DeskBankModule = lazy(() => import('./BankModule').then((module) => ({ default: module.BankModule })))
 const Sources = lazy(() => import('./Sources').then((module) => ({ default: module.Sources })))
-const Notebook = lazy(() => import('./Notebook').then((module) => ({ default: module.Notebook })))
 const CommandPalette = lazy(() => import('./CommandPalette').then((module) => ({ default: module.CommandPalette })))
 const SaveDialog = lazy(() => import('./CommandPalette').then((module) => ({ default: module.SaveDialog })))
 const ProfileView = lazy(() => import('./ProfileView').then((module) => ({ default: module.ProfileView })))
@@ -243,8 +242,10 @@ function warmOpenedSurfaces() {
     void Promise.all([
       import('./CommandPalette'),
       import('./BankLookup'),
+      import('./BankModule'),
       import('./SubjectSettings'),
-      import('./Notebook'),
+      import('./SubjectProgress'),
+      import('./SubjectLibrary'),
     ])
   if ('requestIdleCallback' in window) window.requestIdleCallback(() => void warm())
   else setTimeout(warm, 0)
@@ -260,6 +261,8 @@ export function changesNote(items: { label: string; undo?: () => void }[]): stri
 // A chip's Undo asks the change first: when the record has moved past it, the refusal
 // is announced and the chip stays instead of vanishing with nothing undone.
 export type SavedChip = { label: string; undo?: () => void; refusal?: (data: Subject) => Refusal | undefined }
+
+export type LibrarySection = 'all' | 'files' | 'saved' | 'history' | 'bank'
 export function undoChip(chip: SavedChip, data: Subject, announce: (note: string) => void): boolean {
   if (!chip.undo) return true
   const refusal = chip.refusal?.(data)
@@ -317,9 +320,6 @@ export function StudyRoom({
       }
     }
   }, [])
-  // The subject as the room opened, after the load migration, kept only in memory so
-  // leaving can say what changed in this visit (LA28) and never report old migrations.
-  const openedSession = useRef(data)
   const [leaveUnsaved, confirmLeave] = useState(false)
   const [folderOpen, showFolder] = useState(false)
   const [root, link] = useState<string | null>(null)
@@ -357,7 +357,7 @@ export function StudyRoom({
   )
   const view = useWorkbenchView({ inLesson: visible && page === 'Learn', guided: !!entry.tool })
   const { narrow, setDrawing, reveal } = view
-  const [book,showBook]=useState(false)
+  const [librarySection, setLibrarySection] = useState<LibrarySection>('all')
   const [subjectSettings,showSubjectSettings]=useState(false)
   const [sheetOpen, showSheet] = useState<{ topic?: string }>()
   // The Practice card takes the desk while open. It is local: opening or answering it never
@@ -478,8 +478,18 @@ export function StudyRoom({
   const sayChanges = (items: { label: string; undo?: () => void }[]) => announceChanges(changesNote(items))
   // One saved change is one History chip on the turn it belongs to, announced once.
   function pushChip(item: SavedChip, entry = thread.current) {
-    setChips((prev) => ({ entry, items: [...(prev?.entry === entry ? prev.items : []), item] }))
+    const logged = { ...item, id: 'change-' + (++changeSeq.current) }
+    setChips((prev) => ({ entry, items: [...(prev?.entry === entry ? prev.items : []), logged] }))
+    setChangeLog((prev) => [...prev, logged])
     sayChanges([item])
+  }
+  function undoLoggedChange(id: string) {
+    const item = changeLog.find((change) => change.id === id)
+    if (!item || !undoChip(item, journal.data, announceChanges)) return
+    setChangeLog((prev) => prev.filter((change) => change.id !== id))
+    setChips((prev) =>
+      prev ? { ...prev, items: prev.items.filter((change) => (change as SavedChip & { id?: string }).id !== id) } : prev,
+    )
   }
   // A key dispute is a saved change like parking: a chip in History, announced once, with an
   // Undo that changes only that one dispute entry.
@@ -860,7 +870,7 @@ export function StudyRoom({
   // the desk is not empty even while no card is open.
   const pendingDraft = !!thread.draft.trim() || !!thread.nextDraft?.trim() || !!entry.work.input.trim()
   // An empty desk: nothing on it, no note or walkthrough in view, no proposal waiting,
-  // nothing being read from Notebook and nothing typed. Today appears there; work always wins.
+  // nothing being read from Library and nothing typed. Today appears there; work always wins.
   const deskEmpty = pending < 0 && !hasBoard && !history && !pendingDraft
   // A subject still being calibrated keeps its own choice: the learner asked to plan, so
   // Today only takes the desk when it actually has something to recommend.
@@ -892,9 +902,44 @@ export function StudyRoom({
       following.current = true
       mark(false)
     }
-    if (to !== 'Artifacts') setViewingFile(undefined)
+    if (to !== 'Library') setViewingFile(undefined)
     pick(undefined)
     visit(to)
+  }
+  function openLibrary(section: LibrarySection = 'all') {
+    showPractice(false)
+    setPracticeLookup(undefined)
+    setLibrarySection(section)
+    go('Library')
+  }
+  function revealBankEntry(entry: BankEntry) {
+    const find = commandsFor(data).find((c) => c.id === 'find') ?? commands.find((c) => c.id === 'find')
+    if (find) runCommand(find, entry.title, true)
+  }
+  function openDocumentOnDesk(file: StoredMaterial) {
+    const opened = openDocumentSource(journal.data, file, 1, Date.now())
+    edit(opened.data)
+    setTileArrivals((prev) => [...prev, opened.moduleId])
+    showTiles([opened.moduleId])
+    go('Learn')
+  }
+  function openSubjectFiles() {
+    if (port.folder) showFolder(true)
+    else materials(null)
+  }
+  function removeSavedFromLibrary(id: string) {
+    const live = journal.data
+    const item = savedItems(live).find((saved) => saved.id === id)
+    if (!item) return
+    edit(removeSaved(live, id))
+    pushChip({
+      label: 'Removed from saved: ' + item.name,
+      undo: () => {
+        const current = journal.data
+        if (savedItems(current).some((saved) => saved.id === id)) return
+        edit({ ...current, saved: [...savedItems(current), item] })
+      },
+    })
   }
   function start() {
     stop()
@@ -924,21 +969,9 @@ export function StudyRoom({
     showActivity()
   }
 
-  // Leaving hands the Subjects screen one line about this visit, derived from the subject as
-  // it opened and now. It is local, dismissible there, and never sent to the teacher.
-  // `saved` reads the last persisted subject instead, for the leave that gives up on
-  // unsaved work: the line must name only what actually reached the disk. The line itself
-  // is loaded when a visit ends, so the room's first paint does not carry it (LA28).
-  async function leave(from: 'now' | 'saved' = 'now') {
+  function leave() {
     if (!busy) working(false)
-    const after = from === 'saved' ? journal.saved : journal.data
-    const at = localClock()
-    // The summary is a courtesy: if its chunk fails to load or it throws, the learner still
-    // leaves, just without the line.
-    const summary = await leavingSummary(openedSession.current, after, at.now, (stamp) =>
-      localDay(new Date(stamp)),
-    ).catch(() => undefined)
-    home(summary)
+    home()
   }
 
   const [reviewHelp, inspectHelp] = useState<{
@@ -962,6 +995,9 @@ export function StudyRoom({
   const [profile, setProfile] = useState<LearnerProfile>()
   // What the last reply saved, shown once under it with Undo. Cleared by the next reply.
   const [chips, setChips] = useState<{ entry: number; items: SavedChip[] }>()
+  // Every saved change this visit, kept for Library → History with its Undo.
+  const [changeLog, setChangeLog] = useState<Array<SavedChip & { id: string }>>([])
+  const changeSeq = useRef(0)
   const [offerClosed, closeOffer] = useState(false)
   const [profileView, showProfileView] = useState(false)
   useEffect(() => {
@@ -1327,16 +1363,14 @@ export function StudyRoom({
       edit(result.data)
       say('Saved “' + result.item.name + '”. Find it with ⌘O.')
     } else if (result.status === 'exists') say('Already saved as “' + result.item.name + '”.')
-    else if (result.status === 'full') fail('You have 150 saved items. Remove one in Notebook to save another.')
+    else if (result.status === 'full') fail('You have 150 saved items. Remove one in Library → Saved to save another.')
     else if (result.status === 'upload') say('Uploads are always in quick open (⌘O).')
   }
-  function saveFocused(name = '') {
-    const blocked = unavailableCommand('save')
-    if (blocked) {
-      say(blocked)
+  function saveCard(card: WorkspaceModule, name = '') {
+    if (card.kind === 'document') {
+      say('Uploads are always in quick open (⌘O).')
       return
     }
-    const card = focusedCard()!
     const existing = savedFor(journal.data, card)
     if (existing) {
       say('Already saved as “' + existing.name + '”. Type /rename to change the name.')
@@ -1344,6 +1378,24 @@ export function StudyRoom({
     }
     if (name.trim()) finishSave(card.id, name)
     else nameCard({ moduleId: card.id, suggested: suggestSavedName(journal.data, card, localDay()) })
+  }
+  function saveFocused(name = '') {
+    const blocked = unavailableCommand('save')
+    if (blocked) {
+      say(blocked)
+      return
+    }
+    saveCard(focusedCard()!, name)
+  }
+  function saveModuleFromCard(moduleId: string) {
+    const mod = ensureWorkspace(journal.data).modules.find(
+      (m) => m.id === moduleId && m.open && !m.minimized,
+    )
+    if (!mod) {
+      say('Click a card on the desk first.')
+      return
+    }
+    saveCard(mod)
   }
   function runCommand(command: Command, arg: string, fromPalette = false) {
     const blocked = unavailableCommand(command.id)
@@ -1425,7 +1477,6 @@ export function StudyRoom({
         go('Learn')
         reveal()
         showHistory(false)
-        showBook(false)
         showPractice(false)
         return
       }
@@ -1451,7 +1502,7 @@ export function StudyRoom({
         return
       }
       case 'notebook':
-        showBook(true)
+        openLibrary('saved')
         return
       case 'settings':
         showSubjectSettings(true)
@@ -2489,7 +2540,7 @@ export function StudyRoom({
   const room = (
     <AccessScaleProvider scale={typeScale}>
     <main ref={roomRoot} className="study-room" data-folder={folderColor(data.id)} {...accessData(data.access)}>
-      <div className="study-top">
+      <div className="study-top" role="region" aria-label="Subject top bar">
         <button
           className="subjects-back"
           disabled={locked}
@@ -2507,26 +2558,37 @@ export function StudyRoom({
           <BookOpen aria-hidden="true" />
           {data.name}
         </strong>
-        <small className="save-status" data-save={status} title={saveError || undefined}>
-          {root && status === 'Saved locally' ? 'Saved to folder' : status}
-        </small>
-        {status === 'Not saved' && (
-          <button className="retry-save" onClick={() => void release(generation.current)}>
-            Retry save
-          </button>
-        )}
+        <SubjectTabs page={page} go={go} disabled={locked} />
         <span className="top-spacer" aria-hidden="true" />
-        {port.folder && (
-          <button
-            className="folder-setup"
-            title="Subject folder"
-            disabled={locked}
-            onClick={() => showFolder(true)}
-          >
-            <FolderOpen />
-            <span>Subject folder</span>
-            {port.folder.warning(data.id) ? ' · Check sync' : ''}
-          </button>
+        {page === 'Learn' && hasBoard && (
+          <div className="board-tools">
+            {showBench && ws.modules.some((m) => m.open && !m.minimized && m.kind === 'activity' && m.tool.kind !== 'beat') && <PracticeMode />}
+            <button
+              type="button"
+              className="panel-toggle"
+              ref={(el) => {
+                view.openDrawing.current = el
+                view.backToChat.current = el
+              }}
+              aria-label="Chat log"
+              aria-pressed={!showBench}
+              title={showBench ? 'Show chat log' : 'Show workbench'}
+              onClick={() => changePane(!showBench)}
+            >
+              <PanelRight aria-hidden="true" />
+              <span>Chat log</span>
+            </button>
+          </div>
+        )}
+        {status === 'Not saved' && (
+          <span className="save-failure" role="alert">
+            <small className="save-status" data-save="Not saved" title={saveError || undefined}>
+              Not saved{saveError ? ' · ' + saveError : ''}
+            </small>
+            <button className="retry-save" onClick={() => void release(generation.current)}>
+              Retry save
+            </button>
+          </span>
         )}
         {busy && currentRequest.current && (page !== 'Learn' || (narrow && !showChat)) && (
           <button
@@ -2539,9 +2601,6 @@ export function StudyRoom({
           </button>
         )}
         {unread && <button onClick={() => go('Learn')}>Reply ready</button>}
-        <button className="book-open" onClick={() => showBook(true)}>
-          <BookOpen />Notebook
-        </button>
         {thread.returnTo && (page !== 'Learn' || !showBench) && (
           <button
             className="return-work"
@@ -2562,66 +2621,124 @@ export function StudyRoom({
       <p className="arrival-announce" aria-live="polite">{bankNote}</p>
       <p className="arrival-announce" aria-live="polite">{changeNote}</p>
       <div className="workspace guide-workspace">
-        <SubjectNav data={data} page={page} go={go} disabled={locked}>{page==="Learn"&&showBench&&(                <div className="board-tools">
-                  {!narrow&&<button className="history-switch" aria-label="Hide workbench" title="View lesson chat log" onClick={()=>changePane(false)}><PanelRight/>Chat log</button>}
-                  {narrow&&<button aria-label="Open workbench" onClick={()=>changePane(true)}>Focus board</button>}
-                  {ws.modules.some((m) => m.open && !m.minimized && m.kind === 'activity' && m.tool.kind !== 'beat') && <PracticeMode />}
-                  {narrow && (
-                    <button
-                      className="icon"
-                      ref={view.backToChat}
-                      title="Chat log" aria-label="Back to chat"
-                      onClick={() => changePane(false)}
-                    >
-                      <PanelRight />
-                    </button>
-                  )}
-                </div>
-)}</SubjectNav>
-        {page !== 'Learn' ? (
-          <SubjectViews
-            port={port}
-            data={data}
-            page={page}
-            topic={topic}
-            pick={pick}
-            go={go}
-            ask={ask}
-            open={open}
-            materials={materials}
-            start={start}
-            viewingFile={viewingFile}
-            onViewFile={setViewingFile}
-            bank={bank}
-            edit={edit}
-            openParked={(parkId) => {
-              stop()
-              edit(unpark(journal.data, parkId))
-              go('Learn')
-              showActivity()
-            }}
-            withdrawDispute={withdrawKeyDispute}
-            showProfile={port.loadProfile ? () => showProfileView(true) : undefined}
-            focus={progressFocus}
-            keepDraft={keepWatchDraft}
-            draftOffer={draftOffer}
-            openReview={openPractice}
-            today={plan}
-            startToday={startTodayLead}
-            onOpenDocument={(file) => {
-              const opened = openDocumentSource(journal.data, file, 1, Date.now())
-              edit(opened.data)
-              setTileArrivals((prev) => [...prev, opened.moduleId])
-              showTiles([opened.moduleId])
-            }}
-            calibrate={() => {
-              stop()
-              setDrawing(false)
-              edit(planOlderSubject(data))
-              go('Learn')
-              focusDraft.current = true
-            }}
-          />
+        {page === 'Progress' ? (
+          <SurfaceBoundary close={() => go('Learn')}>
+            <Suspense fallback={<p className="viewer-loading" role="status">Opening progress…</p>}>
+              <SubjectProgress
+                port={port}
+                data={data}
+                topic={topic}
+                pick={pick}
+                go={go}
+                ask={ask}
+                open={open}
+                materials={materials}
+                start={start}
+                viewingFile={viewingFile}
+                onViewFile={setViewingFile}
+                bank={bank}
+                edit={edit}
+                openParked={(parkId) => {
+                  stop()
+                  edit(unpark(journal.data, parkId))
+                  go('Learn')
+                  showActivity()
+                }}
+                withdrawDispute={withdrawKeyDispute}
+                showProfile={port.loadProfile ? () => showProfileView(true) : undefined}
+                focus={progressFocus}
+                keepDraft={keepWatchDraft}
+                draftOffer={draftOffer}
+                openReview={openPractice}
+                today={plan}
+                startToday={startTodayLead}
+                onOpenDocument={openDocumentOnDesk}
+                calibrate={() => {
+                  stop()
+                  setDrawing(false)
+                  edit(planOlderSubject(data))
+                  go('Learn')
+                  focusDraft.current = true
+                }}
+              />
+            </Suspense>
+          </SurfaceBoundary>
+        ) : page === 'Library' ? (
+          <SurfaceBoundary close={() => go('Learn')}>
+            <Suspense fallback={<p className="viewer-loading" role="status">Opening library…</p>}>
+              <SubjectLibrary
+                port={port}
+                data={data}
+                busy={busy}
+                section={librarySection}
+                onSection={setLibrarySection}
+                changes={changeLog}
+                onUndoChange={undoLoggedChange}
+                bank={bank}
+                onRevealBankEntry={revealBankEntry}
+                onOpenSaved={(id) => {
+                  const opened = openSaved(journal.data, id, Date.now())
+                  if (!opened) return
+                  edit(opened.data)
+                  showTiles([opened.moduleId])
+                  go('Learn')
+                  showHistory(false)
+                }}
+                onRenameSaved={(id, name) => edit(renameSaved(journal.data, id, name))}
+                onRemoveSaved={removeSavedFromLibrary}
+                onOpenModule={(id) => {
+                  edit(openModule(journal.data, id))
+                  go('Learn')
+                  showHistory(false)
+                }}
+                onDeleteModule={(id) => {
+                  if (maximizedId === id) setMaximizedId(undefined)
+                  edit(deleteModule(journal.data, id))
+                }}
+                onSaveModule={(id) => {
+                  const mod = ensureWorkspace(journal.data).modules.find((m) => m.id === id)
+                  if (mod) nameCard({ moduleId: id, suggested: suggestSavedName(journal.data, mod, localDay()) })
+                }}
+                onOpenPage={(ti, i) => {
+                  const changed = continueBoard(journal.data, ti, i, panel.current?.scrollTop ?? 0)
+                  if (changed === journal.data) {
+                    fail('This reference could not be reopened. Your board is unchanged.')
+                    return
+                  }
+                  edit(changed)
+                  go('Learn')
+                  showActivity()
+                }}
+                onReviewPage={(ti, i) => {
+                  const thread = journal.data.threads[ti]
+                  if (!thread) return
+                  const found = subjectHistory(journal.data)
+                    .flatMap((t) => t.items)
+                    .find(
+                      (candidate) =>
+                        candidate.threadId === thread.id &&
+                        candidate.index === i &&
+                        !!candidate.entry.tool,
+                    )
+                  if (found) open(found)
+                }}
+                onWriteAnnotation={(ti, i, annotation) =>
+                  edit({
+                    threads: journal.data.threads.map((t, j) =>
+                      j !== ti
+                        ? t
+                        : { ...t, entries: t.entries.map((e, k) => (k === i ? { ...e, annotation } : e)) },
+                    ),
+                  })
+                }
+                onOpenDocument={openDocumentOnDesk}
+                onAsk={ask}
+                materials={materials}
+                viewingFile={viewingFile}
+                onViewFile={setViewingFile}
+              />
+            </Suspense>
+          </SurfaceBoundary>
         ) : practiceOpen ? (
           // The card is a focused panel in the desk's own region rather than a workspace tile:
           // a real desk slot would mean a new module kind, and review is one task from start
@@ -2657,7 +2774,7 @@ export function StudyRoom({
           <section ref={view.panes} className="guide-panes panes whiteboard desk-shell">
             {thread.returnTo && (
               <div className="return-strip">
-                <small>Viewing from Notebook · Your current draft is saved.</small>
+                <small>Viewing from Library · Your current draft is saved.</small>
                 <button
                   className="return-work"
                   disabled={locked}
@@ -2745,10 +2862,10 @@ export function StudyRoom({
               emptyState={
                 <div className="desk-empty">
                   <h1><MathText>{data.name}</MathText></h1>
-                  <p>Your desk is clear. Ask your teacher for formulas, a PDF from your files, a visual, or practice—or reopen any module from Notebook.</p>
+                  <p>Your desk is clear. Ask your teacher for formulas, a PDF from your files, a visual, or practice—or reopen any module from Library.</p>
                   <div className="desk-empty-actions">
-                    <button type="button" className="outline" onClick={() => showBook(true)}>
-                      <BookOpen /> Open from Notebook
+                    <button type="button" className="outline" onClick={() => openLibrary('history')}>
+                      <BookOpen /> Open from Library
                     </button>
                   </div>
                 </div>
@@ -3463,6 +3580,7 @@ export function StudyRoom({
                     onFocus={() => {
                       if (ws.focused !== mod.id) edit(focusModule(journal.data, mod.id))
                     }}
+                    onSave={mod.kind !== 'document' ? () => saveModuleFromCard(mod.id) : undefined}
                     onClose={() => {
                       if (mod.kind === 'reference' && mod.bankModule) {
                         setBankRequest(undefined)
@@ -3537,7 +3655,7 @@ export function StudyRoom({
                 included={included}
                 entryInput={entry.work.input}
                 includeWork={includeWork}
-                openMaterials={() => materials(null)}
+                openMaterials={openSubjectFiles}
                 openModel={setup}
                 submit={(mode) => void submit(mode)}
                 stop={stop}
@@ -3557,7 +3675,6 @@ export function StudyRoom({
               <div className="study-chat">
                 {hasBoard&&!showBench&&<div className="pane-head">
                    <h1><MathText>{next?.topic??data.name}</MathText></h1>
-                   <button ref={view.openDrawing} onClick={()=>changePane(true)}><PanelRight/>{narrow?'Open workbench':'Show workbench'}</button>
                 </div>}
                 {!showBench&&todayOpen&&todayView}
                 {!showBench&&lessonLog}
@@ -3584,7 +3701,7 @@ export function StudyRoom({
                   included={included}
                   entryInput={entry.work.input}
                   includeWork={includeWork}
-                  openMaterials={() => materials(null)}
+                  openMaterials={openSubjectFiles}
                   openModel={setup}
                   submit={(mode) => void submit(mode)}
                   stop={stop}
@@ -3600,7 +3717,7 @@ export function StudyRoom({
               </div>
             {(note||standaloneWalkthrough)&&showBench&&<div className="study-board" ref={panel} tabIndex={-1}>
                 {thread.returnTo&&<div className="return-strip">
-                  <small>Viewing from Notebook · Your current draft is saved.</small>
+                  <small>Viewing from Library · Your current draft is saved.</small>
                   <button className="return-work" disabled={locked} onClick={()=>{
                     if(busy)stop()
                     restoring.current=thread.returnTo?.scroll??0
@@ -3610,7 +3727,7 @@ export function StudyRoom({
                 </div>}
                 <section className="note-board">
                   {note?<>
-                    <small>Notebook</small>
+                    <small>Library</small>
                     <h1><MathText>{note.title}</MathText></h1>
                     {focusIndex!==thread.current&&<MathText>{note.body}</MathText>}
                     {lessonLog}
@@ -3711,20 +3828,6 @@ export function StudyRoom({
           </Suspense>
         </SurfaceBoundary>
       )}
-      {book&&<SurfaceBoundary close={()=>showBook(false)}><Suspense fallback={null}><Notebook data={data} busy={busy} close={()=>showBook(false)}
-       onOpenModule={(id)=>{edit(openModule(journal.data,id));go('Learn');showHistory(false)}}
-       onDeleteModule={(id)=>{if(maximizedId===id)setMaximizedId(undefined);edit(deleteModule(journal.data,id))}}
-       onOpenSaved={(id)=>{const opened=openSaved(journal.data,id,Date.now());if(!opened)return;edit(opened.data);showTiles([opened.moduleId]);go('Learn');showHistory(false)}}
-       onRenameSaved={(id,name)=>edit(renameSaved(journal.data,id,name))}
-       onRemoveSaved={(id)=>edit(removeSaved(journal.data,id))}
-       onSaveModule={(id)=>{const mod=ensureWorkspace(journal.data).modules.find(m=>m.id===id);if(mod)nameCard({moduleId:id,suggested:suggestSavedName(journal.data,mod,localDay())})}}
-       write={(ti,i,annotation)=>edit({threads:journal.data.threads.map((t,j)=>j!==ti?t:{...t,entries:t.entries.map((e,k)=>k===i?{...e,annotation}:e)})})}
-       open={(ti,i)=>{
-        const changed=continueBoard(journal.data,ti,i,panel.current?.scrollTop??0)
-        showBook(false)
-        if(changed===journal.data){fail('This reference could not be reopened. Your board is unchanged.');return}
-        edit(changed);go('Learn');showActivity()
-       }}/></Suspense></SurfaceBoundary>}
       {reviewHelp && (
         <Modal title="Earlier explanation" close={() => inspectHelp(undefined)}>
           <small>Practice copy · your current exercise stays open.</small>
@@ -3776,6 +3879,24 @@ export function StudyRoom({
               setRoot={link}
               flush={flush}
               addFiles={register}
+              port={port}
+              materials={{
+                sources: data.sources,
+                refs,
+                select,
+                save: (sources) => {
+                  setUnavailable(0)
+                  stop()
+                  resetContext(thread.entries.length)
+                  edit({ sources })
+                },
+                viewFile: (file) => {
+                  showFolder(false)
+                  materials(undefined)
+                  setViewingFile(file)
+                  visit('Library')
+                },
+              }}
               close={() => showFolder(false)}
               apply={async (next) => {
                 if (journal.data !== data) throw 'The lesson changed. Refresh before applying edits.'
@@ -3820,7 +3941,7 @@ export function StudyRoom({
               viewFile={(file) => {
                 materials(undefined)
                 setViewingFile(file)
-                visit('Artifacts')
+                visit('Library')
               }}
               close={() => {
                 materials(undefined)
@@ -3849,7 +3970,7 @@ export function StudyRoom({
               onClick={() => {
                 confirmLeave(false)
                 // The subject on disk is what the line may name: the rest was left here.
-                leave('saved')
+                leave()
               }}
             >
               Leave without saving

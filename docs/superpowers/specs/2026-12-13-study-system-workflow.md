@@ -172,7 +172,7 @@ PRODUCT's [Evidence on Hand](../../../PRODUCT.md#evidence-on-hand) says to expan
 6. In the card chat: "what does a p of 0.03 here actually mean?" The fast lane answers in two sentences, pointing at the output block.
 7. ⌘K `/calc F 2 24 3.9` gives the p-value with a one-line plain meaning (MA7). No teacher turn.
 8. The Beat ends: "1 formula to confirm · 3 items added to review". Confirming takes one press in the bank's verify queue.
-9. **Close.** The session summary line: 1 entry confirmed, 3 items added, df slip seen 3×, next review Thursday morning.
+9. **Close.** ~~The session summary line: 1 entry confirmed, 3 items added, df slip seen 3×, next review Thursday morning.~~ Removed 2026-12-14 at the learner's request; leaving a subject shows no last-session line.
 
 Teacher turns: **1**. New things on screen compared with today: the Today card, the Practice card, a lookup beside an answer field, *Add to bank* where *Pin to desk* was.
 
@@ -360,7 +360,7 @@ Nothing here is onboarding. Each piece is a one-time offer when it would help, i
 
 ### Leave and come back
 
-- **Session summary** (LA28): on closing the subject, one line lists what changed: entries confirmed, items added, slips seen twice, the next due time. It is local, dismissible, and makes no judgement.
+- **Session summary** (LA28): removed 2026-12-14 at the learner's request. Leaving a subject no longer shows a line about what changed.
 - **Weekly review** (LX22): three questions with the data beside each, as a Progress line once a week. No dashboard.
 - **Return dates:** parked steps, sitting misses and slips each carry a return date chosen from forgetting, not "tomorrow".
 
@@ -416,6 +416,8 @@ Rules that carry over unchanged:
 
 PRODUCT rules out a dashboard and gives a subject four destinations. Everything fits into them, and no fifth destination is needed. Progress keeps its six sections; new information folds into the section it belongs to.
 
+> **Amendment (2026-12-14, approved by the learner).** The subject now has three destinations in one top bar beside the subject name: **Learn**, **Progress** (with **Topics** as a section inside it) and **Library**. Artifacts, Notebook and Bank are sections of the Library (All · Files · Saved · History · Bank) under one search box. Paper/Blueprint and key height moved into Settings (⌘,). The table below records the original proposal; see [PRODUCT](../../../PRODUCT.md) and the [ADR 12 amendment](../../adr/0012-saved-artifacts-and-local-commands.md) for what shipped.
+
 | Destination | Today | Adds |
 | --- | --- | --- |
 | **Progress** | Goal & dates · materials & scores · next exercise · watch-for · come back to · path | *Dates:* backward plan (TP8). *Scores:* sitting ledger (TP7, evidence, not a predicted score), coverage map (TP9). *Next:* the Today line. *Watch-for:* drafts from the mistake ledger (X3). *Come back to:* due count and ceiling, return dates. Weekly review once a week. Still led by one next action |
@@ -423,7 +425,7 @@ PRODUCT rules out a dashboard and gives a subject four destinations. Everything 
 | **Topics** | A topic's history, exercises and artifacts | Its bank entries, items, slips and sitting misses, with its retention label |
 | **Artifacts** | Uploads and Created | A **Bank** section (formulas, definitions, tables, constants, quotes…, typed by pack) with an *Unverified* filter and the verify queue · **Items** · **Drafts** · export (CO5) |
 
-The **Notebook** drawer keeps Saved and History as ADR 12 defined them.
+The **Notebook** drawer is now **Library → Saved** and **Library → History**, keeping Saved and History as ADR 12 defined them (amended 2026-12-14).
 
 **⌘K becomes the one way in.** Its prefixes:
 
@@ -529,7 +531,7 @@ Each phase names its learner-visible outcome, the failure it must prevent, and t
 | --- | --- | --- | --- | --- | --- |
 | **0 Prerequisites** *(in progress)* | Shared help/variant function (ADR 12 deferral) · pack ids and per-pack prompt vocabularies · evidence rollup design · key dispute path | not estimated | Nothing visible; unblocks everything | A second code path that skips help recording | Existing replay and zero-request tests pass; the prompt is under budget with one pack |
 | **1 Keep what you learn** | X1 bank + verify queue · *Add to bank* · X5 contract · Settings card · CO1 local answers · CO4 provenance chip · CO13 beside-answer lookup · LX15 bank drill · MA4 `/sheet` | ~36 | Any class formula in under 2 s with no teacher | An unconfirmed entry used in a hint or a key | Fixture: an unverified entry never reaches a checker; a lookup-shaped question makes zero teacher requests |
-| **2 Come back to it** | X2 Practice card with fresh variants · retention evidence · X3 ledger and watch-for drafts · Today (X16) · session summary | ~24 | Open the subject and know what to do; Monday's material returns on new numbers | A seen answer counted as Independent; review debt that punishes | Fixture: a review of a seen item writes retention only on a fresh variant; deferral writes no negative evidence |
+| **2 Come back to it** | X2 Practice card with fresh variants · retention evidence · X3 ledger and watch-for drafts · Today (X16) · ~~session summary~~ (removed 2026-12-14) | ~24 | Open the subject and know what to do; Monday's material returns on new numbers | A seen answer counted as Independent; review debt that punishes | Fixture: a review of a seen item writes retention only on a fresh variant; deferral writes no negative evidence |
 | **Trial gate** | Use phases 1–2 in Diff Eq and ISYE 3770 for a few weeks | — | Evidence that the bank and review are used and help | Building packs nobody opens | Record what was used and what was ignored before phase 3 |
 | **3 Practise like the exam** | Exam kit: X7 mixed sets · Sitting card and mode · blind review · error taxonomy · parity sheet · faded ladders | ~165 | Rehearse the midterm once under its real rules | Hints, chat or lookups leaking into a sitting | Fixture: every help path is unreachable in a sitting; abandoning keeps the work |
 | **4 Read and write** | X12 Reader card and selection popover · X15 Draft card + coaches with the 6-word guard · CO5 export · the rest of the core | ~235 | Reading and writing leave something you keep | The coach rewriting the learner's work | Guard tests on adversarial coach output |

@@ -12,6 +12,31 @@
 .subject-settings h3 { margin: 0; font-size: 1.05rem; }
 .study-modal.subject-settings p { margin: 0; }
 .subject-settings .settings-state { font-weight: 600; }
+.subject-settings .appearance-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.subject-settings .appearance-settings .tool-title {
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.appearance-dialog .appearance-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+.appearance-dialog .appearance-settings .tool-title {
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
 .subject-settings .settings-choose { align-self: flex-start; }
 .subject-settings .settings-packs {
   border: 1px solid var(--line);

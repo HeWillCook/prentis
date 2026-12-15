@@ -253,15 +253,16 @@ test('/f term opens the Bank module with the query applied and results visible, 
   expect(data?.workspace?.modules.some((m) => m.kind === 'reference' && m.bankModule)).toBe(true)
 })
 
-test('a banked table also renders as a real table in the Artifacts bank view', async () => {
+test('a banked table also renders as a real table in the Library bank view', async () => {
   const user = userEvent.setup()
   const data: Subject = {
     ...newSubject('stats-1', 'Statistics'),
     bank: [entry({ id: 'b-table', kind: 'table', title: 'Confidence intervals', body: tableBody })],
   }
   room(data)
-  await user.click(screen.getByRole('button', { name: 'Artifacts' }))
-  await user.click(screen.getByRole('button', { name: /^Bank/ }))
+  await user.click(screen.getByRole('button', { name: 'Library' }))
+  await user.click(await screen.findByRole('button', { name: 'Bank' }))
+  await user.click(screen.getByRole('button', { name: 'Manage entries' }))
   const module = await screen.findByRole('region', { name: 'Bank' })
   const table = await within(module).findByRole('table')
   expect(within(table).getByText('Confidence (CI)')).toBeVisible()
@@ -477,7 +478,7 @@ test('removing an entry from the Desk Bank saves, announces Undo in History and 
   await user.click(within(article).getByRole('button', { name: 'Remove' }))
   await waitFor(async () => expect((await flush())?.bank).toBeUndefined())
   expect(screen.getByText('Bank entry removed. Undo is in History.')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: /Hide workbench|Back to chat/ }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   await user.click(await screen.findByRole('button', { name: 'Undo' }))
   await waitFor(async () => expect((await flush())?.bank).toHaveLength(1))
   expect(teach).not.toHaveBeenCalled()

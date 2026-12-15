@@ -43,7 +43,7 @@ const baseCommands: readonly Command[] = [
   { id: 'find', slash: 'f', title: 'Find in your bank', uses: 'local', arg: 'query' },
   { id: 'save', slash: 'save', title: 'Save the focused card', keys: '⌘S', uses: 'local', arg: 'name' },
   { id: 'rename', slash: 'rename', title: 'Rename the focused saved card', uses: 'local', arg: 'new name' },
-  { id: 'notebook', slash: 'notebook', title: 'Open the Notebook', uses: 'local' },
+  { id: 'notebook', slash: 'notebook', title: 'Open the Library', uses: 'local' },
   { id: 'settings', slash: 'settings', title: 'Subject settings and packs', keys: '⌘,', uses: 'local' },
   { id: 'sheet', slash: 'sheet', title: 'Build the exam sheet', uses: 'local', arg: 'topic', pack: 'math-stats' },
   { id: 'errors', slash: 'errors', title: 'See your mistake ledger', uses: 'local' },

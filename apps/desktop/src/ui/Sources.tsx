@@ -137,7 +137,7 @@ function LegacyPassages({
   )
 }
 
-export function Sources({
+export function MaterialsBody({
   subjectId,
   linked,
   chooseFolder,
@@ -150,7 +150,8 @@ export function Sources({
   close,
   viewFile,
   initial,
-}: Props) {
+  embedded = false,
+}: Props & { embedded?: boolean }) {
   const [filter, search] = useState('')
   const [progress, report] = useState('')
   const [notice, setNotice] = useState('')
@@ -211,14 +212,9 @@ export function Sources({
     }
   }
   return (
-    <Modal
-      title="Course materials"
-      className="sources-modal"
-      close={() => {
-        if (!busy) close()
-      }}
-    >
+    <>
       {!linked ? (
+        embedded ? null : (
         <section className="folder-section">
           <strong>Choose a home for your materials</strong>
           <p>
@@ -245,6 +241,7 @@ export function Sources({
             Choose folder
           </button>
         </section>
+        )
       ) : (
         <>
           <p>
@@ -294,7 +291,7 @@ export function Sources({
           ))}
         </ul>
       )}
-      {notice && !busy && !errors.length && (
+      {notice && !busy && !errors.length && !embedded && (
         <button className="primary" onClick={close}>
           Done
         </button>
@@ -322,9 +319,11 @@ export function Sources({
           <button onClick={() => select([])} disabled={!refs.length}>
             Clear selection
           </button>
-          <button className="primary" disabled={busy} onClick={close}>
-            Done · {refs.length} selected
-          </button>
+          {!embedded && (
+            <button className="primary" disabled={busy} onClick={close}>
+              Done · {refs.length} selected
+            </button>
+          )}
         </div>
       )}
       {!!files.length && (
@@ -422,6 +421,20 @@ export function Sources({
           })}
         </ul>
       )}
+    </>
+  )
+}
+
+export function Sources(props: Props) {
+  return (
+    <Modal
+      title="Course materials"
+      className="sources-modal"
+      close={() => {
+        props.close()
+      }}
+    >
+      <MaterialsBody {...props} />
     </Modal>
   )
 }

@@ -71,8 +71,9 @@ test('the teacher builds a new tile once alongside existing tiles, announces its
   await screen.findByRole('img', { name: /Moving shadow/ })
   expect(build).toHaveBeenCalledTimes(1)
 
-  await user.click(screen.getByRole('button', { name: /Notebook/ }))
-  await user.click(await screen.findByRole('button', { name: 'Close' }))
+  await user.click(screen.getByRole('button', { name: 'Library' }))
+  await screen.findByRole('heading', { name: 'Library' })
+  await user.click(screen.getByRole('button', { name: 'Learn' }))
   await screen.findByRole('img', { name: /Moving shadow/ })
   expect(build).toHaveBeenCalledTimes(1)
 
@@ -117,7 +118,8 @@ test('advancing a step in one tile never closes or alters a reference tile besid
   expect(document.querySelectorAll('.module-tile')).toHaveLength(1)
   expect(document.querySelector('.teacher-notice-card')).toBeNull()
   expect(screen.queryByText('Placed the Laplace transform formulas.')).toBeNull()
-  await user.click(screen.getByRole('button', { name: /Notebook/ }))
+  await user.click(screen.getByRole('button', { name: 'Library' }))
+  await user.click(await screen.findByRole('button', { name: 'History' }))
   expect(await screen.findByText('Laplace transform formulas')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Delete Laplace transform formulas' }))
   await user.click(screen.getByRole('button', { name: /Confirm delete/ }))
@@ -279,7 +281,7 @@ test('a plan applied with Undo builds nothing', async () => {
   expect(build).not.toHaveBeenCalled()
   await waitFor(() => expect(saved().journey?.steps).toHaveLength(2))
   // Path updated · Undo lives in History; the teacher bubble stays empty after the turn.
-  const history = screen.queryByRole('button', { name: 'Hide workbench' })
+  const history = screen.queryByRole('button', { name: 'Chat log' })
   if (history) await user.click(history)
   await user.click(screen.getByRole('button', { name: 'Undo' }))
   await waitFor(() => expect(saved().journey?.steps).toHaveLength(1))

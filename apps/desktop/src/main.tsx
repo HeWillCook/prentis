@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { demoTeacher, studyStore, studioPort } from './adapters'
-import { Shell, Thread, startVisualCheck } from './ui'
+import { Shell, startVisualCheck } from './ui'
 import './ui/theme.css'
 
 const teacher = demoTeacher()
@@ -16,9 +16,7 @@ async function start() {
     }
   }
   createRoot(container).render(
-    <Shell mode={mode} teacher={teacher} store={studyStore} studio={studioPort}>
-      <Thread teacher={teacher} />
-    </Shell>,
+    <Shell mode={mode} teacher={teacher} store={studyStore} studio={studioPort} />,
   )
 }
 

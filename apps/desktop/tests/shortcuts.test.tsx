@@ -121,9 +121,9 @@ test('slash commands run locally, and an unknown one is never sent', async () =>
 
   await user.clear(box)
   await user.type(box, '/notebook')
-  expect(screen.getByRole('option', { name: /Open the Notebook/ })).toBeVisible()
+  expect(screen.getByRole('option', { name: /Open the Library/ })).toBeVisible()
   await user.keyboard('{Enter}')
-  expect(await screen.findByRole('dialog', { name: 'Notebook' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Library' })).toBeVisible()
   expect(box).toHaveValue('')
   expect(teach).not.toHaveBeenCalled()
 })
