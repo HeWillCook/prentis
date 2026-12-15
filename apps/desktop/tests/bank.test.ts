@@ -749,4 +749,10 @@ test('pinning and unpinning move an entry in and out of the working set with Und
   expect(undone.bank!.find((item) => item.id === 'work')?.pinned).toBe(true)
   // A missing entry is refused in words and changes nothing.
   expect(pinBankEntry(start, 'gone', false).reason).toMatch(/no longer in the bank/i)
+  // Only a kept entry belongs in the working set: a suggestion is refused before it can
+  // look like the learner's own fact.
+  const unverified = withBank([entry({ id: 'suggestion', status: 'unverified' })])
+  const suggestion = pinBankEntry(unverified, 'suggestion')
+  expect(suggestion.reason).toBe('Keep that entry before pinning it.')
+  expect(suggestion.data).toBe(unverified)
 })

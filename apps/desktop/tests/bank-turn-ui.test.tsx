@@ -128,3 +128,81 @@ test('choosing a suggested entry opens it in the Bank module expanded and focuse
   expect(toggle).toHaveAttribute('aria-expanded', 'true')
   await waitFor(() => expect(toggle).toHaveFocus())
 })
+
+const twoSuggestions = JSON.stringify({
+  text: 'Two formulas to keep.',
+  bankCandidates: [
+    { kind: 'formula', title: 'Standard error', body: '\\sigma_{\\bar{x}} = \\frac{\\sigma}{\\sqrt{n}}' },
+    { kind: 'formula', title: 'Margin of error', body: 'E = t \\cdot SE' },
+  ],
+})
+
+test('Not now and Kept survive switching between the desk, the chat log and History', async () => {
+  const user = userEvent.setup()
+  const { teach, click, ask } = room(desk())
+  await click('Diff Eq')
+  teach.mockResolvedValueOnce(twoSuggestions)
+  await ask('What is the standard error?')
+  let offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  await user.click(within(offer).getAllByRole('button', { name: 'Not now' })[0]!)
+  expect(within(offer).getByRole('button', { name: 'Margin of error' })).toBeVisible()
+  expect(within(offer).queryByRole('button', { name: 'Standard error' })).not.toBeInTheDocument()
+
+  // The offer is mounted in two places depending on the view; its dismissed row must not
+  // come back when the desk and chat log remount it.
+  await click('Hide workbench')
+  await click('Show workbench')
+  offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  expect(within(offer).queryByRole('button', { name: 'Standard error' })).not.toBeInTheDocument()
+  expect(within(offer).getByRole('button', { name: 'Margin of error' })).toBeVisible()
+})
+
+
+test('keeping inline then pinning the entry in the Bank takes away that offer row’s Undo', async () => {
+  const user = userEvent.setup()
+  const { teach, click, ask, saved } = room(desk())
+  await click('Diff Eq')
+  teach.mockResolvedValueOnce(teacherSuggestion)
+  await ask('What is the standard error?')
+  let offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  await user.click(within(offer).getByRole('button', { name: 'Keep' }))
+  await waitFor(() => expect(saved().bank?.[0]?.status).toBe('confirmed'))
+  expect(within(offer).getByRole('button', { name: 'Undo' })).toBeVisible()
+
+  // Open the kept entry in the one Bank module and pin it there. That later change owns the
+  // entry now, so the offer must stop offering an Undo for the older keep.
+  await user.click(within(offer).getByRole('button', { name: 'Standard error of the mean' }))
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'Standard error of the mean' })
+  await user.click(within(article).getByRole('button', { name: 'Pin' }))
+  await waitFor(() => expect(saved().bank?.[0]?.pinned).toBe(true))
+
+  await click('Hide workbench')
+  offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  expect(within(offer).getByText(/Kept/)).toBeVisible()
+  expect(within(offer).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+})
+
+test('removing a kept entry in the Bank shows the offer row as Removed with no Undo', async () => {
+  const user = userEvent.setup()
+  const { teach, click, ask, saved } = room(desk())
+  await click('Diff Eq')
+  teach.mockResolvedValueOnce(teacherSuggestion)
+  await ask('What is the standard error?')
+  let offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  await user.click(within(offer).getByRole('button', { name: 'Keep' }))
+  await waitFor(() => expect(saved().bank?.[0]?.status).toBe('confirmed'))
+  await user.click(within(offer).getByRole('button', { name: 'Standard error of the mean' }))
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'Standard error of the mean' })
+  await user.click(within(article).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(saved().bank).toBeUndefined())
+
+  await click('Hide workbench')
+  offer = await screen.findByRole('group', { name: 'Teacher suggestions' })
+  expect(within(offer).getByText(/Removed/)).toBeVisible()
+  expect(within(offer).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  expect(within(offer).queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument()
+})

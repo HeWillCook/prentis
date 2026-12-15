@@ -5,6 +5,7 @@ import type { BankEntry, BankSymbol } from '../contracts'
 import { normalize, searchBank } from '../app'
 import { AnnotatedEquation, formulaPigments } from './AnnotatedEquation'
 import { MarkdownText, MathText } from './MathText'
+import './bank-common.css'
 import './bank-module.css'
 
 export type BankModuleRequest = {
@@ -24,6 +25,7 @@ export type BankModuleHighlight = {
 
 type UndoRow = {
   entryId: string
+  token: string
   title: string
   verb: 'Removed' | 'Kept'
   group: 'suggested' | 'working' | 'kept'
@@ -125,7 +127,7 @@ function HighlightedText({ text, terms }: { text: string; terms: string[] }): Re
 function snippetOf(entry: BankEntry, terms: string[]): string {
   const candidates = [
     entry.body,
-    (entry.symbols ?? []).map((symbol) => `${symbol.symbol} — ${symbol.meaning}`).join(' · '),
+    (entry.symbols ?? []).map((symbol) => `${symbol.symbol}: ${symbol.meaning}`).join(' · '),
     entry.appliesWhen ?? '',
     entry.topic ?? '',
     entry.mistake ?? '',
@@ -267,6 +269,9 @@ export function BankModule({
   onConfirm,
   onPin,
   onUndo,
+  tokenFor,
+  undone,
+  onHighlightHandled,
   lookupOnly,
 }: {
   entries: readonly BankEntry[]
@@ -281,8 +286,14 @@ export function BankModule({
   onConfirm?: (entryId: string) => string | undefined
   /** Pins or unpins a working-set entry; returns a refusal in words. */
   onPin?: (entryId: string, pinned: boolean) => string | undefined
-  /** Undoes the last removal or keep through the room's saved change; returns a refusal in words. */
-  onUndo?: (entryId: string) => string | undefined
+  /** The token of the latest undoable change to an entry, so its row can name that exact change. */
+  tokenFor?: (entryId: string) => string | undefined
+  /** Undoes exactly the change this token announced; returns a refusal in words. */
+  onUndo?: (token: string) => string | undefined
+  /** History undid this exact change, so its inline row clears wherever it is mounted. */
+  undone?: { token: string; nonce: number }
+  /** The reveal has been handled once; the room consumes it so a remount cannot replay it. */
+  onHighlightHandled?: (nonce: number) => void
   /** During an open attempt the bank's search answers lookups from kept entries only. */
   lookupOnly?: boolean
 }) {
@@ -296,8 +307,13 @@ export function BankModule({
   const [undoRow, setUndoRow] = useState<UndoRow>()
   const undoNonce = useRef(0)
   const undoButton = useRef<HTMLButtonElement>(null)
+  const undoLineRef = useRef<HTMLParagraphElement>(null)
+  const pendingFocus = useRef<{ entryId?: string; element?: HTMLElement } | undefined>(undefined)
   const restoreFocus = useRef<string | undefined>(undefined)
   const revealFocus = useRef<string | undefined>(undefined)
+  // The revealed entry's own active-row scroll is skipped; the flash does that scroll.
+  const skipActiveScroll = useRef<string | undefined>(undefined)
+  const revealing = useRef(false)
   const input = useRef<HTMLInputElement>(null)
   const items = useRef(new Map<string, HTMLElement>())
   const controls = useRef(new Map<string, HTMLButtonElement>())
@@ -360,16 +376,30 @@ export function BankModule({
   })
 
   // After Keep or Remove the row is replaced in place by an Undo row. Focus moves to that
-  // Undo button; the next Bank action or ten seconds later the row clears.
+  // Undo button; the next Bank action or ten seconds later the row clears, handing focus
+  // to the entry's own control (or the next row, or the search field) only when it was in
+  // the row.
   useEffect(() => {
     if (!undoRow) return
-    const timer = window.setTimeout(() => setUndoRow(undefined), inlineUndoMs)
+    const timer = window.setTimeout(() => clearUndo(undoRow, true), inlineUndoMs)
     return () => window.clearTimeout(timer)
   }, [undoRow?.nonce])
   useEffect(() => {
     if (!undoRow) return
     undoButton.current?.focus()
   }, [undoRow?.nonce])
+  useEffect(() => {
+    if (!undone || !undoRow || undoRow.token !== undone.token) return
+    clearUndo(undoRow, true)
+  }, [undone?.nonce])
+  useEffect(() => {
+    if (undoRow || !pendingFocus.current) return
+    const plan = pendingFocus.current
+    pendingFocus.current = undefined
+    const control = plan.entryId ? controls.current.get(plan.entryId) : undefined
+    const target = control ?? plan.element ?? input.current
+    target?.focus({ preventScroll: true })
+  }, [undoRow, entries])
   useEffect(() => {
     const id = restoreFocus.current
     if (!id || undoRow) return
@@ -397,13 +427,19 @@ export function BankModule({
     commitQuery('')
     setExpanded((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
     setUndoRow(undefined)
-    setActive(0)
+    const index = visibleShown.findIndex((entry) => entry.id === id)
+    setActive(Math.max(0, index))
     setFlash({ id, nonce: highlight.nonce })
+    skipActiveScroll.current = id
+    revealing.current = true
     if (highlight.focus) revealFocus.current = id
     if (highlight.read) {
       const target = entries.find((entry) => entry.id === id)
       if (target?.status === 'confirmed') onEntryRead?.(target)
     }
+    // The reveal is consumed once here; a remount with the same highlight must not read,
+    // expand or focus it again.
+    onHighlightHandled?.(highlight.nonce)
     const timer = window.setTimeout(() => {
       setFlash((current) => (current?.id === id && current.nonce === highlight.nonce ? undefined : current))
     }, 1800)
@@ -423,7 +459,18 @@ export function BankModule({
 
   useEffect(() => {
     const current = visibleShown[active]
-    if (current) items.current.get(current.id)?.scrollIntoView?.({ block: 'nearest' })
+    if (!current) return
+    // The reveal scrolls its own entry; the active-row effect must not scroll the first
+    // entry back under it on that commit.
+    if (revealing.current) {
+      revealing.current = false
+      return
+    }
+    if (skipActiveScroll.current === current.id) {
+      skipActiveScroll.current = undefined
+      return
+    }
+    items.current.get(current.id)?.scrollIntoView?.({ block: 'nearest' })
   }, [active])
 
   function toggle(entry: BankEntry) {
@@ -469,7 +516,7 @@ export function BankModule({
         (ordered.length > shown.length ? ` · showing ${shown.length}` : '')
       : `No matches of ${entries.length}`
     : entries.length
-      ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'} · ${entries.filter((entry) => entry.pinned).length} pinned` +
+      ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'} · ${entries.filter((entry) => entry.pinned && entry.status === 'confirmed').length} pinned` +
         (ordered.length > shown.length ? ` · showing ${shown.length}` : '')
       : ''
 
@@ -495,9 +542,13 @@ export function BankModule({
   }
 
   function rememberUndo(entry: BankEntry, verb: 'Removed' | 'Kept', placement: Pick<UndoRow, 'group' | 'index'>) {
+    if (!onUndo) return
+    const token = tokenFor ? tokenFor(entry.id) : entry.id
+    if (!token) return
     setActionError(undefined)
     setUndoRow({
       entryId: entry.id,
+      token,
       title: entry.title,
       verb,
       ...placement,
@@ -505,12 +556,48 @@ export function BankModule({
     })
   }
 
+  // The next entry control after a row that is going away, or the search field.
+  function controlAfter(node: Element | null): HTMLElement | undefined {
+    if (!node) return undefined
+    let current: Element | null = node
+    while (current) {
+      const siblings: Element | null = current.nextElementSibling
+      for (let next = siblings; next; next = next.nextElementSibling) {
+        const control = next.matches('button.bank-module-toggle')
+          ? (next as HTMLElement)
+          : next.querySelector<HTMLElement>('button.bank-module-toggle')
+        if (control) return control
+      }
+      const parent: HTMLElement | null = current.parentElement
+      if (!parent || parent.classList.contains('bank-module')) break
+      current = parent
+    }
+    return undefined
+  }
+
+  // Clearing a row moves focus only when it was inside that row: to its own entry, else the
+  // next row, else the search field. A click elsewhere never has its focus taken away.
+  function clearUndo(row: UndoRow, moveFocus: boolean) {
+    const hadFocus = !!undoLineRef.current?.contains(document.activeElement)
+    if (moveFocus && hadFocus) {
+      const own = controls.current.get(row.entryId)
+      pendingFocus.current = own
+        ? { entryId: row.entryId }
+        : { element: controlAfter(undoLineRef.current) ?? input.current ?? undefined }
+    }
+    setUndoRow(undefined)
+  }
+
   function undoLast() {
     if (!undoRow) return
-    const refusal = onUndo?.(undoRow.entryId)
+    if (!onUndo) {
+      clearUndo(undoRow, true)
+      return
+    }
+    const refusal = onUndo(undoRow.token)
     if (refusal) {
-      setUndoRow(undefined)
       setActionError(refusal)
+      clearUndo(undoRow, true)
       return
     }
     restoreFocus.current = undoRow.entryId
@@ -518,7 +605,7 @@ export function BankModule({
   }
 
   const undoLine = (undo: UndoRow) => (
-    <p className="bank-inline-undo" role="status">
+    <p className="bank-inline-undo" role="status" ref={undoLineRef}>
       <span>
         {undo.verb} <MathText bareMath>{undo.title}</MathText>
       </span>
@@ -620,17 +707,21 @@ export function BankModule({
               )}
             </div>
             <div className="bank-module-actions">
-              {suggested && (
+              {suggested && onConfirm && (
                 <button type="button" className="bank-module-action" onClick={keep}>
                   Keep
                 </button>
               )}
-              <button type="button" className="bank-module-action" onClick={pin}>
-                {entry.pinned ? 'Unpin' : 'Pin'}
-              </button>
-              <button type="button" className="bank-module-action" onClick={remove}>
-                Remove
-              </button>
+              {onPin && !suggested && (
+                <button type="button" className="bank-module-action" onClick={pin}>
+                  {entry.pinned ? 'Unpin' : 'Pin'}
+                </button>
+              )}
+              {onRemove && (
+                <button type="button" className="bank-module-action" onClick={remove}>
+                  Remove
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -671,6 +762,7 @@ export function BankModule({
                       <span className="symbol-term">
                         <MathText bareMath>{symbol.symbol}</MathText>
                       </span>
+                      <span className="visually-hidden">: </span>
                       <span className="symbol-meaning">
                         <MathText bareMath>{symbol.meaning}</MathText>
                         {detail && (
@@ -688,10 +780,11 @@ export function BankModule({
               !duplicateSymbols && (
                 <ul className="bank-symbols">
                   {entry.symbols.map((symbol, i) => (
-                    <li key={i} className="symbol-card">
+                    <li key={i} className={'symbol-card pigment-' + symbolColor(symbol, i)}>
                       <span className="symbol-term">
                         <MathText bareMath>{symbol.symbol}</MathText>
                       </span>
+                      <span className="visually-hidden">: </span>
                       <span className="symbol-meaning">
                         <MathText bareMath>{symbol.meaning}</MathText>
                       </span>

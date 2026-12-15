@@ -11,10 +11,12 @@ import {
 } from '../app'
 import { checkBeatCheckpoint, slipLabel, type LocalCheckResult } from '../teaching-tools'
 import { BankLookup } from './BankLookup'
+import { formulaPigments } from './AnnotatedEquation'
 import { MathEntry } from './MathEntry'
 import { MathText } from './MathText'
 import { weekday } from './clock'
 import { nestedDialogOwns } from './keys'
+import './bank-common.css'
 import './practice.css'
 
 // The Practice card: today's review queue, one item at a time. Every item is checked locally
@@ -36,6 +38,8 @@ export type PracticeActions = {
   /** A bank entry read beside this card's answer field, exactly as a Beat reads one. */
   lookup?: { entry: BankEntry; countsAsHelp: boolean; at?: { top: number; left: number } }
   closeLookup: () => void
+  /** Opens the same entry in the one Bank module, leaving this card. */
+  openInBank?: (entryId: string) => void
 }
 
 type Phase = 'asking' | 'result' | 'summary'
@@ -78,6 +82,7 @@ export function PracticeCard({
   close,
   lookup,
   closeLookup,
+  openInBank,
 }: PracticeActions) {
   // The queue is fixed when the card opens: recording one item must never reshuffle the
   // rest under the learner's hands. Its own backlog is kept too, so the end of the session
@@ -447,10 +452,14 @@ export function PracticeCard({
               {!!bank.symbols.length && (
                 <ul className="practice-symbols">
                   {bank.symbols.map((symbol, at) => (
-                    <li key={at} className="symbol-card">
+                    <li
+                      key={at}
+                      className={'symbol-card pigment-' + (symbol.color ?? formulaPigments[at % formulaPigments.length]!)}
+                    >
                       <span className="symbol-term">
                         <MathText bareMath>{symbol.symbol}</MathText>
                       </span>
+                      <span className="visually-hidden">: </span>
                       <span className="symbol-meaning">
                         <MathText bareMath>{symbol.meaning}</MathText>
                       </span>
@@ -603,6 +612,7 @@ export function PracticeCard({
           countsAsHelp={lookup.countsAsHelp}
           at={lookup.at}
           close={closeLookup}
+          {...(openInBank ? { openInBank: () => openInBank(lookup.entry.id) } : {})}
         />
       )}
     </section>

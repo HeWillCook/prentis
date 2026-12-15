@@ -3,7 +3,9 @@ import type { BankEntry, DrillOutcome } from '../contracts'
 import { drillPrompt, recallResult, startDrill, type Recall } from '../app'
 import { MathEntry } from './MathEntry'
 import { MathText } from './MathText'
+import { formulaPigments } from './AnnotatedEquation'
 import { nestedDialogOwns } from './keys'
+import './bank-common.css'
 import './bankDrill.css'
 
 // A recall drill: one kept fact at a time, answered from memory and checked locally.
@@ -185,10 +187,14 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
           {!!current.symbols.length && (
             <ul className="bank-symbols">
               {current.symbols.map((symbol, at) => (
-                <li key={at} className="symbol-card">
+                <li
+                  key={at}
+                  className={'symbol-card pigment-' + (symbol.color ?? formulaPigments[at % formulaPigments.length]!)}
+                >
                   <span className="symbol-term">
                     <MathText bareMath>{symbol.symbol}</MathText>
                   </span>
+                  <span className="visually-hidden">: </span>
                   <span className="symbol-meaning">
                     <MathText bareMath>{symbol.meaning}</MathText>
                   </span>

@@ -92,9 +92,16 @@
 }
 .practice-symbols .symbol-card {
   display: flex; flex-direction: column; gap: 2px; padding: 8px 10px;
-  border: 1px solid var(--line); border-radius: 8px; background: var(--canvas);
+  border: 1px solid color-mix(in srgb, var(--term, var(--line)) 65%, var(--line));
+  border-radius: 8px; background: color-mix(in srgb, var(--term, transparent) 6%, var(--canvas));
   color: var(--ink);
 }
+.practice-symbols .symbol-card.pigment-mint { --term: var(--mint); }
+.practice-symbols .symbol-card.pigment-gold { --term: var(--ochre); }
+.practice-symbols .symbol-card.pigment-clay { --term: var(--clay); }
+.practice-symbols .symbol-card.pigment-violet { --term: var(--violet); }
+.practice-symbols .symbol-card.pigment-ink { --term: var(--ink, var(--accent)); }
+.practice-symbols .symbol-card.pigment-sky { --term: var(--sky); }
 .practice-symbols .symbol-term { font-weight: 620; }
 .practice-symbols .symbol-meaning { overflow-wrap: anywhere; }
 

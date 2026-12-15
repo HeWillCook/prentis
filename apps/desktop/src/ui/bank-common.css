@@ -1,0 +1,46 @@
+/* Shared Bank pieces: symbol cards and the inline Undo row. Both the desk Bank module and
+   the Bank page import this, so a plain symbol list is styled wherever it appears. */
+
+/* The term names the card and its meaning sits under it, never jammed together. The card is
+   outlined in that symbol's pigment, the same colour its formula term uses. */
+.bank-symbols {
+  list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px;
+  font-size: .86rem; color: var(--ink);
+}
+.bank-symbols .symbol-card {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--term, var(--line)) 65%, var(--line));
+  border-radius: 8px; background: color-mix(in srgb, var(--term, transparent) 6%, var(--canvas));
+  color: var(--ink);
+}
+.bank-symbols .symbol-term { font-weight: 620; }
+.bank-symbols .symbol-meaning { overflow-wrap: anywhere; }
+.symbol-meaning small { display: block; margin-top: 2px; font-size: .8rem; color: var(--ink); }
+.symbol-card.pigment-mint { --term: var(--mint); }
+.symbol-card.pigment-gold { --term: var(--ochre); }
+.symbol-card.pigment-clay { --term: var(--clay); }
+.symbol-card.pigment-violet { --term: var(--violet); }
+.symbol-card.pigment-ink { --term: var(--ink, var(--accent)); }
+.symbol-card.pigment-sky { --term: var(--sky); }
+
+/* The separator is read aloud, not drawn: a screen reader hears "sigma: population" and
+   textContent keeps the same boundary, while the card still stacks term over meaning. */
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+/* One inline Undo row, named by the exact change it can undo. */
+.bank-inline-undo {
+  margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
+  font-size: .86rem; color: var(--muted);
+}
+.bank-inline-undo .math-copy { color: var(--ink); font-weight: 550; }
+.bank-inline-undo button,
+.bank-undo-btn {
+  min-height: 28px; padding: 2px 7px; border: 0; background: transparent;
+  color: var(--accent); font-size: .86rem; font-weight: 600; text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.bank-inline-undo button:hover { background: var(--hover); }

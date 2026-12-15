@@ -34,6 +34,8 @@ function actions(entries: BankEntry[], over: Partial<BankActions> = {}): BankAct
     confirm: vi.fn(() => undefined),
     edit: vi.fn(() => undefined),
     remove: vi.fn(() => undefined),
+    undoToken: (entryId: string) => 'token-' + entryId,
+    undo: vi.fn(() => undefined),
     drill: vi.fn(),
     finishDrill: vi.fn(),
     ...over,
@@ -506,7 +508,8 @@ test('undoing a confirm after the entry changed refuses and leaves the bank alon
 test('removing in the Artifacts Bank replaces the row with Removed … Undo and calls the existing undo', async () => {
   const user = userEvent.setup()
   const undo = vi.fn(() => undefined)
-  render(<BankView {...actions([entry()], { undo })} />)
+  const undoToken = vi.fn((entryId: string) => 'token-' + entryId)
+  render(<BankView {...actions([entry()], { undo, undoToken })} />)
   await user.click(within(screen.getByRole('article', { name: 'MSE' })).getByRole('button', { name: 'Remove' }))
   expect(screen.queryByRole('article', { name: 'MSE' })).not.toBeInTheDocument()
   const notice = screen.getByText(/Removed/).closest('article')!
@@ -514,8 +517,39 @@ test('removing in the Artifacts Bank replaces the row with Removed … Undo and 
   const button = screen.getByRole('button', { name: 'Undo' })
   expect(button).toHaveFocus()
   await user.click(button)
-  expect(undo).toHaveBeenCalledWith('e1')
+  expect(undo).toHaveBeenCalledWith('token-e1')
   expect(screen.getByRole('article', { name: 'MSE' })).toBeVisible()
+})
+
+test('a suggestion cannot be pinned, and a missing pin or Undo callback hides the control', async () => {
+  const user = userEvent.setup()
+  const suggestion = entry({ status: 'unverified' })
+  const absent = actions([suggestion], { pin: undefined, undo: undefined, undoToken: undefined })
+  render(<BankView {...absent} />)
+  expect(screen.queryByRole('button', { name: 'Pin' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Remove' }))
+  expect(absent.remove).toHaveBeenCalledWith('e1')
+  // No undo callback means no row can promise one.
+  expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+})
+
+test('a kept entry can be pinned, while a suggestion offers no Pin at all', () => {
+  render(
+    <BankView
+      {...actions(
+        [
+          entry({ id: 'kept', title: 'Kept', status: 'confirmed' }),
+          entry({ id: 'suggested', title: 'Suggested', status: 'unverified' }),
+        ],
+        { pin: vi.fn(() => undefined) },
+      )}
+    />,
+  )
+  expect(within(screen.getByRole('article', { name: 'Kept' })).getByRole('button', { name: 'Pin' })).toBeVisible()
+  expect(
+    within(screen.getByRole('article', { name: 'Suggested' })).queryByRole('button', { name: 'Pin' }),
+  ).not.toBeInTheDocument()
 })
 
 test('the Artifacts Bank symbols are term-over-definition cards without an em dash', () => {
@@ -524,4 +558,6 @@ test('the Artifacts Bank symbols are term-over-definition cards without an em da
   expect(symbols.textContent).not.toContain('—')
   expect(symbols.querySelector('.symbol-term')?.textContent).toContain('MSE')
   expect(symbols.querySelector('.symbol-meaning')?.textContent).toContain('mean squared error')
+  expect(symbols.querySelector('.symbol-card')?.className).toContain('pigment-mint')
+  expect(symbols.textContent).toMatch(/MSE\s*:\s*mean squared error/)
 })

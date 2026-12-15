@@ -797,3 +797,40 @@ test('typing /f and a space lists the newest confirmed entries before any query'
   expect(within(list).queryByText('MSE rule of thumb')).toBeNull()
   expect(within(list).getByRole('option', { name: /Open the Bank/ })).toBeVisible()
 })
+
+test('a reveal is consumed once, so remounting the desk does not re-read it on the next checkpoint', async () => {
+  if (twoChecks.kind !== 'beat') throw new Error('This fixture must be a Beat.')
+  const user = userEvent.setup()
+  const { flush } = room(subjectWithBeat(twoChecks))
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  await waitFor(() =>
+    expect(within(module).getByRole('article', { name: 'MSE' }).querySelector('button.bank-module-toggle')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    ),
+  )
+  let data = await flush()
+  expect(data?.pendingHelp?.reference).toBe(true)
+  expect(data?.pendingHelp?.block).toBe(beatBlockKey(0, 0))
+
+  // Settle checkpoint 1, then leave and return to the desk: the same reveal must not be
+  // replayed as a fresh read on checkpoint 2.
+  const [first] = screen.getAllByLabelText(/^Final answer · /)
+  await user.type(first!, '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  data = await flush()
+  expect(data?.pendingHelp?.reference ?? false).toBe(false)
+
+  await user.click(screen.getByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Show workbench' }))
+  await screen.findByRole('searchbox', { name: 'Search the bank' })
+  data = await flush()
+  expect(data?.pendingHelp?.reference ?? false).toBe(false)
+  expect(data?.pendingHelp?.block).toBeUndefined()
+
+  const second = screen.getAllByLabelText(/^Final answer · /)[1]!
+  await user.type(second, '0.6{Enter}')
+  expect(screen.getByText('Unaided')).toBeInTheDocument()
+})

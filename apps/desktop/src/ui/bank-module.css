@@ -83,7 +83,7 @@
 }
 .bank-formula-symbol .symbol-term { font-weight: 620; }
 .bank-formula-symbol .symbol-meaning { overflow-wrap: anywhere; }
-.bank-formula-symbol .symbol-meaning small { color: var(--ink); font-size: .8rem; margin-top: 2px; }
+.bank-formula-symbol .symbol-meaning small { display: block; color: var(--ink); font-size: .8rem; margin-top: 2px; }
 .bank-formula-symbol.pigment-mint { --term: var(--mint); }
 .bank-formula-symbol.pigment-gold { --term: var(--ochre); }
 .bank-formula-symbol.pigment-clay { --term: var(--clay); }
@@ -106,15 +106,3 @@
 .bank-module-working h2 { margin: 0; font-size: .86rem; font-weight: 650; color: var(--muted); letter-spacing: .01em; }
 .bank-module-suggested-note { margin: 0; font-size: .8rem; color: var(--muted); }
 .bank-module-undo { border-style: dashed; }
-.bank-inline-undo {
-  margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
-  font-size: .86rem; color: var(--muted);
-}
-.bank-inline-undo .math-copy { color: var(--ink); font-weight: 550; }
-.bank-inline-undo button,
-.bank-undo-btn {
-  min-height: 28px; padding: 2px 7px; border: 0; background: transparent;
-  color: var(--accent); font-size: .86rem; font-weight: 600; text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.bank-inline-undo button:hover { background: var(--hover); }

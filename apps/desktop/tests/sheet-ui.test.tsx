@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { newSubject, addModule, createReferenceModule, saveSheet } from '../src/app'
 import { teacherModels, type BankEntry, type StudioPort, type Subject } from '../src/contracts'
@@ -57,11 +58,11 @@ describe('the exam sheet panel', () => {
     const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
     expect(within(check).getByText('Integrating factor')).toBeVisible()
     expect(within(check).queryByText('Maybe this')).not.toBeInTheDocument()
-    // Nothing is on the sheet until the learner ticks it.
-    expect(screen.getByText('Nothing on the sheet yet — tick entries to add them')).toBeVisible()
-
-    await user.click(within(check).getByRole('checkbox', { name: 'Integrating factor' }))
-    await user.click(within(check).getByRole('checkbox', { name: 'Always state the interval' }))
+    // With no saved sheet yet, every kept entry that fits starts ticked: the preview is the
+    // sheet they could bring, and the learner untick anything they won't.
+    expect(screen.getByText('Starting with your 2 kept entries. Untick any you won’t bring.')).toBeVisible()
+    expect(within(check).getByRole('checkbox', { name: 'Integrating factor' })).toBeChecked()
+    expect(within(check).getByRole('checkbox', { name: 'Always state the interval' })).toBeChecked()
     expect(screen.getByText(/Roughly a quarter of one side\./)).toBeVisible()
 
     const preview = screen.getByRole('region', { name: 'Sheet preview' })
@@ -79,7 +80,7 @@ describe('the exam sheet panel', () => {
     const subjectData = data({ bank: [entry({ id: 'z', title: 'Critical value', body: 'Use z_{\\alpha/2} when σ is known' })] })
     render(<SheetPanel data={subjectData} close={vi.fn()} save={vi.fn(() => undefined)} />)
     const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
-    await user.click(within(check).getByRole('checkbox', { name: 'Critical value' }))
+    expect(within(check).getByRole('checkbox', { name: 'Critical value' })).toBeChecked()
     const preview = screen.getByRole('region', { name: 'Sheet preview' })
     expect(preview.querySelector('.katex')).toBeTruthy()
     // KaTeX keeps the source in a hidden annotation; the visible text outside it is typeset.
@@ -172,8 +173,7 @@ describe('the exam sheet panel', () => {
     expect(save).toHaveBeenCalledWith(['b', 'a'])
   })
 
-  test('five kept entries with no topic, packs or exam contract are listed and pickable at once', async () => {
-    const user = userEvent.setup()
+  test('five kept entries with no topic, packs or exam contract are listed and start on the sheet', async () => {
     const kept = Array.from({ length: 5 }, (_, index) =>
       entry({
         id: 'kept-' + index,
@@ -193,24 +193,29 @@ describe('the exam sheet panel', () => {
     for (let index = 1; index <= 5; index++) {
       const box = within(check).getByRole('checkbox', { name: 'Kept fact ' + index })
       expect(box).toBeVisible()
-      expect(box).not.toBeChecked()
+      expect(box).toBeChecked()
     }
-    expect(screen.getByText('Nothing on the sheet yet — tick entries to add them')).toBeVisible()
-    await user.click(within(check).getByRole('checkbox', { name: 'Kept fact 3' }))
+    // No saved sheet yet: the preview is every kept entry that fits, so the learner sees
+    // what they are bringing before they untick anything.
+    expect(screen.getByText('Starting with your 5 kept entries. Untick any you won’t bring.')).toBeVisible()
     const preview = screen.getByRole('region', { name: 'Sheet preview' })
-    expect(within(preview).getByText('Kept fact 3')).toBeVisible()
+    for (let index = 1; index <= 5; index++) {
+      expect(within(preview).getByText('Kept fact ' + index)).toBeVisible()
+    }
   })
 
-  test('a topic opens empty when there is no saved sheet', () => {
+  test('a topic with no saved sheet still starts with that topic’s kept entries ticked', () => {
     const subjectData: Subject = {
       ...data(),
       bank: [entry({ id: 'p1', title: 'Saddle', topic: 'Phase portraits' }), entry({ id: 'p2', title: 'Lots of roots', topic: 'Repeated roots' })],
     }
     render(<SheetPanel data={subjectData} topic="phase" close={vi.fn()} save={vi.fn(() => undefined)} />)
     const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
-    expect(within(check).getByRole('checkbox', { name: 'Saddle' })).not.toBeChecked()
+    expect(within(check).getByRole('checkbox', { name: 'Saddle' })).toBeChecked()
     expect(within(check).queryByText('Lots of roots')).not.toBeInTheDocument()
-    expect(screen.getByText('Nothing under “phase” is on the sheet yet.')).toBeVisible()
+    const preview = screen.getByRole('region', { name: 'Sheet preview' })
+    expect(within(preview).getByText('Saddle')).toBeVisible()
+    expect(within(preview).queryByText('Lots of roots')).not.toBeInTheDocument()
   })
 
   test('a class that bans sheets shows the rule and offers nothing to build', () => {
@@ -246,7 +251,7 @@ describe('the exam sheet panel', () => {
     const user = userEvent.setup()
     const big = entry({ id: 'big', title: 'One long fact', body: 'x'.repeat(4000) })
     render(<SheetPanel data={{ ...data(), bank: [big] }} close={vi.fn()} save={vi.fn(() => undefined)} />)
-    await user.click(screen.getByRole('checkbox', { name: 'One long fact' }))
+    expect(screen.getByRole('checkbox', { name: 'One long fact' })).toBeChecked()
     expect(screen.getByText(/^Over by roughly \d+ lines\. A rough guide: paper and handwriting vary\.$/)).toBeVisible()
     expect(screen.getByRole('meter', { name: 'Sheet fill' })).toHaveAttribute('aria-valuenow')
   })
@@ -273,7 +278,6 @@ describe('the exam sheet panel', () => {
   })
 
   test('a rule or definition prints its “applies when” under it', async () => {
-    const user = userEvent.setup()
     const rule = entry({
       id: 'r',
       kind: 'rule',
@@ -282,9 +286,24 @@ describe('the exam sheet panel', () => {
       appliesWhen: 'Before dividing by y.',
     })
     render(<SheetPanel data={{ ...data(), bank: [rule] }} close={vi.fn()} save={vi.fn(() => undefined)} />)
-    await user.click(screen.getByRole('checkbox', { name: 'Check continuity' }))
+    expect(screen.getByRole('checkbox', { name: 'Check continuity' })).toBeChecked()
     const preview = screen.getByRole('region', { name: 'Sheet preview' })
     expect(within(preview).getByText('Before dividing by y.')).toBeVisible()
+  })
+
+  test('the dialog keeps its 1120px width and the sheet search wins the shared input rule', () => {
+    // Not new URL('../src/ui/x', import.meta.url): vitest rewrites that pair to the server URL.
+    const here = new URL(import.meta.url)
+    const css = readFileSync(new URL('../src/ui/sheet.css', here), 'utf8')
+    const panel = /\.study-modal\.sheet-panel\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    // studio.css caps every .study-modal at min(92vw, 600px); the sheet overrides that cap,
+    // or its two-column layout collapses into one narrow strip.
+    expect(panel).toMatch(/max-width:\s*min\(1120px, calc\(100vw - 32px\)\)/)
+    expect(panel).toMatch(/width:\s*min\(1120px, calc\(100vw - 32px\)\)/)
+    // studio.css sets .study-modal input[type=search] with more weight than a bare
+    // .sheet-search input, so the sheet names the panel and the search together.
+    expect(css).toMatch(/\.study-modal\.sheet-panel \.sheet-search input\s*\{/)
+    expect(css).toMatch(/grid-template-columns:\s*minmax\(0, 0\.95fr\) minmax\(0, 1\.05fr\)/)
   })
 })
 
@@ -334,7 +353,9 @@ test('/sheet opens the sheet, saves locally with Undo in History, and never asks
   await user.type(box, '/sheet {Enter}')
   const dialog = await screen.findByRole('dialog', { name: 'Exam sheet' })
   const check = within(dialog).getByRole('region', { name: 'Your kept Bank entries' })
-  await user.click(within(check).getByRole('checkbox', { name: /Always state the interval/ }))
+  // No saved sheet yet: both kept entries start on it. Untick the formula so only the rule is saved.
+  expect(within(check).getByRole('checkbox', { name: /Integrating factor/ })).toBeChecked()
+  await user.click(within(check).getByRole('checkbox', { name: /Integrating factor/ }))
   await user.click(within(dialog).getByRole('button', { name: 'Save sheet' }))
   await waitFor(() => expect(saved().sheet?.entryIds).toEqual(['b']))
   expect(await screen.findByText('Sheet saved. Undo is in History.')).toBeVisible()

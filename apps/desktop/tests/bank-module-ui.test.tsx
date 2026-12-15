@@ -1053,3 +1053,216 @@ test('/f on a confirmed entry opens the Bank module expanded and focused even wh
   expect(bankMod).toMatchObject({ open: true })
   expect(bankMod?.minimized).toBeUndefined()
 })
+
+test('an inline Undo names its exact change and is refused when that change is no longer latest', async () => {
+  const user = userEvent.setup()
+  const suggestion = entry({
+    id: 's1',
+    title: 'Suggested',
+    body: 'x = 1',
+    status: 'unverified',
+    by: 'teacher',
+    source: { kind: 'teacher', label: 'From the teacher' },
+  })
+  function Harness() {
+    const [entries, setEntries] = useState([suggestion])
+    const latest = useRef('keep-1')
+    return (
+      <>
+        <BankModule
+          entries={entries}
+          onClose={() => {}}
+          onConfirm={() => {
+            latest.current = 'keep-1'
+            setEntries((current) => current.map((item) => ({ ...item, status: 'confirmed' as const, pinned: true })))
+            return undefined
+          }}
+          onUndo={(token) => {
+            if (token !== latest.current) {
+              return 'That bank change is no longer the latest for this entry, so it cannot be undone.'
+            }
+            setEntries((current) => current.map((item) => ({ ...item, status: 'unverified' as const })))
+            return undefined
+          }}
+          tokenFor={() => latest.current}
+        />
+        <button
+          type="button"
+          onClick={() => {
+            latest.current = 'pin-2'
+            setEntries((current) => current.map((item) => ({ ...item, status: 'confirmed' as const })))
+          }}
+        >
+          Supersede
+        </button>
+      </>
+    )
+  }
+  render(<Harness />)
+  await user.click(screen.getByRole('button', { name: 'Keep' }))
+  expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus()
+  await user.click(screen.getByRole('button', { name: 'Supersede' }))
+  await user.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('no longer the latest')
+  // The row cleared, and the later change was not undone: the entry is still kept.
+  expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Suggested' })).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByRole('article', { name: 'Suggested' }).querySelector('.bank-status')).toBeNull()
+})
+
+test('a cleared Undo row hands focus to the next entry instead of the body', async () => {
+  vi.useFakeTimers()
+  try {
+    function Harness() {
+      const [entries, setEntries] = useState([
+        entry({ id: 'gone', title: 'Gone', body: 'x = 1', status: 'confirmed', createdAt: 2 }),
+        entry({ id: 'next', title: 'Next', body: 'x = 2', status: 'confirmed', createdAt: 1 }),
+      ])
+      return (
+        <BankModule
+          entries={entries}
+          onClose={() => {}}
+          onRemove={(id) => {
+            setEntries((current) => current.filter((item) => item.id !== id))
+            return undefined
+          }}
+          onUndo={() => undefined}
+          tokenFor={(id) => 'token-' + id}
+        />
+      )
+    }
+    render(<Harness />)
+    fireEvent.click(within(screen.getByRole('article', { name: 'Gone' })).getByRole('button', { name: 'Remove' }))
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus()
+    act(() => vi.advanceTimersByTime(10_000))
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('article', { name: 'Next' })).getByRole('button', { name: 'Next' })).toHaveFocus()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a refused Undo clears the row, says why, and keeps focus in the list', async () => {
+  const user = userEvent.setup()
+  function Harness() {
+    const [entries, setEntries] = useState([
+      entry({ id: 'gone', title: 'Gone', body: 'x = 1', status: 'confirmed', createdAt: 2 }),
+      entry({ id: 'next', title: 'Next', body: 'x = 2', status: 'confirmed', createdAt: 1 }),
+    ])
+    return (
+      <BankModule
+        entries={entries}
+        onClose={() => {}}
+        onRemove={(id) => {
+          setEntries((current) => current.filter((item) => item.id !== id))
+          return undefined
+        }}
+        onUndo={() => 'That bank entry is no longer in the bank, so this cannot be undone.'}
+        tokenFor={(id) => 'token-' + id}
+      />
+    )
+  }
+  render(<Harness />)
+  await user.click(within(screen.getByRole('article', { name: 'Gone' })).getByRole('button', { name: 'Remove' }))
+  await user.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('cannot be undone')
+  expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  expect(within(screen.getByRole('article', { name: 'Next' })).getByRole('button', { name: 'Next' })).toHaveFocus()
+})
+
+test('History undoing the same change clears its inline Undo row', async () => {
+  const user = userEvent.setup()
+  function Harness() {
+    const [entries, setEntries] = useState([
+      entry({ id: 'gone', title: 'Gone', body: 'x = 1', status: 'confirmed' }),
+    ])
+    const [undone, setUndone] = useState<{ token: string; nonce: number }>()
+    return (
+      <>
+        <BankModule
+          entries={entries}
+          onClose={() => {}}
+          onRemove={(id) => {
+            setEntries((current) => current.filter((item) => item.id !== id))
+            return undefined
+          }}
+          onUndo={() => {
+            setEntries([entry({ id: 'gone', title: 'Gone', body: 'x = 1', status: 'confirmed' })])
+            return undefined
+          }}
+          tokenFor={() => 'token-gone'}
+          undone={undone}
+        />
+        <button type="button" onClick={() => setUndone({ token: 'token-gone', nonce: 1 })}>
+          History Undo
+        </button>
+      </>
+    )
+  }
+  render(<Harness />)
+  await user.click(screen.getByRole('button', { name: 'Remove' }))
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'History Undo' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument())
+})
+
+test('controls whose callbacks are not wired are not rendered, and no row promises an Undo', async () => {
+  const user = userEvent.setup()
+  const suggestion = entry({ id: 's1', title: 'Suggested', body: 'x = 1', status: 'unverified', by: 'teacher' })
+  const bare = render(<BankModule entries={[suggestion]} onClose={() => {}} />)
+  expect(screen.queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Pin' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
+  bare.unmount()
+
+  render(
+    <BankModule
+      entries={[entry({ id: 'kept', title: 'Kept', body: 'x = 2', status: 'confirmed' })]}
+      onClose={() => {}}
+      onRemove={() => undefined}
+    />,
+  )
+  await user.click(screen.getByRole('button', { name: 'Remove' }))
+  expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+})
+
+test('a reveal makes its own entry active and scrolls it, never the first entry first', async () => {
+  const scrolls: string[] = []
+  const original = HTMLElement.prototype.scrollIntoView
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+    scrolls.push(this.getAttribute('data-bank-entry-id') ?? this.id)
+  }
+  try {
+    const first = entry({ id: 'first', title: 'First', body: 'x = 1', status: 'confirmed', createdAt: 2 })
+    const second = entry({ id: 'second', title: 'Second', body: 'x = 2', status: 'confirmed', createdAt: 1 })
+    const view = render(<BankModule entries={[first, second]} onClose={() => {}} />)
+    await waitFor(() => expect(scrolls).toContain('first'))
+    scrolls.length = 0
+    view.rerender(
+      <BankModule entries={[first, second]} onClose={() => {}} highlight={{ entryId: 'second', nonce: 1 }} />,
+    )
+    await waitFor(() => expect(scrolls).toEqual(['second']))
+    expect(screen.getByRole('article', { name: 'Second' }).className).toContain('is-active')
+  } finally {
+    HTMLElement.prototype.scrollIntoView = original
+  }
+})
+
+test('a plain symbol list is a pigment-outlined term-over-meaning card with a readable separator', async () => {
+  const user = userEvent.setup()
+  const note = entry({
+    id: 'plain-symbols',
+    kind: 'rule',
+    title: 'Spread',
+    body: 'The spread is written with the population symbol.',
+    status: 'confirmed',
+    symbols: [{ symbol: 'σ', meaning: 'population standard deviation' }],
+  })
+  render(<BankModule entries={[note]} onClose={() => {}} />)
+  const article = screen.getByRole('article', { name: 'Spread' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  const card = article.querySelector<HTMLElement>('.bank-symbols .symbol-card')!
+  expect(card.className).toContain('pigment-mint')
+  expect(card.querySelector('.symbol-term')?.textContent).toBe('σ')
+  expect(card.textContent).toMatch(/σ\s*:\s*population standard deviation/)
+})

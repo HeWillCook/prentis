@@ -254,11 +254,16 @@ test('every formula term colour has an equally strong underline token in both th
   expect(decl(term, 'cursor')).toBe('pointer')
   expect(decl(term, 'background-image')).toContain('linear-gradient(var(--term-line, var(--term)), var(--term-line, var(--term)))')
   expect(decl(term, 'background-size')).toBe('100% 2.5px')
-  // The hit box is the term's own glyph box: no padded/negative-margin halo that would
-  // overlap an adjacent term. The underline band sits inside the box at its bottom edge.
+  // The hit box is the term's own box, widened to a usable target for a single letter. It
+  // lays out beside its neighbours, so no padded halo overlaps the next term's glyph.
+  expect(decl(term, 'display')).toBe('inline-block')
+  expect(decl(term, 'min-width')).toBe('0.85em')
+  expect(decl(term, 'padding')).toBe('0 0 0.18em')
+  expect(decl(term, 'margin')).toBe('0 0 -0.18em')
+  // The underline band sits at the bottom of that padding, which is below the glyph box:
+  // descenders such as y or g keep their clearance instead of running through the line.
   expect(decl(term, 'background-position')).toBe('0 100%')
-  expect(decl(term, 'padding')).toBe('0')
-  expect(decl(term, 'margin')).toBe('0')
+  expect(parseFloat(/0\.18em/.exec(decl(term, 'padding-bottom') || decl(term, 'padding'))![0])).toBeGreaterThan(0)
   const active = cssBody(beat, /\.eq-math \.eq-term\.active,\s*\.eq-math \.eq-term:hover\s*\{([^}]*)\}/)
   expect(decl(active, 'background-size')).toBe('100% 3.5px')
   expect(decl(active, 'background-color')).toBeTruthy()
@@ -314,7 +319,7 @@ test('document and PDF accents use a non-error accent token in both themes', () 
 })
 
 test('formula legend cards use normal ink text, a pigment outline and the term-over-definition layout', () => {
-  const bank = read('bank.css')
+  const bank = read('bank-common.css')
   const practice = read('practice.css')
   const formulaCard = cssBody(bankModule, /\.bank-formula-symbol\s*\{([^}]*)\}/)
   expect(decl(formulaCard, 'color')).toBe('var(--ink)')
@@ -323,9 +328,13 @@ test('formula legend cards use normal ink text, a pigment outline and the term-o
   const plainCard = cssBody(bank, /\.bank-symbols \.symbol-card\s*\{([^}]*)\}/)
   expect(decl(plainCard, 'color')).toBe('var(--ink)')
   expect(decl(plainCard, 'flex-direction')).toBe('column')
+  expect(decl(plainCard, 'border')).toContain('var(--term')
+  const detail = cssBody(bank, /\.symbol-meaning small\s*\{([^}]*)\}/)
+  expect(decl(detail, 'display')).toBe('block')
   const practiceCard = cssBody(practice, /\.practice-symbols \.symbol-card\s*\{([^}]*)\}/)
   expect(decl(practiceCard, 'color')).toBe('var(--ink)')
   expect(decl(practiceCard, 'flex-direction')).toBe('column')
+  expect(decl(practiceCard, 'border')).toContain('var(--term')
 })
 
 function cssBody(css: string, selector: RegExp): Record<string, string> {
@@ -339,6 +348,11 @@ function decl(props: Record<string, string>, name: string): string {
   return props[name] ?? ''
 }
 
+
+test('each theme owns a search tint token, not only the Paper override', () => {
+  expect(declarations(blueprintBlock)['search-tint']).toContain('sky-fill')
+  expect(declarations(paperBlock)['search-tint']).toContain('sky-fill')
+})
 
 test('bank search marks are clearly visible in both themes and keep normal ink readable over them', () => {
   const mark = cssBody(bankModule, /\.bank-module mark\s*\{([^}]*)\}/)

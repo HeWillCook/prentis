@@ -169,7 +169,10 @@ function clock() {
 
 // A small host that applies each attempt exactly as the room does: through app/review, into
 // the subject, with the same days the card was given.
-function open(initial: Subject, props: { lookup?: PracticeActions['lookup']; deferReason?: string } = {}) {
+function open(
+  initial: Subject,
+  props: { lookup?: PracticeActions['lookup']; deferReason?: string; openInBank?: PracticeActions['openInBank'] } = {},
+) {
   const recorded: ReviewAttempt[] = []
   const deferred: string[] = []
   const held: string[] = []
@@ -212,6 +215,7 @@ function open(initial: Subject, props: { lookup?: PracticeActions['lookup']; def
         close={closed}
         lookup={lookup}
         closeLookup={vi.fn()}
+        openInBank={props.openInBank}
       />
     )
   }
@@ -522,6 +526,15 @@ test('two fast clicks on Later set aside one item, never two', async () => {
   await user.dblClick(screen.getByRole('button', { name: 'Later' }))
   expect(await screen.findByText('Item 2 of 2')).toBeVisible()
   expect(calls.deferred).toHaveLength(1)
+})
+
+test('a bank entry read beside the answer can open in the Bank module from the card', async () => {
+  const user = userEvent.setup()
+  const openInBank = vi.fn()
+  open(withBeat(), { lookup: { entry, countsAsHelp: true }, openInBank })
+  const card = await screen.findByRole('complementary', { name: /Bank · MSE/ })
+  await user.click(within(card).getByRole('button', { name: 'Open in Bank' }))
+  expect(openInBank).toHaveBeenCalledWith('b1')
 })
 
 test('a bank entry read beside the answer is reference help for that attempt only', async () => {

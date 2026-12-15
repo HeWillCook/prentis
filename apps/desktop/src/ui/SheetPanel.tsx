@@ -46,11 +46,15 @@ function entryTopics(entries: BankEntry[]): [string, BankEntry[]][] {
   return [...groups]
 }
 
-// The learner's picks when the panel opens. With no saved sheet the sheet starts empty:
-// the checklist is the bank, and nothing is on the sheet until they tick it. A saved sheet
-// is theirs, including any id that has since gone, so the panel can say it dropped off.
+// The learner's picks when the panel opens. With no saved sheet yet the sheet starts with
+// every kept entry that fits ticked, so the preview is the sheet they could bring; they
+// untick anything they will not. A saved sheet is theirs exactly, including any id that has
+// since gone, so the panel can say it dropped off.
 function openingPicks(data: Subject): string[] {
-  return [...(data.sheet?.entryIds ?? [])]
+  if (data.sheet) return [...data.sheet.entryIds]
+  return usableBankEntries(data.bank ?? [])
+    .slice(0, maxSheetEntries)
+    .map((entry) => entry.id)
 }
 
 export function SheetPanel({ data, topic, close, save }: SheetActions) {
@@ -136,6 +140,11 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
         </>
       ) : (
         <>
+          {!data.sheet && picked.length > 0 && (
+            <p className="sheet-start" role="status">
+              Starting with your {picked.length} kept {picked.length === 1 ? 'entry' : 'entries'}. Untick any you won’t bring.
+            </p>
+          )}
           {rule.handwritten && (
             <p className="sheet-handwritten">Your class wants it handwritten. Print this as a guide and copy it out.</p>
           )}
@@ -224,7 +233,7 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
                   <p className="sheet-empty">
                     {topic
                       ? 'Nothing under “' + topic + '” is on the sheet yet.'
-                      : 'Nothing on the sheet yet — tick entries to add them'}
+                      : 'Nothing on the sheet yet. Tick entries to add them.'}
                   </p>
                 ) : (
                   view.groups.map((group) => (

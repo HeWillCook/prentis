@@ -2,9 +2,11 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'rea
 import { Pencil, Play, Search, Trash2 } from 'lucide-react'
 import type { BankEntry, BankKind, BankSymbol, DrillOutcome } from '../contracts'
 import { drillableEntries, searchBank, verificationWarnings, type BankEdit } from '../app'
+import { formulaPigments } from './AnnotatedEquation'
 import { MarkdownText, MathText } from './MathText'
 import { SourceChip } from './SourceChip'
 import { SurfaceBoundary } from './SurfaceBoundary'
+import './bank-common.css'
 import './bank.css'
 
 // The drill is a focus view of its own: it loads only when the learner asks for it, so the
@@ -24,7 +26,11 @@ export type BankActions = {
   edit(entryId: string, patch: BankEdit): string | undefined
   remove(entryId: string): string | undefined
   pin?: (entryId: string, pinned: boolean) => string | undefined
-  undo?: (entryId: string) => string | undefined
+  /** The token of the latest undoable change to this entry, if the room kept one. */
+  undoToken?: (entryId: string) => string | undefined
+  undo?: (token: string) => string | undefined
+  /** Set when History undid a change, so the inline row for that exact change clears. */
+  undone?: { token: string; nonce: number }
   // A drill writes only the last-drill hint on an entry: it is not evidence and never
   // moves a level. The room announces one chip when the session ends.
   drill(entryId: string, outcome: DrillOutcome): void
@@ -33,6 +39,7 @@ export type BankActions = {
 
 type UndoRow = {
   entryId: string
+  token: string
   title: string
   verb: 'Removed' | 'Kept'
   group: 'working' | BankKind
@@ -155,20 +162,23 @@ function unchanged(entry: BankEntry, edit: Edit): boolean {
   )
 }
 
-export function BankView({
-  entries,
-  moduleExists,
-  uploadExists,
-  openUpload,
-  openModule,
-  confirm,
-  edit,
-  remove,
-  pin: pinEntry,
-  undo: undoEntry,
-  drill,
-  finishDrill,
-}: BankActions) {
+export function BankView(props: BankActions | { bank: BankActions }) {
+  const {
+    entries,
+    moduleExists,
+    uploadExists,
+    openUpload,
+    openModule,
+    confirm,
+    edit,
+    remove,
+    pin: pinEntry,
+    undoToken,
+    undo: undoEntry,
+    undone,
+    drill,
+    finishDrill,
+  } = 'bank' in props ? props.bank : props
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('')
   const [unverifiedOnly, setUnverifiedOnly] = useState(false)
@@ -178,6 +188,8 @@ export function BankView({
   const [undoRow, setUndoRow] = useState<UndoRow>()
   const undoNonce = useRef(0)
   const undoButton = useRef<HTMLButtonElement>(null)
+  const undoLineRef = useRef<HTMLParagraphElement>(null)
+  const pendingFocus = useRef<{ entryId?: string; element?: HTMLElement } | undefined>(undefined)
   const restoreFocus = useRef<string | undefined>(undefined)
   const [drilling, setDrilling] = useState(false)
   const searchBox = useRef<HTMLInputElement>(null)
@@ -210,13 +222,25 @@ export function BankView({
   })
   useEffect(() => {
     if (!undoRow) return
-    const timer = window.setTimeout(() => setUndoRow(undefined), inlineUndoMs)
+    const timer = window.setTimeout(() => clearUndo(undoRow, true), inlineUndoMs)
     return () => window.clearTimeout(timer)
   }, [undoRow?.nonce])
   useEffect(() => {
     if (!undoRow) return
     undoButton.current?.focus()
   }, [undoRow?.nonce])
+  useEffect(() => {
+    if (!undone || !undoRow || undoRow.token !== undone.token) return
+    clearUndo(undoRow, true)
+  }, [undone?.nonce])
+  useEffect(() => {
+    if (undoRow || !pendingFocus.current) return
+    const plan = pendingFocus.current
+    pendingFocus.current = undefined
+    const heading = plan.entryId ? headings.current.get(plan.entryId) : undefined
+    const target = heading ?? plan.element ?? searchBox.current
+    target?.focus()
+  }, [undoRow, entries])
   useEffect(() => {
     const id = restoreFocus.current
     if (!id || undoRow) return
@@ -234,6 +258,25 @@ export function BankView({
     if (heading) heading.focus()
     else searchBox.current?.focus()
   }
+  // The next entry heading after an inline row that is going away, or the search box.
+  function headingAfter(node: HTMLElement | null): HTMLElement | undefined {
+    if (!node) return undefined
+    return [...headings.current.values()].find(
+      (heading) => !!(node.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING),
+    )
+  }
+  // Clearing a row moves focus only when it was inside that row: to its own entry, else the
+  // next row, else the search box. A click elsewhere never has its focus taken away.
+  function clearUndo(row: UndoRow, moveFocus: boolean) {
+    const hadFocus = !!undoLineRef.current?.contains(document.activeElement)
+    if (moveFocus && hadFocus) {
+      const own = headings.current.get(row.entryId)
+      pendingFocus.current = own
+        ? { entryId: row.entryId }
+        : { element: headingAfter(undoLineRef.current) ?? searchBox.current ?? undefined }
+    }
+    setUndoRow(undefined)
+  }
   function say(id: string, message: string | undefined) {
     setNotice(message ? { id, message } : undefined)
   }
@@ -250,10 +293,14 @@ export function BankView({
     }
   }
   function rememberUndo(entry: BankEntry, verb: 'Removed' | 'Kept') {
+    if (!undoEntry) return
+    const token = undoToken?.(entry.id)
+    if (!token) return
     const placement = placementFor(entry)
     setActionError(undefined)
     setUndoRow({
       entryId: entry.id,
+      token,
       title: entry.title,
       verb,
       ...placement,
@@ -262,17 +309,21 @@ export function BankView({
   }
   function undoLast() {
     if (!undoRow) return
-    const refusal = undoEntry?.(undoRow.entryId)
+    if (!undoEntry) {
+      clearUndo(undoRow, true)
+      return
+    }
+    const refusal = undoEntry(undoRow.token)
     if (refusal) {
-      setUndoRow(undefined)
       setActionError(refusal)
+      clearUndo(undoRow, true)
       return
     }
     restoreFocus.current = undoRow.entryId
     setUndoRow(undefined)
   }
   const undoLine = (undo: UndoRow) => (
-    <p className="bank-inline-undo" role="status">
+    <p className="bank-inline-undo" role="status" ref={undoLineRef}>
       <span>
         {undo.verb} <MathText bareMath>{undo.title}</MathText>
       </span>
@@ -460,10 +511,14 @@ export function BankView({
             {!!entry.symbols?.length && (
               <ul className="bank-symbols">
                 {entry.symbols.map((symbol, index) => (
-                  <li key={index} className="symbol-card">
+                  <li
+                    key={index}
+                    className={'symbol-card pigment-' + (symbol.color ?? formulaPigments[index % formulaPigments.length]!)}
+                  >
                     <span className="symbol-term">
                       <MathText bareMath>{symbol.symbol}</MathText>
                     </span>
+                    <span className="visually-hidden">: </span>
                     <span className="symbol-meaning">
                       <MathText bareMath>{symbol.meaning}</MathText>
                     </span>
@@ -503,7 +558,9 @@ export function BankView({
                     Keep
                   </button>
                 )}
-                <button onClick={togglePin}>{entry.pinned ? 'Unpin' : 'Pin'}</button>
+                {pinEntry && entry.status === 'confirmed' && (
+                  <button onClick={togglePin}>{entry.pinned ? 'Unpin' : 'Pin'}</button>
+                )}
                 <button onClick={() => { setNotice(undefined); setForm({ id: entry.id, draft: draftOf(entry) }) }}>
                   <Pencil />Edit
                 </button>

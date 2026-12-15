@@ -20,7 +20,6 @@ import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectNav, ProposalView, SubjectViews, ReviewItem, type Page } from './SubjectViews'
 import type { DraftOffer } from './Overview'
-import type { BankActions } from './BankView'
 import {
   continueBoard,returnToWork,currentMethod,retries,
   advancePath,
@@ -116,11 +115,6 @@ import {
   type Access,
   updateContract,
   confirmBankEntry,
-  editBankEntry,
-  removeBankEntry,
-  recordDrillOutcome,
-  drilledChange,
-  type BankResult,
   addBankEntry,
   bankBodyKeys,
   findBankDuplicate,
@@ -167,6 +161,7 @@ import { answerKeys, findSpoiler } from '../teaching-tools'
 import { localClock, localDay } from './clock'
 import { isMac } from './platform'
 import type { ContractSaveOutcome } from './ContractSettings'
+import { bank, bankRuntime, type SuggestionOffer } from './bankRuntime'
 import './access.css'
 import { Modal } from './StudySetup'
 import { ExplanationView, anotherWay } from './Explanation'
@@ -222,12 +217,11 @@ const TodayCard = lazy(() => import('./TodayCard').then((module) => ({ default: 
 const SubjectSettings = lazy(() => import('./SubjectSettings').then((module) => ({ default: module.SubjectSettings })))
 const BankLookup = lazy(() => import('./BankLookup').then((module) => ({ default: module.BankLookup })))
 const DeskBankModule = lazy(() => import('./BankModule').then((module) => ({ default: module.BankModule })))
+const BankStateBridge = lazy(() => import('./BankStateBridge').then((module) => ({ default: module.BankStateBridge })))
 const loadBankAnswer = () =>
   import('./BankAnswer').then((module) => ({ default: module.BankAnswer }))
-const loadBankSuggestionOffer = () =>
-  import('./BankSuggestionOffer').then((module) => ({ default: module.BankSuggestionOffer }))
 const BankAnswer = lazy(loadBankAnswer)
-const BankSuggestionOffer = lazy(loadBankSuggestionOffer)
+const SuggestionOfferSlot = lazy(() => import('./SuggestionOfferSlot').then((module) => ({ default: module.SuggestionOfferSlot })))
 const Sources = lazy(() => import('./Sources').then((module) => ({ default: module.Sources })))
 const Notebook = lazy(() => import('./Notebook').then((module) => ({ default: module.Notebook })))
 const CommandPalette = lazy(() => import('./CommandPalette').then((module) => ({ default: module.CommandPalette })))
@@ -249,7 +243,7 @@ function warmOpenedSurfaces() {
       import('./CommandPalette'),
       import('./BankLookup'),
       loadBankAnswer(),
-      loadBankSuggestionOffer(),
+      import('./SuggestionOfferSlot'),
       import('./SubjectSettings'),
       import('./Notebook'),
     ])
@@ -266,11 +260,6 @@ export function changesNote(items: { label: string; undo?: () => void }[]): stri
 
 // A chip's Undo asks the change first: when the record has moved past it, the refusal
 // is announced and the chip stays instead of vanishing with nothing undone.
-export type SuggestionOffer = {
-  entry: number
-  rows: { id: string; title: string }[]
-}
-
 export type SavedChip = { label: string; undo?: () => void; refusal?: (data: Subject) => Refusal | undefined }
 export function undoChip(chip: SavedChip, data: Subject, announce: (note: string) => void): boolean {
   if (!chip.undo) return true
@@ -413,9 +402,10 @@ export function StudyRoom({
   const [bankRequest, setBankRequest] = useState<BankModuleRequest>()
   const [bankHighlight, setBankHighlight] = useState<BankModuleHighlight>()
   const bankNonce = useRef(0)
-  const bankUndo = useRef<{ id: string; run: () => string | undefined } | undefined>(undefined)
   // Teacher proposals from the latest turn, shown inline on that reply and left as
-  // suggestions if the learner chooses Not now.
+  // suggestions if the learner chooses Not now. The offer belongs to the reply object
+  // itself, not an array index, and which rows were put off lives here so switching
+  // between the desk, the chat log and History never resets it.
   const [suggestionOffer, setSuggestionOffer] = useState<SuggestionOffer>()
   // Where focus was before the Bank module opened, so closing it returns there.
   const bankReturnFocus = useRef<HTMLElement | null>(null)
@@ -735,18 +725,7 @@ export function StudyRoom({
   }
   // The bank's verify queue is subject data like packs: one change, one History chip,
   // one announcement, and the bank's own words when it refuses. The same Undo also backs
-  // the inline Undo row in the Bank panel.
-  function saveBank(result: BankResult, entryId?: string) {
-    const change = result.saved
-    if (!change?.undo) return result.reason
-    const run = recordSaved(thread.current, result.data, {
-      label: change.label,
-      undo: change.undo,
-      refusal: change.refusal,
-    })
-    if (entryId) bankUndo.current = { id: entryId, run }
-    return undefined
-  }
+  // the inline Undo row in the Bank panel, so the row names exactly this operation's token.
   // Keeping a slip draft is the ordinary watch-for note: one saved change, one Undo in History.
   // When Watch for is full the note is refused, and the room says so rather than doing nothing.
   function keepWatchDraft(draft: WatchForDraft) {
@@ -761,46 +740,6 @@ export function StudyRoom({
   }
   // One offer per session: the first class offered stays offered, later ones wait.
   const draftOffer: DraftOffer = { slip: sessionOffer, offer: (slip) => markOffer((seen) => seen ?? slip) }
-  const bank: BankActions = {
-    entries: data.bank ?? [],
-    moduleExists: (id) => ensureWorkspace(data).modules.some((m) => m.id === id),
-    uploadExists: (id) => data.sources.some((s) => s.id === id),
-    openUpload: (uploadId, page = 1) => {
-      const source = journal.data.sources.find((s) => s.id === uploadId)
-      if (!source) return
-      const opened = openDocumentSource(journal.data, source, page, Date.now())
-      edit(opened.data)
-      setTileArrivals((prev) => [...prev, opened.moduleId])
-      showTiles([opened.moduleId])
-      go('Learn')
-    },
-    openModule: (moduleId) => {
-      if (!ensureWorkspace(journal.data).modules.some((m) => m.id === moduleId)) return
-      edit(openModule(journal.data, moduleId))
-      go('Learn')
-      showHistory(false)
-    },
-    confirm: (id) => saveBank(confirmBankEntry(journal.data, id, localClock()), id),
-    edit: (id, patch) => saveBank(editBankEntry(journal.data, id, patch, localClock()), id),
-    remove: (id) => saveBank(removeBankEntry(journal.data, id), id),
-    pin: (id, pinned) => saveBank(pinBankEntry(journal.data, id, pinned), id),
-    undo: (id) => {
-      const last = bankUndo.current
-      if (!last || last.id !== id) return 'Nothing to undo.'
-      bankUndo.current = undefined
-      return last.run()
-    },
-    // A drill writes a last-drill hint per entry but leaves one chip for the session and
-    // no Undo: it is a memory aid, not a saved change the learner can take back.
-    drill: (id, outcome) => {
-      const result = recordDrillOutcome(journal.data, id, outcome, localClock())
-      if (result.data !== journal.data) edit(result.data)
-    },
-    finishDrill: (count) => {
-      if (!count) return
-      pushChip({ label: drilledChange(count).label })
-    },
-  }
   // The learner's picks are subject data, like packs: one change, one History chip, one
   // announcement. The sheet's own words come back when a later save moved it on, and a
   // save that would write the same picks again says so instead of claiming a save.
@@ -1797,7 +1736,9 @@ export function StudyRoom({
         .slice(snapshot.bank?.length ?? 0)
         .filter((item) => item.by === 'teacher' && item.status !== 'confirmed')
       if (offered.length) {
-        setSuggestionOffer({ entry: landed, rows: offered })
+        setSuggestionOffer({ reply: mainThread(turn.data).entries[landed]!, rows: offered })
+      } else {
+        setSuggestionOffer(undefined)
       }
       const items: SavedChip[] = turn.saved
         .filter((change) => change.kind !== 'module')
@@ -2108,37 +2049,34 @@ export function StudyRoom({
       bankOriginModuleId.current = origin.id
   }
 
-  // The one way every route reaches a bank entry: open or restore the one Bank module,
-  // clear a search that could hide the entry, scroll it into view, expand it and focus it.
-  // A revealed kept entry records reference help during an open attempt through the same
-  // `onEntryRead` path as expanding it by hand.
-  function revealBankEntry(entryId: string) {
+  // The one way every route reaches the one Bank module: open or restore it, clear a search
+  // that could hide an entry, and optionally reveal one entry expanded and focused. Called
+  // with no entry it opens the whole Suggested group.
+  function openBank(entryId?: string) {
     const live = journal.data
-    if (!(live.bank ?? []).some((item) => item.id === entryId)) return
+    if (entryId && !(live.bank ?? []).some((item) => item.id === entryId)) return
     noteBankOrigin(live)
     const opened = openBankModule(live, Date.now())
     edit(opened.data)
     showTiles([opened.moduleId])
-    setBankHighlight({ entryId, nonce: ++bankNonce.current, focus: true, read: true })
+    const nonce = ++bankNonce.current
+    if (entryId) {
+      setBankHighlight({ entryId, nonce, focus: true, read: true })
+    } else {
+      setBankRequest({ query: '', nonce })
+      setBankHighlight(undefined)
+    }
     go('Learn')
     reveal()
     showHistory(false)
   }
-
-  function renderSuggestionOffer(entryIndex: number) {
-    if (!suggestionOffer || suggestionOffer.entry !== entryIndex) return null
-    return (
+  // One reply's inline offer; the slot's state lives in its own lazy chunk.
+  const offerSlot = (entry: Entry) =>
+    suggestionOffer?.reply === entry ? (
       <Suspense fallback={null}>
-        <BankSuggestionOffer
-          rows={suggestionOffer.rows}
-          keep={bank.confirm}
-          undo={bank.undo}
-          say={say}
-          reveal={revealBankEntry}
-        />
+        <SuggestionOfferSlot offer={suggestionOffer} entry={entry} say={say} />
       </Suspense>
-    )
-  }
+    ) : null
 
   // Reading an entry beside an open answer marks this attempt with a reference. It never
   // writes into the answer, and it never messages the teacher. The block key keeps it on the
@@ -2149,7 +2087,7 @@ export function StudyRoom({
     const sheetEntryIds = live.sheet?.entryIds ?? []
     // No answer field open: reveal the entry in the Bank module itself.
     if (!target?.isConnected) {
-      revealBankEntry(chosen.id)
+      openBank(chosen.id)
       return
     }
     const block = target?.closest('[data-answer-block]')?.getAttribute('data-answer-block') ?? undefined
@@ -2207,7 +2145,8 @@ export function StudyRoom({
       return
     }
     compose('')
-    revealBankEntry(entry.id)
+    if (todayOpen) dismissToday()
+    openBank(entry.id)
   }
   const offer = !offerClosed && !busy && !thread.returnTo && !todayOpen ? openingOffer(data, localDay()) : undefined
   function tryOne() {
@@ -2388,7 +2327,7 @@ export function StudyRoom({
                                   openInBank={
                                     bankAnswer.stale
                                       ? undefined
-                                      : () => revealBankEntry(bankAnswer.entry.id)
+                                      : () => openBank(bankAnswer.entry.id)
                                   }
                                 />
                               </Suspense>
@@ -2441,7 +2380,7 @@ export function StudyRoom({
                                   )}
                                 </span>
                               ))}
-                            {renderSuggestionOffer(i)}
+                            {offerSlot(e)}
                             {e.visualUnavailable && (
                               <small role="status">Couldn’t show that example. Your work is unchanged.</small>
                             )}
@@ -2724,6 +2663,11 @@ export function StudyRoom({
                   }}
                   lookup={practiceLookup}
                   closeLookup={closePracticeLookup}
+                  openInBank={(entryId) => {
+                    showPractice(false)
+                    setPracticeLookup(undefined)
+                    openBank(entryId)
+                  }}
                 />
               </Suspense>
             </SurfaceBoundary>
@@ -2753,8 +2697,7 @@ export function StudyRoom({
                 desk with work on it: its card has nowhere to stand here. */}
             {(() => {
               const lastEntry = thread.entries.at(-1)
-              const lastIndex = thread.entries.length - 1
-              const lastOffer = renderSuggestionOffer(lastIndex)
+              const lastOffer = lastEntry ? offerSlot(lastEntry) : null
               // Desks saved before replies stopped setting status may still hold a module's message there
               // (status is stored cut to 1000 characters).
               const statusShownInModule =
@@ -2811,7 +2754,7 @@ export function StudyRoom({
                 </div>
               ) : undefined
               const offerKey =
-                suggestionOffer?.entry === lastIndex
+                suggestionOffer && suggestionOffer.reply === lastEntry
                   ? suggestionOffer.rows.map((row) => row.id).join(',')
                   : ''
 
@@ -2893,6 +2836,11 @@ export function StudyRoom({
                           onConfirm={bank.confirm}
                           onPin={bank.pin}
                           onUndo={bank.undo}
+                          tokenFor={bank.undoToken}
+                          undone={bank.undone}
+                          onHighlightHandled={(nonce) => {
+                            if (nonce === bankNonce.current) setBankHighlight(undefined)
+                          }}
                           onClose={() => {
                             setBankRequest(undefined)
                             if (maximizedId === mod.id) setMaximizedId(undefined)
@@ -3782,7 +3730,7 @@ export function StudyRoom({
               openInBank={() => {
                 const entryId = lookup.entry.id
                 closeLookup()
-                revealBankEntry(entryId)
+                openBank(entryId)
               }}
             />
           </Suspense>
@@ -3968,6 +3916,25 @@ export function StudyRoom({
           </div>
         </Modal>
       )}
+      <Suspense fallback={null}>
+        <BankStateBridge
+          room={{
+            data,
+            edit,
+            go,
+            showTiles,
+            setTileArrivals,
+            showHistory,
+            record: (next, change) => recordSaved(thread.current, next, change),
+            pushChip,
+            say,
+            noteOrigin: noteBankOrigin,
+            setRequest: setBankRequest,
+            setHighlight: setBankHighlight,
+            reveal,
+          }}
+        />
+      </Suspense>
     </main>
     </AccessScaleProvider>
   )

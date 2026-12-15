@@ -2,6 +2,7 @@
    only the page. It stays in the classroom's paper idiom rather than becoming a dashboard. */
 .study-modal.sheet-panel {
   width: min(1120px, calc(100vw - 32px));
+  max-width: min(1120px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
   margin-top: 4vh;
   display: flex;
@@ -10,7 +11,8 @@
 }
 .sheet-panel .sheet-rule,
 .sheet-panel .sheet-handwritten,
-.sheet-panel .sheet-dropped {
+.sheet-panel .sheet-dropped,
+.sheet-panel .sheet-start {
   margin: 0;
 }
 .sheet-panel .sheet-handwritten { color: var(--muted); }
@@ -59,7 +61,10 @@
   background: var(--canvas);
 }
 .sheet-search svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
-.sheet-search input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 1rem; outline: none; margin: 0; }
+.study-modal.sheet-panel .sheet-search input {
+  flex: 1; min-width: 0; border: 0; background: transparent; font-size: 1rem; outline: none; margin: 0;
+  display: block; width: auto; padding: 0; min-height: 32px;
+}
 .sheet-search:focus-within { outline: 2px solid var(--mint); outline-offset: 1px; }
 .sheet-topic h3 { margin: 12px 0 4px; font-size: 0.95rem; color: var(--muted); }
 .sheet-panel .sheet-pick {

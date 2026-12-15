@@ -231,14 +231,17 @@
   background-color: color-mix(in srgb, var(--term-line, var(--term)) 7%, transparent);
   background-image: linear-gradient(var(--term-line, var(--term)), var(--term-line, var(--term)));
   background-repeat: no-repeat;
-  /* Each term's hit box is exactly its own glyph box. No padding or negative margin: an
-     expanded hit area on adjacent inline spans overlaps the next term's glyph and steals
-     its hover. The underline stays inside the box, at its bottom edge. */
+  /* A term's own box is its hit box: an inline-block can be widened to a usable target for
+     a single-letter symbol, and adjacent terms then lay out beside it instead of overlapping.
+     The underline sits in bottom padding, below the glyph box, so descenders stay clear. */
+  display: inline-block;
+  min-width: 0.85em;
+  text-align: center;
   background-position: 0 100%;
   background-size: 100% 2.5px;
   border-radius: 2px;
-  padding: 0;
-  margin: 0;
+  padding: 0 0 0.18em;
+  margin: 0 0 -0.18em;
   transition: background-color 0.15s ease, background-size 0.15s ease;
 }
 .eq-math .eq-term.active,
