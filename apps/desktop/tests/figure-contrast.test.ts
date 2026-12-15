@@ -18,6 +18,7 @@ const beat = read('beat.css')
 const stats = read('stats.css')
 const whiteboard = read('whiteboard.css')
 const draftingRoom = read('drafting-room.css')
+const bankModule = read('bank-module.css')
 
 function declarations(block: string): Record<string, string> {
   const vars: Record<string, string> = {}
@@ -325,3 +326,25 @@ function cssBody(css: string, selector: RegExp): Record<string, string> {
 function decl(props: Record<string, string>, name: string): string {
   return props[name] ?? ''
 }
+
+
+test('bank search marks use a soft theme tint and keep normal ink readable over it', () => {
+  const mark = cssBody(bankModule, /\.bank-module mark\s*\{([^}]*)\}/)
+  expect(decl(mark, 'color')).toBe('inherit')
+  expect(decl(mark, 'background')).toBe('var(--search-tint)')
+  const rawBlueprint = declarations(blueprintBlock)
+  const rawPaper = declarations(paperBlock)
+  for (const [theme, vars, raw] of [
+    ['Blueprint', themes.Blueprint!, rawBlueprint],
+    ['Paper', themes.Paper!, { ...rawBlueprint, ...rawPaper }],
+  ] as const) {
+    const tint = /color-mix\(in srgb,\s*var\(--([\w-]+)\)\s+(\d+)%,\s*transparent\)/.exec(raw['search-tint'] ?? '')
+    expect(tint, `${theme} search tint`).not.toBeNull()
+    expect(tint![1], `${theme} tint token`).toBe('sky-fill')
+    const fill = vars[tint![1]!]
+    expect(fill, `${theme} sky-fill`).toBeTruthy()
+    const entryBg = mix(vars.canvas!, vars.nav!, 0.94)
+    const marked = composite(fill!, entryBg, Number(tint![2]) / 100)
+    expect(contrast(vars.ink!, marked), `${theme} search mark`).toBeGreaterThanOrEqual(4.5)
+  }
+})

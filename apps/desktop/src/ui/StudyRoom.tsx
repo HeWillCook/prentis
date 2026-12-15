@@ -317,8 +317,9 @@ export function StudyRoom({
       }
     }
   }, [])
-  // The subject as the room opened, kept only in memory so leaving can say what changed (LA28).
-  const openedSession = useRef(initial.data)
+  // The subject as the room opened, after the load migration, kept only in memory so
+  // leaving can say what changed in this visit (LA28) and never report old migrations.
+  const openedSession = useRef(data)
   const [leaveUnsaved, confirmLeave] = useState(false)
   const [folderOpen, showFolder] = useState(false)
   const [root, link] = useState<string | null>(null)
@@ -558,8 +559,8 @@ export function StudyRoom({
     pushChip(item)
     return { changed: true }
   }
-  // A formula or table block kept from the card. It stays unverified until the learner checks
-  // it in the Bank, records no evidence, and the card's pin still happens either way.
+  // A formula or table block kept from the card. The learner's add is the keep, so the
+  // entry is confirmed, records no evidence, and the card's pin still happens either way.
   //
   // The stored fields and the dedupe query are the same shape, so the button can ask the
   // live bank the question Add to bank will ask. Titles only count when the block wrote one.
@@ -601,6 +602,39 @@ export function StudyRoom({
       ...(baseBody ? { baseBody } : {}),
     })
     if (duplicate) {
+      if (duplicate.status !== 'confirmed') {
+        // The learner's add is the deliberate act that keeps a matching suggestion too.
+        const kept = confirmBankEntry(live, duplicate.id, localClock())
+        if (kept.reason) {
+          say(kept.reason)
+          return { data: live, outcome: 'refused' }
+        }
+        const pinned = pinBankEntry(kept.data, duplicate.id)
+        const confirmChange = kept.saved
+        const pinChange = pinned.saved
+        const data = pinned.data
+        let change = confirmChange
+        if (confirmChange?.undo && pinChange?.undo && pinned.data !== kept.data) {
+          const undoPin = pinChange.undo
+          const undoKeep = confirmChange.undo
+          change = {
+            kind: confirmChange.kind,
+            label: confirmChange.label,
+            refusal: (current) =>
+              pinChange.refusal?.(current) ?? confirmChange.refusal?.(undoPin(current)),
+            undo: (current) => undoKeep(undoPin(current)),
+          }
+        }
+        if (change?.undo) {
+          recordSaved(thread.current, data, {
+            label: change.label,
+            undo: change.undo,
+            refusal: change.refusal,
+          })
+        }
+        say('Already in your bank. It is now kept.')
+        return { data, outcome: 'already', entryId: duplicate.id }
+      }
       say('Already in your bank.')
       const pinned = pinBankEntry(live, duplicate.id)
       if (pinned.data !== live && pinned.saved?.undo) {
@@ -626,6 +660,7 @@ export function StudyRoom({
         pinned: true,
       },
       localClock(),
+      true,
     )
     if (result.reason) {
       say(result.reason)
@@ -2767,6 +2802,8 @@ export function StudyRoom({
                           highlight={bankHighlight}
                           lookupOnly={!!openBeatAttemptForReference(journal.data)}
                           onEntryRead={bankEntryRead}
+                          onRemove={bank.remove}
+                          onConfirm={bank.confirm}
                           onClose={() => {
                             setBankRequest(undefined)
                             if (maximizedId === mod.id) setMaximizedId(undefined)

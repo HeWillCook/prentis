@@ -20,9 +20,16 @@ export const entryBody = z.string().trim().min(1).max(4000)
 export const entryAppliesWhen = z.string().trim().min(1).max(300)
 const gloss = z.string().trim().min(1).max(160)
 
+// The shared pigment list formula terms use across Beats and the Bank.
+export const pigment = z.enum(['mint', 'gold', 'clay', 'violet', 'ink', 'sky'])
+export type Pigment = z.infer<typeof pigment>
+
 export const bankSymbol = z.strictObject({
   symbol: z.string().trim().min(1).max(60),
   meaning: gloss,
+  // The colour a Beat chose for this term. Old entries omit it and the Bank colours them
+  // in order, so saved subjects still parse unchanged.
+  color: pigment.optional(),
 })
 export type BankSymbol = z.infer<typeof bankSymbol>
 

@@ -359,7 +359,7 @@ test('recording a drill on an unconfirmed or tabular entry refuses and saves not
   const unconfirmed = recordDrillOutcome(unverified, 'e1', 'correct', clock())
   expect(unconfirmed.data).toBe(unverified)
   expect(unconfirmed.saved).toBeUndefined()
-  expect(unconfirmed.reason).toMatch(/confirmed/)
+  expect(unconfirmed.reason).toMatch(/kept/)
 
   const table = withBank([entry({ kind: 'table', title: 't-table', body: '| df | t |' })])
   const skipped = recordDrillOutcome(table, 'e1', 'correct', clock())

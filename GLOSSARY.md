@@ -45,11 +45,11 @@ An artifact the learner chose to keep and name with ⌘S. It keeps the definitio
 _Avoid_: Bookmark, favorite, curated
 
 **Bank entry**:
-A typed fact a subject keeps — a formula, constant, table, definition or rule — with its source, symbols, when it applies and the learner's own note on the mistake they made with it. A teacher or an import may propose one, but it stays unverified until the learner confirms it, and only a confirmed entry may be read by a checker, hint or answer key. The bank records what the learner keeps; it never records evidence or moves the learning path.
+A typed fact a subject keeps — a formula, constant, table, definition or rule — with its source, symbols, when it applies and the learner's own note on the mistake they made with it. An entry the learner adds is kept on adding; a teacher or an import may suggest one, which stays a suggestion until the learner keeps it. Only kept entries may be read by a checker, hint, answer key, the exam sheet or the drill. The bank records what the learner keeps; it never records evidence or moves the learning path.
 _Avoid_: Flashcard, note, bookmark
 
 **Sheet**:
-The exam reference the learner builds from confirmed bank entries under the class's rule, such as one side and handwritten. The learner picks and orders its entries; saving keeps those picks, not new facts, and never records evidence. An entry removed or returned to unconfirmed drops off with a note.
+The exam reference the learner builds from kept bank entries under the class's rule, such as one side and handwritten. The learner picks and orders its entries; saving keeps those picks, not new facts, and never records evidence. An entry removed, or no longer kept, drops off with a note.
 _Avoid_: Cheat sheet, crib sheet
 
 **Attempt**:
@@ -62,7 +62,7 @@ A moment in an activity when the learner deliberately shares work with the teach
 A record of what a learner demonstrated about a competency at a checkpoint, including the task and any help received.
 
 **With reference**:
-An evidence result where the learner read a confirmed bank entry during the attempt. It is help, never independence; only entries the exam's reference-parity sheet provides will be exempt.
+An evidence result where the learner read a kept bank entry during the attempt. It is help, never independence; only entries the exam's reference-parity sheet provides will be exempt.
 _Avoid_: Cheating, open book, hint
 
 **Retention**:
@@ -78,7 +78,7 @@ A per-topic summary of older evidence that derives exactly the path levels and p
 _Avoid_: Score, aggregate
 
 **Review item**:
-Something the learner has practised and will meet again: a Beat checkpoint, served on a fresh variant while one is left and as a recall prompt when none is, or a confirmed bank entry the drill can serve. It names where it lives, never a copy of the material. Its ladder comes from the last success and its ceiling from the day; **Later** moves when it returns and never what it counts for.
+Something the learner has practised and will meet again: a Beat checkpoint, served on a fresh variant while one is left and as a recall prompt when none is, or a kept bank entry the drill can serve. It names where it lives, never a copy of the material. Its ladder comes from the last success and its ceiling from the day; **Later** moves when it returns and never what it counts for.
 _Avoid_: Flashcard, card, repetition
 
 **Practice card**:
@@ -102,7 +102,7 @@ The one recommended next step when a subject opens on an empty desk, or after `/
 _Avoid_: Dashboard, daily plan, agenda
 
 **Session summary**:
-One line on the Subjects screen after the learner leaves a subject, naming only what changed in that visit: entries confirmed, items added to review, any slip class seen twice, and the next due day. It compares the subject as the room opened with the subject now, is local and dismissible, and makes no judgement.
+One line on the Subjects screen after the learner leaves a subject, naming only what changed in that visit: entries kept, items added to review, any slip class seen twice, and the next due day. It compares the subject as the room opened with the subject now, is local and dismissible, and makes no judgement.
 _Avoid_: Report, scorecard, recap
 
 **Parked step**:

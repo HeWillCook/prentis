@@ -19,25 +19,27 @@ export function BankAnswer({ entry, stale, disabled, askTeacher, counted }: Prop
     <section className="bank-answer" aria-label="From your bank" tabIndex={-1} data-bank-id={entry.id}>
       <small className="bank-answer-from">From your bank · {entry.source.label}</small>
       <h3 className="bank-answer-title">
-        <MathText>{entry.title}</MathText>
+        <MathText bareMath>{entry.title}</MathText>
       </h3>
       {stale && <small className="bank-answer-stale">(no longer in your bank)</small>}
-      <MarkdownText className="bank-answer-body">{entry.body}</MarkdownText>
+      <MarkdownText bareMath className="bank-answer-body">{entry.body}</MarkdownText>
       {!!entry.symbols?.length && (
         <dl className="bank-answer-symbols">
           {entry.symbols.map((symbol, index) => (
             <div key={index}>
               <dt>
-                <MathText>{symbol.symbol}</MathText>
+                <MathText bareMath>{symbol.symbol}</MathText>
               </dt>
-              <dd>{symbol.meaning}</dd>
+              <dd>
+                <MathText bareMath>{symbol.meaning}</MathText>
+              </dd>
             </div>
           ))}
         </dl>
       )}
       {entry.appliesWhen && (
         <p className="bank-answer-when">
-          <strong>Applies when</strong> {entry.appliesWhen}
+          <strong>Applies when</strong> <MathText bareMath>{entry.appliesWhen}</MathText>
         </p>
       )}
       <p className="bank-answer-note">Answered from your bank. Nothing was sent.</p>

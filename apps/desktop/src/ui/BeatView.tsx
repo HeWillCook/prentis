@@ -22,6 +22,7 @@ import type {
   CheckpointBlock,
   EvidenceRecord,
   KeyDispute,
+  Pigment,
   ReferenceSection,
   SlipClass,
   Work,
@@ -85,7 +86,7 @@ export type BeatBankBlock = {
   baseBody?: string
   /** False for the default "<tool> · Formula" title, which no block uniquely owns. */
   titleAuthored: boolean
-  symbols?: { symbol: string; meaning: string }[]
+  symbols?: { symbol: string; meaning: string; color?: Pigment }[]
   /** The reference card this block becomes on the desk. Add to bank also pins. */
   pin: { title: string; sections: ReferenceSection[] }
 }
@@ -1167,6 +1168,7 @@ export function BeatView({
               symbols: block.parts.map((p) => ({
                 symbol: p.symbol.trim().slice(0, 60),
                 meaning: trimWords(p.label, 160),
+                ...(p.color ? { color: p.color } : {}),
               })),
             }
           : {}),

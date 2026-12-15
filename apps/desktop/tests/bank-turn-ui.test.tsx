@@ -48,7 +48,7 @@ test('one bank chip names what was added, and its Undo removes exactly those ent
   await ask('What is the integrating factor?')
   // Saved changes and their Undo live in History, not under the bubble.
   await click('Hide workbench')
-  expect(await screen.findByText('Bank: 1 added, not yet confirmed')).toBeVisible()
+  expect(await screen.findByText('Bank: 1 added, not yet kept')).toBeVisible()
   await click('Undo')
   await waitFor(() => expect(saved().bank).toBeUndefined())
 })

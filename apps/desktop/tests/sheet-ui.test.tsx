@@ -29,7 +29,7 @@ function data(over: Partial<Subject> = {}): Subject {
     bank: [
       entry(),
       entry({ id: 'b', kind: 'rule', title: 'Always state the interval', body: 'Give an interval of validity.' }),
-      entry({ id: 'c', title: 'Maybe this', body: 'x = 1', status: 'unverified' }),
+      entry({ id: 'c', title: 'Maybe this', body: 'x = 1', status: 'unverified', by: 'teacher', source: { kind: 'teacher', label: 'From the teacher' } }),
     ],
     ...over,
   }
@@ -54,7 +54,7 @@ describe('the exam sheet panel', () => {
     expect(screen.getByText(/Your class allows:/)).toHaveTextContent('One side, handwritten')
     expect(screen.getByText('Your class wants it handwritten. Print this as a guide and copy it out.')).toBeVisible()
 
-    const check = screen.getByRole('region', { name: 'Confirmed bank entries' })
+    const check = screen.getByRole('region', { name: 'Kept bank entries' })
     expect(within(check).getByText('Integrating factor')).toBeVisible()
     expect(within(check).queryByText('Maybe this')).not.toBeInTheDocument()
     // Nothing is on the sheet until the learner ticks it.
@@ -91,7 +91,7 @@ describe('the exam sheet panel', () => {
     const saved = saveSheet(data(), ['gone', 'a'], { now: 10, day: '2026-12-14', id: () => 'sheet-1' }).data
     render(<SheetPanel data={saved} close={vi.fn()} save={save} />)
     expect(
-      screen.getByText('1 picked entry is no longer confirmed or in your bank, so it is not on the sheet.'),
+      screen.getByText('1 picked entry is no longer kept or in your bank, so it is not on the sheet.'),
     ).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Save sheet' }))
     expect(save).toHaveBeenCalledWith(['a'])
@@ -147,7 +147,7 @@ describe('the exam sheet panel', () => {
       sheet: { entryIds: ['b'], updatedAt: 1 },
     }
     render(<SheetPanel data={subjectData} topic="phase" close={vi.fn()} save={save} />)
-    const check = screen.getByRole('region', { name: 'Confirmed bank entries' })
+    const check = screen.getByRole('region', { name: 'Kept bank entries' })
     // The topic narrows both views, but the saved pick outside it is still the learner's.
     expect(within(check).queryByText('Lots of roots')).not.toBeInTheDocument()
     expect(within(check).getByText('Integrating factor')).toBeVisible()
@@ -164,7 +164,7 @@ describe('the exam sheet panel', () => {
       bank: [entry({ id: 'p1', title: 'Saddle', topic: 'Phase portraits' }), entry({ id: 'p2', title: 'Lots of roots', topic: 'Repeated roots' })],
     }
     render(<SheetPanel data={subjectData} topic="phase" close={vi.fn()} save={vi.fn(() => undefined)} />)
-    const check = screen.getByRole('region', { name: 'Confirmed bank entries' })
+    const check = screen.getByRole('region', { name: 'Kept bank entries' })
     expect(within(check).getByRole('checkbox', { name: 'Saddle' })).not.toBeChecked()
     expect(within(check).queryByText('Lots of roots')).not.toBeInTheDocument()
     expect(screen.getByText('Nothing under “phase” is on the sheet yet.')).toBeVisible()
@@ -181,7 +181,7 @@ describe('the exam sheet panel', () => {
     expect(screen.getByText('No sheet allowed.')).toBeVisible()
     expect(screen.getByText('Your class doesn’t allow a sheet.')).toBeVisible()
     expect(screen.queryByRole('meter')).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Confirmed bank entries' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Kept bank entries' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save sheet' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Print the sheet' })).not.toBeInTheDocument()
   })
@@ -290,7 +290,7 @@ test('/sheet opens the sheet, saves locally with Undo in History, and never asks
   const box = await screen.findByLabelText('Ask the teacher')
   await user.type(box, '/sheet {Enter}')
   const dialog = await screen.findByRole('dialog', { name: 'Exam sheet' })
-  const check = within(dialog).getByRole('region', { name: 'Confirmed bank entries' })
+  const check = within(dialog).getByRole('region', { name: 'Kept bank entries' })
   await user.click(within(check).getByRole('checkbox', { name: /Always state the interval/ }))
   await user.click(within(dialog).getByRole('button', { name: 'Save sheet' }))
   await waitFor(() => expect(saved().sheet?.entryIds).toEqual(['b']))

@@ -14,9 +14,9 @@ function entry(over: Partial<BankEntry> = {}): BankEntry {
     kind: 'formula',
     title: 'MSE',
     body: 'MSE = SSE / (n - p)',
-    source: { kind: 'learner', label: 'Typed it in' },
+    source: { kind: 'teacher', label: 'From the teacher' },
     status: 'unverified',
-    by: 'learner',
+    by: 'teacher',
     createdAt: 1,
     updatedAt: 1,
     ...over,
@@ -63,8 +63,8 @@ async function confirmAndLeave(user: ReturnType<typeof userEvent.setup>, name: s
   await user.click(await screen.findByRole('button', { name }))
   await user.click(screen.getByRole('button', { name: 'Artifacts' }))
   await user.click(screen.getByRole('button', { name: /^Bank/ }))
-  await user.click(await screen.findByRole('button', { name: 'Confirm' }))
-  await waitFor(() => expect(screen.getByText('Bank entry confirmed. Undo is in History.')).toBeVisible())
+  await user.click(await screen.findByRole('button', { name: 'Keep' }))
+  await waitFor(() => expect(screen.getByText('Bank entry kept. Undo is in History.')).toBeVisible())
   await user.click(screen.getByRole('button', { name: 'Subjects' }))
 }
 
@@ -78,11 +78,31 @@ test('leaving after confirming an entry shows one line, and Dismiss removes it',
   // The line is a polite live region, filled after the Subjects screen appears, so a screen
   // reader hears it rather than finding it already silent.
   expect(line).toHaveAttribute('role', 'status')
-  expect(line).toHaveTextContent('1 entry confirmed')
+  expect(line).toHaveTextContent('1 entry kept')
   expect(line).toHaveTextContent(/next review/)
   expect(line.querySelector('[data-time]')).not.toBeNull()
   await user.click(screen.getByRole('button', { name: 'Dismiss last session' }))
   expect(screen.queryByText(/Last session/)).toBeNull()
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test('opening a subject with a legacy learner entry and leaving reports no kept line', async () => {
+  const legacy = entry({
+    id: 'legacy',
+    by: 'learner',
+    status: 'unverified',
+    source: { kind: 'learner', label: 'Typed it in' },
+    createdAt: 1,
+    updatedAt: 1,
+  })
+  const { user, teach } = studio([subject('s1', 'Statistics', { bank: [legacy] })])
+  await user.click(await screen.findByRole('button', { name: 'Statistics' }))
+  await screen.findByRole('button', { name: 'Subjects' })
+  await user.click(screen.getByRole('button', { name: 'Subjects' }))
+  await screen.findByRole('heading', { name: 'Your subjects' })
+  expect(screen.queryByText(/Last session/)).toBeNull()
+  expect(screen.queryByText(/entry kept/)).toBeNull()
+  expect(screen.queryByText(/entry confirmed/)).toBeNull()
   expect(teach).not.toHaveBeenCalled()
 })
 
@@ -91,13 +111,13 @@ test('leaving without saving names only what reached the disk', async () => {
   await user.click(await screen.findByRole('button', { name: 'Statistics' }))
   await user.click(screen.getByRole('button', { name: 'Artifacts' }))
   await user.click(screen.getByRole('button', { name: /^Bank/ }))
-  await user.click(await screen.findByRole('button', { name: 'Confirm' }))
+  await user.click(await screen.findByRole('button', { name: 'Keep' }))
   // The save failed, so leaving asks first; giving up the unsaved work must not report it.
   await user.click(screen.getByRole('button', { name: 'Subjects' }))
   await user.click(await screen.findByRole('button', { name: 'Leave without saving' }))
   await screen.findByRole('heading', { name: 'Your subjects' })
   expect(screen.queryByText(/Last session/)).toBeNull()
-  expect(screen.queryByText(/entry confirmed/)).toBeNull()
+  expect(screen.queryByText(/entry kept/)).toBeNull()
 })
 
 test('opening another subject clears the line', async () => {
@@ -120,7 +140,7 @@ test('a subject with clocks off keeps the change and drops the next review', asy
   ])
   await confirmAndLeave(user, 'Statistics')
   const line = await screen.findByText(/Last session/)
-  expect(line).toHaveTextContent('1 entry confirmed')
+  expect(line).toHaveTextContent('1 entry kept')
   expect(line).not.toHaveTextContent(/next review/)
   expect(line.querySelector('[data-time]')).toBeNull()
 })

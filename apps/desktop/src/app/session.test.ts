@@ -119,7 +119,7 @@ test('a confirmed entry and the next due weekday', () => {
   const after = subject({ bank: [entry({ status: 'confirmed', updatedAt: now })] })
   // An entry confirmed today first comes back on the ladder's next rung: tomorrow, Tuesday.
   expect(sessionSummary(before, after, now, dayOf)).toEqual({
-    parts: ['1 entry confirmed'],
+    parts: ['1 entry kept'],
     nextDue: 'Tue',
   })
 })
@@ -143,7 +143,7 @@ test('the four facts read in order and leave out every zero', () => {
     ],
   }
   const summary = sessionSummary(opened, changed, now, dayOf)
-  expect(summary?.parts).toEqual(['1 entry confirmed', '1 item added to review', 'Sign flipped seen 2×'])
+  expect(summary?.parts).toEqual(['1 entry kept', '1 item added to review', 'Sign flipped seen 2×'])
 })
 
 test('a block inserted before a checkpoint is not an item added to review', () => {
@@ -156,7 +156,7 @@ test('a block inserted before a checkpoint is not an item added to review', () =
 test('one entry added and confirmed in the same visit counts as confirmed, not twice', () => {
   const opened = subject()
   const changed = subject({ bank: [entry({ status: 'confirmed', updatedAt: now })] })
-  expect(sessionSummary(opened, changed, now, dayOf)?.parts).toEqual(['1 entry confirmed'])
+  expect(sessionSummary(opened, changed, now, dayOf)?.parts).toEqual(['1 entry kept'])
 })
 
 test('a confirm taken back with Undo counts nothing', () => {
@@ -165,7 +165,7 @@ test('a confirm taken back with Undo counts nothing', () => {
     // The first was confirmed and undone, so it is unverified again; only the second stands.
     bank: [entry({ updatedAt: now }), entry({ id: 'b2', status: 'confirmed', updatedAt: now })],
   })
-  expect(sessionSummary(opened, changed, now, dayOf)?.parts).toEqual(['1 entry confirmed'])
+  expect(sessionSummary(opened, changed, now, dayOf)?.parts).toEqual(['1 entry kept'])
 })
 
 test('two of a class read as two, and one is left out', () => {
@@ -231,7 +231,7 @@ test('a subject with clocks off keeps the change and drops the time', () => {
   const opened = subject({ bank: [entry()] })
   const changed = subject({ bank: [entry({ status: 'confirmed', updatedAt: now })], access: { clock: false } })
   const summary = sessionSummary(opened, changed, now, dayOf)
-  expect(summary?.parts).toEqual(['1 entry confirmed'])
+  expect(summary?.parts).toEqual(['1 entry kept'])
   expect(summary?.nextDue).toBeUndefined()
 })
 

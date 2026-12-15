@@ -170,23 +170,23 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
           </button>
         </div>
       ) : !item || !current ? (
-        <p className="bank-note">Nothing confirmed to drill yet.</p>
+        <p className="bank-note">Nothing kept to drill yet.</p>
       ) : (
         <article className="bank-drill-item">
           <h3>
-            <MathText>{current.title}</MathText>
+            <MathText bareMath>{current.title}</MathText>
           </h3>
           <p className="bank-drill-ask">{current.ask}</p>
           {current.appliesWhen && (
             <p className="bank-note">
-              <strong>Applies when</strong> <MathText>{current.appliesWhen}</MathText>
+              <strong>Applies when</strong> <MathText bareMath>{current.appliesWhen}</MathText>
             </p>
           )}
           {!!current.symbols.length && (
             <ul className="bank-symbols">
               {current.symbols.map((symbol, at) => (
                 <li key={at}>
-                  <MathText>{symbol.symbol}</MathText> — <MathText>{symbol.meaning}</MathText>
+                  <MathText bareMath>{symbol.symbol}</MathText>{'\u00a0— '}<MathText bareMath>{symbol.meaning}</MathText>
                 </li>
               ))}
             </ul>
@@ -230,7 +230,7 @@ export function BankDrill({ entries, record, finish, close }: DrillActions) {
               <p role="status">{statusCopy[outcome ?? 'wrong']}</p>
               {note && <p className="bank-note">{note}</p>}
               <div className="bank-drill-fact">
-                <MathText>{item.body}</MathText>
+                <MathText bareMath>{item.body}</MathText>
               </div>
               {outcome === 'unchecked' ? (
                 <div className="bank-drill-actions">

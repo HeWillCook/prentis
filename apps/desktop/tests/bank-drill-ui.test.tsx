@@ -45,7 +45,7 @@ async function openDrill(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('the bank recall drill', () => {
-  test('offers a Drill button with the confirmed count and disables it when there is nothing to drill', () => {
+  test('offers a Drill button with the kept count and disables it when there is nothing to drill', () => {
     const { unmount } = render(
       <BankView
         {...actions([
@@ -62,9 +62,9 @@ describe('the bank recall drill', () => {
     const empty = screen.getByRole('button', { name: 'Drill 0' })
     expect(empty).toBeDisabled()
     // A disabled button still has to say why, to a reader and to assistive technology.
-    expect(empty).toHaveAttribute('title', 'Confirm an entry to drill it.')
+    expect(empty).toHaveAttribute('title', 'Keep an entry to drill it.')
     expect(empty).toHaveAttribute('aria-describedby', 'bank-drill-hint')
-    expect(screen.getByText('Confirm an entry to drill it.')).toHaveAttribute('id', 'bank-drill-hint')
+    expect(screen.getByText('Keep an entry to drill it.')).toHaveAttribute('id', 'bank-drill-hint')
   })
 
   test('the progress line is announced as items change', async () => {

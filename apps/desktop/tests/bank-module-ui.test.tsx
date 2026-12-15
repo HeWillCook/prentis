@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, expect, test, vi } from 'vitest'
@@ -142,6 +143,7 @@ test('adding entries yields one Bank module containing both, and adding more kee
   expect(workspace.modules.filter((m) => m.kind === 'reference' && !m.bankModule && m.id.startsWith('pin-'))).toHaveLength(0)
   expect(data!.bank?.map((b) => b.title)).toEqual(['Standard error', 'Interval table'])
   expect(data!.bank?.every((b) => b.pinned)).toBe(true)
+  expect(data!.bank?.every((b) => b.status === 'confirmed')).toBe(true)
 
   const module = document.querySelector('[data-tile-id="' + bankModules[0]!.id + '"]') as HTMLElement
   expect(module).toBeTruthy()
@@ -288,27 +290,37 @@ test('the Bank module debounces search input by about 120 ms', () => {
   }
 })
 
-test('unconfirmed entries sit in a separate To confirm group below confirmed ones', async () => {
+test('suggestions sit in a separate Suggested group below kept entries, and kept entries carry no badge', async () => {
   const user = userEvent.setup()
   const data: Subject = {
     ...newSubject('stats-1', 'Statistics'),
     bank: [
       entry({ id: 'b-confirmed', title: 'MSE', body: 'MSE = SSE / (n - p)', status: 'confirmed' }),
-      entry({ id: 'b-unconfirmed', title: 'MSE rule of thumb', body: 'MSE usually lands under 5.', status: 'unverified' }),
+      entry({
+        id: 'b-unconfirmed',
+        title: 'MSE rule of thumb',
+        body: 'MSE usually lands under 5.',
+        source: { kind: 'teacher', label: 'From the teacher' },
+        status: 'unverified',
+        by: 'teacher',
+      }),
     ],
   }
   room(data)
   await user.type(screen.getByLabelText('Ask the teacher'), '/f *{ArrowUp}{Enter}')
   const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
   const module = search.closest('[data-tile-id]') as HTMLElement
-  const group = await within(module).findByRole('region', { name: 'To confirm' })
+  const group = await within(module).findByRole('region', { name: 'Suggested — keep or remove' })
   expect(within(group).getByRole('article', { name: 'MSE rule of thumb' })).toBeVisible()
   expect(within(group).queryByRole('article', { name: 'MSE' })).not.toBeInTheDocument()
-  expect(within(module).getByRole('article', { name: 'MSE' })).toBeVisible()
-  expect(group.compareDocumentPosition(within(module).getByRole('article', { name: 'MSE' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  const kept = within(module).getByRole('article', { name: 'MSE' })
+  expect(kept).toBeVisible()
+  expect(within(kept).queryByText('Confirmed')).not.toBeInTheDocument()
+  expect(within(kept).queryByText('Suggested')).not.toBeInTheDocument()
+  expect(group.compareDocumentPosition(kept) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
 })
 
-test('To confirm stays reachable when 200 confirmed entries fill the first page', () => {
+test('suggestions stay reachable when 200 kept entries fill the first page', () => {
   const confirmed = Array.from({ length: 201 }, (_, i) =>
     entry({ id: 'c' + i, title: 'Confirmed ' + i, body: 'x' + i + ' = ' + i, status: 'confirmed', createdAt: i + 2 }),
   )
@@ -317,10 +329,11 @@ test('To confirm stays reachable when 200 confirmed entries fill the first page'
     title: 'Waiting',
     body: 'y = 1',
     status: 'unverified',
+    by: 'teacher',
     createdAt: 1,
   })
   render(<BankModule entries={[...confirmed, unconfirmed]} onClose={() => {}} />)
-  const group = screen.getByRole('region', { name: 'To confirm' })
+  const group = screen.getByRole('region', { name: 'Suggested — keep or remove' })
   expect(within(group).getByRole('article', { name: 'Waiting' })).toBeVisible()
 })
 
@@ -411,4 +424,452 @@ test('Escape closing the Bank module returns focus to the composer that opened i
   await user.keyboard('{Escape}{Escape}')
   await waitFor(() => expect(screen.queryByRole('searchbox', { name: 'Search the bank' })).toBeNull())
   expect(composer).toHaveFocus()
+})
+
+
+test('every entry has a visible Remove action, and a suggestion has Keep next to it', async () => {
+  const user = userEvent.setup()
+  const onRemove = vi.fn(() => undefined)
+  const onConfirm = vi.fn(() => undefined)
+  render(
+    <BankModule
+      entries={[
+        entry({ id: 'b-kept', title: 'MSE', body: 'MSE = SSE / (n - p)', status: 'confirmed' }),
+        entry({
+          id: 'b-suggested',
+          title: 'MSE rule of thumb',
+          body: 'MSE usually lands under 5.',
+          source: { kind: 'teacher', label: 'From the teacher' },
+          status: 'unverified',
+          by: 'teacher',
+        }),
+      ]}
+      onClose={() => {}}
+      onRemove={onRemove}
+      onConfirm={onConfirm}
+    />,
+  )
+  const kept = screen.getByRole('article', { name: 'MSE' })
+  expect(within(kept).getByRole('button', { name: 'Remove' })).toBeVisible()
+  expect(within(kept).queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument()
+  expect(within(kept).queryByText('Confirmed')).not.toBeInTheDocument()
+  const suggested = screen.getByRole('article', { name: 'MSE rule of thumb' })
+  expect(within(suggested).getByText('Suggested')).toBeVisible()
+  expect(within(suggested).getByRole('button', { name: 'Keep' })).toBeVisible()
+  expect(within(suggested).getByRole('button', { name: 'Remove' })).toBeVisible()
+  await user.click(within(suggested).getByRole('button', { name: 'Keep' }))
+  expect(onConfirm).toHaveBeenCalledWith('b-suggested')
+  await user.click(within(kept).getByRole('button', { name: 'Remove' }))
+  expect(onRemove).toHaveBeenCalledWith('b-kept')
+})
+
+test('removing an entry from the Desk Bank saves, announces Undo in History and Undo puts it back', async () => {
+  const user = userEvent.setup()
+  const data: Subject = {
+    ...newSubject('stats-1', 'Statistics'),
+    bank: [entry({ id: 'b1', title: 'MSE', body: 'MSE = SSE / (n - p)', status: 'confirmed' })],
+  }
+  const { flush, teach } = room(data)
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = within(module).getByRole('article', { name: 'MSE' })
+  await user.click(within(article).getByRole('button', { name: 'Remove' }))
+  await waitFor(async () => expect((await flush())?.bank).toBeUndefined())
+  expect(screen.getByText('Bank entry removed. Undo is in History.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: /Hide workbench|Back to chat/ }))
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(async () => expect((await flush())?.bank).toHaveLength(1))
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test('keeping a suggestion from the Desk Bank saves it as confirmed with Undo in History', async () => {
+  const user = userEvent.setup()
+  const old = entry({
+    id: 'b-suggested',
+    title: 'MSE rule of thumb',
+    body: 'MSE usually lands under 5.',
+    source: { kind: 'teacher', label: 'From the teacher' },
+    status: 'unverified',
+    by: 'teacher',
+    updatedAt: 3,
+  })
+  const { flush, teach } = room({ ...newSubject('stats-1', 'Statistics'), bank: [old] })
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const article = await within(module).findByRole('article', { name: 'MSE rule of thumb' })
+  await user.click(within(article).getByRole('button', { name: 'Keep' }))
+  await waitFor(async () => {
+    const saved = await flush()
+    expect(saved?.bank?.[0]).toMatchObject({ status: 'confirmed', updatedAt: expect.any(Number) })
+  })
+  expect(screen.getByText('Bank entry kept. Undo is in History.')).toBeVisible()
+  await waitFor(() => expect(within(module).queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument())
+  expect(within(module).queryByRole('region', { name: 'Suggested — keep or remove' })).not.toBeInTheDocument()
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test('a learner entry saved unverified before adds were kept opens confirmed, with its timestamp intact', async () => {
+  const user = userEvent.setup()
+  const legacy = entry({
+    id: 'legacy',
+    title: 'Legacy entry',
+    body: 'y = x + 1',
+    status: 'unverified',
+    by: 'learner',
+    createdAt: 1,
+    updatedAt: 2,
+  })
+  const teacherSuggestion = entry({
+    id: 'suggested',
+    title: 'Teacher suggestion',
+    body: 'y = x + 2',
+    status: 'unverified',
+    by: 'teacher',
+    source: { kind: 'teacher', label: 'From the teacher' },
+    createdAt: 1,
+    updatedAt: 3,
+  })
+  const { flush } = room({ ...newSubject('stats-1', 'Statistics'), bank: [legacy, teacherSuggestion] })
+  await user.type(screen.getByLabelText('Ask the teacher'), '/f *{ArrowUp}{Enter}')
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  const kept = await within(module).findByRole('article', { name: 'Legacy entry' })
+  expect(kept).toBeVisible()
+  const group = within(module).getByRole('region', { name: 'Suggested — keep or remove' })
+  expect(within(group).getByRole('article', { name: 'Teacher suggestion' })).toBeVisible()
+  expect(within(group).queryByRole('article', { name: 'Legacy entry' })).not.toBeInTheDocument()
+  await waitFor(async () => {
+    const saved = await flush()
+    expect(saved?.bank?.[0]).toMatchObject({ id: 'legacy', status: 'confirmed', updatedAt: 2 })
+    expect(saved?.bank?.[1]).toMatchObject({ id: 'suggested', status: 'unverified', updatedAt: 3 })
+  })
+})
+
+test('expanding a formula shows colour-coded terms with always-visible meanings, math in bullets, and glued em dashes', async () => {
+  const user = userEvent.setup()
+  const formula = entry({
+    id: 'ci',
+    kind: 'formula',
+    title: 'Confidence interval',
+    status: 'confirmed',
+    body:
+      '$$\\bar x \\pm z_{\\alpha/2}\\frac{s}{\\sqrt n}$$\n\n' +
+      '- Use $z_{\\alpha/2}$ when σ is known — otherwise $t$',
+    symbols: [
+      { symbol: 'z_{\\alpha/2}', meaning: 'critical value' },
+      { symbol: 's', meaning: 'sample standard deviation' },
+    ],
+  })
+  render(<BankModule entries={[formula]} onClose={() => {}} />)
+  const article = screen.getByRole('article', { name: 'Confidence interval' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  const eq = article.querySelector('.eq-annotated')
+  expect(eq).toBeTruthy()
+  const term = article.querySelector<HTMLElement>('.eq-term[data-part="0"]')!
+  expect(term.className).toContain('pigment-mint')
+  const legend = within(article).getByRole('list', { name: 'Symbols in this formula' })
+  const items = within(legend).getAllByRole('listitem')
+  expect(items[0]).toHaveTextContent('critical value')
+  expect(items[0]!.className).toContain('pigment-mint')
+  expect(items[0]!.querySelector('.formula')).toBeTruthy()
+  expect(items[1]).toHaveTextContent('sample standard deviation')
+  expect(items[1]!.className).toContain('pigment-gold')
+  expect(article.querySelector('.eq-term[data-part="1"]')!.className).toContain('pigment-gold')
+  const bullet = article.querySelector('.md-list li')!
+  expect(bullet).toBeTruthy()
+  expect(bullet.querySelectorAll('.formula')).toHaveLength(2)
+  expect(bullet.textContent).toContain('known\u00a0— otherwise')
+  // Stored data keeps an ordinary space before the dash.
+  expect(formula.body).toContain(' — ')
+})
+
+test('a formula entry with prose and inline math, or two display blocks, falls back to MarkdownText without dropping text', async () => {
+  const user = userEvent.setup()
+  const inline = entry({
+    id: 'prose',
+    kind: 'formula',
+    title: 'Prose formula',
+    status: 'confirmed',
+    body: 'The critical value is $z_{\\alpha/2}$ when the variance is known — otherwise use $t$.',
+    symbols: [{ symbol: 'z_{\\alpha/2}', meaning: 'critical value' }],
+  })
+  const two = entry({
+    id: 'two',
+    kind: 'formula',
+    title: 'Two displays',
+    status: 'confirmed',
+    body: '$$a = b$$\n\nFirst caption.\n\n$$c = d$$\n\nA trailing note.',
+    symbols: [{ symbol: 'a', meaning: 'first term' }],
+  })
+  render(<BankModule entries={[inline, two]} onClose={() => {}} />)
+  const inlineArticle = screen.getByRole('article', { name: 'Prose formula' })
+  await user.click(inlineArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(inlineArticle.querySelector('.eq-annotated')).toBeNull()
+  expect(inlineArticle.querySelector('.bank-module-body > .markdown-body')!.querySelectorAll('.formula')).toHaveLength(2)
+  expect(inlineArticle.textContent).toContain('The critical value is')
+  expect(inlineArticle.textContent).toContain('when the variance is known')
+  expect(inlineArticle.textContent).toContain('otherwise use')
+
+  const twoArticle = screen.getByRole('article', { name: 'Two displays' })
+  await user.click(twoArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(twoArticle.querySelector('.eq-annotated')).toBeNull()
+  expect(twoArticle.querySelector('.bank-module-body > .markdown-body')!.querySelectorAll('.formula')).toHaveLength(2)
+  expect(twoArticle.textContent).toContain('First caption.')
+  expect(twoArticle.textContent).toContain('A trailing note.')
+  expect(twoArticle.textContent).not.toContain('$$')
+})
+
+test('a Beat-added formula body keeps its caption and shows the coloured legend instead of duplicate part bullets', async () => {
+  const user = userEvent.setup()
+  const formula = entry({
+    id: 'beat-formula',
+    kind: 'formula',
+    title: 'Damping relation',
+    status: 'confirmed',
+    body:
+      "$$m y'' + c y' + k y = 0$$\n\n" +
+      'Damping relation.\n\n' +
+      '- **$c$ (Damping)**: Opposes velocity — Controls decay vs oscillation.',
+    symbols: [{ symbol: 'c', meaning: 'Damping', color: 'gold' }],
+  })
+  render(<BankModule entries={[formula]} onClose={() => {}} />)
+  const article = screen.getByRole('article', { name: 'Damping relation' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(article.querySelector('.eq-annotated')).toBeTruthy()
+  expect(article.textContent).toContain('Damping relation.')
+  expect(article.textContent).not.toContain('**$c$')
+  const legend = within(article).getByRole('list', { name: 'Symbols in this formula' })
+  const items = within(legend).getAllByRole('listitem')
+  expect(items).toHaveLength(1)
+  expect(items[0]).toHaveTextContent('Damping')
+  expect(items[0]).toHaveTextContent('Opposes velocity')
+  expect(items[0]).toHaveTextContent('Controls decay vs oscillation.')
+  expect(items[0]!.className).toContain('pigment-gold')
+  expect(article.querySelectorAll('.md-list li')).toHaveLength(0)
+})
+
+test('a formula keeps Beat-chosen symbol colours, while old entries still use the positional order', async () => {
+  const user = userEvent.setup()
+  const colored = entry({
+    id: 'colored',
+    kind: 'formula',
+    title: 'Coloured choices',
+    status: 'confirmed',
+    body: '$$a = b$$',
+    symbols: [
+      { symbol: 'a', meaning: 'first term', color: 'clay' },
+      { symbol: 'b', meaning: 'second term', color: 'sky' },
+    ],
+  })
+  const old = entry({
+    id: 'old',
+    kind: 'formula',
+    title: 'Old colours',
+    status: 'confirmed',
+    body: '$$c = d$$',
+    symbols: [
+      { symbol: 'c', meaning: 'third term' },
+      { symbol: 'd', meaning: 'fourth term' },
+    ],
+  })
+  render(<BankModule entries={[colored, old]} onClose={() => {}} />)
+  const coloredArticle = screen.getByRole('article', { name: 'Coloured choices' })
+  await user.click(coloredArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(coloredArticle.querySelector('.eq-term[data-part="0"]')!.className).toContain('pigment-clay')
+  expect(coloredArticle.querySelector('.eq-term[data-part="1"]')!.className).toContain('pigment-sky')
+  const coloredLegend = within(coloredArticle).getByRole('list', { name: 'Symbols in this formula' })
+  const coloredItems = within(coloredLegend).getAllByRole('listitem')
+  expect(coloredItems[0]!.className).toContain('pigment-clay')
+  expect(coloredItems[1]!.className).toContain('pigment-sky')
+
+  const oldArticle = screen.getByRole('article', { name: 'Old colours' })
+  await user.click(oldArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(oldArticle.querySelector('.eq-term[data-part="0"]')!.className).toContain('pigment-mint')
+  expect(oldArticle.querySelector('.eq-term[data-part="1"]')!.className).toContain('pigment-gold')
+})
+
+test('keeping an expanded suggestion reports the kept entry as read; collapsed or refused keeps do not', async () => {
+  const user = userEvent.setup()
+  const onEntryRead = vi.fn()
+  const onConfirm = vi.fn<(id: string) => string | undefined>(() => undefined)
+  const suggestion = entry({
+    id: 's1',
+    title: 'Suggestion',
+    body: 'x = y',
+    status: 'unverified',
+    by: 'teacher',
+    source: { kind: 'teacher', label: 'From the teacher' },
+  })
+  const first = render(
+    <BankModule entries={[suggestion]} onClose={() => {}} onConfirm={onConfirm} onEntryRead={onEntryRead} />,
+  )
+  const article = screen.getByRole('article', { name: 'Suggestion' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(onEntryRead).not.toHaveBeenCalled()
+  await user.click(within(article).getByRole('button', { name: 'Keep' }))
+  expect(onConfirm).toHaveBeenCalledWith('s1')
+  expect(onEntryRead).toHaveBeenCalledWith(expect.objectContaining({ id: 's1', status: 'confirmed' }))
+  first.unmount()
+
+  onEntryRead.mockClear()
+  onConfirm.mockClear()
+  const collapsed = render(
+    <BankModule entries={[suggestion]} onClose={() => {}} onConfirm={onConfirm} onEntryRead={onEntryRead} />,
+  )
+  await user.click(within(screen.getByRole('article', { name: 'Suggestion' })).getByRole('button', { name: 'Keep' }))
+  expect(onEntryRead).not.toHaveBeenCalled()
+  collapsed.unmount()
+
+  onEntryRead.mockClear()
+  onConfirm.mockReturnValueOnce('That entry is already kept.')
+  render(
+    <BankModule entries={[suggestion]} onClose={() => {}} onConfirm={onConfirm} onEntryRead={onEntryRead} />,
+  )
+  const refused = screen.getByRole('article', { name: 'Suggestion' })
+  await user.click(refused.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  await user.click(within(refused).getByRole('button', { name: 'Keep' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('That entry is already kept.')
+  expect(onEntryRead).not.toHaveBeenCalled()
+})
+
+test('the Desk Bank moves keyboard focus to the next or previous entry control, and to search when empty', async () => {
+  const user = userEvent.setup()
+  function Harness({ initial }: { initial: BankEntry[] }) {
+    const [entries, setEntries] = useState(initial)
+    return (
+      <BankModule
+        entries={entries}
+        onClose={() => {}}
+        onRemove={(id) => {
+          setEntries((current) => current.filter((item) => item.id !== id))
+          return undefined
+        }}
+        onConfirm={(id) => {
+          setEntries((current) =>
+            current.map((item) => (item.id === id ? { ...item, status: 'confirmed' as const, pinned: true } : item)),
+          )
+          return undefined
+        }}
+      />
+    )
+  }
+  const newest = entry({ id: 'newest', title: 'Newest', body: 'x = 3', status: 'confirmed', createdAt: 3 })
+  const middle = entry({ id: 'middle', title: 'Middle', body: 'x = 2', status: 'confirmed', createdAt: 2 })
+  const oldest = entry({ id: 'oldest', title: 'Oldest', body: 'x = 1', status: 'confirmed', createdAt: 1 })
+  render(<Harness initial={[oldest, middle, newest]} />)
+
+  const newestRemove = within(screen.getByRole('article', { name: 'Newest' })).getByRole('button', { name: 'Remove' })
+  newestRemove.focus()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(screen.queryByRole('article', { name: 'Newest' })).toBeNull())
+  expect(screen.getByRole('article', { name: 'Middle' }).querySelector('button.bank-module-toggle')).toHaveFocus()
+
+  const oldestRemove = within(screen.getByRole('article', { name: 'Oldest' })).getByRole('button', { name: 'Remove' })
+  oldestRemove.focus()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(screen.queryByRole('article', { name: 'Oldest' })).toBeNull())
+  expect(screen.getByRole('article', { name: 'Middle' }).querySelector('button.bank-module-toggle')).toHaveFocus()
+
+  const lastRemove = within(screen.getByRole('article', { name: 'Middle' })).getByRole('button', { name: 'Remove' })
+  lastRemove.focus()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(screen.queryByRole('article')).toBeNull())
+  expect(screen.getByRole('searchbox', { name: 'Search the bank' })).toHaveFocus()
+})
+
+test('keeping a suggestion with the keyboard moves focus to the next entry control', async () => {
+  const user = userEvent.setup()
+  function Harness({ initial }: { initial: BankEntry[] }) {
+    const [entries, setEntries] = useState(initial)
+    return (
+      <BankModule
+        entries={entries}
+        onClose={() => {}}
+        onConfirm={(id) => {
+          setEntries((current) =>
+            current.map((item) => (item.id === id ? { ...item, status: 'confirmed' as const, pinned: true } : item)),
+          )
+          return undefined
+        }}
+      />
+    )
+  }
+  const first = entry({
+    id: 's1',
+    title: 'Suggested one',
+    body: 'x = 1',
+    status: 'unverified',
+    by: 'teacher',
+    source: { kind: 'teacher', label: 'From the teacher' },
+    createdAt: 2,
+  })
+  const second = entry({
+    id: 's2',
+    title: 'Suggested two',
+    body: 'x = 2',
+    status: 'unverified',
+    by: 'teacher',
+    source: { kind: 'teacher', label: 'From the teacher' },
+    createdAt: 1,
+  })
+  render(<Harness initial={[first, second]} />)
+  const keep = within(screen.getByRole('article', { name: 'Suggested one' })).getByRole('button', { name: 'Keep' })
+  keep.focus()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Keep' })).toBeTruthy())
+  expect(screen.getByRole('article', { name: 'Suggested two' }).querySelector('button.bank-module-toggle')).toHaveFocus()
+})
+
+test('a formula with no symbols renders its body plainly, and symbol notes render bare LaTeX', async () => {
+  const user = userEvent.setup()
+  const plain = entry({
+    id: 'plain',
+    kind: 'formula',
+    title: 'Plain formula',
+    body: '$$x = y + 1$$',
+    symbols: undefined,
+    status: 'confirmed',
+  })
+  const notes = entry({
+    id: 'notes',
+    kind: 'rule',
+    title: 'Critical value note',
+    body: '- Use $z_{\\alpha/2}$ when σ is known — otherwise $t$',
+    symbols: [{ symbol: 'z_{\\alpha/2}', meaning: 'critical value' }],
+    status: 'confirmed',
+  })
+  render(<BankModule entries={[plain, notes]} onClose={() => {}} />)
+  const plainArticle = screen.getByRole('article', { name: 'Plain formula' })
+  await user.click(plainArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(plainArticle.querySelector('.eq-annotated')).toBeNull()
+  expect(plainArticle.querySelector('.formula')).toBeTruthy()
+  const noteArticle = screen.getByRole('article', { name: 'Critical value note' })
+  await user.click(noteArticle.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  expect(noteArticle.querySelectorAll('.md-list .formula')).toHaveLength(2)
+  expect(noteArticle.querySelector('.bank-symbols .formula')).toBeTruthy()
+  expect(noteArticle.querySelector('.md-list li')!.textContent).toContain('known\u00a0— otherwise')
+})
+
+test('a formula added with Add to bank is in /f at once, newest first, and narrows with the query', async () => {
+  const user = userEvent.setup()
+  const { flush } = room(beatSubject())
+  await user.click(screen.getByRole('button', { name: 'Add to bank: Standard error' }))
+  await waitFor(async () => expect((await flush())?.bank?.[0]?.status).toBe('confirmed'))
+  await user.click(screen.getByRole('button', { name: 'Add to bank: Margin of error' }))
+  await waitFor(async () => expect((await flush())?.bank).toHaveLength(2))
+  const composer = screen.getByLabelText('Ask the teacher')
+  await user.type(composer, '/f ')
+  let list = await screen.findByRole('listbox', { name: 'Bank matches' })
+  let options = within(list).getAllByRole('option')
+  expect(options[0]).toHaveTextContent('Margin of error')
+  expect(options[1]).toHaveTextContent('Standard error')
+  expect(options.at(-1)).toHaveTextContent('Open the Bank')
+  await user.type(composer, 'standard')
+  list = await screen.findByRole('listbox', { name: 'Bank matches' })
+  options = within(list).getAllByRole('option')
+  expect(within(list).getByRole('option', { name: /Standard error/ })).toBeVisible()
+  expect(options).toHaveLength(2)
+  expect(options.at(-1)).toHaveTextContent('Search the Bank for “standard”')
 })

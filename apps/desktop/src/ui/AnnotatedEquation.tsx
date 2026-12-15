@@ -4,7 +4,11 @@ import { MessageSquare } from 'lucide-react'
 import { markEquationParts, trustPartData } from './equationParts'
 import { MathText } from './MathText'
 
-export type EquationPart = { symbol: string; label: string; role: string; note?: string; color?: string }
+export type EquationPart = { symbol: string; label: string; role?: string; note?: string; color?: string }
+
+// The shared pigment order formula terms use. Beat entries keep their chosen colour;
+// older Bank entries without one take these in order so equation and legend still match.
+export const formulaPigments = ['mint', 'gold', 'clay', 'violet', 'ink', 'sky'] as const
 
 type Shown = { part: number; pinned: boolean; x: number; y: number }
 
@@ -18,11 +22,13 @@ export function AnnotatedEquation({
   parts,
   label,
   onAsk,
+  showMissing = true,
 }: {
   latex: string
   parts: EquationPart[]
   label: string
-  onAsk: (part: EquationPart) => void
+  onAsk?: (part: EquationPart) => void
+  showMissing?: boolean
 }) {
   const marked = useMemo(() => markEquationParts(latex, parts.map((p) => p.symbol)), [latex, parts])
   const host = useRef<HTMLDivElement>(null)
@@ -136,7 +142,7 @@ export function AnnotatedEquation({
   }
 
   const part = shown ? parts[shown.part] : undefined
-  const missing = parts.map((p, i) => ({ p, i })).filter(({ i }) => !marked.found[i])
+  const missing = showMissing ? parts.map((p, i) => ({ p, i })).filter(({ i }) => !marked.found[i]) : []
   return (
     <div
       className="eq-annotated"
@@ -166,15 +172,17 @@ export function AnnotatedEquation({
           <strong>
             <MathText>{`$${part.symbol}$`}</MathText> <MathText>{part.label}</MathText>
           </strong>
-          <span>
-            <MathText>{part.role}</MathText>
-          </span>
+          {part.role && (
+            <span>
+              <MathText>{part.role}</MathText>
+            </span>
+          )}
           {part.note && (
             <small>
               <MathText>{part.note}</MathText>
             </small>
           )}
-          {shown.pinned && (
+          {shown.pinned && onAsk && (
             <button type="button" className="beat-mini-btn" onClick={() => onAsk(part)}>
               <MessageSquare aria-hidden="true" /> Ask about this
             </button>
@@ -182,7 +190,7 @@ export function AnnotatedEquation({
         </div>
       )}
       <p className="eq-live" id={liveId} aria-live="polite">
-        {part ? `${part.label}: ${part.role}` : ''}
+        {part ? (part.role ? `${part.label}: ${part.role}` : part.label) : ''}
       </p>
       {missing.length > 0 && (
         <div className="eq-also eq-legend" role="group" aria-label="Other terms in this formula">

@@ -107,11 +107,19 @@ function readSymbols(text: string): SymbolsRead {
 function sameSymbols(left: BankSymbol[] | undefined, right: BankSymbol[] | undefined): boolean {
   const a = left ?? []
   const b = right ?? []
-  return a.length === b.length && a.every((symbol, i) => symbol.symbol === b[i]!.symbol && symbol.meaning === b[i]!.meaning)
+  return (
+    a.length === b.length &&
+    a.every(
+      (symbol, i) =>
+        symbol.symbol === b[i]!.symbol &&
+        symbol.meaning === b[i]!.meaning &&
+        symbol.color === b[i]!.color,
+    )
+  )
 }
 
 // What Save would write, and whether the entry already says exactly that. An unchanged
-// save writes nothing, so it cannot quietly unconfirm a confirmed entry.
+// save writes nothing, so it cannot quietly change a kept entry.
 type Edit = {
   kind: BankKind
   title: string
@@ -203,16 +211,24 @@ export function BankView({
       say(entryId, read.problem)
       return
     }
+    const current = entries.find((entry) => entry.id === entryId)
+    // The edit form describes symbols as text, so keep each unchanged term's stored colour.
+    const symbols = read.symbols.map((symbol, index) => {
+      const prior =
+        current?.symbols?.[index]?.symbol === symbol.symbol
+          ? current.symbols[index]
+          : current?.symbols?.find((item) => item.symbol === symbol.symbol)
+      return prior?.color ? { ...symbol, color: prior.color } : symbol
+    })
     const next: Edit = {
       kind: draft.kind,
       title,
       body,
-      symbols: read.symbols.length ? read.symbols : null,
+      symbols: symbols.length ? symbols : null,
       appliesWhen: draft.appliesWhen.trim() || null,
       mistake: draft.mistake.trim() || null,
       topic: draft.topic.trim() || null,
     }
-    const current = entries.find((entry) => entry.id === entryId)
     if (current && unchanged(current, next)) {
       say(entryId, 'Nothing changed.')
       return
@@ -243,7 +259,7 @@ export function BankView({
       {!!waiting && (
         <div className="bank-queue">
           <p>
-            {waiting} {waiting === 1 ? 'entry' : 'entries'} waiting for you to confirm
+            {waiting} {waiting === 1 ? 'suggestion' : 'suggestions'} to keep or remove
           </p>
           <button
             className="outline"
@@ -264,7 +280,7 @@ export function BankView({
       )}
       {!!waiting && (
         <p className="bank-rule">
-          <small>Unconfirmed entries are never used to check your answers.</small>
+          <small>Suggestions are not used to check your answers until you keep them.</small>
         </p>
       )}
       <div className="bank-tools">
@@ -288,14 +304,14 @@ export function BankView({
           ))}
         </select>
         <button aria-pressed={unverifiedOnly} onClick={() => setUnverifiedOnly(!unverifiedOnly)}>
-          Not yet confirmed
+          Suggested
         </button>
         <button
           ref={drillButton}
           className="outline bank-drill-open"
           disabled={!drillable}
           aria-describedby={!drillable && entries.length ? 'bank-drill-hint' : undefined}
-          title={!drillable && entries.length ? 'Confirm an entry to drill it.' : undefined}
+          title={!drillable && entries.length ? 'Keep an entry to drill it.' : undefined}
           onClick={() => setDrilling(true)}
         >
           <Play /> Drill {drillable}
@@ -303,7 +319,7 @@ export function BankView({
       </div>
       {!drillable && !!entries.length && (
         <p className="bank-note" id="bank-drill-hint">
-          Confirm an entry to drill it.
+          Keep an entry to drill it.
         </p>
       )}
       {total > shown.length && (
@@ -314,13 +330,13 @@ export function BankView({
       {!entries.length ? (
         <div className="bank-empty">
           <h2>Nothing in your bank yet</h2>
-          <p>Add a formula from a Beat with Add to bank, or keep a definition your teacher proposes.</p>
+          <p>Add a formula from a Beat with Add to bank, or keep a definition your teacher suggests.</p>
         </div>
       ) : !shown.length ? (
         <div className="bank-empty">
           <h2>No matching entries</h2>
           {unverifiedOnly && !waiting ? (
-            <p>Every entry in your bank is confirmed.</p>
+            <p>No suggestions waiting.</p>
           ) : (
             <button
               className="outline"
@@ -418,9 +434,6 @@ export function BankView({
                               onChange={(event) => setForm({ id: entry.id, draft: { ...draft, topic: event.target.value } })}
                             />
                           </label>
-                          {entry.status === 'confirmed' && (
-                            <p className="bank-note">Saving a change to the fact returns it to Not yet confirmed.</p>
-                          )}
                           {notice?.id === entry.id && <p role="alert">{notice.message}</p>}
                           <div className="bank-actions">
                             <button type="button" onClick={() => { setForm(undefined); setNotice(undefined) }}>
@@ -440,30 +453,34 @@ export function BankView({
                                 else headings.current.delete(entry.id)
                               }}
                             >
-                              <MathText>{entry.title}</MathText>
+                              <MathText bareMath>{entry.title}</MathText>
                             </h3>
-                            <span className="bank-status" data-status={entry.status}>
-                              {entry.status === 'confirmed' ? 'Confirmed' : 'Not yet confirmed'}
-                            </span>
+                            {entry.status === 'unverified' && (
+                              <span className="bank-status" data-status={entry.status}>
+                                Suggested
+                              </span>
+                            )}
                           </header>
-                          <MarkdownText className="bank-fact">{entry.body}</MarkdownText>
+                          <MarkdownText bareMath className="bank-fact">{entry.body}</MarkdownText>
                           {!!entry.symbols?.length && (
                             <ul className="bank-symbols">
                               {entry.symbols.map((symbol, index) => (
                                 <li key={index}>
-                                  <MathText>{symbol.symbol}</MathText> — <MathText>{symbol.meaning}</MathText>
+                                  <MathText bareMath>{symbol.symbol}</MathText>
+                                  {'\u00a0— '}
+                                  <MathText bareMath>{symbol.meaning}</MathText>
                                 </li>
                               ))}
                             </ul>
                           )}
                           {entry.appliesWhen && (
                             <p className="bank-note">
-                              <strong>Applies when</strong> <MathText>{entry.appliesWhen}</MathText>
+                              <strong>Applies when</strong> <MathText bareMath>{entry.appliesWhen}</MathText>
                             </p>
                           )}
                           {entry.mistake && (
                             <p className="bank-note bank-mistake">
-                              <strong>Mistake I made</strong> <MathText>{entry.mistake}</MathText>
+                              <strong>Mistake I made</strong> <MathText bareMath>{entry.mistake}</MathText>
                             </p>
                           )}
                           {!!warnings.length && (
@@ -492,7 +509,7 @@ export function BankView({
                                     if (!refusal) focusAfter(entry.id)
                                   }}
                                 >
-                                  Confirm
+                                  Keep
                                 </button>
                               )}
                               <button onClick={() => { setNotice(undefined); setForm({ id: entry.id, draft: draftOf(entry) }) }}>

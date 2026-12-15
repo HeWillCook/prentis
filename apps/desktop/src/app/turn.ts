@@ -83,7 +83,7 @@ function bankSource(data: Subject, source: BankCandidateDraft['source']): BankSo
 // already there, and what was left out. The verify queue lands separately, so the wording
 // states the fact rather than promising a check.
 function bankLabel(added: number, proposed: BankProposal, bank: BankCandidates): string {
-  const parts = [added ? `Bank: ${added} added, not yet confirmed` : 'Bank: nothing added']
+  const parts = [added ? `Bank: ${added} added, not yet kept` : 'Bank: nothing added']
   if (proposed.repeats) parts.push(`${proposed.repeats} already there`)
   if (proposed.duplicates) parts.push(`${proposed.duplicates} already in your bank`)
   if (bank.dropped) parts.push(`${bank.dropped} left out`)

@@ -86,6 +86,7 @@ export const greek: Record<string, string> = {
 
 export function normalize(text: string): string {
   return text
+    .replace(/\u00a0/g, ' ')
     .normalize('NFKC')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -118,6 +119,7 @@ function titleKey(text: string): string {
 // which is what lets a card block meet the bare formula a teacher or the learner stored.
 export function bankBodyKey(text: string): string {
   return text
+    .replace(/\u00a0/g, ' ')
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[−–—]/g, '-')
@@ -252,10 +254,9 @@ function matches(target: Field, word: string): boolean {
 }
 
 function queryWords(query: string): string[] {
-  const accentless = query.replace(
-    /\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/gi,
-    '$1',
-  )
+  const accentless = query
+    .replace(/\u00a0/g, ' ')
+    .replace(/\\(?:bar|overline|hat|widehat|tilde|widetilde|vec)\s*\{?\s*([a-zA-Z])\s*\}?/gi, '$1')
   const parts = accentless
     .trim()
     .split(/\s+/)
@@ -449,8 +450,24 @@ function undoRemove(removed: BankEntry, index: number): Undo {
   }
 }
 
-// Teacher turns and equation-sheet imports arrive as candidates. They are kept
-// unverified until the learner confirms them, and a near-duplicate of something already
+// Older subjects may hold entries the learner added before adding was itself confirmation.
+// Those are kept now: the learner's act of adding was the deliberate act, not a suggestion.
+// Teacher and import entries are untouched. Returns the same object when nothing changes.
+export function migrateLearnerBankEntries(data: Subject): Subject {
+  const bank = data.bank
+  if (!bank?.some((entry) => entry.by === 'learner' && entry.status === 'unverified')) return data
+  return {
+    ...data,
+    bank: bank.map((entry) =>
+      entry.by === 'learner' && entry.status === 'unverified'
+        ? { ...entry, status: 'confirmed' as const }
+        : entry,
+    ),
+  }
+}
+
+// Teacher turns and equation-sheet imports arrive as candidates (suggestions). They are
+// kept unverified until the learner keeps them, and a near-duplicate of something already
 // in the bank is skipped rather than kept twice.
 export function proposeBankEntries(data: Subject, candidates: BankCandidate[], clock: Clock): BankProposal {
   const bank = data.bank ?? []
@@ -520,12 +537,14 @@ export function proposeBankEntries(data: Subject, candidates: BankCandidate[], c
   }
 }
 
-// The learner's own entry. It stays unverified unless they say they have checked it.
+// The learner's own entry. Adding it is the learner's deliberate act, so it is kept
+// (confirmed) as soon as it is added. Teacher proposals go through `proposeBankEntries`
+// and stay suggestions until the learner keeps them.
 export function addBankEntry(
   data: Subject,
   candidate: BankCandidate,
   clock: Clock,
-  confirm = false,
+  confirm: boolean,
 ): BankResult {
   const bank = data.bank ?? []
   if (bank.length >= maxBankEntries) {
@@ -571,13 +590,13 @@ export function confirmBankEntry(data: Subject, entryId: string, clock: Clock): 
   const bank = data.bank ?? []
   const current = bank.find((entry) => entry.id === entryId)
   if (!current) return { data, reason: 'That entry is no longer in the bank.' }
-  if (current.status === 'confirmed') return { data, reason: 'That entry is already confirmed.' }
+  if (current.status === 'confirmed') return { data, reason: 'That entry is already kept.' }
   const next: BankEntry = { ...current, status: 'confirmed', updatedAt: clock.now }
   return {
     data: { ...data, bank: bank.map((entry) => (entry.id === entryId ? next : entry)) },
     saved: {
       kind: 'bank',
-      label: 'Bank entry confirmed',
+      label: 'Bank entry kept',
       ...undoChange(entryId, next, current),
     },
   }
@@ -612,14 +631,9 @@ export function editBankEntry(data: Subject, entryId: string, patch: BankEdit, c
   }
   const parsed = bankEntrySchema.safeParse(next)
   if (!parsed.success) return { data, reason: 'That change would leave the entry incomplete.' }
-  // Changing the fact itself means the learner's check no longer covers it. A note about
-  // their mistake or its topic is not the fact, so a confirmed entry stays confirmed.
-  const contentChanged =
-    parsed.data.title !== current.title ||
-    parsed.data.body !== current.body ||
-    parsed.data.appliesWhen !== current.appliesWhen ||
-    !deepEqual(parsed.data.symbols, current.symbols)
-  const entry: BankEntry = contentChanged ? { ...parsed.data, status: 'unverified' } : parsed.data
+  // Editing is the learner's own act too, so it never drops a kept entry back to a
+  // suggestion. An unverified proposal stays unverified until the learner keeps it.
+  const entry: BankEntry = parsed.data
   return {
     data: { ...data, bank: bank.map((item) => (item.id === entryId ? entry : item)) },
     saved: {
@@ -662,7 +676,7 @@ export function recordDrillOutcome(
   const current = bank.find((entry) => entry.id === entryId)
   if (!current) return { data, reason: 'That entry is no longer in the bank.' }
   if (current.status !== 'confirmed') {
-    return { data, reason: 'That entry is not confirmed yet, so it cannot be drilled.' }
+    return { data, reason: 'That entry is not kept yet, so it cannot be drilled.' }
   }
   if (current.kind === 'table') return { data, reason: 'A table is not a recall item, so it cannot be drilled.' }
   const parsed = bankEntrySchema.safeParse({
