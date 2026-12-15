@@ -12,7 +12,6 @@ import {
   earnsRetention,
   effectiveEvidence,
   helpKinds,
-  nextDue,
   parkReturned,
   planReview,
   reviewCeiling,
@@ -186,26 +185,6 @@ export function dueReview(
     ceiling: plan.ceiling,
     ...(plan.next ? { next: plan.next } : {}),
   }
-}
-
-// The next day the queue has something due: today while items wait, otherwise the soonest
-// scheduled day after it. A parked step is left out, exactly as it is left out of today's
-// queue. Only the session summary asks; nothing is served from here.
-export function nextReviewDay(
-  data: Subject,
-  now: number,
-  day: string,
-  dayOf: (at: number) => string,
-): string | undefined {
-  const candidates = reviewCandidates(data).filter((candidate) => !pausedStep(candidate, data, day))
-  return nextDue(
-    candidates,
-    effectiveEvidence(data.evidence ?? [], data.keyDisputes),
-    data.review,
-    day,
-    now,
-    dayOf,
-  )
 }
 
 // A parked step is a pause, not a failure: its items leave the queue until the return day

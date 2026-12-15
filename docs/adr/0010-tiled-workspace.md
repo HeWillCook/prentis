@@ -21,8 +21,8 @@ Meanwhile, infinite 2D panning and zooming added spatial overhead without improv
 
 **Minimize vs. non-destructive close vs. explicit deletion.**
 - **Minimize** (`minimized: true`, `open: true`) briefly tucks the module into the bottom-right corner tray while preserving its exact window frame and state for instant one-click restoration.
-- **Close** (`open: false`) removes the module from the active desk while preserving it and its state in History/Notebook for later reopening.
-- **Delete** removes the module permanently only when explicitly chosen in History/Notebook.
+- **Close** (`open: false`) removes the module from the active desk while preserving it and its state in History for later reopening (Library → History since the 2026-12-14 amendment to [ADR 12](0012-saved-artifacts-and-local-commands.md); the Notebook it replaced is gone).
+- **Delete** removes the module permanently only when explicitly chosen in History (Library → History, amended 2026-12-14).
 
 **Modules are the teaching surface; global chat is status-only.**
 - **`reference`** modules render structured Markdown + LaTeX sections directly on the workspace for formulas, definitions, and summaries.
@@ -41,7 +41,7 @@ Meanwhile, infinite 2D panning and zooming added spatial overhead without improv
 
 **Amendment (2026-12-14): Learner-sized splits.** The self-arranging desk gains resize handles on the divider between the primary column (about 60%) and the help/side column (about 38%), and between stacked cards in the side column. A divider is a focusable `role="separator"` with bounds and current value: pointer drag resizes live (coalesced into animation frames without re-rendering cards), arrow keys move it in 2% steps, Home/End jump to the minimum/maximum, and double-click resets that divider to its default. Chosen proportions persist per subject on the optional `workspace.split` field (`main` share plus normalized `sides` shares in stack order) and are reused when a card opens, closes or a Sidecar Detour arrives instead of snapping back to 60/38. A lone card still centres, and Maximize still fills the desk before restoring the learner's split. What did not change: learners still do not freely drag, move or snap individual cards; the desk still arranges itself and re-flows around what is open. Subjects without the field use the existing defaults.
 
-**Amendment (2026-12-13): single close lifecycle, no Shelf or intro banners.** Minimize and the floating bottom-right Shelf tray are removed so Close (recoverable in Notebook → History, with `⌘S` for explicit saving into `⌘O`) is the one way to put a card away and never crowds the per-module chat bubble. Overflow and Beat turnover close prior cards into History (preserving state) rather than tucking them to a tray. New cards omit dismissible `mod.intro` banners unless something spilled to History, and ordinary in-module replies append to `module.chat` rather than stacking dismissible `module.notes`.
+**Amendment (2026-12-13): single close lifecycle, no Shelf or intro banners.** Minimize and the floating bottom-right Shelf tray are removed so Close (recoverable in History — Library → History since the 2026-12-14 amendment to [ADR 12](0012-saved-artifacts-and-local-commands.md) — with `⌘S` for explicit saving into `⌘O`) is the one way to put a card away and never crowds the per-module chat bubble. Overflow and Beat turnover close prior cards into History (preserving state) rather than tucking them to a tray. New cards omit dismissible `mod.intro` banners unless something spilled to History, and ordinary in-module replies append to `module.chat` rather than stacking dismissible `module.notes`.
 
 ## Consequences
 

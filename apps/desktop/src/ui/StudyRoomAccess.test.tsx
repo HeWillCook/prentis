@@ -164,6 +164,15 @@ test('the stylesheets carry the gates, root type factor and reading-focus rules'
   expect(read('whiteboard.css')).toMatch(/\.reference h4\{font:600 1\.24rem/)
   expect(read('studio.css')).toMatch(/\.math-graph text \{[^}]*font-size:\.8rem;/)
   expect(read('studio-drafting.css')).toMatch(/\.math-graph text \{ font: calc\(13px \* var\(--access-type, 1\)\) var\(--mono\)/)
+  // New shell chrome (top bar, destinations, panel toggle, Library search) is rem-sized so
+  // the one root text-size factor scales it with the rest of the room.
+  const shellCss = read('studio.css')
+  const courseCss = read('course.css')
+  expect(shellCss).toMatch(/\.study-top nav\.subject-tabs \.thread-link \{[^}]*font-size: \.86rem/)
+  expect(shellCss).toMatch(/\.save-failure \{[^}]*font-size: \.82rem/)
+  expect(shellCss).toMatch(/\.tile-ctrl\.ctrl-save \.tile-save-label \{[^}]*font-size: \.74rem/)
+  expect(courseCss).toMatch(/\.subject-library \.library-search input \{[^}]*font-size: 1rem/)
+  expect(courseCss).toMatch(/\.subject-library \.library-note \{[^}]*font-size: \.9rem/)
   // Stats SVG labels are CSS pixels, so they keep the factor directly.
   expect(read('stats.css')).toMatch(/\.stats-sheet svg text \{[\s\S]*?font-size: calc\(11px \* var\(--access-type, 1\)\)/)
   // Line focus dims the active block with the muted text token, paints the current line ink

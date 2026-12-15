@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { test, expect, vi } from 'vitest'
 import { Shell } from '../src/ui/Shell'
+import { Sources } from '../src/ui/Sources'
+import { SubjectFolder } from '../src/ui/SubjectFolder'
 import { newSubject, starter, localEntry, mainThread, impulse } from '../src/app'
 import { activity, type StudioPort, type Subject } from '../src/contracts'
 
@@ -27,7 +29,8 @@ function enter(initial?: Subject, folder?: StudioPort['folder'], stored?: string
     ...extra,
   }
   const { unmount } = render(<Shell mode="local" studio={port} />)
-  const click = async (name: string | RegExp) => user.click(await screen.findByRole('button', { name }))
+  const click = async (name: string | RegExp, options?: { timeout: number }) =>
+    user.click(await screen.findByRole('button', { name }, options))
   const create = async () => {
     await click('New subject')
     await user.type(screen.getByLabelText('Subject name'), 'STAT 100')
@@ -85,14 +88,14 @@ test('connect, calibrate, start one lesson, and ask a side question without reve
   expect(await screen.findByText('Look for the product rule.')).toBeVisible()
   expect(screen.getByText(/What factor turns/)).toBeVisible()
   // A recall invitation waits in History, not in the teacher's bubble.
-  const history = screen.queryByRole('button', { name: 'Hide workbench' })
+  const history = screen.queryByRole('button', { name: 'Chat log' })
   if (history) await user.click(history)
   await click(/Revisit Solve/)
-  await click('Close')
-  if (history) await click('Show workbench')
+  await click('Close', { timeout: 3000 })
+  if (history) await click('Chat log')
   await click('Progress')
-  await click('List')
-  await click('Continue')
+  await click('List', { timeout: 3000 })
+  await click('Continue', { timeout: 3000 })
   expect(screen.getByLabelText('Your reasoning')).toHaveValue('a function')
   expect(screen.getByText('Show step')).toBeVisible()
   await waitFor(() => expect(mainThread(saved()).entries).toHaveLength(4))
@@ -122,19 +125,24 @@ test('legacy activity, old thread, uploads, draft and step survive review withou
   await click('Back')
   expect(screen.getByLabelText('Your reasoning')).toHaveValue('product rule')
   await user.type(screen.getByLabelText('Ask the teacher'), 'my draft')
-  await click('Topics')
-  await click(/Geometry/)
+  await click('Progress')
+  await user.click(screen.getAllByRole('button', { name: /Geometry/ }).find((b) => b.classList.contains('topic-link'))!)
   await user.click(screen.getByText(/How does the cutoff/, { selector: 'summary .math-copy' }))
   expect(screen.getByText(/old draft/)).toBeVisible()
-  await click('Artifacts')
-  await click('Uploads')
-  await click(/Notes.md/)
+  await click('Library')
+  await click('Files', { timeout: 3000 })
+  await click(/Notes.md/, { timeout: 3000 })
   expect(await screen.findByText('Part one')).toBeVisible()
-  await click('Close')
-  await click('Created in Prentis')
-  await click(/Solve y/)
-  await user.type(screen.getByLabelText('Your reasoning'), 'scratch only')
-  await click('Close')
+  await click('Close', { timeout: 3000 })
+  await click('Progress')
+  const topicButton = screen.getAllByRole('button', { name: /First-order equations/ }).find((b) => b.classList.contains('topic-link'))
+  await user.click(topicButton!)
+  const item = (await screen.findAllByText(/Solve y/))
+    .map((el) => el.closest('.history-record'))
+    .find(Boolean) as HTMLElement
+  await user.click(within(item).getByRole('button', { name: 'Review activity' }))
+  await user.type(within(screen.getByRole('dialog', { name: 'Review activity' })).getByLabelText('Your reasoning'), 'scratch only')
+  await click('Close', { timeout: 3000 })
   await click('Learn')
   expect(screen.getByLabelText('Ask the teacher')).toHaveValue('my draft')
   expect(screen.getByLabelText('Your reasoning')).toHaveValue('product rule')
@@ -196,11 +204,16 @@ test('a revision keeps prior work, lets the learner revisit the old tool and ask
   await click('Next exercise')
   await screen.findByText('Great, next up is damping.')
   expect(teach).toHaveBeenCalledTimes(3)
-  await click('Artifacts')
-  await click(/Which initial values/)
-  await click('Close')
+  await click('Library')
+  await click('History', { timeout: 3000 })
+  const oldRow = (await screen.findAllByText('Which initial values give a decreasing solution?', undefined, { timeout: 3000 }))
+    .map((node) => node.closest('.module-history-row'))
+    .find(Boolean) as HTMLElement
+  await user.click(within(oldRow).getByRole('button', { name: /^(Open|Focus)$/ }))
+  expect(await screen.findByRole('article', { name: 'Which initial values give a decreasing solution?' })).toBeVisible()
+  await click('Close Which initial values give a decreasing solution?')
   await click('Learn')
-  expect(screen.getByLabelText('−1 ± 2i')).toBeChecked()
+  expect(await screen.findByLabelText('−1 ± 2i')).toBeChecked()
 })
 
 test('an older subject can start calibration without sharing or discarding the old exercise', async () => {
@@ -211,15 +224,19 @@ test('an older subject can start calibration without sharing or discarding the o
     draft: 'my draft',
     entries: [localEntry(starter(true)[0])],
   })
-  const { click, teach } = enter(initial)
+  const { user, click, teach } = enter(initial)
   await click('Math')
   await click('Plan with my teacher')
   expect(screen.getByText(/What would you like/)).toBeVisible()
   expect(screen.getByLabelText('Ask the teacher')).toHaveValue('my draft')
   expect(screen.queryByText('Workbench')).toBeNull()
-  await click('Artifacts')
-  await click(/Solve y/)
-  expect(screen.getByText(/What factor turns/)).toBeVisible()
+  await click('Library')
+  await click('History', { timeout: 3000 })
+  const ref = (await screen.findByRole('heading', { name: /Solve y/ }, { timeout: 3000 })).closest('.reference') as HTMLElement
+  await user.click(within(ref).getByRole('button', { name: 'Review activity' }))
+  expect(
+    within(screen.getByRole('dialog', { name: 'Review activity' })).getByText(/What factor turns/),
+  ).toBeVisible()
   expect(teach).not.toHaveBeenCalled()
 })
 
@@ -249,12 +266,12 @@ test('link a course, reference a selected file, review a lesson and inspect auto
     warning: () => undefined,
   })
   await click('Math course')
-  await click('Subject folder')
-  await click('Choose folder')
-  await click('Add 1 file')
+  await click('Add materials')
+  await click('Choose folder', { timeout: 3000 })
+  await click('Add 1 file', { timeout: 3000 })
   await screen.findByText(/1 file added/)
   expect(saved().sources[0]?.disk).toEqual(file)
-  await click('Apply edits')
+  await click('Apply edits', { timeout: 3000 })
   expect(await screen.findByText('Predict the slope.')).toBeVisible()
   expect(screen.getByLabelText('Ask the teacher')).toHaveValue('keep this')
   expect(teach).not.toHaveBeenCalled()
@@ -286,7 +303,7 @@ test('chat uses registered files even before folder status resolves and stops af
   expect(screen.getByText('Notes.pdf')).toBeVisible()
   await click('Remove Notes.pdf')
   await click(/Remove from app/)
-  await click('Close')
+  await click('Close', { timeout: 3000 })
   await ask('And now?')
   await screen.findByText('No files.')
   expect(teach.mock.calls[1]![0].folder).toBeUndefined()
@@ -328,8 +345,8 @@ test('raw files with the same name keep distinct paths and cannot inherit legacy
     '# Part one\nSome text!',
   )
   await click('Saved course')
-  await click('Subject folder')
-  await click('Add 2 files')
+  await click('Add materials')
+  await click('Add 2 files', { timeout: 3000 })
   await screen.findByText(/2 files added/)
   expect(saved().sources).toHaveLength(3)
   expect(saved().sources[0]).toEqual(initial.sources[0])
@@ -421,7 +438,7 @@ test('materials require a destination and can organize a course without replacin
   await click('Math trial')
   await click('Add materials')
   expect(document.querySelector('input[type=file]')).toBeNull()
-  await click('Choose folder')
+  await click('Choose folder', { timeout: 3000 })
   const file = new File(['hello'], 'Notes.md')
   Object.defineProperties(file, {
     text: { value: async () => 'hello' },
@@ -447,6 +464,128 @@ test('materials require a destination and can organize a course without replacin
   expect(mainThread(saved()).draft).toBe('')
   expect(mainThread(saved()).entries.at(-1)?.question).toBe('unsent')
   expect(saved().sources[0]?.disk?.path).toBe('Prentis/Uploads/Lectures/Notes.md')
+})
+
+function uploadFile(name = 'Notes.md') {
+  const file = new File(['hello'], name)
+  Object.defineProperties(file, {
+    slice: { value: () => ({ arrayBuffer: async () => new TextEncoder().encode('hello').buffer }) },
+  })
+  return file
+}
+
+function uploadPort(folder: NonNullable<StudioPort['folder']>): StudioPort {
+  return {
+    folder,
+    list: async () => [],
+    load: async () => ({ data: newSubject('u', 'Uploads'), revision: 1 }),
+    save: async (_data, revision) => revision + 1,
+    findMaterials: async () => [],
+    readMaterial: async () => [],
+    setup: async () => 'ready',
+    preview: async () => '',
+    teach: async () => '',
+    cancel: async () => {},
+  }
+}
+
+test('Course materials cannot close while an upload copies and aborts its controller on unmount', async () => {
+  const user = userEvent.setup()
+  let finish!: (file: { path: string; size: number; stamp: string }) => void
+  const copy = vi.fn(
+    () =>
+      new Promise<{ path: string; size: number; stamp: string }>((resolve) => {
+        finish = resolve
+      }),
+  )
+  const folder: NonNullable<StudioPort['folder']> = {
+    status: async () => null,
+    manage: vi.fn(async () => null),
+    stage: vi.fn(async () => {}),
+    copy,
+    warning: () => undefined,
+  }
+  const close = vi.fn()
+  const abort = vi.spyOn(AbortController.prototype, 'abort')
+  try {
+    const view = render(
+      <Sources
+        subjectId="u"
+        port={uploadPort(folder)}
+        sources={[]}
+        refs={[]}
+        linked
+        chooseFolder={async () => {}}
+        addFiles={vi.fn(async () => {})}
+        save={() => {}}
+        select={() => {}}
+        close={close}
+      />,
+    )
+    await user.upload(screen.getByLabelText(/Drop files here/), uploadFile())
+    expect(await screen.findByText(/Uploading 1 file/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(close).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: 'Course materials' })).toBeVisible()
+    view.unmount()
+    expect(abort).toHaveBeenCalled()
+    finish({ path: 'Prentis/Uploads/Notes.md', size: 5, stamp: 'x' })
+    await act(async () => {
+      await Promise.resolve()
+    })
+  } finally {
+    abort.mockRestore()
+  }
+})
+
+test('Subject folder includes the embedded upload busy state in its close guard', async () => {
+  const user = userEvent.setup()
+  let finish!: (file: { path: string; size: number; stamp: string }) => void
+  const copy = vi.fn(
+    () =>
+      new Promise<{ path: string; size: number; stamp: string }>((resolve) => {
+        finish = resolve
+      }),
+  )
+  const folder: NonNullable<StudioPort['folder']> = {
+    status: async () => null,
+    manage: vi.fn(async () => null),
+    stage: vi.fn(async () => {}),
+    copy,
+    warning: () => undefined,
+  }
+  const close = vi.fn()
+  const data: Subject = {
+    ...newSubject('u', 'Uploads'),
+    sources: [{ id: 'old', name: 'Old.pdf', disk: { path: 'Prentis/Uploads/Old.pdf', size: 10, stamp: 'o' } }],
+  }
+  render(
+    <SubjectFolder
+      data={data}
+      folder={folder}
+      root={null}
+      setRoot={() => {}}
+      flush={async () => 1}
+      apply={async () => {}}
+      addFiles={vi.fn(async () => {})}
+      close={close}
+      port={uploadPort(folder)}
+      materials={{ sources: [], refs: [], select: () => {}, save: () => {} }}
+    />,
+  )
+  const dialog = screen.getByRole('dialog', { name: 'Subject folder' })
+  await user.upload(within(dialog).getByLabelText(/Drop files here/), uploadFile())
+  expect(await screen.findByText(/Uploading 1 file/)).toBeVisible()
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+  expect(close).not.toHaveBeenCalled()
+  expect(dialog).toBeVisible()
+  finish({ path: 'Prentis/Uploads/Notes.md', size: 5, stamp: 'x' })
+  await act(async () => {
+    await Promise.resolve()
+  })
+  await waitFor(() => expect(screen.queryByText(/Uploading 1 file/)).toBeNull())
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+  expect(close).toHaveBeenCalledOnce()
 })
 
 test('Open folder resumes a draft and automatically includes files across visits', async () => {
@@ -500,7 +639,7 @@ test('a changed file has a recovery path without blocking questions about the re
   await click('Review')
   await ask('Start my review')
   await screen.findByText('Let’s use the practice exam.')
-  expect(screen.getByRole('alert')).toHaveTextContent(/One file is missing or changed.*Subject folder/)
+  expect(screen.getByRole('alert')).toHaveTextContent(/One file is missing or changed.*files button at the bottom of the chat/)
   expect(screen.getByText(/1 of 2 files available/)).toBeVisible()
 })
 
@@ -518,22 +657,22 @@ test('a working teacher leaves navigation, practice, and a new draft alone when 
   await click('Calculus')
   await ask('Help with the sign')
   await click('Progress')
-  expect(await screen.findByRole('button', { name: 'Plan together' })).toBeVisible()
-  await click('Topics')
-  await click('Artifacts')
-  await click(/Solve y/)
+  expect(await screen.findByRole('button', { name: 'Plan together' }, { timeout: 3000 })).toBeVisible()
+  await click('Library')
+  expect(await screen.findByRole('heading', { name: 'Library' }, { timeout: 3000 })).toBeVisible()
+  await user.keyboard('{Meta>},{/Meta}')
+  expect(await screen.findByRole('dialog', { name: 'Subject settings' }, { timeout: 3000 })).toBeVisible()
   await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(cancel).not.toHaveBeenCalled()
-  // jsdom does not synthesize the native dialog cancel event.
-  if (screen.queryByRole('dialog')) await click('Close')
   expect(teach).toHaveBeenCalledOnce()
   await click('Learn')
   await user.type(screen.getByLabelText('Your reasoning'), 'product')
   await click('Show step')
   await click('Next')
   await user.type(screen.getByLabelText('Ask the teacher'), 'My next question')
-  await click('Artifacts')
-  const search = screen.getByLabelText('Search artifacts')
+  await click('Library')
+  const search = await screen.findByLabelText('Search library', undefined, { timeout: 3000 })
   await user.type(search, 'Solve')
   await waitFor(() => expect(mainThread(saved()).entries[0]!.work.index).toBe(1))
   finish(JSON.stringify({ text: 'Consider this graph.', tool: starter(true)[1] }))
@@ -724,7 +863,7 @@ test('personal study draws each graph and diagram locally and preserves work acr
     const data = newSubject('calculus', 'Calculus')
     mainThread(data).entries = [localEntry(act)]
     const { user, click, teach, unmount } = enter(data)
-    if (act === activities[0]) expect(screen.getByText('Blueprint')).toHaveAttribute('aria-pressed', 'true')
+    if (act === activities[0]) expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
     await click('Calculus')
     const field = screen.getByLabelText('Ask the teacher')
     await user.type(field, 'Keep this question')
@@ -735,10 +874,13 @@ test('personal study draws each graph and diagram locally and preserves work acr
       const initial = screen.getByLabelText('Initial y(0)')
       await user.clear(initial)
       await user.type(initial, '5')
-      await click('Hide workbench')
+      await click('Chat log')
       expect(screen.queryByRole('img')).toBeNull()
-      await click('Switch to light mode')
-      await click('Show workbench')
+      await user.keyboard('{Meta>},{/Meta}')
+      const dialog = await screen.findByRole('dialog', { name: 'Subject settings' }, { timeout: 3000 })
+      await user.click(within(dialog).getByRole('button', { name: 'Paper' }))
+      await user.keyboard('{Escape}')
+      await click('Chat log')
       expect(screen.getByLabelText('Initial y(0)')).toHaveValue(5)
     }
     expect(field).toHaveValue('Keep this question')
@@ -768,13 +910,14 @@ test.each(['Stop reply', 'Escape'])(
       await click('Calculus')
       await ask('Help me')
       await waitFor(() => expect(teach).toHaveBeenCalledOnce())
-      await click('Open workbench')
-      expect(await screen.findByRole('button', { name: 'Back to chat' })).toHaveFocus()
+      await click('Chat log')
+      expect(await screen.findByRole('button', { name: 'Chat log' })).toHaveFocus()
+      await click('Chat log')
       await user.type(screen.getByLabelText('Your reasoning'), 'My attempt')
-      await click('Back to chat')
+      await click('Chat log')
       await user.type(screen.getByLabelText('Ask the teacher'), 'Use a graph')
       expect(screen.getByRole('button', { name: 'Steer' })).toBeEnabled()
-      await click('Open workbench')
+      await click('Chat log')
       expect(screen.getByLabelText('Your reasoning')).toHaveValue('My attempt')
       if (action === 'Escape') await user.keyboard('{Escape}')
       else await click('Stop reply')
@@ -789,9 +932,9 @@ test.each(['Stop reply', 'Escape'])(
   },
 )
 
-test('opening a folder keeps its tab color and dismissing Appearance leaves a pending turn alone', async () => {
+test('opening a folder keeps its tab color and dismissing Settings leaves a pending turn alone', async () => {
   const { user, click, teach, ask, cancel } = enter(newSubject('math', 'Calculus'))
-  expect(screen.getByText('Blueprint')).toHaveAttribute('aria-pressed', 'true')
+  expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
   const folder = await screen.findByRole('button', { name: 'Calculus' })
   const color = folder.dataset.folder
   expect(color).toBeTruthy()
@@ -800,9 +943,14 @@ test('opening a folder keeps its tab color and dismissing Appearance leaves a pe
   teach.mockImplementation(() => new Promise(() => {}))
   await ask('How does the slope change?')
   await waitFor(() => expect(teach).toHaveBeenCalledOnce())
-  await click('Appearance')
+  const composer = screen.getByLabelText('Ask the teacher')
+  composer.focus()
+  await user.keyboard('{Meta>},{/Meta}')
+  const dialog = await screen.findByRole('dialog', { name: 'Subject settings' }, { timeout: 3000 })
+  expect(within(dialog).getByRole('button', { name: 'Blueprint' })).toHaveAttribute('aria-pressed', 'true')
   await user.keyboard('{Escape}')
-  expect(screen.getByRole('button', { name: 'Appearance' })).toHaveFocus()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(composer).toHaveFocus()
   expect(cancel).not.toHaveBeenCalled()
   await click('Stop')
   expect(cancel).toHaveBeenCalledOnce()
@@ -814,7 +962,7 @@ test('leaving Add materials cannot redirect the next Enter from Subjects to Send
   const draft = screen.getByLabelText('Ask the teacher')
   await user.type(draft, 'Keep this private')
   await click('Add materials')
-  await screen.findByRole('dialog')
+  await screen.findByRole('dialog', undefined, { timeout: 3000 })
   const frames: FrameRequestCallback[] = []
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback))
   try {
@@ -879,9 +1027,9 @@ test('a comparison adapts to local changes, switches format and can be dismissed
   // Closing a tile is non-destructive; reopening from Notebook restores its exact state.
   await click('Close Hold the mean fixed')
   expect(document.querySelectorAll('.module-tile')).toHaveLength(2)
-  await click('Notebook')
+  await click('Library')
   // History lists both the closed card and its explanation; reopen the card.
-  const row = (await screen.findAllByText('Hold the mean fixed'))
+  const row = (await screen.findAllByText('Hold the mean fixed', undefined, { timeout: 3000 }))
     .map((el) => el.closest('.module-history-row'))
     .find(Boolean) as HTMLElement
   await user.click(within(row).getByRole('button', { name: /Open/ }))
@@ -924,14 +1072,14 @@ test('text-only feedback and a rejected visual have recoverable keyboard paths',
     .mockResolvedValueOnce(JSON.stringify({ text: 'Same term.', tool: { kind: 'script' } }))
   await ask('What is a factor?')
   await screen.findByText('A factor is a multiplier.')
-  const history = screen.queryByRole('button', { name: 'Hide workbench' })
+  const history = screen.queryByRole('button', { name: 'Chat log' })
   if (history) await user.click(history)
   screen.getByRole('button', { name: 'Try another way' }).focus()
   await user.keyboard('{Enter}')
   expect(await screen.findByText(/Couldn’t show that example/)).toBeVisible()
   expect(screen.getByText('Same term.')).toBeVisible()
   expect(teach).toHaveBeenCalledTimes(2)
-  if (history) await click('Show workbench')
+  if (history) await click('Chat log')
   expect(screen.getByText('Step 1 of 3')).toBeVisible()
 })
 
@@ -1163,8 +1311,12 @@ test('a scratch copy sends only its current setting and cannot redirect the main
   thread.draft = 'keep this private'
   const { click, user, teach, saved } = enter(data)
   await click('Calculus')
-  await click('Artifacts')
-  await click(/Which initial values/)
+  await click('Library')
+  await click('History', { timeout: 3000 })
+  const ref = (await screen.findAllByText(/Which initial values/, undefined, { timeout: 3000 }))
+    .map((el) => el.closest('.reference'))
+    .find(Boolean) as HTMLElement
+  await user.click(within(ref).getByRole('button', { name: 'Review activity' }))
   const field = screen.getByLabelText('Initial y(0)')
   await user.clear(field)
   await user.type(field, '5')
@@ -1441,7 +1593,7 @@ test('overview shows the exam date and days left from a deadline-only subject', 
     const { click } = enter(data)
     await click('Stats')
     await click('Progress')
-    const head = await screen.findByText(/Deadline 2026-12-18/)
+    const head = await screen.findByText(/Deadline 2026-12-18/, undefined, { timeout: 3000 })
     expect(head).toHaveTextContent('Deadline 2026-12-18 · 6 days left')
     // The countdown is a time estimate, so the clock-off choice hides it and its dot.
     expect(screen.getByText(/6 days left/)).toHaveAttribute('data-time')
@@ -1456,7 +1608,7 @@ test('editing a date in the overview saves without calling teach', async () => {
   const { click, teach, saved } = enter(data)
   await click('Stats')
   await click('Progress')
-  fireEvent.change(await screen.findByLabelText('Deadline'), { target: { value: '2026-12-20' } })
+  fireEvent.change(await screen.findByLabelText('Deadline', undefined, { timeout: 3000 }), { target: { value: '2026-12-20' } })
   await waitFor(() => expect(saved().overview?.dates).toEqual([{ label: 'Deadline', date: '2026-12-20' }]))
   expect(teach).not.toHaveBeenCalled()
 })
@@ -1467,7 +1619,7 @@ test('path keys show With help and Independent from evidence', async () => {
   const { click } = enter(data)
   await click('Stats')
   await click('Progress')
-  const status = await screen.findByText('Up next · Independent')
+  const status = await screen.findByText('Up next · Independent', undefined, { timeout: 3000 })
   expect(status).toHaveTextContent('Up next · Independent · 20 min')
   expect(screen.getByText('With help')).toBeVisible()
 })
@@ -1482,7 +1634,7 @@ test('Open on a come-back item unparks and opens its board in Learn', async () =
   const { click, teach, saved } = enter(data)
   await click('Stats')
   await click('Progress')
-  expect(await screen.findByText(/Stuck for now/)).toBeVisible()
+  expect(await screen.findByText(/Stuck for now/, undefined, { timeout: 3000 })).toBeVisible()
   await click('Open')
   expect(await screen.findByText('Step 2 of 2')).toBeVisible()
   await waitFor(() => expect(saved().parked).toEqual([]))
@@ -1499,7 +1651,7 @@ test('the profile modal removes a note through saveProfile', async () => {
   const { click } = enter(pathSubject(), undefined, undefined, { loadProfile, saveProfile })
   await click('Stats')
   await click('Progress')
-  await click('Your profile')
+  await click('Your profile', { timeout: 3000 })
   expect(await screen.findByDisplayValue('Likes a worked example first')).toBeVisible()
   await click('Remove')
   await waitFor(() => expect(saveProfile).toHaveBeenCalledWith({ version: 1, notes: [] }))

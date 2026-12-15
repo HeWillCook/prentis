@@ -18,3 +18,8 @@
   min-height: 38px;
   padding-inline: 14px;
 }
+.surface-fallback .surface-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

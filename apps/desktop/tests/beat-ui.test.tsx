@@ -1044,7 +1044,7 @@ describe('Add to bank from a formula or table block', () => {
       'true',
     )
     // Its one chip lives in History, not on the block.
-    await user.click(screen.getByRole('button', { name: /Hide workbench|Back to chat/ }))
+    await user.click(screen.getByRole('button', { name: 'Chat log' }))
     expect(screen.getByText('Added to bank: Spring-mass equation')).toBeInTheDocument()
     expect(screen.getByText('Added to bank: Spring-mass equation. Undo is in History.')).toBeInTheDocument()
   })
@@ -1098,7 +1098,7 @@ describe('Add to bank from a formula or table block', () => {
     await waitFor(() => expect(saved()?.bank?.[0]).toMatchObject({ id: 'suggested-1', status: 'confirmed', pinned: true }))
     expect(saved()!.bank).toHaveLength(1)
     expect(pinnedReference(saved(), 'Earlier wording')).toBe(true)
-    await user.click(screen.getByRole('button', { name: /Hide workbench|Back to chat/ }))
+    await user.click(screen.getByRole('button', { name: 'Chat log' }))
     const chip = screen.getByText('Bank entry kept').closest('.saved-chip') as HTMLElement
     await user.click(within(chip).getByRole('button', { name: 'Undo' }))
     await waitFor(() =>
@@ -1157,7 +1157,7 @@ describe('Add to bank from a formula or table block', () => {
     const { saved } = drawRoom(bankSubject())
     await user.click(screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' }))
     await waitFor(() => expect(saved()?.bank).toHaveLength(1))
-    await user.click(screen.getByRole('button', { name: /Hide workbench|Back to chat/ }))
+    await user.click(screen.getByRole('button', { name: 'Chat log' }))
     const chip = screen.getByText('Added to bank: Spring-mass equation').closest('.saved-chip') as HTMLElement
     await user.click(within(chip).getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(saved()?.bank).toBeUndefined())
@@ -1206,12 +1206,12 @@ describe('Add to bank from a formula or table block', () => {
     const { saved } = drawRoom(bankSubject())
     await user.click(screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' }))
     await waitFor(() => expect(saved()?.bank).toHaveLength(1))
-    await user.click(screen.getByRole('button', { name: /Hide workbench|Back to chat/ }))
+    await user.click(screen.getByRole('button', { name: 'Chat log' }))
     const chip = screen.getByText('Added to bank: Spring-mass equation').closest('.saved-chip') as HTMLElement
     await user.click(within(chip).getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(saved()?.bank).toBeUndefined())
     // Back on the bench, the block asks again: the button reads the live bank, not a memory.
-    await user.click(screen.getByRole('button', { name: /Show workbench/ }))
+    await user.click(screen.getByRole('button', { name: 'Chat log' }))
     expect(screen.getByRole('button', { name: 'Add to bank: Spring-mass equation' })).toBeEnabled()
   })
 
@@ -1223,7 +1223,7 @@ describe('Add to bank from a formula or table block', () => {
     await user.click(block)
     expect(block).toHaveFocus()
     await user.keyboard('{Meta>}s{/Meta}')
-    expect(await screen.findByRole('dialog', { name: 'Save to Notebook' })).toBeVisible()
+    expect(await screen.findByRole('dialog', { name: 'Save to Library' })).toBeVisible()
     expect(saved()?.bank ?? [existing]).toEqual([existing])
   })
 
@@ -1406,7 +1406,7 @@ describe('Add to bank from a formula or table block', () => {
     await user.keyboard('{Meta>}s{/Meta}')
     await waitFor(() => expect(saved()?.bank).toHaveLength(1))
     expect(saved()!.bank![0]!.kind).toBe('formula')
-    expect(screen.queryByRole('dialog', { name: 'Save to Notebook' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Save to Library' })).not.toBeInTheDocument()
   })
 
   it('⌘S in the message box still saves the card and adds nothing to the bank', async () => {
@@ -1414,7 +1414,7 @@ describe('Add to bank from a formula or table block', () => {
     const { saved } = drawRoom(bankSubject())
     await user.click(screen.getByLabelText('Ask the teacher'))
     await user.keyboard('{Meta>}s{/Meta}')
-    expect(await screen.findByRole('dialog', { name: 'Save to Notebook' })).toBeVisible()
+    expect(await screen.findByRole('dialog', { name: 'Save to Library' })).toBeVisible()
     expect(saved()?.bank).toBeUndefined()
   })
 

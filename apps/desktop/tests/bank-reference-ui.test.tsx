@@ -201,7 +201,7 @@ test('a local answer during an open checkpoint counts as with reference for it',
   await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
 
   // The card waits in the thread; the learner opens the chat log to read it.
-  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Chat log' }))
   const card = await screen.findByRole('region', { name: 'From your bank' })
   expect(within(card).getByText(countedLine)).toBeVisible()
   expect(within(card).getByText('Answered from your bank. Nothing was sent.')).toBeVisible()
@@ -216,7 +216,7 @@ test('a local answer during an open checkpoint counts as with reference for it',
   expect(marked?.pendingHelp?.thread).toBe(marked?.active)
   expect(marked?.pendingHelp?.board).toBe(0)
 
-  await user.click(screen.getByRole('button', { name: 'Show workbench' }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   await user.type(screen.getByLabelText('Final answer'), '42{Enter}')
   expect(screen.getByText('With reference')).toBeInTheDocument()
   const data = await flush()
@@ -230,14 +230,14 @@ test('the counted line disappears once the checkpoint is settled', async () => {
   const { flush } = room(subjectWithBeat())
   await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
 
-  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Chat log' }))
   expect(within(await screen.findByRole('region', { name: 'From your bank' })).getByText(countedLine)).toBeVisible()
 
-  await user.click(screen.getByRole('button', { name: 'Show workbench' }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   await user.type(screen.getByLabelText('Final answer'), '42{Enter}')
   expect(screen.getByText('With reference')).toBeInTheDocument()
 
-  await user.click(screen.getByRole('button', { name: 'Hide workbench' }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   const card = screen.getByRole('region', { name: 'From your bank' })
   expect(within(card).queryByText(countedLine)).toBeNull()
   const data = await flush()
@@ -249,11 +249,11 @@ test('a local answer leaves a later checkpoint in the same Beat independent', as
   const user = userEvent.setup()
   const { flush } = room(subjectWithBeat(twoChecks))
   await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
-  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Chat log' }))
   const card = await screen.findByRole('region', { name: 'From your bank' })
   expect(within(card).getByText(countedLine)).toBeVisible()
 
-  await user.click(screen.getByRole('button', { name: 'Show workbench' }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   const [first, second] = screen.getAllByLabelText(/^Final answer · /)
   await user.type(first!, '42{Enter}')
   expect(screen.getByText('With reference')).toBeInTheDocument()
@@ -273,17 +273,17 @@ test('re-asking the same question after a checkpoint is checked does not arm the
   const user = userEvent.setup()
   const { flush } = room(subjectWithBeat(twoChecks))
   await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
-  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Chat log' }))
   expect(within(await screen.findByRole('region', { name: 'From your bank' })).getByText(countedLine)).toBeVisible()
 
-  await user.click(screen.getByRole('button', { name: 'Show workbench' }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   const [first] = screen.getAllByLabelText(/^Final answer · /)
   await user.type(first!, '42{Enter}')
   expect(screen.getByText('With reference')).toBeInTheDocument()
 
   // The same question finds its card already in the thread, and reading it again must not
   // count for the checkpoint that is now open.
-  await user.click(screen.getByRole('button', { name: 'Hide workbench' }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
   const card = await screen.findByRole('region', { name: 'From your bank' })
   expect(within(card).queryByText(countedLine)).toBeNull()
@@ -291,7 +291,7 @@ test('re-asking the same question after a checkpoint is checked does not arm the
   expect(held?.pendingHelp?.reference ?? false).toBe(false)
   expect(held?.pendingHelp?.block).toBeUndefined()
 
-  await user.click(screen.getByRole('button', { name: 'Show workbench' }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   const second = screen.getAllByLabelText(/^Final answer · /)[1]!
   await user.type(second, '0.6{Enter}')
   expect(screen.getByText('Unaided')).toBeInTheDocument()
@@ -309,7 +309,7 @@ test('a local answer with a non-Beat card focused records nothing, even with a B
   const { flush } = room(data)
 
   await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
-  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Chat log' }))
   const card = await screen.findByRole('region', { name: 'From your bank' })
   expect(within(card).queryByText(countedLine)).toBeNull()
 
@@ -323,7 +323,7 @@ test('a local answer with no open checkpoint records nothing and the card does n
   const { flush, teach } = room(checkedBeat())
   await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
 
-  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Chat log' }))
   const card = await screen.findByRole('region', { name: 'From your bank' })
   expect(within(card).queryByText(countedLine)).toBeNull()
   expect(within(card).getByText('Answered from your bank. Nothing was sent.')).toBeVisible()
@@ -339,7 +339,7 @@ test('a local answer in a practice copy records nothing and the card does not cl
   const { flush } = room(subjectWithBeat(mseBeat, [confirmed], { role: 'detour' }))
   await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
 
-  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Chat log' }))
   const card = await screen.findByRole('region', { name: 'From your bank' })
   expect(within(card).queryByText(countedLine)).toBeNull()
 
@@ -540,7 +540,7 @@ test('an exam parity sheet entry answered locally does not record reference help
   const base = subjectWithBeat()
   const { flush } = room({ ...base, sheet: { entryIds: ['b-mse'], updatedAt: 1 } })
   await user.type(screen.getByLabelText('Ask the teacher'), question + '{Enter}')
-  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Chat log' }))
   const card = await screen.findByRole('region', { name: 'From your bank' })
   expect(within(card).queryByText(countedLine)).toBeNull()
   const held = await flush()
@@ -736,7 +736,7 @@ test('/f from the message box answers with a card that counts while a checkpoint
   const { flush, teach } = room(subjectWithBeat())
   await user.type(screen.getByLabelText('Ask the teacher'), '/f MSE SSE{Enter}')
 
-  await user.click(await screen.findByRole('button', { name: 'Hide workbench' }))
+  await user.click(await screen.findByRole('button', { name: 'Chat log' }))
   const card = await screen.findByRole('region', { name: 'From your bank' })
   expect(within(card).getByText(countedLine)).toBeVisible()
   expect(screen.getAllByText('MSE SSE')[0]).toBeVisible()
@@ -787,4 +787,41 @@ test('typing /f and a space lists the newest confirmed entries before any query'
   expect(within(list).getByRole('option', { name: /^MSE/ })).toBeVisible()
   expect(within(list).queryByText('MSE rule of thumb')).toBeNull()
   expect(within(list).getByRole('option', { name: /Open the Bank/ })).toBeVisible()
+})
+
+test('opening a confirmed Bank entry from Library during an open checkpoint records reference help once', async () => {
+  const user = userEvent.setup()
+  const { flush, teach, preview } = room(subjectWithBeat())
+  await user.click(screen.getByRole('button', { name: 'Library' }))
+  await user.click(await screen.findByRole('button', { name: 'Bank' }))
+  const row = await screen.findByRole('button', { name: 'Open MSE in Bank' })
+  await user.click(row)
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const module = search.closest('[data-tile-id]') as HTMLElement
+  await waitFor(() =>
+    expect(within(module).getByRole('article', { name: 'MSE' }).querySelector('button.bank-module-toggle')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    ),
+  )
+  await user.type(await screen.findByLabelText('Final answer'), '42{Enter}')
+  expect(screen.getByText('With reference')).toBeInTheDocument()
+  const data = await flush()
+  expect(data?.evidence?.at(-1)?.help.reference).toBe(true)
+  expect(data?.pendingHelp).toBeUndefined()
+  expect(teach).not.toHaveBeenCalled()
+  expect(preview).not.toHaveBeenCalled()
+})
+
+test('opening a confirmed Bank entry from Library outside a checkpoint records nothing', async () => {
+  const user = userEvent.setup()
+  const { flush, teach } = room(checkedBeat())
+  await user.click(screen.getByRole('button', { name: 'Library' }))
+  await user.click(await screen.findByRole('button', { name: 'Bank' }))
+  await user.click(await screen.findByRole('button', { name: 'Open MSE in Bank' }))
+  await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const data = await flush()
+  expect(data?.pendingHelp).toBeUndefined()
+  expect(data?.evidence).toBeUndefined()
+  expect(teach).not.toHaveBeenCalled()
 })

@@ -18,6 +18,7 @@ import {
 } from './memory'
 import { beatBlockHelp, beatTaskKey, foldIntoBeat, isBeatComplete } from './beat'
 import { holdBackSpoilers } from './spoilers'
+import { guardedUndo } from './change'
 import { ensureWorkspace } from './workspace'
 import { applyWorkspaceTurn, type WorkspaceTurnResult } from './workspaceTurn'
 
@@ -274,7 +275,12 @@ export function finishTurn(
       if (accepted !== data) {
         // The path changes either way; the board only if the learner stayed put.
         data = placed.sentWork ? changeMain(accepted, { current, activeHelp }) : accepted
-        saved.push({ kind: 'path', label: 'Path updated', undo: (d) => revertPath(d, before, index) })
+        const guarded = guardedUndo(
+          'path',
+          { journey: data.journey, topics: data.topics, goal: data.goal },
+          (d) => revertPath(d, before, index),
+        )
+        saved.push({ kind: 'path', label: 'Path updated', ...guarded })
       }
     } else if (reply.pathStep && data.journey && placed?.tool) {
       const name = reply.pathStep.toLowerCase()

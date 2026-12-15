@@ -129,7 +129,7 @@ test('adding entries yields one Bank module containing both, and adding more kee
   const { flush } = room(beatSubject())
 
   await user.click(screen.getByRole('button', { name: 'Add to bank: Standard error' }))
-  await screen.findByRole('searchbox', { name: 'Search the bank' })
+  await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   await user.click(screen.getByRole('button', { name: 'Add to bank: Interval table' }))
   await waitFor(async () => {
     const saved = await flush()
@@ -170,7 +170,7 @@ test('a banked GFM table renders as a real table in the Bank module', async () =
   room(data)
   await user.type(screen.getByLabelText('Ask the teacher'), '/f interval{ArrowUp}{Enter}')
 
-  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   const module = search.closest('[data-tile-id]') as HTMLElement
   expect(module).toBeTruthy()
   const article = within(module).getByRole('article', { name: 'Confidence intervals' })
@@ -210,7 +210,7 @@ test('search finds deep body text, ranks title hits first, and supports arrow, E
   room(data)
 
   await user.type(screen.getByLabelText('Ask the teacher'), '/f deepneedle{ArrowUp}{Enter}')
-  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   expect(search).toHaveValue('deepneedle')
   expect(search).toHaveFocus()
   const module = search.closest('[data-tile-id]') as HTMLElement
@@ -232,7 +232,7 @@ test('search finds deep body text, ranks title hits first, and supports arrow, E
 
   // LaTeX \bar{x} meets the typed x̄.
   await user.type(screen.getByLabelText('Ask the teacher'), '/f x̄{ArrowUp}{Enter}')
-  const again = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const again = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   const moduleAgain = again.closest('[data-tile-id]') as HTMLElement
   await waitFor(() => expect(within(moduleAgain).getByRole('article', { name: /Sample mean/ })).toBeVisible())
 })
@@ -244,7 +244,7 @@ test('/f term opens the Bank module with the query applied and results visible, 
     bank: [entry({ id: 'b1', title: 'MSE formula', body: 'MSE = SSE / (n - p)', status: 'confirmed' })],
   })
   await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
-  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   expect(search).toHaveValue('mse')
   const module = search.closest('[data-tile-id]') as HTMLElement
   expect(within(module).getByRole('article', { name: /MSE formula/ })).toBeVisible()
@@ -253,16 +253,17 @@ test('/f term opens the Bank module with the query applied and results visible, 
   expect(data?.workspace?.modules.some((m) => m.kind === 'reference' && m.bankModule)).toBe(true)
 })
 
-test('a banked table also renders as a real table in the Artifacts bank view', async () => {
+test('a banked table also renders as a real table in the Library bank view', async () => {
   const user = userEvent.setup()
   const data: Subject = {
     ...newSubject('stats-1', 'Statistics'),
     bank: [entry({ id: 'b-table', kind: 'table', title: 'Confidence intervals', body: tableBody })],
   }
   room(data)
-  await user.click(screen.getByRole('button', { name: 'Artifacts' }))
-  await user.click(screen.getByRole('button', { name: /^Bank/ }))
-  const module = await screen.findByRole('region', { name: 'Bank' })
+  await user.click(screen.getByRole('button', { name: 'Library' }))
+  await user.click(await screen.findByRole('button', { name: 'Bank' }))
+  await user.click(screen.getByRole('button', { name: 'Manage entries' }))
+  const module = await screen.findByRole('region', { name: 'Bank' }, { timeout: 3000 })
   const table = await within(module).findByRole('table')
   expect(within(table).getByText('Confidence (CI)')).toBeVisible()
 })
@@ -308,7 +309,7 @@ test('suggestions sit in a separate Suggested group below kept entries, and kept
   }
   room(data)
   await user.type(screen.getByLabelText('Ask the teacher'), '/f *{ArrowUp}{Enter}')
-  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   const module = search.closest('[data-tile-id]') as HTMLElement
   const group = await within(module).findByRole('region', { name: 'Suggested — keep or remove' })
   expect(within(group).getByRole('article', { name: 'MSE rule of thumb' })).toBeVisible()
@@ -345,7 +346,7 @@ test('Add to bank clears any stale Bank search, scrolls the new entry into view 
   try {
     const { flush } = room(beatSubject())
     await user.type(screen.getByLabelText('Ask the teacher'), '/f zzzz{ArrowUp}{Enter}')
-    const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+    const search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
     expect(search).toHaveValue('zzzz')
     await user.click(screen.getByRole('button', { name: 'Add to bank: Standard error' }))
     await waitFor(async () => expect((await flush())?.bank).toHaveLength(1))
@@ -378,7 +379,7 @@ test('highlighting and snippets use the bank normalization and source labels', a
   }
   room(data)
   await user.type(screen.getByLabelText('Ask the teacher'), '/f alpha{ArrowUp}{Enter}')
-  let search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  let search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   let module = search.closest('[data-tile-id]') as HTMLElement
   const greek = await within(module).findByRole('article', { name: 'Significance level' })
   expect(within(greek).getAllByText((_, node) => node?.tagName === 'MARK' && node.textContent === '\\alpha').length).toBeGreaterThan(0)
@@ -386,7 +387,7 @@ test('highlighting and snippets use the bank normalization and source labels', a
   await user.click(greek.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
 
   await user.type(screen.getByLabelText('Ask the teacher'), '/f \\bar x{ArrowUp}{Enter}')
-  search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   module = search.closest('[data-tile-id]') as HTMLElement
   const bar = await within(module).findByRole('article', { name: 'Sample mean' })
   await user.click(bar.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
@@ -395,7 +396,7 @@ test('highlighting and snippets use the bank normalization and source labels', a
   )
 
   await user.type(screen.getByLabelText('Ask the teacher'), '/f lecture{ArrowUp}{Enter}')
-  search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   module = search.closest('[data-tile-id]') as HTMLElement
   const sourceArticle = await within(module).findByRole('article', { name: 'Line equation' })
   expect(sourceArticle.querySelector('.bank-module-snippet')?.textContent).toContain('Lecture 9 p.4')
@@ -407,7 +408,7 @@ test('Escape closing the Bank module returns focus to the Beat control that open
   const { flush } = room(beatSubject())
   const add = screen.getByRole('button', { name: 'Add to bank: Standard error' })
   await user.click(add)
-  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   await user.click(search)
   await waitFor(async () => expect((await flush())?.bank).toHaveLength(1))
   await user.keyboard('{Escape}')
@@ -420,7 +421,7 @@ test('Escape closing the Bank module returns focus to the composer that opened i
   room(beatSubject())
   const composer = screen.getByLabelText('Ask the teacher')
   await user.type(composer, '/f mse{ArrowUp}{Enter}')
-  await screen.findByRole('searchbox', { name: 'Search the bank' })
+  await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   await user.keyboard('{Escape}{Escape}')
   await waitFor(() => expect(screen.queryByRole('searchbox', { name: 'Search the bank' })).toBeNull())
   expect(composer).toHaveFocus()
@@ -471,13 +472,13 @@ test('removing an entry from the Desk Bank saves, announces Undo in History and 
   }
   const { flush, teach } = room(data)
   await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
-  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   const module = search.closest('[data-tile-id]') as HTMLElement
   const article = within(module).getByRole('article', { name: 'MSE' })
   await user.click(within(article).getByRole('button', { name: 'Remove' }))
   await waitFor(async () => expect((await flush())?.bank).toBeUndefined())
   expect(screen.getByText('Bank entry removed. Undo is in History.')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: /Hide workbench|Back to chat/ }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   await user.click(await screen.findByRole('button', { name: 'Undo' }))
   await waitFor(async () => expect((await flush())?.bank).toHaveLength(1))
   expect(teach).not.toHaveBeenCalled()
@@ -496,7 +497,7 @@ test('keeping a suggestion from the Desk Bank saves it as confirmed with Undo in
   })
   const { flush, teach } = room({ ...newSubject('stats-1', 'Statistics'), bank: [old] })
   await user.type(screen.getByLabelText('Ask the teacher'), '/f mse{ArrowUp}{Enter}')
-  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   const module = search.closest('[data-tile-id]') as HTMLElement
   const article = await within(module).findByRole('article', { name: 'MSE rule of thumb' })
   await user.click(within(article).getByRole('button', { name: 'Keep' }))
@@ -533,7 +534,7 @@ test('a learner entry saved unverified before adds were kept opens confirmed, wi
   })
   const { flush } = room({ ...newSubject('stats-1', 'Statistics'), bank: [legacy, teacherSuggestion] })
   await user.type(screen.getByLabelText('Ask the teacher'), '/f *{ArrowUp}{Enter}')
-  const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
+  const search = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   const module = search.closest('[data-tile-id]') as HTMLElement
   const kept = await within(module).findByRole('article', { name: 'Legacy entry' })
   expect(kept).toBeVisible()

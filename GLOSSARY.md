@@ -28,7 +28,7 @@ _Avoid_: Preferences, style guide
 Something the learner can demonstrate, such as identifying an event order that loses a notification. A topic like “concurrency” may contain several competencies.
 
 **Topic**:
-A named part of a subject that groups related exercises, artifacts and past work. The learning path and topic index are two ways to reach it. Different topics can exercise the same competency.
+A named part of a subject that groups related exercises, artifacts and past work. The learning path and the Topics list in Progress are two ways to reach it. Different topics can exercise the same competency.
 
 **Activity**:
 A particular opportunity to explore, practice, or demonstrate a competency with the teacher.
@@ -41,8 +41,16 @@ _Avoid_: Course, chapter, static worksheet
 A reusable piece of learning material, such as a simulation or annotated diagram. The same artifact can support many activities.
 
 **Saved**:
-An artifact the learner chose to keep and name with ⌘S. It keeps the definition, never the work done in it, so reopening gives a fresh practice copy. Only the learner saves, renames or removes it. Uploads are always available and are not saved again.
+An artifact the learner chose to keep and name with ⌘S. It keeps the definition, never the work done in it, so reopening gives a fresh practice copy. Only the learner saves, renames or removes it. Uploads are always available and are not saved again. Saved items and annotated pages appear in the Saved section of the Library.
 _Avoid_: Bookmark, favorite, curated
+
+**Library**:
+One searchable destination for a subject's files, Saved items, History and Bank entries, with a single search box at the top and section filters All · Files · Saved · History · Bank. Bank entries are findable there beside saved items without being duplicated into Saved. Selecting a Bank entry reveals that entry in the Bank, including a suggested entry while a checkpoint is open.
+_Avoid_: Notebook, Artifacts, Bank drawer (each is a section of the Library)
+
+**History**:
+The Library section holding closed cards and earlier explanations, plus the saved changes made since the subject was opened. Undo works until the learner closes the subject and is not persisted across restarts. Closed cards and earlier explanations reopen as continuation copies with a Return to my work banner.
+_Avoid_: Log, archive, notebook history
 
 **Bank entry**:
 A typed fact a subject keeps — a formula, constant, table, definition or rule — with its source, symbols, when it applies and the learner's own note on the mistake they made with it. An entry the learner adds is kept on adding; a teacher or an import may suggest one, which stays a suggestion until the learner keeps it. Only kept entries may be read by a checker, hint, answer key, the exam sheet or the drill. The bank records what the learner keeps; it never records evidence or moves the learning path.
@@ -101,8 +109,8 @@ _Avoid_: Error score, weakness
 The one obvious next step when a subject opens with no card open on the desk (no modules, or all closed or minimized), when the last open card closes, or after `/today`: one large primary action naming a verb, the thing and roughly how long, with one plain line of why now. Over open cards it becomes a slim one-line **Today bar** above the desk with the same lead, why-now when it fits, the same **Other options** content in a small popover, and Close; the bar never takes focus on open and never covers cards or moves them more than its own height. Due review leads unless a Beat was interrupted mid-way, when Continue leads; a Beat untouched for more than 2 local days no longer leads over due review and returns as Resume behind Other options, and legacy Beat work with no `touchedAt` timestamp is treated as stale whenever due review waits (otherwise it may still lead). Returned parks keep the three return slots, soonest first; a stale Beat has no `returnBy` return date, so it follows them and says "left <day>" rather than "back"; Ask is the lead itself only when nothing else applies. Everything else — due review when it is not the lead, returned parks and stale Beats, and at most one offer — sits behind **Other options**, along with Ask when it is not the lead. It is derived on every read, writes no evidence and asks no teacher, and never shows during a teacher turn, locked state, the Practice card, or a brand-new subject's calibration. When cards are open it stays above them; Progress also keeps one line. A failed load says so on the card, bar and Progress line with Retry.
 _Avoid_: Dashboard, daily plan, agenda
 
-**Session summary**:
-One line on the Subjects screen after the learner leaves a subject, naming only what changed in that visit: entries kept, items added to review, any slip class seen twice, and the next due day. It compares the subject as the room opened with the subject now, is local and dismissible, and makes no judgement.
+**Session summary** (removed 2026-12-14 at the learner's request):
+The line on the Subjects screen after leaving a subject was removed with its wiring and helper; leaving no longer reports what changed in the visit.
 _Avoid_: Report, scorecard, recap
 
 **Parked step**:

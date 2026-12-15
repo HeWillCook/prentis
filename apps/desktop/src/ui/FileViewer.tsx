@@ -13,7 +13,6 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { StoredMaterial, StudioPort } from '../contracts'
 import { FileBadge, fileExtension, folderLabel, formatFileSize } from './FileBadge'
 import { MathText } from './MathText'
-import { openPdf } from './PdfReader'
 import { usePdfCanvas } from './usePdfCanvas'
 
 function decodeBase64Bytes(encoded: string) {
@@ -119,7 +118,8 @@ function PdfCanvasViewer({
     let loaded: PDFDocumentProxy | undefined
     setError('')
     setPdf(undefined)
-    void openPdf(decodeBase64Bytes(data))
+    void import('./PdfReader')
+      .then(({ openPdf }) => openPdf(decodeBase64Bytes(data)))
       .then((doc) => {
         if (cancelled) {
           void doc.loadingTask.destroy()

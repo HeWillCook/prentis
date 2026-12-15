@@ -217,7 +217,7 @@ test('a reply that adds a tile while the conversation view is open brings the de
   const { user, teach } = room(data)
   teach.mockResolvedValue(JSON.stringify({ text: 'Here.', reference: { title: 'Laplace pairs', sections: [{ body: 'PAIR-BODY' }] } }))
   await user.click(await screen.findByRole('button', { name: 'Calc' }))
-  await user.click(screen.getByRole('button', { name: 'Hide workbench' }))
+  await user.click(screen.getByRole('button', { name: 'Chat log' }))
   expect(screen.queryByRole('button', { name: 'Maximize Solve by integrating factor' })).not.toBeInTheDocument()
   await user.type(screen.getByLabelText('Ask the teacher'), 'Give me the Laplace pairs{Enter}')
   await waitFor(() => expect(screen.getByText('PAIR-BODY')).toBeInTheDocument())

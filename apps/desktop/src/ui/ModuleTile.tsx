@@ -34,6 +34,7 @@ export function ModuleTile({
   chatPanel,
   chatBubble,
   onFocus,
+  onSave,
   onClose,
   onToggleMaximize,
   onDismissIntro,
@@ -58,6 +59,7 @@ export function ModuleTile({
   chatPanel?: ReactNode
   chatBubble?: ReactNode
   onFocus: () => void
+  onSave?: () => void
   onClose: () => void
   onToggleMaximize: () => void
   onDismissIntro?: () => void
@@ -118,6 +120,20 @@ export function ModuleTile({
                 Undo
               </button>
             </span>
+          )}
+          {onSave && (
+            <button
+              type="button"
+              className="tile-ctrl ctrl-save"
+              aria-label={'Save ' + mod.title}
+              title="Save (⌘S)"
+              onClick={onSave}
+            >
+              <Bookmark aria-hidden="true" />
+              <span className="tile-save-label" aria-hidden="true">
+                Save
+              </span>
+            </button>
           )}
           <span className="tile-actions-divider" aria-hidden="true" />
           <button

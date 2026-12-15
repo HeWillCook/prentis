@@ -15,7 +15,7 @@ import type {
 } from '../contracts'
 import { beatBlockKey, beatTaskKey } from './beat'
 import { changeMain, guidance, mainThread } from './guidance'
-import type { KeyDisputeRefusal, SavedChange } from './change'
+import { guardedUndo, type KeyDisputeRefusal, type SavedChange } from './change'
 
 // SavedChange and its refusal reasons live beside memory, not inside it: modules
 // memory imports need to name them without closing a cycle.
@@ -322,9 +322,10 @@ export function applyOverview(data: Subject, patch: OverviewPatch): { data: Subj
     measures: mergeByLabel(base.measures, patch.measures, 12),
     materials: mergeByLabel(base.materials, patch.materials, 16),
   }
+  const guarded = guardedUndo('overview', overview, restore('overview', data.overview))
   return {
     data: { ...data, overview },
-    saved: { kind: 'overview', label: 'Saved to overview', undo: restore('overview', data.overview) },
+    saved: { kind: 'overview', label: 'Saved to overview', ...guarded },
   }
 }
 
@@ -345,9 +346,10 @@ export function applyStruggles(
     changed = true
   }
   if (!changed) return { data }
+  const guarded = guardedUndo('struggles', struggles, restore('struggles', data.struggles))
   return {
     data: { ...data, struggles },
-    saved: { kind: 'struggle', label: 'Saved to watch for', undo: restore('struggles', data.struggles) },
+    saved: { kind: 'struggle', label: 'Saved to watch for', ...guarded },
   }
 }
 

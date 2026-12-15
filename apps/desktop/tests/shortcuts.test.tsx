@@ -86,7 +86,7 @@ test('⌘S names and saves a card, and ⌘O reopens it as a fresh copy without a
   await screen.findByRole('button', { name: 'Close Trig identities' })
 
   await user.keyboard('{Meta>}s{/Meta}')
-  const dialog = await screen.findByRole('dialog', { name: 'Save to Notebook' })
+  const dialog = await screen.findByRole('dialog', { name: 'Save to Library' })
   const name = within(dialog).getByLabelText('Name')
   expect(name).toHaveValue('Trig identities · reference sheet')
   await user.clear(name)
@@ -121,9 +121,9 @@ test('slash commands run locally, and an unknown one is never sent', async () =>
 
   await user.clear(box)
   await user.type(box, '/notebook')
-  expect(screen.getByRole('option', { name: /Open the Notebook/ })).toBeVisible()
+  expect(screen.getByRole('option', { name: /Open the Library/ })).toBeVisible()
   await user.keyboard('{Enter}')
-  expect(await screen.findByRole('dialog', { name: 'Notebook' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Library' })).toBeVisible()
   expect(box).toHaveValue('')
   expect(teach).not.toHaveBeenCalled()
 })
