@@ -201,19 +201,38 @@ const journey = z
   .refine(
     (p) => p.steps.some((s) => s.id === p.next) && new Set(p.steps.map((s) => s.id)).size === p.steps.length,
   )
+// Append only: the first id labels entries saved before a model was recorded (ADR 15).
 export const teacherModels = [
   'gemini-4-neon-medium',
   'gemini-4-carbon-medium',
   'gemini-4-hydrogen-medium',
+  'claude-haiku-5-5',
+  'claude-sonnet-5-5',
+  'claude-opus-5-5',
+  'gpt-6-luna',
+  'gpt-6.2-sol',
+  'gpt-6.3-astra',
 ] as const
 export type TeacherModel = (typeof teacherModels)[number]
 export const modelNames: Record<TeacherModel, string> = {
   'gemini-4-neon-medium': 'Gemini 4 Neon',
   'gemini-4-carbon-medium': 'Gemini 4 Carbon',
   'gemini-4-hydrogen-medium': 'Gemini 4 Hydrogen',
+  'claude-haiku-5-5': 'Claude Haiku 5.5',
+  'claude-sonnet-5-5': 'Claude Sonnet 5.5',
+  'claude-opus-5-5': 'Claude Opus 5.5',
+  'gpt-6-luna': 'GPT-6 Luna',
+  'gpt-6.2-sol': 'GPT-6.2 Sol',
+  'gpt-6.3-astra': 'GPT-6.3 Astra',
 }
 export function providerName(model: TeacherModel) {
-  return model.startsWith('gemini-') ? 'Google' : 'Your provider'
+  return model.startsWith('gemini-')
+    ? 'Google'
+    : model.startsWith('claude-')
+      ? 'Anthropic'
+      : model.startsWith('gpt-')
+        ? 'OpenAI'
+        : 'Your provider'
 }
 export const recall = z.strictObject({
   key: z.string().regex(/^(?:activity-\d+-\d+|source-[A-Za-z0-9_-]{1,64})$/),
@@ -756,7 +775,9 @@ export function parseSubjectForLoad(raw: unknown): ParsedSubjectForLoad {
 
   return { data: subject.parse(sanitized), quarantined }
 }
-export type Install = 'local' | 'managed'
+// Which signed CLI the host starts: Antigravity's own install or the managed copy, or the
+// learner's Claude Code or Codex (ADR 15).
+export type Install = 'local' | 'managed' | 'claude' | 'codex'
 export type Connection = 'missing' | 'incompatible' | 'signedOut' | 'quota' | 'ready'
 export type Share = {
   check?: string

@@ -1,5 +1,5 @@
 {
-  "version": "trial4-a",
+  "version": "trial4-teacher",
   "title": "Prentis visual check",
   "seed": {
     "bank": [
@@ -296,6 +296,68 @@
             "Open Phase 3 core",
             "Open Review tools and visual samples",
             "Use Overall to jump back to any area"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "teacher",
+      "title": "Teacher apps and models",
+      "pages": [
+        {
+          "id": "teacher-picker",
+          "title": "Choose your teacher app; each feature gets a recommended model",
+          "check": "**What changed:** Teacher setup now starts with one choice: Antigravity, Claude Code or Codex. Below it, one list shows the model each feature will use. Lessons and folder lessons use a balanced model; checkpoints and module chat use the fastest one. Codex says plainly that it can't do folder lessons.\n\n**Why it helps:** You pick the app you pay for, and Prentis picks the lightest model on that plan that can do each job, so quick checks don't burn your lesson quota.\n\n**When you'd use it:** The first time you connect, or when you want to teach with a different plan.\n\n**Try it:** On the home screen press **Teacher · …**. Use the arrow keys to move between the three apps and read the list each time. Narrow the window.\n\n**Right looks like:** Antigravity shows Gemini 4 Neon for Lessons and Gemini 4 Hydrogen for Checkpoints; Claude Code shows Claude Sonnet 5.5 and Claude Haiku 5.5; Codex shows GPT-6.2 Sol and GPT-6 Luna, and **Folder lessons · Not available** with the reason. The marks are simple drawn glyphs, not the companies' logos. The three cards stack on a narrow window with no sideways scrolling.",
+          "area": "Teacher setup",
+          "where": "Home screen (Back to Subjects), then the Teacher button.",
+          "steps": [
+            "Press the Teacher button on the home screen",
+            "Tab to the selected app card, then press the right arrow twice and back",
+            "Read the model list for each app",
+            "Narrow the window to its minimum width",
+            "Press Escape to close"
+          ]
+        },
+        {
+          "id": "teacher-change-models",
+          "title": "Change a feature's model in one place, and go back",
+          "check": "**What changed:** Every model can be changed under one **Change models** link. Each feature's menu starts on **Recommended · …**. A changed feature says **Your choice** in the list, and **Use the recommendations** puts everything back.\n\n**Why it helps:** The simple path needs no decisions, but you can still give lessons a stronger model when a topic is hard.\n\n**When you'd use it:** When a lesson feels too shallow, or you want to save quota.\n\n**Try it:** In Teacher setup choose Claude Code, open **Change models**, set Lessons to Claude Opus 5.5, then press **Use the recommendations**.\n\n**Right looks like:** the heading changes to **Your models** and Lessons reads Claude Opus 5.5 · Your choice; the other features stay Recommended; after **Use the recommendations** everything says Recommended again. If you had picked a model in the old Setup, it is still your lesson model after this update.",
+          "area": "Teacher setup",
+          "where": "Home screen → Teacher button → Change models.",
+          "steps": [
+            "Open Teacher setup and choose Claude Code",
+            "Open Change models",
+            "Set Lessons to Claude Opus 5.5",
+            "Check the list says Your choice only for Lessons",
+            "Press Use the recommendations"
+          ]
+        },
+        {
+          "id": "teacher-connect-cli",
+          "title": "Connect Claude Code or Codex with a separate Prentis sign-in",
+          "check": "**What changed:** Claude Code and Codex can teach, using your own installed CLI and plan. Prentis keeps its own sign-in folder for each, so your CLAUDE.md, AGENTS.md, memory, hooks, MCP servers and past sessions never reach a lesson.\n\n**Why it helps:** You can study on whichever plan has usage left, without mixing your coding setup into your study.\n\n**When you'd use it:** Once per app, before its first lesson.\n\n**Try it:** Choose Claude Code and press **Check connection**. It should ask you to sign in; press **Sign in with Anthropic** and finish in the browser. Repeat for Codex (**Sign in with ChatGPT**). Then send one real question in a subject.\n\n**Right looks like:** before sign-in the status explains Prentis keeps its own sign-in; after it, **Connected · signed in with your Claude plan** (or ChatGPT) and the card says Connected. The answer arrives as usual. This is the first live run of either CLI from Prentis, so note anything odd, how long the first answer took, and whether a folder lesson works with Claude Code.",
+          "area": "Teacher setup",
+          "where": "Home screen → Teacher button, then any real subject.",
+          "steps": [
+            "Choose Claude Code and press Check connection",
+            "Sign in with Anthropic in the browser",
+            "Choose Codex, check, and sign in with ChatGPT",
+            "Open a subject and send one question with each",
+            "Note how long the first answer took"
+          ]
+        },
+        {
+          "id": "teacher-out-of-quota",
+          "title": "Out of usage: the turn says so and offers a plan you already connected",
+          "check": "**What changed:** When a plan is out of usage or signed out, the turn now says so in plain words, your question stays in the box, and if you have connected another app you get one button: **Switch to …**. Prentis never switches by itself, because another app is another subscription.\n\n**Why it helps:** Running out of Antigravity usage no longer stops a study session cold, and you stay in control of which plan pays.\n\n**When you'd use it:** When a plan hits its limit mid-session.\n\n**Try it:** With Antigravity out of usage (as today) and Claude Code connected, send a question. Press **Switch to Claude Code**, then press Send yourself.\n\n**Right looks like:** the message names Antigravity and says this question wasn't answered and your desk still works; your draft is still in the box; the offer names Claude Code, your Claude plan and Claude Sonnet 5.5; pressing it sends nothing and shows **Now using Claude Code**; your next Send goes to Claude Code. In a module chat the offer sits under the chat, your question stays there, and it names Claude Haiku 5.5. With no other app connected there is no switch button. If you can't reproduce an empty plan, mark this Couldn't test.",
+          "area": "Teacher",
+          "where": "Any real subject while one plan is out of usage.",
+          "steps": [
+            "Connect a second app in Teacher setup",
+            "Send a question while the first plan is out of usage",
+            "Read the message and check the draft is still there",
+            "Press Switch to … and confirm nothing was sent",
+            "Press Send and confirm the answer comes from the new app, then try the same in a module chat"
           ]
         }
       ]

@@ -1,9 +1,11 @@
 import { folderColor } from './folderColor'
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, FolderOpen, Plus, Settings2 } from 'lucide-react'
-import { newSubject } from '../app'
-import { teacherModels, modelNames, type StudioPort, type StudyStore, type Subject } from '../contracts'
-import { Modal, Setup } from './StudySetup'
+import { harnessInstall, newSubject, switchTo } from '../app'
+import { harnessInfo, modelNames, type StudioPort, type StudyStore, type Subject } from '../contracts'
+import { Modal } from './StudySetup'
+import { Setup } from './TeacherSetup'
+import { useTeacherChoice } from './useTeacherChoice'
 import { StudyRoom } from './StudyRoom'
 import { SurfaceBoundary } from './SurfaceBoundary'
 import { usePreference } from './usePreference'
@@ -102,7 +104,8 @@ export function Studio({
   examples: ReactNode
 }) {
   const [install, choose] = usePreference('installation', ['local', 'managed'])
-  const [model, changeModel] = usePreference('teacherModel', teacherModels)
+  const teacher = useTeacherChoice()
+  const model = teacher.lanes.lesson
   const [onboarding, finish] = usePreference('teacherSetup', ['new', 'connected', 'local'])
   const [setup, show] = useState(false)
   const [profile, showProfile] = useState(false)
@@ -205,8 +208,14 @@ export function Studio({
                 } else setWorking((before) => (before === room ? undefined : before))
               }}
               notify={(status) => notify({ id: room.data.id, status })}
-              install={install}
+              install={harnessInstall(teacher.choice.harness, install)}
               model={model}
+              teacher={{
+                choice: teacher.choice,
+                lanes: teacher.lanes,
+                connected: teacher.connected,
+                switchTo: (harness) => teacher.change(switchTo(teacher.choice, harness)),
+              }}
               setup={() => show(true)}
               home={() => {
                 open(undefined)
@@ -292,7 +301,7 @@ export function Studio({
                     </button>
                   )}
                   <button disabled={busy || !!working} onClick={() => show(true)}>
-                    <Settings2 /> Teacher · {modelNames[model]}
+                    <Settings2 /> Teacher · {harnessInfo[teacher.choice.harness].name} · {modelNames[model]}
                   </button>
                 </div>
               </>
@@ -331,8 +340,10 @@ export function Studio({
           port={port}
           install={install}
           choose={choose}
-          model={model}
-          changeModel={changeModel}
+          choice={teacher.choice}
+          changeChoice={teacher.change}
+          connectedTeachers={teacher.connected}
+          markConnected={teacher.markConnected}
           offline={() => finish('local')}
           connected={() => finish('connected')}
           close={() => show(false)}

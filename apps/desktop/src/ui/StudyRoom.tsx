@@ -171,6 +171,7 @@ import type { ContractSaveOutcome } from './ContractSettings'
 import { useBankState, type SuggestionOffer } from './useBankState'
 import './access.css'
 import { Modal } from './StudySetup'
+import { laneModel, teacherTrouble, TeacherSwitch, type RoomTeacher, type TeacherTrouble } from './TeacherSwitch'
 import { anotherWay } from './anotherWay'
 import { PracticeSession, PracticeMode, PrivateCopy } from './Practice'
 import { MathBench, MathText } from './MathBench'
@@ -188,6 +189,8 @@ type Props = {
   initial: { data: Subject; revision: number }
   model: TeacherModel
   install: Install
+  // The learner's teacher choice per feature (ADR 15). Absent, every request uses `model`.
+  teacher?: RoomTeacher
   setup: () => void
   home: () => void
 }
@@ -308,6 +311,7 @@ export function StudyRoom({
   initial,
   install,
   model,
+  teacher,
   setup,
   home,
 }: Props) {
@@ -515,6 +519,7 @@ export function StudyRoom({
   const [chatStream, setChatStream] = useState<Record<string, string>>({})
   const [chatBusyId, setChatBusyId] = useState<string | null>(null)
   const [chatErrors, setChatErrors] = useState<Record<string, string>>({})
+  const [chatTrouble, setChatTrouble] = useState<Record<string, TeacherTrouble | undefined>>({})
   const chatBubbles = useRef<Map<string, HTMLButtonElement | null>>(new Map())
   const openChat = (moduleId: string, prefix?: string) => {
     setAskOpenId(moduleId)
@@ -1153,6 +1158,8 @@ export function StudyRoom({
   // When the current request started, so its elapsed time survives the status being drawn again.
   const [busySince, setBusySince] = useState(0)
   const [error, fail] = useState('')
+  // A plan problem the host named, shown with the error and an offer of another connected teacher.
+  const [trouble, setTrouble] = useState<TeacherTrouble>()
   // What a local command just did. It sits with the teacher's bubble and clears on the next command or message.
   const [notice, setNotice] = useState('')
   // A room status that must stay readable over a saved draft (for example a Beat that left the desk).
@@ -2054,6 +2061,7 @@ export function StudyRoom({
         ...(checkpoint ? { check: checkpoint.check, focus: sharedFocus!, catalog: false, proposal: false } : {}),
         brief: learnerBrief(snapshot, profile, Date.now(), localDay(), fastCheck(sharedFocus) ? 'check' : 'lesson'),
       }
+      share.model = laneModel(teacher, model, { check: fastCheck(sharedFocus), folder: share.folder })
       if (revision !== share.revision) throw Error()
       const approved = await port.preview(share)
       if (id !== generation.current) return
@@ -2229,11 +2237,13 @@ export function StudyRoom({
       if (!location.current.visible) notify('Reply ready')
       else if (location.current.page !== 'Learn') mark(true)
       return shown
-    } catch {
+    } catch (problem) {
       if (id === generation.current && !location.current.visible) notify('No reply · Draft saved')
+      const plan = started ? teacherTrouble(problem, teacher, { check: !!checkpoint, folder: library }) : undefined
+      setTrouble(plan?.trouble)
       if (id === generation.current)
         fail(
-          started
+          plan ? plan.message : started
             ? 'No usable reply. Your draft is here. Check the connection with the model button, then try again.'
             : library
               ? 'Open the files button at the bottom of the chat to check for changes, then retry your question.'
@@ -2489,6 +2499,7 @@ export function StudyRoom({
     setAskDrafts((d) => ({ ...d, [moduleId]: '' }))
     setChatAbouts((a) => ({ ...a, [moduleId]: undefined }))
     setChatErrors((e) => ({ ...e, [moduleId]: '' }))
+    setChatTrouble((t) => ({ ...t, [moduleId]: undefined }))
     setChatStream((c) => ({ ...c, [moduleId]: '' }))
     setChatBusyId(moduleId)
     try {
@@ -2515,6 +2526,7 @@ export function StudyRoom({
         focus: chatFocus(base, before, about),
         brief: learnerBrief(live, profile, Date.now(), localDay(), 'check'),
       }
+      share.model = laneModel(teacher, model, { chat: true })
       const board =
         mod.kind === 'activity'
           ? { tool: mod.tool, work: mod.work }
@@ -2543,7 +2555,9 @@ export function StudyRoom({
       edit(stored.data)
     } catch (problem) {
       if (problem !== 'Stopped.' && problem !== 'Cancelled') {
-        setChatErrors((e) => ({ ...e, [moduleId]: typeof problem === 'string' ? problem : 'The answer didn’t arrive. Try again.' }))
+        const plan = teacherTrouble(problem, teacher, { chat: true })
+        setChatTrouble((t) => ({ ...t, [moduleId]: plan?.trouble }))
+        setChatErrors((e) => ({ ...e, [moduleId]: plan?.message ?? (typeof problem === 'string' ? problem : 'The answer didn’t arrive. Try again.') }))
       }
     } finally {
       setChatBusyId(null)
@@ -3026,6 +3040,7 @@ export function StudyRoom({
                     </article>
                   )}
                   {error && <p role="alert">{error}</p>}
+                  {error && trouble && teacher && <TeacherSwitch teacher={teacher} trouble={trouble} switched={(text) => { fail(''); setDeskNotice(text) }} />}
                   {thread.entries.length >= 500 && (
                     <p role="alert">This subject has reached its limit of 500 entries. Your work is saved.</p>
                   )}
@@ -3331,7 +3346,10 @@ export function StudyRoom({
                     </p>
                   )}
                   {error ? (
-                    <p className="roaming-alert" role="alert">{error}</p>
+                    <>
+                      <p className="roaming-alert" role="alert">{error}</p>
+                      {trouble && teacher && <TeacherSwitch teacher={teacher} trouble={trouble} switched={(text) => { fail(''); setDeskNotice(text) }} />}
+                    </>
                   ) : offer ? (
                     <div className="roaming-status-copy">
                       <p>{offer.text}</p>
@@ -4083,6 +4101,7 @@ export function StudyRoom({
                     }
                     chatPanel={
                       askOpenId === mod.id && (
+                        <>
                         <ModuleChat
                           title={mod.title}
                           messages={mod.chat ?? []}
@@ -4138,6 +4157,18 @@ export function StudyRoom({
                             chatBubbles.current.get(mod.id)?.focus({ preventScroll: true })
                           }}
                         />
+                        {chatTrouble[mod.id] && teacher && (
+                          <TeacherSwitch
+                            teacher={teacher}
+                            trouble={chatTrouble[mod.id]!}
+                            switched={(text) => {
+                              setChatErrors((e) => ({ ...e, [mod.id]: '' }))
+                              setChatTrouble((t) => ({ ...t, [mod.id]: undefined }))
+                              setDeskNotice(text)
+                            }}
+                          />
+                        )}
+                        </>
                       )
                     }
                     onFocus={() => {

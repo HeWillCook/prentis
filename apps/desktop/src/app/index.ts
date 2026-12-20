@@ -55,3 +55,4 @@ export function loadToday() {
 export * from './items'
 export * from './mixedSet'
 export * from './sitting'
+export * from './teacherChoice'

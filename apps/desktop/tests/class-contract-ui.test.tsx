@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import type { StudioPort } from '../src/contracts'
-import { Setup } from '../src/ui/StudySetup'
+import { Setup } from '../src/ui/TeacherSetup'
 
 const port = {
   list: async () => [],
@@ -23,8 +23,10 @@ function setup(contract?: Parameters<typeof Setup>[0]['contract']) {
       port={port}
       install="local"
       choose={() => {}}
-      model="gemini-4-neon-medium"
-      changeModel={() => {}}
+      choice={{ harness: 'antigravity', models: {} }}
+      changeChoice={() => {}}
+      connectedTeachers={[]}
+      markConnected={() => {}}
       connected={() => {}}
       offline={() => {}}
       close={() => {}}
