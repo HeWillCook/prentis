@@ -145,7 +145,7 @@
       "area": "Export",
       "tag": "new",
       "title": "See what a subject export contains before writing anything",
-      "why": "Your cheat sheet, notes, plan and misses should live in your own notes folder too, as plain Markdown with LaTeX. Nothing is written until you press export and choose a folder.",
+      "why": "Your bank, notes, plan and misses should live in your own notes folder too, as plain Markdown with LaTeX. Nothing is written until you press export and choose a folder.",
       "when": "Before an exam, or whenever you want your work outside Prentis.",
       "steps": [
         "Read the line about where the export goes",
@@ -155,8 +155,8 @@
       ],
       "expect": [
         "It names the one folder it will create, **Statistics (Prentis)**, and says nothing else is written",
-        "README, Cheat sheet, Notes, Plan and Misses are listed; only files with something in them appear",
-        "The cheat sheet shows formulas in `$$ … $$` blocks grouped by topic, and the plan marks the next step",
+        "README, Bank, Notes, Plan and Misses are listed; only files with something in them appear, and the README says 2 suggested bank entries were left out",
+        "The bank file shows formulas in `$$ … $$` blocks grouped by topic, and the plan marks the next step",
         "Exporting says how many files went where; cancelling says nothing was written"
       ],
       "example": {
@@ -166,7 +166,7 @@
       "targets": [
         "Choose a folder and export",
         "Statistics (Prentis)",
-        "Cheat sheet.md"
+        "Bank.md"
       ]
     },
     {
@@ -185,7 +185,7 @@
       "expect": [
         "The picker opens over the window with **Export here**; Cancel writes nothing",
         "Exactly one new folder, **ISYE 3770 (Prentis)** or similar, appears inside the folder you picked, with only the listed .md files",
-        "Only files with something in them are written; ISYE 3770 has no kept bank entries or notes yet, so expect README and Plan, and the plan points **← next** only at a step you haven't done on your own",
+        "Only README and Plan: your 3 bank entries saved from Beats were never kept, and the README says so; **← next** sits on the same step the app's path shows",
         "Exporting again into the same place updates those files and leaves anything else in the folder alone"
       ],
       "open": {

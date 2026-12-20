@@ -1,18 +1,19 @@
 import type { BankEntry, MissCause, Subject } from '../contracts'
 import { examDate, sittingAllows, slipWordings } from '../learning'
+import { guidance } from './guidance'
 import { pathLevels } from './memory'
 import { notesExport } from './readerClips'
 import { sittingMissReview } from './sitting'
 import { slipLedgerOf } from './slips'
 
 // A whole subject as a folder of plain Markdown with LaTeX math (ADR 0014: export to the tool
-// that does the job). The learner's own notes folder is where a cheat sheet, a plan and
+// that does the job). The learner's own notes folder is where the bank, a plan and
 // per-topic notes live, so each file is one of those. Everything here is built locally from
 // what the subject already keeps: kept bank entries only (a suggestion is untrusted), the
 // learner's notes, the path, and misses with what to change. The host writes only these
 // names, into a folder the learner picks, and only when they press Export.
 
-export const exportFileNames = ['README.md', 'Cheat sheet.md', 'Notes.md', 'Plan.md', 'Misses.md', 'Practice exams.md'] as const
+export const exportFileNames = ['README.md', 'Bank.md', 'Notes.md', 'Plan.md', 'Misses.md', 'Practice exams.md'] as const
 export type ExportFileName = (typeof exportFileNames)[number]
 export type ExportFile = { name: ExportFileName; text: string }
 export type SubjectExport = { folder: string; files: ExportFile[]; reason?: string }
@@ -24,12 +25,12 @@ const link = (name: string) => `[${name.replace(/\.md$/, '')}](${encodeURI(name)
 
 /** A folder name safe on every desktop file system, from the subject's untrusted name. */
 export function exportFolderName(name: string): string {
-  const base = name
-    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, ' ')
+  const clean = name
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[.\s]+/, '')
-    .slice(0, 60)
-    .trim()
+  // Cut by code point so an emoji is never split into a broken half.
+  const base = [...clean].slice(0, 60).join('').trim()
   return `${base || 'Subject'} (Prentis)`
 }
 
@@ -46,7 +47,7 @@ function mathBlock(entry: BankEntry): string {
   return body
 }
 
-function cheatSheet(data: Subject): { text: string; count: number } {
+function bankFile(data: Subject): { text: string; count: number } {
   const kept = (data.bank ?? []).filter((entry) => entry.status === 'confirmed')
   if (!kept.length) return { text: '', count: 0 }
   const groups = new Map<string, BankEntry[]>()
@@ -55,7 +56,7 @@ function cheatSheet(data: Subject): { text: string; count: number } {
     groups.set(topic, [...(groups.get(topic) ?? []), entry])
   }
   const topics = [...groups.keys()].sort((a, b) => (a === 'Other' ? 1 : 0) - (b === 'Other' ? 1 : 0) || a.localeCompare(b))
-  const parts = [`# Cheat sheet · ${oneLine(data.name)}`, '', 'Kept bank entries, pinned first. Suggestions you have not kept are left out.']
+  const parts = [`# Bank · ${oneLine(data.name)}`, '', 'Kept bank entries, pinned first. Suggestions you have not kept are left out.']
   for (const topic of topics) {
     parts.push('', `## ${oneLine(topic)}`)
     const entries = groups.get(topic)!.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || a.title.localeCompare(b.title))
@@ -95,13 +96,11 @@ function plan(data: Subject, now: number): { text: string; steps: number } {
   if (journey) {
     const levels = pathLevels(data, now)
     parts.push('', '## Path', '')
-    const isDone = (id: string) => ['independent', 'retained'].includes(levels.get(id) ?? '')
-    // The saved next step may already be done on your own; point at the first open step from there.
-    const from = Math.max(0, journey.steps.findIndex((step) => step.id === journey.next))
-    const nextId = journey.next ? journey.steps.slice(from).find((step) => !isDone(step.id))?.id : undefined
+    // The same next step the app's path shows (none while calibrating).
+    const nextId = guidance(data).next?.id
     journey.steps.forEach((step, at) => {
       const level = levels.get(step.id)
-      const done = isDone(step.id)
+      const done = level === 'independent' || level === 'retained'
       const next = step.id === nextId ? ' **← next**' : ''
       parts.push(`${at + 1}. [${done ? 'x' : ' '}] **${oneLine(step.topic)}** — ${oneLine(step.task)} (${step.minutes} min)${level ? ` · ${levelWords[level] ?? level}` : ''}${next}`)
     })
@@ -190,7 +189,7 @@ function practiceExams(data: Subject): { text: string; count: number } {
 export function subjectExport(data: Subject, now: number, day: string): SubjectExport {
   const folder = exportFolderName(data.name)
   if (!sittingAllows(data, 'reveal').allowed) return { folder, files: [], reason: refusal }
-  const sheet = cheatSheet(data)
+  const sheet = bankFile(data)
   const notes = notesExport(data)
   const path = plan(data, now)
   const missed = misses(data)
@@ -198,8 +197,8 @@ export function subjectExport(data: Subject, now: number, day: string): SubjectE
   const files: ExportFile[] = []
   const index: string[] = []
   if (sheet.count) {
-    files.push({ name: 'Cheat sheet.md', text: sheet.text })
-    index.push(`- ${link('Cheat sheet.md')}: ${sheet.count} kept bank entr${sheet.count === 1 ? 'y' : 'ies'}`)
+    files.push({ name: 'Bank.md', text: sheet.text })
+    index.push(`- ${link('Bank.md')}: ${sheet.count} kept bank entr${sheet.count === 1 ? 'y' : 'ies'}`)
   }
   if (notes.count) {
     files.push({ name: 'Notes.md', text: notes.text.endsWith('\n') ? notes.text : notes.text + '\n' })
@@ -217,6 +216,7 @@ export function subjectExport(data: Subject, now: number, day: string): SubjectE
     files.push({ name: 'Practice exams.md', text: exams.text })
     index.push(`- ${link('Practice exams.md')}: ${exams.count} question${exams.count === 1 ? '' : 's'}`)
   }
+  const suggested = (data.bank ?? []).filter((entry) => entry.status !== 'confirmed').length
   const readme = [
     `# ${oneLine(data.name) || 'Subject'}`,
     ...(data.goal.trim() ? ['', oneLine(data.goal)] : []),
@@ -224,6 +224,7 @@ export function subjectExport(data: Subject, now: number, day: string): SubjectE
     `Exported from Prentis on ${day}. Plain Markdown; math is LaTeX between $ signs.`,
     '',
     ...(index.length ? index : ['Nothing kept yet: no kept bank entries, notes, plan or misses.']),
+    ...(suggested ? ['', `${suggested} suggested bank entr${suggested === 1 ? 'y is' : 'ies are'} left out until you keep ${suggested === 1 ? 'it' : 'them'} in the Bank.`] : []),
   ].join('\n')
   return { folder, files: [{ name: 'README.md', text: readme + '\n' }, ...files] }
 }

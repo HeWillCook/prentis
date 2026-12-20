@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 type Result<T> = std::result::Result<T, &'static str>;
 
-const NAMES: [&str; 6] = ["README.md", "Cheat sheet.md", "Notes.md", "Plan.md", "Misses.md", "Practice exams.md"];
+const NAMES: [&str; 6] = ["README.md", "Bank.md", "Notes.md", "Plan.md", "Misses.md", "Practice exams.md"];
 const MAX_FILE_BYTES: usize = 2_000_000;
 const INVALID: &str = "That export could not be written.";
 
@@ -71,7 +71,7 @@ mod tests {
     #[test]
     fn writes_only_the_fixed_names_inside_one_new_subfolder() {
         let dir = tempfile::tempdir().unwrap();
-        let files = json!([{"name":"README.md","text":"# Stats\n"},{"name":"Cheat sheet.md","text":"$$x$$\n"}]);
+        let files = json!([{"name":"README.md","text":"# Stats\n"},{"name":"Bank.md","text":"$$x$$\n"}]);
         let target = write_export(dir.path(), "Stats (Prentis)", &files).unwrap();
         assert_eq!(target, dir.path().canonicalize().unwrap().join("Stats (Prentis)"));
         assert_eq!(fs::read_to_string(target.join("README.md")).unwrap(), "# Stats\n");
