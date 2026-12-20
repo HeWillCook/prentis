@@ -16,6 +16,8 @@ Prentis had grown an essay word processor (Writing, which became `/write`) with 
 
 **The learner can keep any note back.** Each note in Notes has a **Share with teacher** checkbox, on by default. The Notes list says plainly that the teacher reads them. A kept-back highlight carries `private: true`; a kept-back lesson note carries `annotationPrivate: true` on its entry. Notes are never sent during a sitting, and sharing cannot be changed during one. Notes stay out of the learner brief and are never evidence.
 
+**A whole subject exports as plain Markdown.** `/export` (added December 20) builds a fixed set of files in the renderer (`subjectExport`): README, Cheat sheet (kept bank entries only, formulas in `$$` blocks), Notes, Plan (goal, dates and path), Misses (slips to watch for and last-sitting misses with what to change) and Practice exams (checked keys only). A file with nothing in it is left out. The learner previews them, then picks a folder in the macOS picker. The host (`export_subject`) writes only those six names into one subfolder, `<subject> (Prentis)`, refuses a link or non-file in the way, caps each file at 2 MB, and never writes unless the learner chose a folder in that same call. Export is refused during a sitting. Exporting again overwrites the same names and leaves anything else in the folder, including a file a newer export no longer produces.
+
 ## Consequences
 
 The teacher can say "your note says SD and SE are the same; let's separate them" without being asked. A learner who wants a scratch thought kept back unticks it.

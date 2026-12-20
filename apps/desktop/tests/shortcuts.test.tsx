@@ -236,11 +236,23 @@ test('/notes opens the Library on Notes without sending a message, and /write is
   expect(preview).not.toHaveBeenCalled()
 })
 
-test.each(['/write', '/draft', '/clips', '/export', '/notebook'])('the old command %s is no longer a command and is never sent', async (command) => {
+test.each(['/write', '/draft', '/clips', '/notebook'])('the old command %s is no longer a command and is never sent', async (command) => {
   const { user, teach } = enter(desk())
   await user.click(await screen.findByRole('button', {name:'Calculus'}))
   await user.type(await screen.findByLabelText('Ask the teacher'), command + '{Enter}')
   expect(await screen.findByText(new RegExp(`No command “${command}”`))).toBeVisible()
+  expect(teach).not.toHaveBeenCalled()
+})
+
+// /export once exported a Writing draft; it now exports the whole subject as Markdown and
+// still never reaches the teacher.
+test('/export opens the subject export locally and is never sent', async () => {
+  const { user, teach } = enter(desk())
+  await user.click(await screen.findByRole('button', {name:'Calculus'}))
+  await user.type(await screen.findByLabelText('Ask the teacher'), '/export{Enter}')
+  const dialog = await screen.findByRole('dialog', {name:'Export as Markdown'})
+  expect(await within(dialog).findByRole('button', {name:'Choose a folder and export'})).toBeVisible()
+  expect(screen.getAllByRole('button', {name:'Choose a folder and export'})).toHaveLength(1)
   expect(teach).not.toHaveBeenCalled()
 })
 

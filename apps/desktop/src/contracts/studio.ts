@@ -825,6 +825,9 @@ export interface StudioPort {
   // The teacher reads one practice exam and suggests its questions; the reply is checked again.
   previewExam?(share: ExamShare): Promise<string>
   readExam?(share: ExamShare, approved: string): Promise<string>
+  // Asks for a folder, then writes the export's fixed files into one subfolder there. Resolves
+  // to the folder written, or null when the learner cancels the picker.
+  exportSubject?(folder: string, files: { name: string; text: string }[]): Promise<string | null>
   loadProfile?(): Promise<LearnerProfile>
   saveProfile?(profile: LearnerProfile): Promise<void>
 }

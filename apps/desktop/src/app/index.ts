@@ -54,6 +54,7 @@ export function loadToday() {
 }
 export * from './items'
 export * from './exam'
+export * from './subjectExport'
 export * from './mixedSet'
 export * from './sitting'
 export * from './readerClips'

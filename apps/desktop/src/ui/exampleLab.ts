@@ -23,7 +23,7 @@ export const exampleLab = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('shell'), mode: z.enum(['tabs', 'lazy', 'continue']) }),
   z.strictObject({
     kind: z.literal('saving'),
-    mode: z.enum(['queue', 'uploads', 'dialog', 'profile', 'corrupt']),
+    mode: z.enum(['queue', 'uploads', 'dialog', 'profile', 'corrupt', 'export']),
   }),
   z.strictObject({
     kind: z.literal('desk'),

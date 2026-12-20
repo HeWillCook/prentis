@@ -23,6 +23,7 @@ export type CommandId =
   | 'review'
   | 'mix'
   | 'exam'
+  | 'export'
   | 'sit'
   | 'blind'
   | 'today'
@@ -58,6 +59,7 @@ const baseCommands: readonly Command[] = [
   { id: 'review', slash: 'review', title: 'Start today’s review', uses: 'local' },
   { id: 'mix', slash: 'mix', title: 'Build a mixed practice set', uses: 'local', arg: 'n' },
   { id: 'exam', slash: 'exam', title: 'Practise a past or practice exam', uses: 'local' },
+  { id: 'export', slash: 'export', title: 'Export this subject as Markdown', uses: 'local' },
   { id: 'sit', slash: 'sit', title: 'Start a sitting', uses: 'local', arg: 'name' },
   { id: 'blind', slash: 'blind', title: 'Blind review flagged items', uses: 'local' },
   { id: 'today', slash: 'today', title: 'Today: your next step', uses: 'local' },

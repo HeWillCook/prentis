@@ -216,6 +216,7 @@ const SittingSetup = lazy(() => import('./SittingSetup').then(m => ({ default: m
 const SittingReview = lazy(() => import('./SittingReview').then(m => ({ default: m.SittingReview })))
 const MixedPractice = lazy(() => import('./MixedPractice').then(m => ({ default: m.MixedPractice })))
 const PracticeExam = lazy(() => import('./PracticeExam').then(m => ({ default: m.PracticeExam })))
+const SubjectExport = lazy(() => import('./SubjectExport').then(m => ({ default: m.SubjectExport })))
 const SittingSurface = lazy(() =>
   import('./SittingSurface').then((module) => ({ default: module.SittingSurface })),
 )
@@ -393,6 +394,7 @@ export function StudyRoom({
   const { narrow, setDrawing, reveal } = view
   const [librarySection, setLibrarySection] = useState<LibrarySection>('all')
   const [subjectSettings,showSubjectSettings]=useState(false)
+  const [exporting, showExport] = useState(false)
   const [exam, showExam] = useState<{ mode: 'mix' | 'sit' | 'blind' | 'paper'; size?: number; name?: string; itemIds?: string[] }>()
   const closeExam = () => showExam(undefined)
   const [sheetOpen, showSheet] = useState<{ topic?: string }>()
@@ -1505,6 +1507,8 @@ export function StudyRoom({
       case 'blind':
       case 'exam':
         return examBusy ? 'Wait for the current reply to finish.' : undefined
+      case 'export':
+        return activeSitting(journal.data) ? 'Finish or abandon the sitting before exporting.' : undefined
       case 'sheet':
         // A pack command is hidden from a subject whose packs exclude it, and refused if
         // typed. The same `commandsFor` gate feeds the palette and the composer, so the
@@ -1728,6 +1732,9 @@ export function StudyRoom({
         return
       case 'exam':
         openExam('paper')
+        return
+      case 'export':
+        showExport(true)
         return
       case 'sheet':
         showSheet({ ...(arg.trim() ? { topic: arg.trim() } : {}) })
@@ -4365,6 +4372,15 @@ export function StudyRoom({
           <Suspense fallback={<p role="status">Opening settings…</p>}>
             <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} saveAccess={saveAccess} />
           </Suspense>
+        </SurfaceBoundary>
+      )}
+      {exporting && (
+        <SurfaceBoundary close={() => showExport(false)}>
+          <Modal title="Export as Markdown" close={() => showExport(false)}>
+            <Suspense fallback={<p role="status">Preparing the export…</p>}>
+              <SubjectExport data={data} port={port} close={() => showExport(false)} />
+            </Suspense>
+          </Modal>
         </SurfaceBoundary>
       )}
       {exam && (

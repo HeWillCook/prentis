@@ -1,4 +1,5 @@
 mod antigravity;
+mod export;
 mod folders;
 pub mod storage;
 mod subjects;
@@ -243,6 +244,45 @@ async fn subject_folder(
     }
     database(window, Operation::Folder(id, action, path)).await
 }
+/// Writes a subject's Markdown export into a folder the learner picks now. Nothing is written
+/// without that choice, and never in the background.
+#[tauri::command]
+async fn export_subject(window: WebviewWindow, folder: String, files: Value) -> Result<Value, &'static str> {
+    authorize(&window)?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let owner = window.clone();
+    window.run_on_main_thread(move || {
+        let Ok(ptr)=owner.ns_window() else {return};
+        // SAFETY: Tauri owns this NSWindow. Borrow it only on the main thread
+        // for the synchronous call that attaches the native sheet.
+        let Some(parent)=(unsafe{ptr.cast::<objc2_app_kit::NSWindow>().as_ref()}) else{return};
+        let panel=objc2_app_kit::NSOpenPanel::openPanel(objc2::MainThreadMarker::new().unwrap());
+        panel.setCanChooseDirectories(true);
+        panel.setCanChooseFiles(false);
+        panel.setCanCreateDirectories(true);
+        panel.setPrompt(Some(&objc2_foundation::NSString::from_str("Export here")));
+        panel.setMessage(Some(&objc2_foundation::NSString::from_str("Choose where to put the Markdown export. Prentis writes one folder there.")));
+        let result=panel.clone();
+        let handler=block2::RcBlock::new(move|response:isize|{
+            let path=if response==1 {result.URL().and_then(|url|url.to_file_path())} else {None};
+            let _=tx.send(path);
+        });
+        panel.beginSheetModalForWindow_completionHandler(parent,&handler);
+    }).map_err(|_|"Picker unavailable")?;
+    let Some(dir) = tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+    else {
+        return Ok(Value::Null);
+    };
+    let target = tauri::async_runtime::spawn_blocking(move || export::write_export(&dir, &folder, &files))
+        .await
+        .map_err(|_| "Export stopped")??;
+    Ok(Value::String(target.to_string_lossy().into_owned()))
+}
+
 fn stage_chunk(
     staged: &mut Option<std::fs::File>,
     offset: u64,
@@ -846,6 +886,7 @@ pub fn run() {
             teach_chat,
             preview_exam,
             read_exam,
+            export_subject,
             cancel_chat,
             load_study,
             load_pdf,

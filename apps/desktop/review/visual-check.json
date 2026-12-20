@@ -1,5 +1,5 @@
 {
-  "version": "bench-5",
+  "version": "bench-6",
   "title": "Visual check",
   "intro": "One check at a time. Read Try it, do it in the live example or the real thing, then rate it with 1 Works, 2 Needs work, 3 Broken or 4 Can’t test. Works moves you on. The other ratings put your cursor in the note. Use ← and → to step between checks.",
   "seedExampleBank": true,
@@ -137,6 +137,60 @@
       "open": {
         "command": "clips",
         "label": "Open your real Notes"
+      }
+    },
+    {
+      "id": "export-lab",
+      "rev": 1,
+      "area": "Export",
+      "tag": "new",
+      "title": "See what a subject export contains before writing anything",
+      "why": "Your cheat sheet, notes, plan and misses should live in your own notes folder too, as plain Markdown with LaTeX. Nothing is written until you press export and choose a folder.",
+      "when": "Before an exam, or whenever you want your work outside Prentis.",
+      "steps": [
+        "Read the line about where the export goes",
+        "Click each file name to preview it",
+        "Press **Choose a folder and export** and wait",
+        "Tick **Simulate cancelling the folder picker** and press it again"
+      ],
+      "expect": [
+        "It names the one folder it will create, **Statistics (Prentis)**, and says nothing else is written",
+        "README, Cheat sheet, Notes, Plan and Misses are listed; only files with something in them appear",
+        "The cheat sheet shows formulas in `$$ … $$` blocks grouped by topic, and the plan marks the next step",
+        "Exporting says how many files went where; cancelling says nothing was written"
+      ],
+      "example": {
+        "kind": "saving",
+        "mode": "export"
+      },
+      "targets": [
+        "Choose a folder and export",
+        "Statistics (Prentis)",
+        "Cheat sheet.md"
+      ]
+    },
+    {
+      "id": "export-real",
+      "rev": 1,
+      "area": "Export",
+      "tag": "new",
+      "title": "Export one of your real subjects into a folder you choose",
+      "why": "Only the real app shows the macOS folder picker and real files on disk.",
+      "when": "Any time; this needs no teacher connection.",
+      "steps": [
+        "Open ISYE 3770 and type **/export**",
+        "Press **Choose a folder and export**, pick a test folder (for example a new folder on the Desktop) and press **Export here**",
+        "Open the folder it reports in Finder and open the files in a Markdown editor (Obsidian, VS Code or Typora)"
+      ],
+      "expect": [
+        "The picker opens over the window with **Export here**; Cancel writes nothing",
+        "Exactly one new folder, **ISYE 3770 (Prentis)** or similar, appears inside the folder you picked, with only the listed .md files",
+        "Only files with something in them are written; ISYE 3770 has no kept bank entries or notes yet, so expect README and Plan, and the plan points **← next** only at a step you haven't done on your own",
+        "Exporting again into the same place updates those files and leaves anything else in the folder alone"
+      ],
+      "open": {
+        "command": "export",
+        "label": "Open your real export"
       }
     }
   ]

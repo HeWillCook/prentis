@@ -57,6 +57,7 @@ import {
   removeExamQuestion,
   markSittingExamQuestion,
   examShare,
+  subjectExport,
   revealBeatAnswer,
   revealBeatMilestone,
   revealChatSpoiler,
@@ -126,6 +127,7 @@ const sittingGated = [
   'removeExamQuestion',
   'markSittingExamQuestion',
   'examShare',
+  'subjectExport',
   'revealBeatAnswer',
   'revealBeatMilestone',
   'revealChatSpoiler',
@@ -141,6 +143,7 @@ const sittingGated = [
 ] as const
 
 const notHelp = [
+  'exportFolderName',
   'abandon',
   'acceptPlan',
   'acceptProfileText',
@@ -604,6 +607,7 @@ const refusedCases: Record<(typeof sittingGated)[number], (f: ReturnType<typeof 
   fixExamKey: (f) => /sitting/i.test(fixExamKey(f.live, 'q-1', '2', f.clock()).reason ?? ''),
   removeExamQuestion: (f) => /sitting/i.test(removeExamQuestion(f.live, 'q-1').reason ?? ''),
   examShare: (f) => /sitting/i.test(examShare(f.live, 1, 'managed', 'gemini-4-neon-medium', 'src-n', []).reason ?? ''),
+  subjectExport: (f) => /sitting/i.test(subjectExport(f.live, 1, '2026-12-20').reason ?? ''),
   markSittingExamQuestion: (f) => /submit the sitting/i.test(markSittingExamQuestion(f.live, f.item.id).reason ?? ''),
   // During a sitting the teacher gets no notes at all.
   learnerNotesForTeacher: (f) => {

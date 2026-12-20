@@ -25,6 +25,7 @@ import { CommandPalette, SaveDialog } from './CommandPalette'
 import { localDay } from './clock'
 import { isMac } from './platform'
 import { ReferenceView } from './ReferenceView'
+import { SubjectExport } from './SubjectExport'
 
 const noop = () => {}
 const unavailable = async (): Promise<never> => { throw Error('Offline example') }
@@ -55,6 +56,43 @@ function notesSample(): Subject {
       { id: 'notes-b', sourceId: 'notes-src', page: 2, text: 'Quadrupling the sample size halves the standard error.', kind: 'highlight', createdAt: 2, topic: 'Spread', note: 'Square-root law.' },
     ],
   }
+}
+
+// An invented subject with something in every export file: kept bank entries, notes, a plan
+// with a next step, and a slip to watch for.
+function exportSample(): Subject {
+  const notes = notesSample()
+  return {
+    ...notes,
+    bank: exampleBank,
+    goal: 'Pass the final',
+    contract: { exam: { date: '2026-12-20' } },
+    journey: {
+      steps: [
+        { id: 'x1', topic: 'Sampling', task: 'Standard error drills', minutes: 20 },
+        { id: 'x2', topic: 'Spread', task: 'Square-root law problems', minutes: 25 },
+      ],
+      next: 'x2',
+      reason: 'The square-root law builds on the standard error.',
+      accepted: 1,
+      archived: [],
+    },
+    struggles: [{ id: 'xs', text: 'Mixing up the standard deviation and the standard error', topicId: 'x1', evidence: ['xe'], status: 'active' }],
+  }
+}
+
+function ExportExample() {
+  const [cancel, setCancel] = useState(false)
+  const [data] = useState(exportSample)
+  const simulated = {
+    ...port,
+    exportSubject: (folder: string) =>
+      new Promise<string | null>((resolve) => setTimeout(() => resolve(cancel ? null : '~/Documents/Notes/' + folder), 400)),
+  } as StudioPort
+  return <>
+    <label><input type="checkbox" checked={cancel} onChange={event => setCancel(event.target.checked)} /> Simulate cancelling the folder picker</label>
+    <SubjectExport data={data} port={simulated} close={noop} />
+  </>
 }
 
 const startCue = 'Choose Save Sampling notes, name it, then find it in Saved.'
@@ -165,6 +203,7 @@ function Saving({mode}: {mode: string}) {
     <output>{saved}</output>
   </>
   if (mode === 'dialog') return <SaveCardExample />
+  if (mode === 'export') return <ExportExample />
   return <>
     <label>{mode === 'profile' ? 'Sample profile note' : 'Draft'} <input value={data.goal}
       onChange={event => edit({goal:event.target.value})} /></label>
