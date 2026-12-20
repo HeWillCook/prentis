@@ -2,8 +2,9 @@ import { useState, type ReactNode } from 'react'
 import type { Item, SittingRun, Subject } from '../contracts'
 import { subjectItems } from '../app'
 import { Modal } from './StudySetup'
+import { SittingQuestions, type SittingClock } from './SittingQuestions'
 
-// What a later lane renders inside the sitting's question slot. The sitting surface owns
+// The sitting surface owns
 // the frame, the count, and Submit/Abandon; the questions live in the marked region.
 export type SittingQuestionSlot = {
   data: Subject
@@ -13,6 +14,8 @@ export type SittingQuestionSlot = {
   answer(itemId: string, input: string): void
   flag(itemId: string, flagged?: boolean): void
   toggleClock(): void
+  /** Optional synthetic clock source; omitted callers read the real wall clock. */
+  now?: SittingClock
 }
 
 export type SittingSurfaceProps = {
@@ -23,7 +26,9 @@ export type SittingSurfaceProps = {
   toggleClock(): void
   onSubmit(): void
   onAbandon(): void
-  /** The question slot: a later UI lane supplies the served questions here. */
+  /** Optional clock source for tests and synthetic runs. Defaults to Date.now. */
+  now?: SittingClock
+  /** The question slot: a caller may replace the default questions here. */
   renderQuestions?: (slot: SittingQuestionSlot) => ReactNode
 }
 
@@ -35,6 +40,7 @@ export function SittingSurface({
   toggleClock,
   onSubmit,
   onAbandon,
+  now,
   renderQuestions,
 }: SittingSurfaceProps) {
   const [confirming, setConfirming] = useState<'submit' | 'abandon'>()
@@ -44,7 +50,7 @@ export function SittingSurface({
     return item ? [item] : []
   })
   const count = sitting.itemIds.length
-  const slot: SittingQuestionSlot = { data, sitting, items, answer, flag, toggleClock }
+  const slot: SittingQuestionSlot = { data, sitting, items, answer, flag, toggleClock, now }
 
   return (
     <section
@@ -72,7 +78,15 @@ export function SittingSurface({
         {renderQuestions ? (
           renderQuestions(slot)
         ) : (
-          <p className="sitting-slot-note">Questions will appear here.</p>
+          <SittingQuestions
+            data={data}
+            sitting={sitting}
+            items={items}
+            answer={answer}
+            flag={flag}
+            toggleClock={toggleClock}
+            now={now}
+          />
         )}
       </section>
       {confirming === 'submit' && (

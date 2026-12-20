@@ -11,7 +11,7 @@ afterEach(() => {
 })
 
 test('assertDevOnlyAbsent rejects visual check panel copy in a built file', () => {
-  for (const needle of ['Looks right', 'Done reviewing', 'Review notes for']) {
+  for (const needle of ['Note for Claude', 'VisualCheckBench', 'Every check has a verdict']) {
     expect(devOnlyStrings).toContain(needle)
     const dir = mkdtempSync(join(tmpdir(), 'prentis-check-size-'))
     dirs.push(dir)

@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import { newSubject } from '../app'
-import type { ClassContract, Subject } from '../contracts'
+import { newSubject, updateContract } from '../app'
+import { sittingRun, type ClassContract, type Subject } from '../contracts'
 import type { ContractSaveOutcome } from './ContractSettings'
 import { SubjectSettings } from './SubjectSettings'
 
@@ -158,6 +158,28 @@ test('the exam date is an optional field that saves with the exam group', async 
   expect(save).toHaveBeenCalledWith({ exam: { date: '2026-12-20' } })
 })
 
+test('the exam date can be chosen from the calendar and saved with the exam group', async () => {
+  const user = userEvent.setup()
+  const save = panel({ exam: { date: '2026-12-21' } })
+  await user.click(screen.getByText('Exam'))
+  await user.click(screen.getByRole('button', { name: 'Open calendar' }))
+  await user.click(screen.getByRole('button', { name: '20 December 2026' }))
+  expect(screen.getByLabelText('Exam date')).toHaveValue('2026-12-20')
+  await user.click(screen.getByRole('button', { name: 'Save contract' }))
+  expect(save).toHaveBeenCalledWith({ exam: { date: '2026-12-20' } })
+})
+
+test('clearing the picked exam date removes it from the saved contract', async () => {
+  const user = userEvent.setup()
+  const save = panel({ exam: { date: '2026-12-21' } })
+  await user.click(screen.getByText('Exam'))
+  await user.click(screen.getByRole('button', { name: 'Clear exam date' }))
+  expect(screen.getByLabelText('Exam date')).toHaveValue('')
+  expect(screen.queryByRole('button', { name: 'Clear exam date' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Save contract' }))
+  expect(save).toHaveBeenCalledWith({})
+})
+
 test('a contract with nothing the teacher can receive says so, not “Nothing saved yet”', () => {
   panel({})
   expect(screen.getByText('Nothing of this contract fits what the teacher receives.')).toBeVisible()
@@ -241,6 +263,42 @@ test('a saved change with nothing unsaved refills the boxes', () => {
   expect(screen.queryByText('The saved contract changed. Your edits are still here.')).not.toBeInTheDocument()
 })
 
+
+test('changing the exam rule during an active sitting is refused and announced without claiming a save', async () => {
+  const user = userEvent.setup()
+  const before: Subject = {
+    ...newSubject('s1', 'Physics'),
+    contract: { exam: { sheet: 'No sheets', date: '2026-12-20' } },
+    sitting: sittingRun.parse({
+      id: 'sit-settings',
+      startedAt: 100,
+      day: '2026-12-14',
+      status: 'active',
+      timing: { mode: 'untimed' },
+      clockVisible: false,
+      itemIds: ['item-1'],
+    }),
+  }
+  let live = before
+  const saveContract = vi.fn((edit: Omit<ClassContract, 'updatedAt'>) => {
+    const result = updateContract(live, { replace: edit }, { now: 500 }, 'learner')
+    if (result.reason) return { refusal: result.reason, changed: false }
+    live = result.data
+    return { changed: !!result.saved }
+  })
+  render(<SubjectSettings data={before} save={vi.fn()} saveContract={saveContract} close={vi.fn()} />)
+  await user.click(screen.getByText('Exam'))
+  await user.clear(screen.getByLabelText('Exam sheet'))
+  await user.type(screen.getByLabelText('Exam sheet'), 'One side')
+  expect(screen.getByLabelText('Exam sheet')).toHaveAccessibleName('Exam sheet')
+  await user.click(screen.getByRole('button', { name: 'Save contract' }))
+  expect(saveContract).toHaveBeenCalled()
+  expect(live).toBe(before)
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Exam rules cannot change during a sitting. Finish or abandon the sitting first.',
+  )
+  expect(screen.getByRole('status')).not.toHaveTextContent('saved')
+})
 
 test('an impossible calendar date is flagged inline and blocks Save', async () => {
   const user = userEvent.setup()

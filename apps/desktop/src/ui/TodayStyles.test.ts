@@ -51,6 +51,21 @@ test('the slim Today bar truncates the lead title with an ellipsis while keeping
   expect(declaration(rule(narrow, '.today-bar-reason'), 'display')).toBe('none')
 })
 
+test('the full Today card fills the desk up to its reading width so the lead stays prominent', () => {
+  const sheet = css('today.css')
+  const shell = rule(sheet, '.today-shell')
+  expect(declaration(shell, 'width')).toBe('100%')
+  expect(declaration(shell, 'min-width')).toBe('0')
+  const card = rule(sheet, '.today-card')
+  expect(declaration(card, 'width')).toBe('min(600px, 100%)')
+  const lead = rule(sheet, 'button.today-lead.primary')
+  expect(declaration(lead, 'width')).toBe('100%')
+  expect(declaration(lead, 'min-height')).toBe('3.4rem')
+  expect(declaration(lead, 'font-size')).toBe('1.14rem')
+  // Other options stays a quiet disclosure beneath the one primary action.
+  expect(declaration(rule(sheet, '.today-more > summary'), 'font-size')).toBe('0.84rem')
+})
+
 test('the loading Today bar slot reserves the slim bar’s final height', () => {
   const slot = rule(css('today.css'), '.today-bar-slot')
   expect(slot).not.toBe('')

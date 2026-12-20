@@ -199,6 +199,30 @@ test('Tab focus highlights the whole block; mouse move afterwards restores the l
   }
 })
 
+test('Tab focus tells the room to dim other blocks, and pointer movement hands focus back to the line', async () => {
+  const user = userEvent.setup()
+  const view = render(<Harness enabled />)
+  const [first, second] = screen.getAllByText(/readable block/)
+  await waitFor(() => expect(first).toHaveAttribute('data-reading-block'))
+  const host = view.container.firstElementChild as HTMLElement
+  expect(host).not.toHaveAttribute('data-reading-keyboard')
+
+  await user.tab()
+  expect(first).toHaveFocus()
+  expect(host).toHaveAttribute('data-reading-keyboard')
+  expect(first).not.toHaveAttribute('data-reading-dim')
+  expect(first).not.toHaveAttribute('data-reading-current')
+
+  // The pointer brings the line highlight back, so the keyboard-only dimming ends at once.
+  fireEvent.pointerMove(second!, { clientX: 40, clientY: 90 })
+  await waitFor(() => expect(host).not.toHaveAttribute('data-reading-keyboard'))
+  await waitFor(() => expect(second).toHaveAttribute('data-reading-current'))
+
+  // Leaving the blocks with Shift+Tab hands the room back to an unfocused state.
+  await user.tab({ shift: true })
+  await waitFor(() => expect(host).not.toHaveAttribute('data-reading-keyboard'))
+})
+
 test('mutations from a desk divider drag do not schedule reading-focus rescans', async () => {
   const frames = installManualFrames()
   function DeskDragHarness() {

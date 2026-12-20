@@ -5,6 +5,7 @@ const RBS = '[data-reading-block]'
 const RC = 'data-reading-current'
 const RD = 'data-reading-dim'
 const RF = 'data-reading-focus'
+const RK = 'data-reading-keyboard'
 const AH = 'aria-hidden'
 const TRUE = 'true'
 const DS = 'data-spacing'
@@ -454,6 +455,17 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
     let scanFrame = 0
     let refreshFrame = 0
     let focusTimer = 0
+    // True while the last focus change came from the Tab key, so the room can dim the blocks
+    // the learner is not on. A pointer movement or click hands the highlight back to the line.
+    let keyboardIntent = false
+    let keyboardMode = false
+
+    function setKeyboardMode(on: boolean) {
+      if (keyboardMode === on) return
+      keyboardMode = on
+      if (on) host.setAttribute(RK, '')
+      else host.removeAttribute(RK)
+    }
 
     const observedSize = (entry: ResizeObserverEntry): string => {
       const rect = entry.contentRect as DOMRectReadOnly | undefined
@@ -721,6 +733,10 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
 
     function onPointerMove(event: PointerEvent) {
       if (event.pointerType === 'touch') return
+      // The pointer is in charge again: drop the keyboard-only dimming and let the line
+      // highlight follow it, even while a block keeps DOM focus from an earlier Tab.
+      keyboardIntent = false
+      setKeyboardMode(false)
       pendingPoint = { x: event.clientX, y: event.clientY, target: event.target }
       if (!pointerFrame) pointerFrame = nextFrame(processPointer)
     }
@@ -731,6 +747,16 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       clearActive()
     }
 
+    function onPointerDown() {
+      // A click focuses the block it lands on; that is not keyboard reading.
+      keyboardIntent = false
+      setKeyboardMode(false)
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Tab') keyboardIntent = true
+    }
+
     function onFocusIn(event: FocusEvent) {
       if (focusTimer) {
         window.clearTimeout(focusTimer)
@@ -738,16 +764,20 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       }
       const target = event.target
       if (!(target instanceof HTMLElement)) return
+      const fromKeyboard = keyboardIntent
+      keyboardIntent = false
       const block = target.closest<HTMLElement>(RBS)
       if (!block || !host.contains(block)) {
+        setKeyboardMode(false)
         if (hoveredBlock) return
         clearActive()
         return
       }
-      // Keyboard focus shows the whole block in full strength; no line highlight until the
-      // pointer moves over text.
+      // Keyboard focus shows the whole block in full strength and dims the rest of the room;
+      // no line highlight until the pointer moves over text.
       hoveredBlock = null
       clearActive()
+      setKeyboardMode(fromKeyboard)
     }
 
     function onFocusOut() {
@@ -756,6 +786,7 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       focusTimer = window.setTimeout(() => {
         focusTimer = 0
         if (activeElementBlock()) return
+        setKeyboardMode(false)
         if (hoveredBlock) return
         clearActive()
       }, 0)
@@ -857,8 +888,10 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
     documentObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
     host.addEventListener(PM, onPointerMove, { passive: true })
     host.addEventListener(PL, onPointerLeave)
+    host.addEventListener('pointerdown', onPointerDown, true)
     host.addEventListener(FI, onFocusIn, true)
     host.addEventListener(FO, onFocusOut, true)
+    window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener(SC, onScroll, true)
     window.addEventListener(RS, onResize)
 
@@ -875,8 +908,10 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       if (focusTimer) window.clearTimeout(focusTimer)
       host.removeEventListener(PM, onPointerMove)
       host.removeEventListener(PL, onPointerLeave)
+      host.removeEventListener('pointerdown', onPointerDown, true)
       host.removeEventListener(FI, onFocusIn, true)
       host.removeEventListener(FO, onFocusOut, true)
+      window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener(SC, onScroll, true)
       window.removeEventListener(RS, onResize)
       for (const [block, previous] of marked) {
@@ -888,6 +923,7 @@ export function useReadingFocus(rootRef: RefObject<HTMLElement | null>, enabled:
       }
       clearHighlight()
       host.removeAttribute(RF)
+      host.removeAttribute(RK)
       overlay?.remove()
       overlay = null
     }

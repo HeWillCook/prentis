@@ -23,7 +23,7 @@ export type { BankRefusal, ContractRefusal, KeyDisputeRefusal, Refusal, SavedCha
 
 export type Clock = { now: number; day: string; id: () => string }
 export type StepAt = { thread: string; board: number; step: number }
-export type KeyDisputeResult = { data: Subject; saved?: SavedChange; reason?: KeyDisputeRefusal }
+export type KeyDisputeResult = { data: Subject; saved?: SavedChange; reason?: KeyDisputeRefusal | string }
 
 export const maxEvidence = 4000
 // Watch for holds at most 12 notes; the draft path says so when it cannot add one.
@@ -435,6 +435,9 @@ function undoResolveDispute(id: string, resolution: NonNullable<KeyDispute['reso
 }
 
 export function openKeyDispute(data: Subject, task: string, note: string | undefined, clock: Clock): KeyDisputeResult {
+  // A dispute freezes that task's records, so it cannot change seen-answer evidence mid-sitting.
+  const permission = sittingAllows(data, 'evidence')
+  if (!permission.allowed) return { data, reason: permission.refusal }
   // Only evidenceTaskId makes a task id; anything else is not a problem that can be frozen.
   if (!/^[0-9a-f]{16}$/.test(task)) return { data }
   let disputes = data.keyDisputes ?? []

@@ -30,7 +30,9 @@ export type PulseTarget = {
 
 function frameToPixels(f: ModuleFrame, vw: number, vh: number): PixelRect {
   const width = Math.max(Math.min(vw - 24, 300), Math.round(f.w * vw))
-  const height = Math.max(Math.min(vh - 24, 210), Math.round(f.h * vh))
+  // Height is the frame's own share of the stage. A fixed floor made stacked side cards
+  // overlap when three of them shared a short stage: the extra pixels had nowhere to go.
+  const height = Math.round(f.h * vh)
   return {
     left: Math.max(8, Math.min(vw - width - 8, Math.round(f.x * vw))),
     top: Math.max(8, Math.min(vh - height - 8, Math.round(f.y * vh))),
@@ -396,6 +398,7 @@ export function TiledWorkspace({
       }
       stage.classList.remove('rz', 'rz-x', 'rz-y')
       stage.style.removeProperty('--dz')
+      handle.removeAttribute('data-dragging')
       for (const node of stage.querySelectorAll('[data-dr]')) node.removeAttribute('data-dr')
     }
     const move = (ev: { clientX: number; clientY: number }) => {
@@ -409,6 +412,7 @@ export function TiledWorkspace({
       })
     }
     dragRef.current = { move, end: finish }
+    handle.setAttribute('data-dragging', '')
     const options = { signal: abort.signal }
     const cancel = () => finish()
     window.addEventListener('pointermove', move, options)
@@ -492,13 +496,13 @@ export function TiledWorkspace({
   )
 
   const leftMod = layout && moduleMap.get(layout.left)
-  const leftFrame = leftMod?.frame
   const sideMods = layout ? layout.ids.map((id) => moduleMap.get(id)!) : []
   const dividers: DeskDivider[] = []
   if (layout) {
-    if (leftFrame && sideMods[0]?.frame) {
+    const leftRect = leftMod ? moduleRects.get(leftMod.id) : undefined
+    const firstSideRect = sideMods[0] ? moduleRects.get(sideMods[0].id) : undefined
+    if (leftMod && leftRect && firstSideRect) {
       const main = Math.round(layout.main * 100)
-      const side = sideMods[0].frame
       dividers.push({
         k: 'col',
         i: 0,
@@ -507,18 +511,21 @@ export function TiledWorkspace({
         n: main,
         l: 'Resize columns',
         t: `${cardLabel(leftMod)} ${main}%, side ${100 - main}%`,
+        // The handle sits on the live pixels the cards occupy, half way across the gap, so
+        // it lines up with the edges even when a narrow stage clamps a card's width.
         s: {
-          left: u(((leftFrame.x + leftFrame.w + side.x) / 2) * size.w),
-          top: u(leftFrame.y * size.h),
-          height: u(leftFrame.h * size.h),
+          left: u(Math.round((leftRect.left + leftRect.width + firstSideRect.left) / 2)),
+          top: u(leftRect.top),
+          height: u(leftRect.height),
         },
       })
     }
     const floor = sideShareFloor(layout.ids.length)
     sideMods.slice(0, -1).forEach((upperMod, index) => {
-      const lower = sideMods[index + 1]?.frame
-      const upper = upperMod.frame
-      if (!upper || !lower) return
+      const upperRect = moduleRects.get(upperMod.id)
+      const lowerMod = sideMods[index + 1]
+      const lowerRect = lowerMod ? moduleRects.get(lowerMod.id) : undefined
+      if (!upperRect || !lowerRect) return
       const budget = layout.shares[index]! + layout.shares[index + 1]!
       const named = (at: number) => {
         const title = sideMods[at]!.title
@@ -537,9 +544,9 @@ export function TiledWorkspace({
         l: `Resize between ${a} and ${b}`,
         t: `${a} ${upperShare}%, ${b} ${lowerShare}%`,
         s: {
-          left: u(upper.x * size.w),
-          top: u(((upper.y + upper.h + lower.y) / 2) * size.h),
-          width: u(upper.w * size.w),
+          left: u(upperRect.left),
+          top: u(Math.round((upperRect.top + upperRect.height + lowerRect.top) / 2)),
+          width: u(upperRect.width),
         },
       })
     })

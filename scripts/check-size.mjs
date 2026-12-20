@@ -76,15 +76,16 @@ const kb = (bytes) => (bytes / 1000).toFixed(1) + ' kB'
 // The developer visual check harness must be completely absent from production output.
 export const devOnlyStrings = [
   'Note for Claude',
+  'Reset example',
   'visual-check',
   'Prentis visual check',
-  'VisualCheckPanel',
-  'seedBank',
-  'Looks right',
-  'Couldn’t test',
-  'Go to the first unreviewed section',
-  'Done reviewing',
-  'Review notes for',
+  'VisualCheckBench',
+  'seedExampleBank',
+  'Fixed after your note',
+  'Changed since you rated it',
+  'Every check has a verdict',
+  'left to test',
+  'vc-dup-ci',
 ]
 
 export function assertDevOnlyAbsent(dir) {

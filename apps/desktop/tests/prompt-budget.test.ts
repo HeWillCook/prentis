@@ -6,13 +6,13 @@ const bytes = (text: string) => new TextEncoder().encode(text).length
 const join = (list: typeof promptSections) => list.map((section) => section.text).join('')
 const corePrompt = join(promptSections.filter((section) => section.pack === 'core'))
 
-test('the whole prompt is today’s 30,212 bytes and no single pack grows it', () => {
+test('the whole prompt is today’s 30,323 bytes and no single pack grows it', () => {
   // Captured from lesson.txt before it was split into source sections; re-pinned only
   // alongside a reviewed prompt change, never to make a test pass.
-  expect(bytes(fullPrompt)).toBe(30212)
+  expect(bytes(fullPrompt)).toBe(30323)
   const packs = [...new Set(promptSections.map((section) => section.pack))]
   for (const pack of packs.filter((pack) => pack !== 'core')) {
-    expect(bytes(corePrompt + join(promptSections.filter((section) => section.pack === pack)))).toBeLessThanOrEqual(30212)
+    expect(bytes(corePrompt + join(promptSections.filter((section) => section.pack === pack)))).toBeLessThanOrEqual(30323)
   }
 })
 

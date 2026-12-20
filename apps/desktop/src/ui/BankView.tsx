@@ -162,7 +162,11 @@ function unchanged(entry: BankEntry, edit: Edit): boolean {
   )
 }
 
-export function BankView(props: (BankActions | { bank: BankActions }) & { subject?: SittingContext }) {
+// `query` lets a host with its own search (the Library) drive this list, so there is one search box;
+// `onQuery` lets Clear filters and Show them clear that search too.
+export function BankView(
+  props: (BankActions | { bank: BankActions }) & { subject?: SittingContext; query?: string; onQuery?: (query: string) => void },
+) {
   const {
     entries,
     moduleExists,
@@ -180,7 +184,9 @@ export function BankView(props: (BankActions | { bank: BankActions }) & { subjec
     finishDrill,
   } = 'bank' in props ? props.bank : props
   const subject = props.subject ?? outsideSitting
-  const [query, setQuery] = useState('')
+  const [ownQuery, setOwnQuery] = useState('')
+  const query = props.query ?? ownQuery
+  const setQuery = (next: string) => (props.query === undefined ? setOwnQuery(next) : props.onQuery?.(next))
   const [kind, setKind] = useState('')
   const [unverifiedOnly, setUnverifiedOnly] = useState(false)
   const [form, setForm] = useState<{ id: string; draft: Draft }>()
@@ -446,26 +452,9 @@ export function BankView(props: (BankActions | { bank: BankActions }) & { subjec
               />
             </label>
             <label>
-              Symbols, one per line as symbol: meaning
-              <textarea
-                rows={3}
-                maxLength={symbolsTextLimit}
-                value={draft.symbols}
-                placeholder={'μ(x): integrating factor'}
-                onChange={(event) => setForm({ id: entry.id, draft: { ...draft, symbols: event.target.value } })}
-              />
-            </label>
-            <label>
-              Applies when
+              My note
               <input
-                maxLength={300}
-                value={draft.appliesWhen}
-                onChange={(event) => setForm({ id: entry.id, draft: { ...draft, appliesWhen: event.target.value } })}
-              />
-            </label>
-            <label>
-              Mistake I made
-              <input
+                placeholder="What to watch for, in your words"
                 maxLength={300}
                 value={draft.mistake}
                 onChange={(event) => setForm({ id: entry.id, draft: { ...draft, mistake: event.target.value } })}
@@ -479,6 +468,27 @@ export function BankView(props: (BankActions | { bank: BankActions }) & { subjec
                 onChange={(event) => setForm({ id: entry.id, draft: { ...draft, topic: event.target.value } })}
               />
             </label>
+            <details className="bank-form-more" open={!!(entry.symbols?.length || entry.appliesWhen)}>
+              <summary>More: symbols and when it applies</summary>
+              <label>
+                Symbols, one per line as symbol: meaning
+                <textarea
+                  rows={3}
+                  maxLength={symbolsTextLimit}
+                  value={draft.symbols}
+                  placeholder={'μ(x): integrating factor'}
+                  onChange={(event) => setForm({ id: entry.id, draft: { ...draft, symbols: event.target.value } })}
+                />
+              </label>
+              <label>
+                Applies when
+                <input
+                  maxLength={300}
+                  value={draft.appliesWhen}
+                  onChange={(event) => setForm({ id: entry.id, draft: { ...draft, appliesWhen: event.target.value } })}
+                />
+              </label>
+            </details>
             {notice?.id === entry.id && <p role="alert">{notice.message}</p>}
             <div className="bank-actions">
               <button type="button" onClick={() => { setForm(undefined); setNotice(undefined) }}>
@@ -534,7 +544,7 @@ export function BankView(props: (BankActions | { bank: BankActions }) & { subjec
             )}
             {entry.mistake && (
               <p className="bank-note bank-mistake">
-                <strong>Mistake I made</strong> <MathText bareMath>{entry.mistake}</MathText>
+                <strong>My note</strong> <MathText bareMath>{entry.mistake}</MathText>
               </p>
             )}
             {!!warnings.length && (
@@ -617,17 +627,19 @@ export function BankView(props: (BankActions | { bank: BankActions }) & { subjec
         </p>
       )}
       <div className="bank-tools">
-        <label>
-          <Search />
-          <input
-            ref={searchBox}
-            type="search"
-            aria-label="Search the bank"
-            placeholder="Search the bank"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
+        {props.query === undefined && (
+          <label>
+            <Search />
+            <input
+              ref={searchBox}
+              type="search"
+              aria-label="Search the bank"
+              placeholder="Search the bank"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+        )}
         <select aria-label="Filter by kind" value={kind} onChange={(event) => setKind(event.target.value)}>
           <option value="">All kinds</option>
           {groups.map((group) => (
@@ -703,8 +715,8 @@ export function BankView(props: (BankActions | { bank: BankActions }) & { subjec
               nodes.splice(Math.min(removedRow.index, nodes.length), 0, renderUndoRow(removedRow))
             }
             return (
-              <section className="bank-group bank-working" aria-label="Working set">
-                <h2>Working set</h2>
+              <section className="bank-group bank-working" aria-label="Pinned">
+                <h2>Pinned</h2>
                 <div className="bank-entries">{nodes}</div>
               </section>
             )

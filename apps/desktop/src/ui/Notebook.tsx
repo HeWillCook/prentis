@@ -153,7 +153,7 @@ export function Reference({
       )}
       {editing ? (
         <textarea
-          aria-label="Personal note"
+          aria-label="Note"
           maxLength={4000}
           autoFocus
           placeholder="Add a note with Markdown or $math$…"
@@ -161,6 +161,11 @@ export function Reference({
           onChange={(e) => write(e.target.value)}
         />
       ) : null}
+      {editing && (
+        <small style={{ color: 'var(--muted)' }}>
+          Your teacher reads your notes to spot gaps. Untick Share with teacher in Notes to keep this one back.
+        </small>
+      )}
       {item.annotation && (
         <div className="personal-note">
           <MathText>{item.annotation}</MathText>

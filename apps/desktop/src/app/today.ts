@@ -177,3 +177,6 @@ function sameThreads(left: readonly StudyThread[], right: readonly StudyThread[]
 
 // The lead's words live in app/todayLabels.ts so the lazy card and eager Progress line can
 // keep them without pulling the ranking into the initial bundle.
+
+// Expose the same ranking to the offline review examples through the app boundary.
+export { rankToday }

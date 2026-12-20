@@ -398,7 +398,8 @@ async function openBank(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: 'Bank' }))
   await user.click(screen.getByRole('button', { name: 'Manage entries' }))
   // The bank is its own lazy chunk, so the section arrives a tick after the tab is pressed.
-  await screen.findByRole('searchbox', { name: 'Search the bank' })
+  // In the Library the bank follows the Library search, so it has no box of its own.
+  await screen.findByRole('combobox', { name: 'Filter by kind' })
 }
 
 test('the Artifacts Bank keeps a suggestion, announces it and keeps an Undo in History', async () => {
@@ -563,4 +564,49 @@ test('the Artifacts Bank symbols are term-over-definition cards without an em da
   expect(symbols.querySelector('.symbol-meaning')?.textContent).toContain('mean squared error')
   expect(symbols.querySelector('.symbol-card')?.className).toContain('pigment-mint')
   expect(symbols.textContent).toMatch(/MSE\s*:\s*mean squared error/)
+})
+
+describe('a simpler bank', () => {
+  test('the learner’s own line is “My note”, and pinned entries sit under Pinned', () => {
+    render(<BankView {...actions([entry({ pinned: true }), entry({ id: 'e2', title: 'SSE', body: 'SSE = Σ e²', mistake: undefined })], { pin: vi.fn(() => undefined) })} />)
+    expect(screen.getByText('My note')).toBeVisible()
+    expect(screen.queryByText('Mistake I made')).toBeNull()
+    const pinned = screen.getByRole('region', { name: 'Pinned' })
+    expect(within(pinned).getByRole('heading', { name: 'MSE' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: 'Working set' })).toBeNull()
+  })
+
+  test('the edit form keeps symbols and “applies when” behind More unless the entry has them', async () => {
+    const user = userEvent.setup()
+    const bare = entry({ id: 'bare', title: 'SSE', body: 'SSE = Σ e²', symbols: undefined, appliesWhen: undefined, mistake: undefined, createdAt: 5 })
+    render(<BankView {...actions([bare, entry()])} />)
+    const [first] = screen.getAllByRole('button', { name: 'Edit' })
+    await user.click(first!)
+    const more = screen.getByText('More: symbols and when it applies').closest('details')!
+    expect(more.open).toBe(false)
+    expect(screen.getByLabelText('My note')).toBeVisible()
+    expect(screen.getByLabelText('Topic')).toBeVisible()
+    // Typing into the open More section never closes it.
+    await user.click(screen.getByText('More: symbols and when it applies'))
+    await user.type(screen.getByLabelText('Applies when'), 'x')
+    await user.clear(screen.getByLabelText('Applies when'))
+    expect(more.open).toBe(true)
+  })
+
+  test('given the Library’s search, the bank shows no box of its own and follows it', () => {
+    const view = render(<BankView {...actions([entry(), entry({ id: 'e2', title: 'Chain rule', kind: 'rule', body: 'dy/dx = dy/du · du/dx', symbols: undefined })])} query="chain" />)
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Chain rule' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'MSE' })).toBeNull()
+    view.rerender(<BankView {...actions([entry()])} query="" />)
+    expect(screen.getByRole('heading', { name: 'MSE' })).toBeVisible()
+  })
+
+  test('with the Library’s search, Clear filters clears that search', async () => {
+    const user = userEvent.setup()
+    const onQuery = vi.fn()
+    render(<BankView {...actions([entry()])} query="nothing like this" onQuery={onQuery} />)
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(onQuery).toHaveBeenCalledWith('')
+  })
 })

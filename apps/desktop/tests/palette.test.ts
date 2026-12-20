@@ -16,7 +16,9 @@ import {
   searchWithPage,
 } from '../src/app'
 import type { Command } from '../src/app'
-import { activity, type Subject } from '../src/contracts'
+import { activity, sittingRun, type Subject } from '../src/contracts'
+import { exampleBank } from '../src/ui/exampleBank'
+
 
 const tool = (title: string) =>
   activity.parse({ kind: 'steps', title, steps: [{ ask: 'Try it.', why: 'Because.' }] })
@@ -135,6 +137,49 @@ test('a trailing page number opens an upload at that page', () => {
   const week = searchWithPage(items, 'week 3')
   expect(week.page).toBeUndefined()
   expect(week.results[0]!.label).toBe('Lecture notes week 3.pdf')
+})
+
+test('quick open lists the subject’s actual bank entries, including seeded formulas, by entry id', () => {
+  const data = ({ ...newSubject('stats-1', 'Statistics'), bank: exampleBank })
+  const items = quickItems(data)
+  const bankItems = items.filter((i) => i.kind === 'bank')
+  expect(bankItems.map((i) => i.entryId)).toEqual(exampleBank.map((entry) => entry.id))
+  // Duplicate titles stay separate entries with their own ids.
+  const duplicates = bankItems.filter((i) => i.label === 'Two-sided 100(1 - α)% CI on μ')
+  expect(duplicates.map((i) => i.entryId)).toEqual(['vc-working-ci', 'vc-dup-ci'])
+  expect(duplicates.every((i) => i.key === 'b:' + i.entryId)).toBe(true)
+  // Titles are searchable, including suggested formulas.
+  expect(searchQuick(items, 'standard error')[0]).toMatchObject({
+    kind: 'bank',
+    entryId: 'vc-suggested-se',
+    label: 'Standard error of the mean',
+  })
+  expect(searchQuick(items, 'Two-sided 100').filter((i) => i.kind === 'bank').map((i) => i.entryId)).toEqual([
+    'vc-working-ci',
+    'vc-dup-ci',
+  ])
+  // Browsing with no query includes the bank entries alongside the rest of quick open.
+  const browsed = searchQuick(items, '')
+  expect(browsed.map((i) => i.entryId).filter(Boolean)).toEqual(expect.arrayContaining(['vc-working-ci', 'vc-kept-pi']))
+})
+
+test('quick open keeps only sheet entries from the bank during an active sitting', () => {
+  const full = ({ ...newSubject('stats-1', 'Statistics'), bank: exampleBank })
+  const sitting = sittingRun.parse({
+    id: 'sit-1',
+    startedAt: 1,
+    day: '2026-12-14',
+    status: 'active',
+    timing: { mode: 'untimed' },
+    clockVisible: false,
+    itemIds: ['item-1'],
+  })
+  const restricted: Subject = {
+    ...full,
+    sitting,
+    sheet: { entryIds: ['vc-working-ci'], updatedAt: 1 },
+  }
+  expect(quickItems(restricted).filter((i) => i.kind === 'bank').map((i) => i.entryId)).toEqual(['vc-working-ci'])
 })
 
 test('mentions are found only where the visible @name is still in the message', () => {

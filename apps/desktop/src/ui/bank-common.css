@@ -16,7 +16,12 @@
 }
 .bank-symbols .symbol-term { font-weight: 620; }
 .bank-symbols .symbol-meaning { overflow-wrap: anywhere; }
-.symbol-meaning small { display: block; margin-top: 2px; font-size: .8rem; color: var(--ink); }
+.symbol-meaning small {
+  display: block; margin-top: 4px; padding-top: 4px; font-size: .8rem; color: var(--ink);
+  border-top: 1px solid color-mix(in srgb, var(--term, var(--line)) 35%, var(--line));
+}
+.symbol-meaning small .symbol-role { display: block; }
+.symbol-meaning small .symbol-note { display: block; margin-top: 2px; }
 .symbol-card.pigment-mint { --term: var(--mint); }
 .symbol-card.pigment-gold { --term: var(--ochre); }
 .symbol-card.pigment-clay { --term: var(--clay); }

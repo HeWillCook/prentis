@@ -47,6 +47,22 @@
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
+/* Tab focus lights the block it lands on and quiets the rest of the room, so the focused
+   block is unmistakable. The hook sets data-reading-keyboard only for keyboard focus; a
+   pointer move clears it and the line highlight follows the pointer again. A block holding
+   focus (or a control inside it) keeps full ink, and the focused block gets a soft tint. */
+.study-room[data-line-focus='on'][data-reading-keyboard]
+  [data-reading-block]:not(:focus):not(:focus-within) {
+  color: var(--muted);
+}
+.study-room[data-line-focus='on'][data-reading-keyboard]
+  [data-reading-block]:not(:focus):not(:focus-within) * {
+  color: inherit;
+}
+.study-room[data-line-focus='on'][data-reading-keyboard] [data-reading-block]:focus-within {
+  background: color-mix(in srgb, var(--focus) 12%, transparent);
+  border-radius: 4px;
+}
 .study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block] {
   opacity: 0.45;
   transition: opacity 0.15s ease;
@@ -71,6 +87,15 @@
   .study-room[data-line-focus='on'] [data-reading-block][data-reading-dim],
   .study-room[data-line-focus='on'] [data-reading-block][data-reading-dim] * {
     color: inherit;
+  }
+  /* Keyboard dimming is a colour mix, which forced colours drops; keep every block at
+     system ink and let the focus ring carry the cue instead. */
+  .study-room[data-line-focus='on'][data-reading-keyboard] [data-reading-block],
+  .study-room[data-line-focus='on'][data-reading-keyboard] [data-reading-block] * {
+    color: inherit;
+  }
+  .study-room[data-line-focus='on'][data-reading-keyboard] [data-reading-block]:focus-within {
+    background: transparent;
   }
   ::highlight(reading-line) {
     background-color: Highlight;

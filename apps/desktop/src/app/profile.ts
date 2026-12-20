@@ -4,6 +4,25 @@ import { overviewOf } from './memory'
 
 const maxNotes = 24
 
+const privateTextWords = 4
+
+// A stored writing draft, a highlight or a note could identify course work. The teacher sees
+// notes in this subject (ADR 0014), so a cross-subject profile note may not quote their phrases,
+// even when they carry no topic name.
+function repeatsPrivateText(note: string, value: string | undefined): boolean {
+  if (!value?.trim()) return false
+  const normalizedNote = note.toLowerCase().replace(/\s+/g, ' ').trim()
+  for (const line of value.split(/\r?\n/).map((part) => part.toLowerCase().replace(/\s+/g, ' ').trim())) {
+    if (line.length >= 6 && normalizedNote.includes(line)) return true
+    const words = line.split(' ').filter(Boolean)
+    if (words.length < privateTextWords) continue
+    for (let at = 0; at + privateTextWords <= words.length; at++) {
+      if (normalizedNote.includes(words.slice(at, at + privateTextWords).join(' '))) return true
+    }
+  }
+  return false
+}
+
 // A profile note describes how this learner learns. It must not carry course
 // content into other subjects: no math, no numbers, no topic or file names.
 export function acceptProfileText(text: string, data: Subject): boolean {
@@ -15,7 +34,16 @@ export function acceptProfileText(text: string, data: Subject): boolean {
     ...data.sources.map((s) => s.name.replace(/\.[^.]+$/, '')),
     overviewOf(data)?.title ?? '',
   ]
-  return !names.some((name) => name.trim().length >= 4 && lower.includes(name.trim().toLowerCase()))
+  if (names.some((name) => name.trim().length >= 4 && lower.includes(name.trim().toLowerCase()))) return false
+  const writing = data.writing
+  const privateWriting = writing
+    ? [writing, ...(writing.versions ?? [])].flatMap((draft) => [draft.title, draft.outline, draft.body])
+    : []
+  if (privateWriting.some((value) => repeatsPrivateText(text, value))) return false
+  if (data.threads.some((thread) => thread.entries.some((entry) => repeatsPrivateText(text, entry.annotation)))) return false
+  return !(data.clips ?? []).some(
+    (clip) => repeatsPrivateText(text, clip.text) || (!!clip.note && repeatsPrivateText(text, clip.note)),
+  )
 }
 
 export function applyProfile(

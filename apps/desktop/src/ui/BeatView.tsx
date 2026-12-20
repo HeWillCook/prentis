@@ -64,6 +64,7 @@ import { MathEntry, formatMath } from './MathEntry'
 import { MathText } from './MathText'
 import { AnnotatedEquation } from './AnnotatedEquation'
 import { ExplainBlock, scrollPageToTop } from './ExplainBlock'
+import { FadedExample } from './FadedExample'
 import { seededShuffle } from './shuffle'
 import { isMac } from './platform'
 import { localClock } from './clock'
@@ -316,7 +317,8 @@ export function BeatView({
     prevStage.current = stageIdx
     const target = stageNavTo.current
     stageNavTo.current = null
-    if (target !== stageIdx) return
+    // The review footer can advance with a verdict in the same saved edit.
+    if (target !== stageIdx && !stageFooter) return
     const body = stageBody.current
     if (!body) return
     scrollPageToTop(body)
@@ -882,42 +884,44 @@ export function BeatView({
 
         {block.walkthrough && walkPart !== undefined && (
           <div className="beat-inline-walkthrough" role="region" aria-label={block.walkthrough.title}>
-            <div className="beat-walk-head">
-              <strong>
-                <MathText>{block.walkthrough.title}</MathText>
-              </strong>
-              <small>
-                Part {walkPart + 1} of {block.walkthrough.steps.length}
-              </small>
-            </div>
-            <div className="beat-walk-step">
-              <p className="beat-walk-how">
-                <MathText>{block.walkthrough.steps[walkPart]!.how}</MathText>
-              </p>
-              <p className="beat-walk-why">
-                <MathText>{block.walkthrough.steps[walkPart]!.why}</MathText>
-              </p>
-            </div>
-            <div className="beat-walk-nav">
-              {walkPart > 0 && (
-                <button
-                  type="button"
-                  className="outline"
-                  onClick={() => applyHelp(beatWalkthroughPatch(bw, key, walkPart - 1, sitting), updateBeat)}
-                >
-                  Previous
-                </button>
-              )}
-              {walkPart + 1 < block.walkthrough.steps.length && (
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => applyHelp(beatWalkthroughPatch(bw, key, walkPart + 1, sitting), updateBeat)}
-                >
-                  Next part <ArrowRight aria-hidden="true" />
-                </button>
-              )}
-            </div>
+            <FadedExample steps={block.walkthrough.steps}>
+              <div className="beat-walk-head">
+                <strong>
+                  <MathText>{block.walkthrough.title}</MathText>
+                </strong>
+                <small>
+                  Part {walkPart + 1} of {block.walkthrough.steps.length}
+                </small>
+              </div>
+              <div className="beat-walk-step">
+                <p className="beat-walk-how">
+                  <MathText>{block.walkthrough.steps[walkPart]!.how}</MathText>
+                </p>
+                <p className="beat-walk-why">
+                  <MathText>{block.walkthrough.steps[walkPart]!.why}</MathText>
+                </p>
+              </div>
+              <div className="beat-walk-nav">
+                {walkPart > 0 && (
+                  <button
+                    type="button"
+                    className="outline"
+                    onClick={() => applyHelp(beatWalkthroughPatch(bw, key, walkPart - 1, sitting), updateBeat)}
+                  >
+                    Previous
+                  </button>
+                )}
+                {walkPart + 1 < block.walkthrough.steps.length && (
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => applyHelp(beatWalkthroughPatch(bw, key, walkPart + 1, sitting), updateBeat)}
+                  >
+                    Next part <ArrowRight aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </FadedExample>
           </div>
         )}
 
@@ -1770,6 +1774,8 @@ export function BeatView({
         {readingOrder(stage.blocks).map((idx) => renderBlock(stage.blocks[idx]!, idx))}
       </div>
 
+      {stageFooter?.(stage, stageIdx)}
+
       {tool.stages.length > 1 && (
         <div className="beat-stage-nav">
           {stageIdx > 0 ? (
@@ -1791,7 +1797,6 @@ export function BeatView({
         </div>
       )}
 
-      {stageFooter?.(stage, stageIdx)}
 
       {beatComplete && !temporary && (
         <footer className="beat-wrapup" role="region" aria-label="Beat summary">

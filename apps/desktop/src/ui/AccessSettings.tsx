@@ -8,7 +8,7 @@ function draftOf(access: Access | undefined): Draft {
   return { ...accessDefaults, ...accessChoice(access) }
 }
 
-function Choice<T extends string>({
+export function Choice<T extends string>({
   legend,
   options,
   value,

@@ -1,4 +1,5 @@
 import { classContract, contractLimits, type ClassContract, type Subject, type TeacherClassContract } from '../contracts'
+import { activeSitting } from '../learning'
 import type { ContractRefusal, SavedChange } from './change'
 
 // The class's conventions are small, so they change one item at a time and merge
@@ -56,6 +57,21 @@ function same(a: ClassContract | undefined, b: ClassContract | undefined) {
   return !!a && !!b && a.updatedAt === b.updatedAt && shape(a) === shape(b)
 }
 
+function sameExam(before: ClassContract['exam'], after: ClassContract['exam']) {
+  return (
+    before?.sheet === after?.sheet &&
+    before?.calculator === after?.calculator &&
+    before?.notes === after?.notes &&
+    before?.date === after?.date
+  )
+}
+
+// Exam rules decide what help a sitting permits, so they freeze while one is active.
+function lockedExam(data: Subject, exam: ClassContract['exam']): ContractRefusal | undefined {
+  if (!activeSitting(data) || sameExam(data.contract?.exam, exam)) return
+  return 'Exam rules cannot change during a sitting. Finish or abandon the sitting first.'
+}
+
 export function updateContract(
   data: Subject,
   patch: ContractPatch | ContractEdit,
@@ -74,6 +90,8 @@ export function updateContract(
       }
     }
     const next = patch.replace
+    const refusal = lockedExam(data, next.exam)
+    if (refusal) return { data, reason: refusal }
     const over = (list: unknown[] | undefined, max: number) => (list?.length ?? 0) > max
     if (
       over(next.notation, contractLimits.notation) ||
@@ -89,6 +107,9 @@ export function updateContract(
     return commit(data, { ...next, updatedAt: clock.now }, by)
   }
   const base = data.contract ?? {}
+  const exam = patch.exam ? { ...base.exam, ...patch.exam } : base.exam
+  const refusal = lockedExam(data, exam)
+  if (refusal) return { data, reason: refusal }
   const notation = mergeBy(base.notation, patch.notation, (n) => fold(n.ours), contractLimits.notation, (before, after) => ({
     ...before,
     ...after,
@@ -113,7 +134,7 @@ export function updateContract(
     avoid,
     rounding: patch.rounding ? { ...base.rounding, ...patch.rounding } : base.rounding,
     essay: patch.essay ? { ...base.essay, ...patch.essay } : base.essay,
-    exam: patch.exam ? { ...base.exam, ...patch.exam } : base.exam,
+    exam,
     updatedAt: clock.now,
   }
   return commit(data, next, by)

@@ -93,11 +93,11 @@ test('/f variance opens the highlighted confirmed bank entry in the Bank module 
   expect(preview).not.toHaveBeenCalled()
 })
 
-test('filtering to /note and pressing Enter runs the slash command from the suggestion list', async () => {
+test('filtering to /lib and pressing Enter runs the slash command from the suggestion list', async () => {
   const user = userEvent.setup()
   const { teach } = room(newSubject('calc', 'Calculus'))
   const box = screen.getByLabelText('Ask the teacher')
-  await user.type(box, '/note')
+  await user.type(box, '/lib')
   expect(screen.getByRole('option', { name: /Open the Library/ })).toHaveAttribute('aria-selected', 'true')
   await user.keyboard('{Enter}')
   expect(await screen.findByRole('heading', { name: 'Library' })).toBeVisible()

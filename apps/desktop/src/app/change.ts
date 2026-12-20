@@ -71,6 +71,7 @@ export type ContractRefusal =
   | 'That class contract is full. Remove a convention before adding another.'
   | 'The class contract changed since. Check it and try again.'
   | 'Only you can replace the class contract. A teacher proposes one convention at a time.'
+  | 'Exam rules cannot change during a sitting. Finish or abandon the sitting first.'
 export type BankRefusal =
   | 'That bank entry changed since, so this can no longer be undone.'
   | 'That bank entry is no longer in the bank, so this cannot be undone.'

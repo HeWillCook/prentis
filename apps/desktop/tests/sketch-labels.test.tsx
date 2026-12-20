@@ -336,7 +336,8 @@ test('the actual CI and PI sketch keeps both captions on one line at normal and 
 })
 
 test('a constrained callout wraps onto two lines using the larger line spacing', () => {
-  const tool = sketchTool([{ kind: 'line', x: 120, y: 150, toX: 180, toY: 150, label: '95% CI for μ (shrinks toward 0)' }])
+  // Midpoint 100 leaves 188 units of room at scale 1, narrower than the 210.8-unit caption.
+  const tool = sketchTool([{ kind: 'line', x: 70, y: 150, toX: 130, toY: 150, label: '95% CI for μ (shrinks toward 0)' }])
   if (tool.kind !== 'canvas') throw new Error('expected canvas')
   for (const scale of [1, 1.16]) {
     const { container, unmount } = render(
@@ -349,6 +350,32 @@ test('a constrained callout wraps onto two lines using the larger line spacing',
     expect(lines.map((node) => node.textContent)).toEqual(['95% CI for μ', '(shrinks toward 0)'])
     const ys = lines.map((node) => Number(node.getAttribute('y')))
     expect(ys[1]! - ys[0]!).toBeCloseTo(16 * scale, 5)
+    unmount()
+  }
+})
+
+test('a long line callout keeps the whole label inside the sheet at normal and larger text sizes', () => {
+  const label = '95% PI for X_(n+1) (hits a floor)'
+  const tool = sketchTool([{ kind: 'line', x: 200, y: 180, toX: 280, toY: 180, color: 'gold', label }])
+  if (tool.kind !== 'canvas') throw new Error('expected canvas')
+  for (const scale of [1, 1.25]) {
+    const { container, unmount } = render(
+      <AccessScaleProvider scale={scale}>
+        <CanvasView tool={tool} identity={`sketch-long-callout-${scale}`} value={1} change={() => {}} />
+      </AccessScaleProvider>,
+    )
+    const readable = [...container.querySelectorAll<SVGTextElement>('.sketch-labels text:not([aria-hidden="true"])')]
+    const texts = readable.map((node) => node.textContent ?? '')
+    expect(texts).toEqual(['95% PI for Xn+1 (hits a floor)'])
+    expect(texts.some((text) => text.includes('…'))).toBe(false)
+    expect(container.querySelector('.sketch-labels title')).toBeNull()
+    const node = readable[0]!
+    const tspans = [...node.querySelectorAll('tspan')]
+    const firstX = Number(tspans[0]!.getAttribute('data-run-x'))
+    const last = tspans[tspans.length - 1]!
+    const end = Number(last.getAttribute('data-run-x')) + Number(last.getAttribute('data-run-width'))
+    expect(firstX).toBeGreaterThanOrEqual(6 * scale - 1e-3)
+    expect(end).toBeLessThanOrEqual(480 - 6 * scale + 1e-3)
     unmount()
   }
 })

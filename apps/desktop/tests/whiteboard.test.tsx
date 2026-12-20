@@ -297,7 +297,7 @@ test('2D vector field block renders trajectories and sketch nudges colliding lab
  expect(Math.abs(ys[0]!-ys[1]!)).toBeGreaterThanOrEqual(16)
 })
 
-test('notebook keeps only what the learner saved or annotated, with everything else in History',async()=>{
+test('a lesson note goes to Notes, Saved keeps only ⌘S cards, and everything else stays in History',async()=>{
  const user=userEvent.setup()
  const plainQuiz=activity.parse({kind:'quiz',title:'Quick drill',choices:['A','B'],answer:'A',why:'Because A.'})
  let data=changeMain(newSubject('one','ODE'),{
@@ -320,12 +320,16 @@ test('notebook keeps only what the learner saved or annotated, with everything e
  expect(screen.getByText('Impulse as area')).toBeVisible()
  expect(screen.getByText('Quick drill')).toBeVisible()
  expect(screen.getByText('Everything you closed, removed or changed. Undo works until you close this subject.')).toBeVisible()
- // Writing a note is an explicit act, so the page joins Saved.
+ // Writing a note is an explicit act, so the page's note joins Notes; Saved stays for ⌘S cards.
  await user.click(screen.getAllByRole('button',{name:/Add a note/})[0]!)
- await user.type(screen.getByLabelText('Personal note'),'Area under the force')
+ await user.type(screen.getByLabelText('Note'),'Area under the force')
+ await user.click(screen.getByRole('button',{name:'Notes'}))
+ const notes=screen.getByRole('region',{name:'Notes'})
+ expect(within(notes).getByText('Area under the force')).toBeVisible()
+ expect(within(notes).getByRole('button',{name:/Open lesson Impulse as area/})).toBeVisible()
+ expect(within(notes).queryByText('Quick drill')).toBeNull()
  await user.click(screen.getByRole('button',{name:'Saved'}))
- expect(screen.getByText('Impulse as area')).toBeVisible()
- expect(screen.queryByText('Quick drill')).toBeNull()
+ expect(screen.queryByText('Area under the force')).toBeNull()
 })
 
 test('a nested canvas demonstration on a text exercise promotes beside the walkthrough and syncs with its steps',async()=>{

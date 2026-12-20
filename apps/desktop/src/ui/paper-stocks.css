@@ -11,9 +11,9 @@
   /* Fill-only tokens keep shaded regions and legend chips distinct at render opacity. */
   --mint-fill: #3fe0b0; --ochre-fill: #ffe066; --clay-fill: #ff5a50;
   --violet-fill: #bb8cff; --ink-fill: #ffffff; --sky-fill: #00b8ff;
-  /* A clear search-mark tint, strong enough to spot at a glance, still keeping normal ink
-     comfortably readable over it. The mark also carries an accent underline. */
-  --search-tint: color-mix(in srgb, var(--sky-fill) 34%, transparent);
+  /* A clear search-mark tint, strong enough to spot at a glance in both stocks, still
+     keeping normal ink comfortably readable over it. The mark also carries an accent underline. */
+  --search-tint: color-mix(in srgb, var(--sky-fill) 46%, transparent);
   --document-accent: var(--sky);
   /* Formula term underlines stay equally legible against canvas and nav in this theme. */
   --underline-mint: #9af0d9; --underline-gold: #ffe9a0; --underline-clay: #ff8e86;
@@ -29,7 +29,7 @@
   --mint: #12745b; --clay: #b3261e; --violet: #6844ad; --sky: #00708f;
   --mint-fill: #0a9a6e; --ochre-fill: #caa000; --clay-fill: #b3261e;
   --violet-fill: #8a2fd0; --ink-fill: #1f2937; --sky-fill: #0066e0;
-  --search-tint: color-mix(in srgb, var(--sky-fill) 30%, transparent);
+  --search-tint: color-mix(in srgb, var(--sky-fill) 50%, transparent);
   --document-accent: var(--sky);
   --underline-mint: #0b6550; --underline-gold: #755700; --underline-clay: #a5221b;
   --underline-violet: #5f3da4; --underline-ink: #122f5e; --underline-sky: #075c7d;

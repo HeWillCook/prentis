@@ -517,9 +517,11 @@ test('one offer per session is shared by Today and Progress', async () => {
 
 test('Continue opens the Beat the learner was just in, after another Beat was created', async () => {
   const user = userEvent.setup()
-  const first = Date.parse('2026-12-13T12:00:00Z')
-  const second = Date.parse('2026-12-14T10:00:00Z')
-  const worked = Date.parse('2026-12-14T12:00:00Z')
+  // Relative to now: fixed dates went stale after two days and Today stopped offering Continue.
+  const hour = 3_600_000
+  const first = Date.now() - 26 * hour
+  const second = Date.now() - 4 * hour
+  const worked = Date.now() - 2 * hour
   let data = twoBeats(
     { stage: 0, inputs: { '0:1': '1' }, touchedAt: first },
     { stage: 0, inputs: { '0:1': '2' }, touchedAt: second },

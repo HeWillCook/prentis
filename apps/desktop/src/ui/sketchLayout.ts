@@ -2,7 +2,6 @@ import {
   prepareSketchLabel,
   SKETCH_LABEL_FONT_SIZE,
   SKETCH_LABEL_LINE_HEIGHT,
-  SKETCH_LABEL_MAX_TEXT_WIDTH,
   type SketchLabelPlan,
 } from './sketchLabel'
 
@@ -48,10 +47,11 @@ export function availableLabelWidth(x: number, anchor: 'start' | 'middle' | 'end
   const s = safeScale(scale)
   const left = PAD_X * s
   const right = VIEW_W - PAD_X * s
+  const span = right - left
   const at = Number.isFinite(x) ? x : VIEW_W / 2
-  if (anchor === 'start') return Math.max(0, right - at)
-  if (anchor === 'end') return Math.max(0, at - left)
-  return Math.max(0, 2 * Math.min(at - left, right - at))
+  if (anchor === 'start') return Math.max(0, Math.min(span, right - at))
+  if (anchor === 'end') return Math.max(0, Math.min(span, at - left))
+  return Math.max(0, Math.min(span, 2 * Math.min(at - left, right - at)))
 }
 
 function lineExtra(lines = 1, scale = 1): number {
@@ -109,12 +109,24 @@ export function placeSketchLabels(
     const { ax, ay, pad, isText } = req
     const preferredAnchor: 'start' | 'middle' | 'end' = ax < 70 * s ? 'start' : ax > VIEW_W - 70 * s ? 'end' : 'middle'
     const planner = prepareSketchLabel(req.text, SKETCH_LABEL_FONT_SIZE * s)
+    const sheetWidth = VIEW_W - 2 * PAD_X * s
     const planCandidate = (cand: { x: number; y: number; anchor: 'start' | 'middle' | 'end' }) => {
-      const maxWidth = isText ? availableLabelWidth(cand.x, cand.anchor, s) : SKETCH_LABEL_MAX_TEXT_WIDTH * s
-      const plan = planner.plan(maxWidth, { wrap: !isText })
+      const room = availableLabelWidth(cand.x, cand.anchor, s)
+      let maxWidth = room
+      let plan = planner.plan(maxWidth, { wrap: !isText })
+      // A candidate near an edge is shifted inside the padded sheet by clampPosition.
+      // If its raw anchor room would truncate it, plan against the full sheet room so
+      // clamping preserves the label instead of reducing it to an ellipsis.
+      if (!isText && plan.truncated && room < sheetWidth) {
+        const widePlan = planner.plan(sheetWidth, { wrap: true })
+        if (!widePlan.truncated || widePlan.width > plan.width) {
+          maxWidth = sheetWidth
+          plan = widePlan
+        }
+      }
       const lines = plan.lines.length
       const estimate = Math.max(24 * s, plan.width + 8 * s)
-      const width = isText ? Math.min(estimate, Math.max(24 * s, maxWidth)) : estimate
+      const width = Math.min(estimate, Math.max(24 * s, maxWidth))
       return { plan, maxWidth, width, clamped: clampPosition(cand.x, cand.y, cand.anchor, width, s, lines) }
     }
 

@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import katex from 'katex'
 import { Search } from 'lucide-react'
 import type { BankEntry, BankSymbol } from '../contracts'
-import { normalize, outsideSitting, searchBank, sittingAllows, type SittingContext } from '../app'
+import { activeSitting, drillableEntries, normalize, outsideSitting, searchBank, sittingAllows, type SittingContext } from '../app'
 import { AnnotatedEquation, formulaPigments } from './AnnotatedEquation'
 import { MarkdownText, MathText } from './MathText'
 import './bank-common.css'
 import './bank-module.css'
+
+import type { DrillActions } from './BankDrill'
+const BankDrill = lazy(() => import('./BankDrill').then(module => ({ default: module.BankDrill })))
 
 export type BankModuleRequest = {
   query: string
@@ -255,6 +258,21 @@ function partDetail(body: string, symbol: BankSymbol): string | undefined {
   return undefined
 }
 
+// Beat formula bullets join role and note with an em dash. The edit form and saved older
+// bodies can also use an en dash or double hyphen, so those separators split the detail
+// into blocks instead of appearing as punctuation under the symbol meaning. A single
+// hyphen stays untouched because it may be a minus sign or part of a word.
+const detailSeparator = /\s*—\s*|(?:^|\s+)–\s+|(?:^|\s+)--\s+/
+
+function splitDetail(detail: string): { role: string; notes: string[] } {
+  const parts = detail
+    .split(detailSeparator)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (!parts.length) return { role: detail.trim(), notes: [] }
+  return { role: parts[0]!, notes: parts.slice(1) }
+}
+
 function symbolColor(symbol: BankSymbol, index: number) {
   return symbol.color ?? formulaPigments[index % formulaPigments.length]!
 }
@@ -297,6 +315,8 @@ function pagedShown(
 
 export function BankModule({
   entries: rawEntries,
+  drill,
+  onSheet,
   request,
   highlight,
   onClose,
@@ -309,10 +329,13 @@ export function BankModule({
   undone,
   onRevealHandled,
   onHighlightHandled,
+  onHistory,
   lookupOnly,
   subject,
 }: {
   entries: readonly BankEntry[]
+  drill?: Pick<DrillActions, 'record' | 'finish'>
+  onSheet?: () => void
   /** The sitting context: during a sitting only entries on the saved sheet are readable. */
   subject?: SittingContext
   request?: BankModuleRequest
@@ -336,9 +359,13 @@ export function BankModule({
   onRevealHandled?: (nonce: number) => void
   /** Older name for the same acknowledgement, kept for callers that only reveal entries. */
   onHighlightHandled?: (nonce: number) => void
+  /** Opens the room's saved-change History, when the host offers it. */
+  onHistory?: () => void
   /** During an open attempt the bank's search answers lookups from kept entries only. */
   lookupOnly?: boolean
 }) {
+  const [drilling, setDrilling] = useState(false)
+  const drillButton = useRef<HTMLButtonElement>(null)
   const sitting = subject ?? outsideSitting
   const entries = useMemo(
     () => rawEntries.filter((entry) => sittingAllows(sitting, 'lookup', { entryId: entry.id }).allowed),
@@ -348,6 +375,7 @@ export function BankModule({
   const [appliedQuery, setAppliedQuery] = useState(request?.query ?? '')
   const [active, setActive] = useState(0)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const [activeSymbol, setActiveSymbol] = useState<{ entryId: string; part: number }>()
   const [flash, setFlash] = useState<{ id: string; nonce: number }>()
   const [notice, setNotice] = useState<{ id: string; message: string }>()
   const [actionError, setActionError] = useState<string>()
@@ -394,6 +422,7 @@ export function BankModule({
   // in view even when it sits past that page.
   const { confirmedShown, unconfirmedShown, shown } = pagedShown(ordered, highlight?.entryId)
   const removedRow = undoRow?.verb === 'Removed' ? undoRow : undefined
+  const keptRow = undoRow?.verb === 'Kept' ? undoRow : undefined
   const hiddenId = removedRow?.entryId
   const visibleShown = hiddenId ? shown.filter((entry) => entry.id !== hiddenId) : shown
   const visibleConfirmed = visibleShown.filter((entry) => entry.status === 'confirmed')
@@ -437,7 +466,8 @@ export function BankModule({
     controls.current.get(id)?.focus({ preventScroll: true })
   }, [entries, undoRow, visibleShown])
 
-  useEffect(() => {
+  // Focus before the newly mounted search box is painted, including after lazy loading.
+  useLayoutEffect(() => {
     if (!request || lastRequest.current === request.nonce) return
     lastRequest.current = request.nonce
     commitQuery(request.query)
@@ -514,8 +544,17 @@ export function BankModule({
     }
   }, [flash])
 
+  function markActiveSymbol(entryId: string, part: number | undefined) {
+    setActiveSymbol((current) => {
+      if (part === undefined) return current?.entryId === entryId ? undefined : current
+      if (current?.entryId === entryId && current.part === part) return current
+      return { entryId, part }
+    })
+  }
+
   function toggle(entry: BankEntry) {
     const opening = !expanded.has(entry.id)
+    if (!opening && activeSymbol?.entryId === entry.id) setActiveSymbol(undefined)
     setExpanded((prev) => {
       const next = new Set(prev)
       if (next.has(entry.id)) next.delete(entry.id)
@@ -673,6 +712,7 @@ export function BankModule({
     const suggested = entry.status !== 'confirmed'
     const formula = formulaBody(entry, open)
     const formulaSymbols = formula.annotated ? entry.symbols ?? [] : []
+    const activeFormulaPart = activeSymbol?.entryId === entry.id ? activeSymbol.part : undefined
     const formulaRest = formula.annotated ? withoutPartBullets(formula.rest, formulaSymbols) : ''
     const duplicateSymbols =
       !!entry.symbols?.length && !formula.annotated && bodyListsSymbols(entry.body, entry.symbols)
@@ -768,7 +808,6 @@ export function BankModule({
             </div>
           </div>
         </header>
-        {undoRow?.verb === 'Kept' && undoRow.entryId === entry.id && undoLine(undoRow)}
         {notice?.id === entry.id && (
           <p className="bank-module-notice" role="alert">
             {notice.message}
@@ -789,6 +828,8 @@ export function BankModule({
                     parts={parts}
                     label={entry.title}
                     showMissing={false}
+                    activePart={activeFormulaPart}
+                    onActivePart={(part) => markActiveSymbol(entry.id, part)}
                   />
                 </div>
                 {formulaRest && <MarkdownText bareMath>{formulaRest}</MarkdownText>}
@@ -800,17 +841,39 @@ export function BankModule({
               <ul className="bank-formula-symbols" aria-label="Symbols in this formula">
                 {formulaSymbols.map((symbol, i) => {
                   const detail = partDetail(formula.rest, symbol)
+                  const detailParts = detail ? splitDetail(detail) : undefined
+                  const linked = activeFormulaPart === i
                   return (
-                    <li key={i} className={'bank-formula-symbol pigment-' + symbolColor(symbol, i)}>
+                    <li
+                      key={i}
+                      className={
+                        'bank-formula-symbol pigment-' +
+                        symbolColor(symbol, i) +
+                        (linked ? ' is-active active' : '')
+                      }
+                      onPointerEnter={() => markActiveSymbol(entry.id, i)}
+                      onPointerLeave={() =>
+                        setActiveSymbol((current) =>
+                          current?.entryId === entry.id && current.part === i ? undefined : current,
+                        )
+                      }
+                    >
                       <span className="symbol-term">
                         <MathText bareMath>{symbol.symbol}</MathText>
                       </span>
                       <span className="visually-hidden">: </span>
                       <span className="symbol-meaning">
                         <MathText bareMath>{symbol.meaning}</MathText>
-                        {detail && (
+                        {detailParts && (
                           <small>
-                            <MathText bareMath>{detail}</MathText>
+                            <span className="symbol-role">
+                              <MathText bareMath>{detailParts.role}</MathText>
+                            </span>
+                            {detailParts.notes.map((note, n) => (
+                              <span key={n} className="symbol-note">
+                                <MathText bareMath>{note}</MathText>
+                              </span>
+                            ))}
                           </small>
                         )}
                       </span>
@@ -843,7 +906,7 @@ export function BankModule({
             )}
             {entry.mistake && (
               <p className="bank-note bank-mistake">
-                <strong>Mistake I made</strong> <MathText bareMath>{entry.mistake}</MathText>
+                <strong>My note</strong> <MathText bareMath>{entry.mistake}</MathText>
               </p>
             )}
             {entry.topic && (
@@ -869,8 +932,17 @@ export function BankModule({
     return next
   }
 
+  const extras = !lookupOnly && !activeSitting(sitting)
+  if (drilling && drill && extras) {
+    return <Suspense fallback={<p role="status">Loading the drill…</p>}>
+      <BankDrill {...drill} entries={entries} subject={sitting} close={() => {
+        setDrilling(false)
+        requestAnimationFrame(() => drillButton.current?.focus())
+      }} />
+    </Suspense>
+  }
   return (
-    <section className="bank-module" aria-label="Bank entries" onKeyDown={escapeOutsideInput}>
+    <section className="bank-module"  aria-label="Bank entries" onKeyDown={escapeOutsideInput}>
       <div className="bank-module-tools">
         <label>
           <Search aria-hidden="true" />
@@ -903,8 +975,24 @@ export function BankModule({
           </button>
         )}
       </div>
-      {status && <p className="bank-module-status" role="status">{status}</p>}
+      {(extras && (drill || onSheet) || onHistory) && (
+        <div className="bank-module-tools">
+          {extras && drill && <button type="button" ref={drillButton} disabled={!drillableEntries(entries).length}
+            onClick={() => setDrilling(true)}>Start recall drill</button>}
+          {extras && onSheet && <button type="button" onClick={onSheet}>Build exam sheet</button>}
+          {onHistory && <button type="button" onClick={onHistory}>History</button>}
+        </div>
+      )}
+      {status && <p className="bank-module-status"  role="status">{status}</p>}
       {actionError && <p className="bank-module-notice" role="alert">{actionError}</p>}
+      {keptRow && (
+        <article
+          key={'undo-' + keptRow.entryId + '-' + keptRow.nonce}
+          className="bank-module-entry bank-module-undo bank-module-keep-undo"
+        >
+          {undoLine(keptRow)}
+        </article>
+      )}
       {!entries.length ? (
         removedRow ? (
           <div className="bank-module-list">{renderUndoRow(removedRow)}</div>
@@ -949,9 +1037,9 @@ export function BankModule({
             </section>
           )}
           {(!!workingEntries.length || removedRow?.group === 'working') && (
-            <section className="bank-module-working" aria-label="Working set">
-              <h2>Working set</h2>
-              <p className="bank-module-suggested-note">Pinned entries you are working with now.</p>
+            <section className="bank-module-working" aria-label="Pinned">
+              <h2>Pinned</h2>
+              <p className="bank-module-suggested-note">Entries you pinned to keep at the top.</p>
               <div className="bank-module-list">
                 {withUndo(
                   'working',

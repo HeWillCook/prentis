@@ -7,6 +7,7 @@ import { packId, type PackId } from './packs'
 import { classContract, examDay, type TeacherClassContract } from './classContract'
 import { discriminationRecord, maxDiscrimination } from './items'
 import { sittingRun } from './sitting'
+import { readerClip, writingDraft, writingLimits, type TeacherNotes } from './writing'
 import {
   evidenceRecord,
   keyDispute,
@@ -535,6 +536,8 @@ const entry = z
     requestedMethod:z.literal(true).optional(),
     followUp:z.enum(['retry','continue']).optional(),
     annotation:z.string().max(4000).optional(),
+    // The learner kept this lesson note back from the teacher (ADR 0014).
+    annotationPrivate:z.literal(true).optional(),
     // App-owned provenance, separate from teacher output and visible work.
     checkIn:z.literal(true).optional(),
     boardAt:z.int().min(0).max(499).optional(),
@@ -627,8 +630,10 @@ export const visualCheckNote = z.strictObject({
   status: visualCheckStatus.optional(),
   text: z.string().max(4000),
   at: z.int().nonnegative(),
-  // Indexes of the page's checklist steps the reviewer ticked.
+  // Indexes of checklist steps ticked in the first visual check; read so older notes still parse.
   checked: z.array(z.int().nonnegative().max(31)).max(32).optional(),
+  // The check revision this status was given on. A higher revision asks for a retest.
+  rev: z.int().nonnegative().max(9999).optional(),
 })
 export type VisualCheckNote = z.infer<typeof visualCheckNote>
 export const visualCheckReview = z.strictObject({
@@ -685,12 +690,18 @@ export const subject = z
     access,
     // Developer review notes for the dev-only visual check subject. Absent on normal subjects.
     visualCheck: visualCheckReview.optional(),
+    // A draft from the removed writing desk (ADR 0014). Kept so older saves parse; never shown
+    // or sent to the teacher.
+    writing: writingDraft.optional(),
+    // Saved reader highlights, cards and quotes. Absent on subjects saved before they existed.
+    clips: z.array(readerClip).max(writingLimits.clips).optional(),
   })
   .refine(
     (s) =>
       s.threads.some((t) => t.id === s.active) &&
       new Set((s.saved ?? []).map((i) => i.id)).size === (s.saved ?? []).length &&
       new Set((s.bank ?? []).map((e) => e.id)).size === (s.bank ?? []).length &&
+      new Set((s.clips ?? []).map((c) => c.id)).size === (s.clips ?? []).length &&
       new Set(s.sheet?.entryIds ?? []).size === (s.sheet?.entryIds ?? []).length &&
       new Set((s.review?.deferred ?? []).map((d) => d.item)).size === (s.review?.deferred ?? []).length &&
       new Set((s.packs ?? [])).size === (s.packs ?? []).length &&
@@ -777,6 +788,8 @@ export type Share = {
   packs?: PackId[]
   // The class conventions travel as their own bounded field, outside the brief.
   classContract?: TeacherClassContract
+  // The learner's notes, bounded by the app and checked again by the host (ADR 0014).
+  learnerNotes?: TeacherNotes
   brief?: string
 }
 export interface StudioPort {

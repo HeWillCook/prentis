@@ -41,6 +41,7 @@ export type BankState = BankActions & {
 }
 
 type Saved = {
+  historyLabel?: string
   label: string
   undo: (live: Subject) => Subject
   refusal?: (live: Subject) => Refusal | undefined
@@ -89,6 +90,8 @@ export function useBankState(room: Room): BankState {
   const latest = useRef(room)
   latest.current = room
   const sequence = useRef(0)
+  // History lasts for this visit. Only the inline button has a ten-second deadline.
+  const historyTokens = useRef(new Map<string, number>())
   const undoNonce = useRef(0)
   const revealNonce = useRef(0)
   const operations = useRef(new Map<string, Operation>())
@@ -172,17 +175,23 @@ export function useBankState(room: Room): BankState {
       refusal = (live) => {
         const prior = change.refusal?.(live)
         if (prior) return prior
-        prune(live)
-        return operations.current.get(id)?.token === opToken ? undefined : stale
+        if (kind === 'remove' && live.bank?.some(entry => entry.id === id)) return stale
+        return historyTokens.current.get(id) === opToken ? undefined : stale
       }
       undo = (live) => {
+        historyTokens.current.delete(id)
         operations.current.delete(id)
         setUndone({ token: String(opToken), nonce: ++undoNonce.current })
         return originalUndo(live)
       }
     }
-    const run = latest.current.record(result.data, { label: change.label, undo, refusal })
+    const title = entryId && (result.data.bank?.find(e => e.id === entryId) ??
+      latest.current.live().bank?.find(e => e.id === entryId))?.title
+    const run = latest.current.record(result.data, {
+      label: change.label, historyLabel: title ? change.label + ' · ' + title : change.label, undo, refusal,
+    })
     if (entryId && token) {
+      historyTokens.current.set(entryId, token)
       const now = Date.now()
       operations.current.set(entryId, {
         token,

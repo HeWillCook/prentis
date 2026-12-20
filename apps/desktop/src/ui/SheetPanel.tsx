@@ -33,6 +33,8 @@ export type SheetActions = {
   close: () => void
   // Returns what to tell the learner, or undefined when the room announced the save.
   save: (entryIds: string[]) => string | undefined
+  // Renders in place as a page section instead of a modal. Used only by dev review labs.
+  inline?: boolean
 }
 
 function entryTopics(entries: BankEntry[]): [string, BankEntry[]][] {
@@ -57,7 +59,7 @@ function openingPicks(data: Subject): string[] {
     .map((entry) => entry.id)
 }
 
-export function SheetPanel({ data, topic, close, save }: SheetActions) {
+export function SheetPanel({ data, topic, close, save, inline = false }: SheetActions) {
   const rule = sheetRule(data)
   const confirmed = useMemo(() => usableBankEntries(data.bank ?? []), [data.bank])
   const confirmedIds = useMemo(() => new Set(confirmed.map((entry) => entry.id)), [confirmed])
@@ -65,6 +67,7 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
   const [query, setQuery] = useState('')
   const [note, setNote] = useState('')
   const search = useRef<HTMLInputElement>(null)
+  const previewPage = useRef<HTMLDivElement>(null)
   // The sheet as a save would keep it, and the topic's view of it. The fill describes the
   // whole sheet, because one page has to hold the entries the topic filter hides.
   const sheet = buildSheet(data, { picked })
@@ -72,6 +75,20 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
   const shown = query.trim() ? searchBank(confirmed, query, { subject: data }).map((match) => match.entry) : confirmed
   const listed = topic ? shown.filter((entry) => matchesSheetTopic(entry, topic)) : shown
   const topics = entryTopics(listed)
+
+  function bulk(select: boolean) {
+    const ids = new Set(listed.map((entry) => entry.id))
+    const next = picked.filter((id) => confirmedIds.has(id) && (select || !ids.has(id)))
+    if (select) for (const id of ids) if (!next.includes(id)) next.push(id)
+    const kept = next.slice(0, maxSheetEntries)
+    const added = kept.filter((id) => !picked.includes(id)).length
+    const removed = picked.filter((id) => confirmedIds.has(id) && !kept.includes(id)).length
+    setPicked(kept)
+    if (next.length > maxSheetEntries) setNote('A sheet holds up to ' + maxSheetEntries + ' entries.')
+    else if (added) setNote(`Added ${added} ${added === 1 ? 'entry' : 'entries'}.`)
+    else if (removed) setNote(`Removed ${removed} ${removed === 1 ? 'entry' : 'entries'}.`)
+    else setNote('')
+  }
 
   function toggle(entryId: string) {
     setNote('')
@@ -107,23 +124,53 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
   // The print-only class stays until the system print finishes: removing it straight after
   // window.print() would take the sheet's paper away while the page is still drawing.
   function print(mode: 'sheet' | 'checklist') {
+    if (!view.entries.length) {
+      setNote('Nothing to print yet.')
+      return
+    }
     document.body.classList.add('sheet-printing')
     if (mode === 'checklist') document.body.classList.add('sheet-checklist')
+    let surface: HTMLDivElement | undefined
+    if (inline) {
+      // Inline panels live inside Beat containment, which clips a fixed-position page and
+      // drags the Beat chrome into the print. Copy just the selected preview to a top-level
+      // print surface so paper carries the sheet and nothing else.
+      const page = previewPage.current?.cloneNode(true) as HTMLElement | undefined
+      if (!page) {
+        document.body.classList.remove('sheet-printing', 'sheet-checklist')
+        return
+      }
+      document.querySelectorAll('.sheet-print-inline').forEach((node) => node.remove())
+      page.querySelectorAll('.sheet-order').forEach((node) => node.remove())
+      surface = document.createElement('div')
+      surface.className = 'sheet-print-inline'
+      surface.setAttribute('aria-hidden', 'true')
+      surface.appendChild(page)
+      document.body.appendChild(surface)
+      document.body.classList.add('sheet-inline-printing')
+    }
     const done = () => {
-      document.body.classList.remove('sheet-printing', 'sheet-checklist')
+      document.body.classList.remove('sheet-printing', 'sheet-checklist', 'sheet-inline-printing')
+      surface?.remove()
       window.removeEventListener('afterprint', done)
     }
     window.addEventListener('afterprint', done)
-    window.print()
+    try {
+      window.print()
+    } catch (error) {
+      done()
+      throw error
+    }
   }
 
   useEffect(() => {
-    search.current?.focus()
-  }, [])
+    if (!inline) search.current?.focus()
+  }, [inline])
 
   const assumption = rule.sides === 'unknown'
-  return (
-    <Modal title="Exam sheet" close={close} className="sheet-panel">
+  const body = (
+    <>
+      {inline && <h3 className="sheet-inline-title">Exam sheet</h3>}
       <p className="sheet-rule">
         {rule.allowed
           ? rule.text
@@ -174,6 +221,11 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </label>
+              <div className="sheet-bulk">
+                <strong aria-live="polite">{sheet.entries.length} selected</strong>
+                <button type="button" disabled={!listed.length} onClick={() => bulk(true)}>Select shown</button>
+                <button type="button" disabled={!listed.length} onClick={() => bulk(false)}>Clear shown</button>
+              </div>
               {!confirmed.length ? (
                 <p className="sheet-empty">
                   Nothing kept in your bank yet. Keep a formula there first, and it can go on the sheet.
@@ -228,7 +280,8 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
                 {assumption && 'Assuming one side. '}
                 {sheet.fill.words}
               </p>
-              <div className="sheet-page">
+              <strong className="sheet-preview-title">Print preview</strong>
+              <div ref={previewPage} className="sheet-page">
                 {!view.entries.length ? (
                   <p className="sheet-empty">
                     {topic
@@ -294,6 +347,18 @@ export function SheetPanel({ data, topic, close, save }: SheetActions) {
           </div>
         </>
       )}
+    </>
+  )
+  if (inline) {
+    return (
+      <section className="sheet-panel sheet-panel-inline" aria-label="Exam sheet">
+        {body}
+      </section>
+    )
+  }
+  return (
+    <Modal title="Exam sheet" close={close} className="sheet-panel">
+      {body}
     </Modal>
   )
 }

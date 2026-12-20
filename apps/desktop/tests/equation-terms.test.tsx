@@ -272,3 +272,49 @@ test('tabbing from the equation to a chip clears an unpinned tooltip', async () 
   expect(view.container.querySelector<HTMLElement>('.eq-also .eq-also-term')).toHaveFocus()
   expect(view.container.querySelector('.eq-tip')).toBeNull()
 })
+
+test('the shaded fraction uses the full stacked box including the denominator', () => {
+  const fraction = String.raw`\frac{s}{\sqrt n}`
+  const view = render(<AnnotatedEquation latex={fraction} parts={[{symbol: fraction, label: 'Error'}]} label="Error" />)
+  expect(view.container.querySelector('.eq-term .mfrac')?.closest('.eq-term')).toHaveClass('eq-stacked')
+})
+
+test('a small symbol inside a fraction reports hover and accepts a paired external highlight without rebuilding KaTeX', () => {
+  const fractionParts = [
+    { symbol: 's', label: 'Sample standard deviation', color: 'gold' },
+    { symbol: '\\sqrt{n}', label: 'Root of the sample size', color: 'violet' },
+  ]
+  const active = vi.fn()
+  const view = render(
+    <AnnotatedEquation
+      latex={String.raw`\frac{s}{\sqrt{n}}`}
+      parts={fractionParts}
+      label="Standard error"
+      onActivePart={active}
+    />,
+  )
+  const small = view.container.querySelector<HTMLElement>('.katex-html .eq-term[data-part="0"]')!
+  const root = view.container.querySelector<HTMLElement>('.katex-html .eq-term[data-part="1"]')!
+  expect(small).not.toHaveClass('eq-stacked')
+  expect(root).toHaveClass('eq-stacked')
+  mockTermRects([small, root], [box(100, 10, 6, 10), box(110, 10, 20, 34)])
+  const math = view.container.querySelector<HTMLElement>('.eq-math')!
+  fireEvent.pointerMove(math, { clientX: 103, clientY: 15 })
+  expect(active).toHaveBeenLastCalledWith(0)
+  expect(small).toHaveClass('active')
+  expect(root).not.toHaveClass('active')
+
+  view.rerender(
+    <AnnotatedEquation
+      latex={String.raw`\frac{s}{\sqrt{n}}`}
+      parts={fractionParts.map((part) => ({ ...part }))}
+      label="Standard error"
+      activePart={1}
+      onActivePart={active}
+    />,
+  )
+  expect(view.container.querySelector('.katex-html .eq-term[data-part="0"]')).toBe(small)
+  expect(view.container.querySelector('.katex-html .eq-term[data-part="1"]')).toBe(root)
+  expect(small).not.toHaveClass('active')
+  expect(root).toHaveClass('active')
+})

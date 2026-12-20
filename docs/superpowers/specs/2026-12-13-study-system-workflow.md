@@ -1,6 +1,6 @@
 # From lesson turns to a study system
 
-*Accepted 2026-12-13. Its six working assumptions are decisions. Screen sketches: [study-system sketches](../../research/2026-12-13-study-system-sketches.html).*
+*Accepted 2026-12-13. Its six working assumptions are decisions. Screen sketches: [study-system sketches](../../research/2026-12-13-study-system-sketches.html). Implementation status, actual phase order and acceptance checks: [exam practice plan (2026-12-15)](../plans/2026-12-15-exam-practice.md).*
 
 *This spec shows how the [feature survey](../../research/2026-12-13-learning-tools-feature-survey.md) would change Prentis's basic workflow. It also shows how the 266 features the learner [kept](../../research/2026-12-13-kept-features.md) fit into the app without making the interface heavier. Feature IDs (X1, CO1, TP2…) refer to the survey. The baseline is `main` at `6fd83ce`, which includes ADR 12 (saved items and local commands) and the current Blueprint desk. Where this conflicts with an accepted decision, the conflict is listed in [Conflicts](#conflicts) and left unresolved.*
 
@@ -345,7 +345,7 @@ The Beat stays the centrepiece. What changes is what a Beat leaves behind:
 - Languages add tap-to-gloss and hover-parse.
 - Highlights can resurface in review as light *re-encounter* items (CO17). They are kept separate from graded items.
 
-**Writing (X15).** A **Draft card** is a primary card like a Beat, with stages *Outline → Draft → Self-check → Coach*. The coaches open as Sidecar Detours from the Coach stage:
+**Writing (X15).** *Removed on 2026-12-19 ([ADR 14](../../adr/0014-learning-not-office-tools.md)): learners draft in a dedicated editor and upload the essay for teacher feedback against the class contract. The design below is kept for the record.* A **Draft card** is a primary card like a Beat, with stages *Outline → Draft → Self-check → Coach*. The coaches open as Sidecar Detours from the Coach stage:
 - rubric checklist (HU4)
 - reverse outline (HU6)
 - cite-it-or-cut-it (HU8)
@@ -537,8 +537,8 @@ Each phase names its learner-visible outcome, the failure it must prevent, and t
 | **1 Keep what you learn** | X1 bank + verify queue · *Add to bank* · X5 contract · Settings card · CO1 local answers · CO4 provenance chip · CO13 beside-answer lookup · LX15 bank drill · MA4 `/sheet` | ~36 | Any class formula in under 2 s with no teacher | An unconfirmed entry used in a hint or a key | Fixture: an unverified entry never reaches a checker; a lookup-shaped question makes zero teacher requests |
 | **2 Come back to it** | X2 Practice card with fresh variants · retention evidence · X3 ledger and watch-for drafts · Today (X16) · ~~session summary~~ (removed 2026-12-14) | ~24 | Open the subject and know what to do; Monday's material returns on new numbers | A seen answer counted as Independent; review debt that punishes | Fixture: a review of a seen item writes retention only on a fresh variant; deferral writes no negative evidence |
 | **Trial gate** | Use phases 1–2 in Diff Eq and ISYE 3770 for a few weeks | — | Evidence that the bank and review are used and help | Building packs nobody opens | Record what was used and what was ignored before phase 3 |
-| **3 Practise like the exam** | Exam kit: X7 mixed sets · Sitting card and mode · blind review · error taxonomy · parity sheet · faded ladders | ~165 | Rehearse the midterm once under its real rules | Hints, chat or lookups leaking into a sitting | Fixture: every help path is unreachable in a sitting; abandoning keeps the work |
-| **4 Read and write** | X12 Reader card and selection popover · X15 Draft card + coaches with the 6-word guard · CO5 export · the rest of the core | ~235 | Reading and writing leave something you keep | The coach rewriting the learner's work | Guard tests on adversarial coach output |
+| **3 Practise like the exam** | Exam kit: X7 mixed sets · Sitting card and mode · blind review · error taxonomy · parity sheet · faded ladders. [Actual order, gates and current status](../plans/2026-12-15-exam-practice.md) | ~165 | Rehearse the midterm once under its real rules | Hints, chat or lookups leaking into a sitting | Fixture: every help path is unreachable in a sitting; abandoning keeps the work |
+| **4 Read and write** | X12 Reader card and selection popover · notes the teacher reads · teacher feedback on an uploaded essay using the class contract · CO5 export · the rest of the core | ~235 | Reading and writing leave something you keep | The teacher rewriting the learner's work | Guard tests on adversarial teacher output |
 | **5 Packs, one at a time** | Math & statistics first, then each pack when a real subject needs it | ~20–190 per pack (Math ~120 after `/sheet`) | A subject gets the tools its discipline needs | Packs bloating the prompt or the desk | Per-pack budget test; the [feature tests](#experience-architecture); an experience review per pack |
 | **6 Needs its own ADR** | Learner-code runner and code card · lecture capture · phone pairing · hint dwell · two language features (LA10, LA24) | ~135 | — | — | ADR first |
 

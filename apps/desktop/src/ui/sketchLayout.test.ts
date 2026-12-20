@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { placeSketchLabels } from './sketchLayout'
+import { availableLabelWidth, placeSketchLabels } from './sketchLayout'
 
 function overlaps(a: { l: number; r: number; t: number; b: number }, b: { l: number; r: number; t: number; b: number }) {
   return a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t
@@ -63,10 +63,69 @@ describe('placeSketchLabels', () => {
 
   test('a wrapped label reserves vertical room for the scaled line height', () => {
     const label = '95% CI for μ (shrinks toward 0)'
-    const placed = placeSketchLabels([{ ax: 240, ay: 120, pad: 8, text: label }])
+    // At x=100 the anchor has 188 units of room, narrower than the 210.8-unit caption.
+    const placed = placeSketchLabels([{ ax: 100, ay: 120, pad: 8, text: label }])
     const box = placed[0]!.box
+    expect(placed[0]!.plan.truncated).toBe(false)
+    expect(placed[0]!.plan.lines).toEqual(['95% CI for μ', '(shrinks toward 0)'])
     expect(placed[0]!.plan.lines).toHaveLength(2)
     expect(box.b - box.t).toBeCloseTo(15 + 16, 5)
+  })
+
+  test('a long non-text callout uses the room at its anchor instead of the old 192 cap', () => {
+    const label = '95% PI for X_(n+1) (hits a floor)'
+    for (const scale of [1, 1.16]) {
+      const placed = placeSketchLabels([{ ax: 240, ay: 120, pad: 8, text: label }], [], scale)
+      const target = placed[0]!
+      expect(target.plan.truncated, `scale ${scale}`).toBe(false)
+      expect(target.plan.lines, `scale ${scale}`).toEqual([label])
+      expect(target.maxWidth, `scale ${scale}`).toBeCloseTo(availableLabelWidth(240, 'middle', scale), 5)
+      expect(target.plan.width, `scale ${scale}`).toBeLessThanOrEqual(target.maxWidth)
+      expect(target.box.l, `scale ${scale}`).toBeGreaterThanOrEqual(6 * scale - 1e-6)
+      expect(target.box.r, `scale ${scale}`).toBeLessThanOrEqual(480 - 6 * scale + 1e-6)
+    }
+  })
+
+  test('non-text callouts near a sheet edge clamp inside the padding at normal and larger scales', () => {
+    const label = '95% PI for X_(n+1) (hits a floor)'
+    for (const scale of [1, 1.25]) {
+      const placed = placeSketchLabels(
+        [
+          { ax: 472, ay: 130, pad: 8, text: label },
+          { ax: 8, ay: 40, pad: 8, text: label },
+        ],
+        [],
+        scale,
+      )
+      for (const target of placed) {
+        expect(target.plan.truncated, `scale ${scale}`).toBe(false)
+        expect(target.plan.lines, `scale ${scale}`).toEqual([label])
+        expect(target.box.l, `scale ${scale}`).toBeGreaterThanOrEqual(6 * scale - 1e-6)
+        expect(target.box.r, `scale ${scale}`).toBeLessThanOrEqual(480 - 6 * scale + 1e-6)
+      }
+    }
+  })
+
+  test('even a very long callout never clips past the padded sheet edge at larger scales', () => {
+    const label = 'Unbreakable'.repeat(30)
+    for (const scale of [1, 1.16, 1.25]) {
+      const placed = placeSketchLabels(
+        [
+          { ax: 240, ay: 120, pad: 8, text: label },
+          { ax: 472, ay: 40, pad: 8, text: label },
+          { ax: 8, ay: 220, pad: 8, text: label },
+        ],
+        [],
+        scale,
+      )
+      for (const target of placed) {
+        expect(target.plan.truncated, `scale ${scale}`).toBe(true)
+        expect(target.box.l, `scale ${scale}`).toBeGreaterThanOrEqual(6 * scale - 1e-6)
+        expect(target.box.r, `scale ${scale}`).toBeLessThanOrEqual(480 - 6 * scale + 1e-6)
+        expect(target.box.t, `scale ${scale}`).toBeGreaterThanOrEqual(0)
+        expect(target.box.b, `scale ${scale}`).toBeLessThanOrEqual(260)
+      }
+    }
   })
 
   test('separates a dense cluster and keeps it in bounds at the Larger (1.16) text scale', () => {

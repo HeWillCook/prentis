@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { useRef, useState } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -12,6 +13,9 @@ import {
 } from '../src/contracts'
 import { StudyRoom } from '../src/ui/StudyRoom'
 import { BankModule } from '../src/ui/BankModule'
+import { SheetPanel } from '../src/ui/SheetPanel'
+import { VisualBankLab } from '../src/ui/VisualBankLab'
+import { exampleBank } from '../src/ui/exampleBank'
 
 const platform = Object.getOwnPropertyDescriptor(window.navigator, 'platform')
 Object.defineProperty(window.navigator, 'platform', { configurable: true, get: () => 'MacIntel' })
@@ -39,6 +43,20 @@ function entry(over: Partial<BankEntry> = {}): BankEntry {
     updatedAt: 1,
     ...over,
   })
+}
+
+function rect(left: number, top: number, width: number, height: number): DOMRect {
+  return {
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  } as DOMRect
 }
 
 const twoBlockBeat = activity.parse({
@@ -651,8 +669,203 @@ test('a Beat-added formula body keeps its caption and shows the coloured legend 
   expect(items[0]).toHaveTextContent('Damping')
   expect(items[0]).toHaveTextContent('Opposes velocity')
   expect(items[0]).toHaveTextContent('Controls decay vs oscillation.')
+  expect(items[0]!.textContent).not.toContain('—')
+  const detail = items[0]!.querySelector('.symbol-role')
+  expect(detail?.textContent).toBe('Opposes velocity')
+  expect(items[0]!.querySelector('.symbol-note')?.textContent).toBe('Controls decay vs oscillation.')
   expect(items[0]!.className).toContain('pigment-gold')
   expect(article.querySelectorAll('.md-list li')).toHaveLength(0)
+})
+
+test('formula legend details split role and note from legacy dash separators without showing the dash', async () => {
+  const user = userEvent.setup()
+  const formula = entry({
+    id: 'legacy-detail',
+    kind: 'formula',
+    title: 'Linear relation',
+    status: 'confirmed',
+    body:
+      '$$y = a x + b$$\n\n' +
+      '- **$a$ (Slope)**: rate of change — how steep the line is\n' +
+      '- **$b$ (Intercept)**: value at zero – where the line crosses the axis\n' +
+      '- **$x$ (Input)**: changing quantity -- the value fed into the rule',
+    symbols: [
+      { symbol: 'a', meaning: 'Slope', color: 'clay' },
+      { symbol: 'b', meaning: 'Intercept', color: 'sky' },
+      { symbol: 'x', meaning: 'Input', color: 'violet' },
+    ],
+  })
+  render(<BankModule entries={[formula]} onClose={() => {}} />)
+  const article = screen.getByRole('article', { name: 'Linear relation' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  const legend = within(article).getByRole('list', { name: 'Symbols in this formula' })
+  const items = within(legend).getAllByRole('listitem')
+  expect(items).toHaveLength(3)
+  expect(items[0]!.querySelector('.symbol-term')?.textContent).toBe('a')
+  expect(items[0]!.querySelector('.symbol-meaning')?.textContent).toContain('Slope')
+  expect(items[1]!.querySelector('.symbol-term')?.textContent).toBe('b')
+  expect(items[1]!.querySelector('.symbol-meaning')?.textContent).toContain('Intercept')
+  expect(items[2]!.querySelector('.symbol-term')?.textContent).toBe('x')
+  expect(items[2]!.querySelector('.symbol-meaning')?.textContent).toContain('Input')
+  for (const item of items) {
+    expect(item.querySelector('small')?.textContent).not.toMatch(/[—–]|--/)
+  }
+  expect(items[0]!.querySelector('.symbol-role')?.textContent).toBe('rate of change')
+  expect(items[0]!.querySelector('.symbol-note')?.textContent).toBe('how steep the line is')
+  expect(items[1]!.querySelector('.symbol-role')?.textContent).toBe('value at zero')
+  expect(items[1]!.querySelector('.symbol-note')?.textContent).toBe('where the line crosses the axis')
+  expect(items[2]!.querySelector('.symbol-role')?.textContent).toBe('changing quantity')
+  expect(items[2]!.querySelector('.symbol-note')?.textContent).toBe('the value fed into the rule')
+})
+
+test('formula legend details drop a leading dash separator and keep a single minus sign', async () => {
+  const user = userEvent.setup()
+  const formula = entry({
+    id: 'leading-dash',
+    kind: 'formula',
+    title: 'Growth rule',
+    status: 'confirmed',
+    body:
+      '$$y = a n$$\n\n' +
+      '- **$a$ (Scale)**: – controls the starting height\n' +
+      '- **$n$ (Offset)**: -- count minus one\n' +
+      '- **$y$ (Result)**: x - y stays put',
+    symbols: [
+      { symbol: 'a', meaning: 'Scale', color: 'clay' },
+      { symbol: 'n', meaning: 'Offset', color: 'sky' },
+      { symbol: 'y', meaning: 'Result', color: 'violet' },
+    ],
+  })
+  render(<BankModule entries={[formula]} onClose={() => {}} />)
+  const article = screen.getByRole('article', { name: 'Growth rule' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  const items = within(article).getAllByRole('listitem')
+  expect(items).toHaveLength(3)
+  expect(items[0]!.querySelector('.symbol-role')?.textContent).toBe('controls the starting height')
+  expect(items[1]!.querySelector('.symbol-role')?.textContent).toBe('count minus one')
+  expect(items[2]!.querySelector('.symbol-role')?.textContent).toBe('x - y stays put')
+  for (const item of items) {
+    expect(item.querySelector('small')?.textContent).not.toMatch(/[—–]|--/)
+  }
+})
+
+test('hovering or arrowing a formula term lights its matching legend card, including a tiny symbol below the fraction bar', async () => {
+  const user = userEvent.setup()
+  const formula = entry({
+    id: 'vc-working-ci',
+    kind: 'formula',
+    title: 'Two-sided 100(1 - α)% CI on μ',
+    status: 'confirmed',
+    pinned: true,
+    body:
+      '$$\\bar{x} \\pm t_{\\alpha/2,n-1}\\frac{s}{\\sqrt{n}}$$\n\n' +
+      'Use when the population standard deviation is unknown.',
+    symbols: [
+      { symbol: '\\bar{x}', meaning: 'Sample mean', color: 'sky' },
+      { symbol: 't_{\\alpha/2,n-1}', meaning: 'Critical t value with n - 1 degrees of freedom', color: 'clay' },
+      { symbol: 's', meaning: 'Sample standard deviation', color: 'gold' },
+      { symbol: '\\sqrt{n}', meaning: 'Square root of the sample size', color: 'violet' },
+    ],
+  })
+  render(<BankModule entries={[formula]} onClose={() => {}} />)
+  const article = screen.getByRole('article', { name: 'Two-sided 100(1 - α)% CI on μ' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  const host = article.querySelector<HTMLElement>('.eq-annotated')!
+  const math = article.querySelector<HTMLElement>('.eq-math')!
+  const legend = within(article).getByRole('list', { name: 'Symbols in this formula' })
+  const cards = within(legend).getAllByRole('listitem')
+  const term = (part: number) => article.querySelector<HTMLElement>(`.katex-html .eq-term[data-part="${part}"]`)!
+  const boxes = [rect(100, 20, 28, 20), rect(134, 20, 38, 20), rect(184, 10, 6, 10), rect(194, 20, 18, 24)]
+  boxes.forEach((box, part) => {
+    term(part).getBoundingClientRect = () => box
+  })
+
+  fireEvent.pointerMove(math, { clientX: 187, clientY: 15 })
+  expect(cards[2]).toHaveClass('is-active', 'active')
+  expect(cards.filter((card) => card.classList.contains('is-active'))).toHaveLength(1)
+  expect(term(2)).toHaveClass('active')
+  expect(article.querySelector('.eq-tip')?.textContent).toContain('Sample standard deviation')
+
+  fireEvent.pointerMove(math, { clientX: 203, clientY: 35 })
+  expect(cards[3]).toHaveClass('is-active')
+  expect(cards[2]).not.toHaveClass('is-active')
+  expect(term(3)).toHaveClass('active')
+
+  fireEvent.pointerMove(math, { clientX: 500, clientY: 300 })
+  expect(article.querySelector('.eq-tip')).toBeNull()
+  expect(cards.some((card) => card.classList.contains('is-active'))).toBe(false)
+  expect(article.querySelector('.eq-term.active')).toBeNull()
+
+  act(() => math.focus())
+  expect(cards[0]).toHaveClass('is-active')
+  await user.keyboard('{ArrowRight}')
+  expect(cards[1]).toHaveClass('is-active')
+  expect(cards[0]).not.toHaveClass('is-active')
+  await user.keyboard('{ArrowRight}{ArrowRight}')
+  expect(cards[3]).toHaveClass('is-active')
+  await user.keyboard('{ArrowLeft}')
+  expect(cards[2]).toHaveClass('is-active')
+  await user.keyboard('{Escape}')
+  expect(cards.some((card) => card.classList.contains('is-active'))).toBe(false)
+
+  fireEvent.pointerEnter(cards[3]!)
+  expect(term(3)).toHaveClass('active')
+  expect(cards[3]).toHaveClass('is-active')
+  fireEvent.pointerLeave(cards[3]!)
+  expect(term(3)).not.toHaveClass('active')
+  expect(host.querySelector('.eq-term.active')).toBeNull()
+
+  fireEvent.pointerLeave(host)
+})
+
+test('a full stacked fraction highlights its own legend card from term and card hover', async () => {
+  const user = userEvent.setup()
+  const fraction = '\\frac{s}{\\sqrt{n}}'
+  const formula = entry({
+    id: 'stacked-fraction',
+    kind: 'formula',
+    title: 'Standard error',
+    status: 'confirmed',
+    body: `$$${fraction}$$`,
+    symbols: [{ symbol: fraction, meaning: 'Standard error', color: 'violet' }],
+  })
+  render(<BankModule entries={[formula]} onClose={() => {}} />)
+  const article = screen.getByRole('article', { name: 'Standard error' })
+  await user.click(article.querySelector<HTMLButtonElement>('button.bank-module-toggle')!)
+  const term = article.querySelector<HTMLElement>('.katex-html .eq-term[data-part="0"]')!
+  const card = within(article).getByRole('listitem')
+  expect(term).toHaveClass('eq-stacked')
+  const fullBox = rect(100, 10, 30, 40)
+  term.getBoundingClientRect = () => fullBox
+  const math = article.querySelector<HTMLElement>('.eq-math')!
+  // The bottom of the box is the denominator, which the highlight must still cover.
+  fireEvent.pointerMove(math, { clientX: 115, clientY: 46 })
+  expect(term).toHaveClass('active')
+  expect(card).toHaveClass('is-active')
+  fireEvent.pointerLeave(article.querySelector('.eq-annotated')!)
+  expect(term).not.toHaveClass('active')
+  expect(card).not.toHaveClass('is-active')
+
+  fireEvent.pointerEnter(card)
+  expect(term).toHaveClass('active')
+  expect(card).toHaveClass('is-active')
+  fireEvent.pointerLeave(card)
+  expect(term).not.toHaveClass('active')
+})
+
+test('formula term highlights keep KaTeX spacing and the Bank keeps one scroll area', () => {
+  const read = (file: string) => readFileSync(new URL('../src/ui/' + file, import.meta.url), 'utf8')
+  const beat = read('beat.css').replace(/\/\*[\s\S]*?\*\//g, '')
+  const bankCss = read('bank-module.css').replace(/\/\*[\s\S]*?\*\//g, '')
+  const termStyle = /\.eq-math \.eq-term\s*\{([^}]*)\}/.exec(beat)?.[1] ?? ''
+  expect(termStyle).not.toMatch(/(?:^|;)\s*(?:display|min-width|padding-(?:left|right)|margin-(?:left|right))\s*:/)
+  expect(beat).toMatch(/\.eq-math \.eq-term\.eq-stacked\s*\{[^}]*display:\s*inline-block/)
+  const moduleStyle = [...bankCss.matchAll(/\.bank-module\s*\{([^}]*)\}/g)].map((match) => match[1]).join(';')
+  const listStyle = [...bankCss.matchAll(/\.bank-module \.bank-module-list\s*\{([^}]*)\}/g)]
+    .map((match) => match[1])
+    .join(';')
+  expect(moduleStyle).toMatch(/overflow-y:\s*auto/)
+  expect(listStyle).toMatch(/overflow:\s*visible/)
 })
 
 test('a learner bullet about a symbol keeps all its words, and the plain list stays when the body covers only some symbols', async () => {
@@ -1043,7 +1256,7 @@ test('working set groups pinned kept entries after Suggested, with Pin and Unpin
     />,
   )
   const suggestedRegion = screen.getByRole('region', { name: 'Suggested — keep or remove' })
-  const working = screen.getByRole('region', { name: 'Working set' })
+  const working = screen.getByRole('region', { name: 'Pinned' })
   const pinnedArticle = within(working).getByRole('article', { name: 'Pinned one' })
   const looseArticle = screen.getByRole('article', { name: 'Loose one' })
   expect(suggestedRegion.compareDocumentPosition(working) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -1051,15 +1264,15 @@ test('working set groups pinned kept entries after Suggested, with Pin and Unpin
 
   await user.click(within(looseArticle).getByRole('button', { name: 'Pin' }))
   await waitFor(() =>
-    expect(within(screen.getByRole('region', { name: 'Working set' })).getByRole('article', { name: 'Loose one' })).toBeVisible(),
+    expect(within(screen.getByRole('region', { name: 'Pinned' })).getByRole('article', { name: 'Loose one' })).toBeVisible(),
   )
-  const stillPinned = within(screen.getByRole('region', { name: 'Working set' })).getByRole('article', {
+  const stillPinned = within(screen.getByRole('region', { name: 'Pinned' })).getByRole('article', {
     name: 'Pinned one',
   })
   await user.click(within(stillPinned).getByRole('button', { name: 'Unpin' }))
   await waitFor(() =>
     expect(
-      within(screen.getByRole('region', { name: 'Working set' })).queryByRole('article', { name: 'Pinned one' }),
+      within(screen.getByRole('region', { name: 'Pinned' })).queryByRole('article', { name: 'Pinned one' }),
     ).not.toBeInTheDocument(),
   )
   expect(screen.getByRole('article', { name: 'Pinned one' })).toBeVisible()
@@ -1376,4 +1589,119 @@ test('a plain symbol list is a pigment-outlined term-over-meaning card with a re
   expect(card.className).toContain('pigment-mint')
   expect(card.querySelector('.symbol-term')?.textContent).toBe('σ')
   expect(card.textContent).toMatch(/σ\s*:\s*population standard deviation/)
+})
+
+test('the exam sheet can embed inline as a page section without taking focus from the page', () => {
+  const outside = document.createElement('button')
+  document.body.appendChild(outside)
+  outside.focus()
+  try {
+    const data: Subject = {
+      ...newSubject('stats-sheet', 'Statistics'),
+      bank: [entry({ id: 'a', title: 'Integrating factor', status: 'confirmed', body: '\\mu(x) = e^{\\int P(x)\\,dx}' })],
+    }
+    render(<SheetPanel inline data={data} close={() => {}} save={() => undefined} />)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Exam sheet' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Exam sheet' })).toBeVisible()
+    expect(screen.getByRole('searchbox', { name: 'Search kept entries' })).not.toHaveFocus()
+    expect(outside).toHaveFocus()
+  } finally {
+    outside.remove()
+  }
+})
+
+test('the desk Bank opens recall and sheet building without slash commands', async () => {
+  const user = userEvent.setup()
+  const sheet = vi.fn()
+  render(<BankModule entries={[entry({status: 'confirmed'})]} onClose={vi.fn()}
+    onSheet={sheet} drill={{record: vi.fn(), finish: vi.fn()}} />)
+  await user.click(screen.getByRole('button', {name: 'Build exam sheet'}))
+  expect(sheet).toHaveBeenCalledOnce()
+  await user.click(screen.getByRole('button', {name: 'Start recall drill'}))
+  expect(await screen.findByRole('heading', {name: 'Recall drill'})).toBeVisible()
+})
+
+test('keeping the seeded vc-suggested-se keeps Undo visible above its regrouped entry and restores it', async () => {
+  const user = userEvent.setup()
+  const seed = exampleBank
+  const seeded = seed.find((item) => item.id === 'vc-suggested-se')!
+  expect(seeded.title).toBe('Standard error of the mean')
+  render(<VisualBankLab lab={{ kind: 'bank', mode: 'suggested' }} />)
+
+  const suggested = screen.getByRole('region', { name: 'Suggested — keep or remove' })
+  const article = within(suggested).getByRole('article', { name: 'Standard error of the mean' })
+  await user.click(within(article).getByRole('button', { name: 'Keep' }))
+
+  // The entry regroups into kept entries, but the immediate Undo stays at the top of the Bank.
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole('region', { name: 'Suggested — keep or remove' })).queryByRole('article', {
+        name: 'Standard error of the mean',
+      }),
+    ).not.toBeInTheDocument(),
+  )
+  const moved = screen.getByRole('article', { name: 'Standard error of the mean' })
+  expect(moved).toBeVisible()
+  expect(within(moved).queryByText('Suggested')).not.toBeInTheDocument()
+  const undo = screen.getByRole('button', { name: 'Undo' })
+  expect(undo).toBeVisible()
+  expect(undo).toHaveFocus()
+  expect(undo.closest('.bank-module-undo')).not.toBeNull()
+  expect(undo.closest('[data-bank-entry-id]')).toBeNull()
+  expect(undo.closest('.bank-module-suggested, .bank-module-working')).toBeNull()
+  expect(screen.getByText(/Kept/).closest('.bank-inline-undo')?.textContent).toContain(
+    'Kept Standard error of the mean',
+  )
+
+  await user.click(undo)
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument())
+  const restored = within(screen.getByRole('region', { name: 'Suggested — keep or remove' })).getByRole(
+    'article',
+    { name: 'Standard error of the mean' },
+  )
+  expect(within(restored).getByRole('button', { name: 'Keep' })).toBeVisible()
+  expect(within(restored).getByText('Suggested')).toBeVisible()
+})
+
+test('the visual Bank lab exposes History beside the Bank and its Undo clears the inline feedback', async () => {
+  const user = userEvent.setup()
+  render(<VisualBankLab lab={{ kind: 'bank', mode: 'suggested' }} />)
+  const article = screen.getByRole('article', { name: 'Standard error of the mean' })
+  await user.click(within(article).getByRole('button', { name: 'Keep' }))
+
+  const historyButton = screen.getByRole('button', { name: 'History' })
+  expect(historyButton).toBeVisible()
+  await user.click(historyButton)
+  const history = screen.getByRole('region', { name: 'History' })
+  expect(history).toHaveTextContent('Bank entry kept · Standard error of the mean')
+  expect(history).toHaveTextContent('Undo works until you close this subject.')
+  await user.click(within(history).getByRole('button', { name: 'Undo change' }))
+
+  await waitFor(() =>
+    expect(within(screen.getByRole('region', { name: 'Suggested — keep or remove' })).getByRole('article', {
+      name: 'Standard error of the mean',
+    })).toBeVisible(),
+  )
+  expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/Bank entry kept/)).not.toBeInTheDocument()
+})
+
+test('a Bank module with History access offers it in the toolbar and keeps the Undo line named', async () => {
+  const user = userEvent.setup()
+  const onHistory = vi.fn()
+  const suggestion = entry({ id: 's1', title: 'Suggested', body: 'x = 1', status: 'unverified', by: 'teacher' })
+  render(
+    <BankModule
+      entries={[suggestion]}
+      onClose={() => {}}
+      onConfirm={() => undefined}
+      onUndo={() => undefined}
+      tokenFor={() => 'token-s1'}
+      onHistory={onHistory}
+    />,
+  )
+  await user.click(screen.getByRole('button', { name: 'Keep' }))
+  await user.click(screen.getByRole('button', { name: 'History' }))
+  expect(onHistory).toHaveBeenCalledOnce()
 })

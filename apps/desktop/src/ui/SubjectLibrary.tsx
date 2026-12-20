@@ -8,12 +8,14 @@ import {
   savedFor,
   savedItems,
   searchBank,
+  verificationWarnings,
 } from '../app'
 import type { BankEntry, Reference, StoredMaterial, StudioPort, Subject } from '../contracts'
 import type { BankActions } from './BankView'
 import { FileBadge, folderLabel, formatFileSize } from './FileBadge'
-import { MathText } from './MathText'
+import { MarkdownText, MathText } from './MathText'
 import { Reference as ReferencePage, SavedRow, type NotebookPage } from './Notebook'
+import { ReaderClips } from './ReaderClips'
 import { SurfaceBoundary } from './SurfaceBoundary'
 import { useMaterialSearch } from './useMaterialSearch'
 import './materials.css'
@@ -22,15 +24,16 @@ import './course.css'
 const BankView = lazy(() => import('./BankView').then((module) => ({ default: module.BankView })))
 const FileViewer = lazy(() => import('./FileViewer').then((module) => ({ default: module.FileViewer })))
 
-export type LibrarySection = 'all' | 'files' | 'saved' | 'history' | 'bank'
+export type LibrarySection = 'all' | 'files' | 'notes' | 'bank' | 'saved' | 'history'
 export type LibraryChange = { id: string; label: string; undo?: () => void }
 
 const sections: readonly [LibrarySection, string][] = [
   ['all', 'All'],
   ['files', 'Files'],
+  ['notes', 'Notes'],
+  ['bank', 'Bank'],
   ['saved', 'Saved'],
   ['history', 'History'],
-  ['bank', 'Bank'],
 ]
 
 type Props = {
@@ -43,6 +46,7 @@ type Props = {
   onUndoChange: (id: string) => void
   bank?: BankActions
   onRevealBankEntry: (entry: BankEntry) => void
+  onReadBankEntry?: (entry: BankEntry) => void
   onOpenSaved: (id: string) => void
   onRenameSaved: (id: string, name: string) => void
   onRemoveSaved: (id: string) => void
@@ -54,6 +58,7 @@ type Props = {
   onWriteAnnotation: (ti: number, i: number, value: string) => void
   onOpenDocument?: (file: StoredMaterial) => void
   onAsk?: (text: string) => void
+  onEdit?: (next: Subject) => void
   materials?: (reference: Reference | null) => void
   viewingFile?: StoredMaterial
   onViewFile?: (file?: StoredMaterial) => void
@@ -69,6 +74,7 @@ export function SubjectLibrary({
   onUndoChange,
   bank,
   onRevealBankEntry,
+  onReadBankEntry,
   onOpenSaved,
   onRenameSaved,
   onRemoveSaved,
@@ -80,6 +86,7 @@ export function SubjectLibrary({
   onWriteAnnotation,
   onOpenDocument,
   onAsk,
+  onEdit,
   materials,
   viewingFile,
   onViewFile,
@@ -87,6 +94,7 @@ export function SubjectLibrary({
   const [query, search] = useState('')
   const [localFile, setLocalFile] = useState<{ file: StoredMaterial; page: number }>()
   const [managingBank, showBankManager] = useState(false)
+  const [expandedBank, setExpandedBank] = useState<ReadonlySet<string>>(() => new Set())
   const [deleting, confirmDelete] = useState('')
   const activeFile = viewingFile
     ? { file: viewingFile, page: 0 }
@@ -103,7 +111,6 @@ export function SubjectLibrary({
   }
   const pages = notebookPages(data)
   const saved = savedItems(data)
-  const noted = pages.filter((p) => !!p.annotation?.trim())
   const allModules = data.workspace ? ensureWorkspace(data).modules : []
   const openEntryIndexes = new Set(
     allModules
@@ -122,14 +129,6 @@ export function SubjectLibrary({
     .reverse()
     .map((item) => ({ item, detail: rows.find((r) => r.savedId === item.id)?.detail ?? 'Saved' }))
     .filter(({ item, detail }) => matches(item.name, detail))
-  const savedGroups: Array<{ topic: string; items: NotebookPage[] }> = []
-  for (const page of noted.filter((p) =>
-    matches(p.topic, p.title, p.body, p.annotation, p.tool?.title),
-  )) {
-    const existing = savedGroups.find((g) => g.topic === page.topic)
-    if (existing) existing.items.push(page as NotebookPage)
-    else savedGroups.push({ topic: page.topic, items: [page as NotebookPage] })
-  }
   const historyGroups: Array<{ topic: string; items: NotebookPage[] }> = []
   for (const page of historyPages.filter((p) =>
     matches(p.topic, p.title, p.body, p.annotation, p.tool?.title),
@@ -155,6 +154,16 @@ export function SubjectLibrary({
       .map(({ entry }) => entry)
   }, [bankEntries, query])
   const shownBank = orderedBank.slice(0, 200)
+  const toggleBankEntry = (entry: BankEntry) => {
+    const opening = !expandedBank.has(entry.id)
+    setExpandedBank((current) => {
+      const next = new Set(current)
+      if (next.has(entry.id)) next.delete(entry.id)
+      else next.add(entry.id)
+      return next
+    })
+    if (opening && entry.status === 'confirmed') onReadBankEntry?.(entry)
+  }
 
   if (activeFile) {
     return (
@@ -172,6 +181,18 @@ export function SubjectLibrary({
                 clearActiveFile()
                 onAsk?.(q)
               }}
+              {...(onEdit
+                ? {
+                    reader: {
+                      data,
+                      edit: onEdit,
+                      onAsk: (text: string) => {
+                        clearActiveFile()
+                        onAsk?.(text)
+                      },
+                    },
+                  }
+                : {})}
             />
           </Suspense>
         </SurfaceBoundary>
@@ -196,7 +217,7 @@ export function SubjectLibrary({
     <section className="library-section" aria-label="Files">
       <div className="path-title">
         <h2>Files</h2>
-        <span>{data.sources.length} {data.sources.length === 1 ? 'file' : 'files'}</span>
+        <span>{data.sources.length} {data.sources.length === 1 ? 'file' : 'files'} · uploads to read here</span>
       </div>
       {searchResult.status && <small role="status">{searchResult.status}</small>}
       {files.length ? (
@@ -235,7 +256,7 @@ export function SubjectLibrary({
     <section className="library-section" aria-label="Saved">
       <div className="path-title">
         <h2>Saved</h2>
-        <span>Saved with ⌘S and your own notes</span>
+        <span>⌘S keeps a card here · open it to practise again</span>
       </div>
       {busy && <small>Finish or stop the current reply to continue from a drawing.</small>}
       {savedRows.length > 0 && (
@@ -252,23 +273,7 @@ export function SubjectLibrary({
           ))}
         </section>
       )}
-      {savedGroups.map((group) => (
-        <div className="book-topic" key={group.topic}>
-          <h3>
-            <MathText>{group.topic}</MathText>
-          </h3>
-          {group.items.map((p) => (
-            <ReferencePage
-              item={p}
-              key={p.ti + ':' + p.index}
-              disabled={busy}
-              open={() => onOpenPage(p.ti, p.index)}
-              write={(text) => onWriteAnnotation(p.ti, p.index, text)}
-            />
-          ))}
-        </div>
-      ))}
-      {!savedRows.length && !savedGroups.length && (
+      {!savedRows.length && (
         <p className="library-empty">
           {query.trim()
             ? 'Nothing saved matches.'
@@ -278,10 +283,15 @@ export function SubjectLibrary({
     </section>
   )
 
+  const notesSection = onEdit ? (
+    <ReaderClips data={data} edit={onEdit} lessons={{ open: onOpenPage, write: onWriteAnnotation }} query={query} />
+  ) : null
+
   const historySection = (
     <section className="library-section library-history" aria-label="History">
       <div className="path-title">
         <h2>History</h2>
+        <span>Closed cards and changes · Undo</span>
       </div>
       <p className="library-note">Everything you closed, removed or changed. Undo works until you close this subject.</p>
       {visibleChanges.length > 0 && (
@@ -401,33 +411,83 @@ export function SubjectLibrary({
         <h2>Bank</h2>
         <span>{data.bank?.length ? data.bank.length + (data.bank.length === 1 ? ' entry' : ' entries') : ''}</span>
       </div>
-      {orderedBank.length > shownBank.length && (
+      {!(managingBank && section === 'bank' && bank) && orderedBank.length > shownBank.length && (
         <p className="library-note" role="status">
           Showing {shownBank.length} of {orderedBank.length}. Search to find the rest.
         </p>
       )}
-      {shownBank.length > 0 ? (
+      {managingBank && section === 'bank' && bank ? null : shownBank.length > 0 ? (
         <div className="artifact-compact-list">
-          {shownBank.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              className="artifact-row compact"
-              aria-label={'Open ' + entry.title + ' in Bank' + (entry.status !== 'confirmed' ? ' · Suggested' : '')}
-              onClick={() => onRevealBankEntry(entry)}
-            >
-              <span className="artifact-row-text">
-                <span className="artifact-row-name">
-                  <MathText>{entry.title}</MathText>
-                </span>
-                <small>
-                  {bankEntryDetail(entry)}
-                  {entry.status === 'unverified' ? ' · Suggested' : ''}
-                </small>
-              </span>
-              <ChevronRight />
-            </button>
-          ))}
+          {shownBank.map((entry) => {
+            const open = expandedBank.has(entry.id)
+            const detailId = 'library-bank-detail-' + entry.id
+            const warnings = open ? verificationWarnings(entry) : []
+            return (
+              <article key={entry.id} className="library-bank-row" data-bank-entry-id={entry.id}>
+                <button
+                  type="button"
+                  className="artifact-row compact"
+                  aria-expanded={open}
+                  aria-controls={detailId}
+                  aria-label={'Open ' + entry.title + ' in Library' + (entry.status !== 'confirmed' ? ' · Suggested' : '')}
+                  onClick={() => toggleBankEntry(entry)}
+                >
+                  <span className="artifact-row-text">
+                    <span className="artifact-row-name">
+                      <MathText>{entry.title}</MathText>
+                    </span>
+                    <small>
+                      {bankEntryDetail(entry)}
+                      {entry.status === 'unverified' ? ' · Suggested' : ''}
+                    </small>
+                  </span>
+                  <ChevronRight />
+                </button>
+                {open && (
+                  <div id={detailId} className="library-bank-detail">
+                    <MarkdownText bareMath>{entry.body}</MarkdownText>
+                    {!!entry.symbols?.length && (
+                      <div className="library-bank-symbols">
+                        {entry.symbols.map((symbol, index) => (
+                          <p key={index}>
+                            <strong>
+                              <MathText bareMath>{symbol.symbol}</MathText>
+                            </strong>
+                            <span className="visually-hidden">: </span>{' '}
+                            <MathText bareMath>{symbol.meaning}</MathText>
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                    {entry.appliesWhen && (
+                      <p>
+                        <strong>Applies when</strong>{' '}
+                        <MathText bareMath>{entry.appliesWhen}</MathText>
+                      </p>
+                    )}
+                    {entry.mistake && (
+                      <p>
+                        <strong>My note</strong>{' '}
+                        <MathText bareMath>{entry.mistake}</MathText>
+                      </p>
+                    )}
+                    {!!warnings.length && (
+                      <div className="library-bank-warnings" role="note">
+                        {warnings.map((warning) => (
+                          <p key={warning.kind}>{warning.message}</p>
+                        ))}
+                      </div>
+                    )}
+                    <div className="library-bank-actions">
+                      <button type="button" className="outline" onClick={() => onRevealBankEntry(entry)}>
+                        Open on desk
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </article>
+            )
+          })}
         </div>
       ) : (
         <p className="library-empty">
@@ -451,7 +511,7 @@ export function SubjectLibrary({
           {managingBank && (
             <SurfaceBoundary close={() => showBankManager(false)}>
               <Suspense fallback={<p className="viewer-loading" role="status">Opening bank…</p>}>
-                <BankView {...bank} subject={data} />
+                <BankView {...bank} subject={data} query={query} onQuery={search} />
               </Suspense>
             </SurfaceBoundary>
           )}
@@ -472,7 +532,7 @@ export function SubjectLibrary({
           <input
             type="search"
             aria-label="Search library"
-            placeholder="Search files, saved items, history and bank"
+            placeholder="Search files, notes, bank, saved cards and history"
             maxLength={300}
             value={query}
             onChange={(event) => search(event.target.value)}
@@ -493,9 +553,10 @@ export function SubjectLibrary({
           </div>
         </div>
         {section === 'all' || section === 'files' ? filesSection : null}
+        {section === 'all' || section === 'notes' ? notesSection : null}
+        {section === 'all' || section === 'bank' ? bankSection : null}
         {section === 'all' || section === 'saved' ? savedSection : null}
         {section === 'all' || section === 'history' ? historySection : null}
-        {section === 'all' || section === 'bank' ? bankSection : null}
       </div>
     </section>
   )

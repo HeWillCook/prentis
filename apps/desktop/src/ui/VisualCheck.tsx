@@ -1,35 +1,42 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { StudioPort, Subject, VisualCheckReview, VisualCheckStatus } from '../contracts'
-import raw from '../../review/visual-check.json?raw'
+import { ExampleScope, forgetExample } from './exampleState'
+import type { ExampleLab } from './exampleLab'
+import { VisualBankLab } from './VisualBankLab'
+import { VisualDeskLab } from './VisualDeskLab'
+import { VisualLibraryLab } from './VisualLibraryLab'
+import { VisualSittingLab } from './VisualSittingLab'
+import { VisualStudyLab } from './VisualStudyLab'
+import { visualCheckLoad } from './visualCheckContent'
 import {
   VISUAL_CHECK_SUBJECT_ID,
-  visualCheckProgress,
-  type VisualCheckNotePatch,
-  type VisualCheckTally,
   VISUAL_CHECK_SUBJECT_NAME,
+  checkState,
   ensureVisualCheckSubject,
   folderBackedFor,
   isFolderBackedSubject,
-  parseVisualCheckJson,
+  nextOpenCheck,
   reconcileVisualCheckSubject,
-  visualCheckPages,
+  visualCheckTally,
+  type CheckState,
   type VisualCheckContent,
+  type VisualCheckItem,
+  type VisualCheckLoad,
+  type VisualCheckNotePatch,
 } from './visualCheckLogic'
 import './visual-check.css'
 
 export * from './visualCheckLogic'
+export { visualCheckLoad }
 
-export const visualCheckContent = parseVisualCheckJson(raw)
-
-export function loadVisualCheckContent() {
-  return visualCheckContent
-}
-
-export async function ensureVisualCheckFromFile(port: StudioPort, now = Date.now()) {
-  return ensureVisualCheckSubject(port, visualCheckContent, now)
-}
+// ---- Entry points used by main.tsx, Studio and StudyRoom -------------------------------------
 
 export async function startVisualCheck(port: StudioPort) {
-  return ensureVisualCheckFromFile(port)
+  if (!visualCheckLoad.ok) {
+    console.warn('Prentis visual check content is invalid:\n' + visualCheckLoad.issues.join('\n'))
+    return undefined
+  }
+  return ensureVisualCheckSubject(port, visualCheckLoad.content, Date.now())
 }
 
 export async function runVisualCheckCommand({
@@ -41,224 +48,412 @@ export async function runVisualCheckCommand({
 }: {
   subject: Subject
   port: StudioPort
-  edit: (patch: Partial<Subject>) => void
+  edit: (patch: Subject) => void
   say: (text: string) => void
   fail: (text: string) => void
 }) {
   fail('')
-  if (subject.id === VISUAL_CHECK_SUBJECT_ID) {
-    const folderBacked = isFolderBackedSubject(subject) || (await folderBackedFor(port, subject.id))
-    if (folderBacked || subject.name !== VISUAL_CHECK_SUBJECT_NAME) {
-      console.warn(
-        `Visual check subject id "${VISUAL_CHECK_SUBJECT_ID}" is occupied by something unexpected; leaving it untouched.`,
-      )
-      return
-    }
-    const next = reconcileVisualCheckSubject(subject, visualCheckContent, Date.now())
-    if (next !== subject) {
-      edit(next)
-      say('Visual check refreshed from the content file.')
-    } else say('Visual check is up to date.')
+  if (!visualCheckLoad.ok) {
+    fail('The visual check content file is invalid. Open the check card to see why.')
     return
   }
-  try {
-    await ensureVisualCheckFromFile(port)
-    say('Prentis visual check is ready in Your subjects.')
-  } catch {
-    fail('Couldn’t update the Prentis visual check subject.')
+  if (subject.id !== VISUAL_CHECK_SUBJECT_ID) {
+    try {
+      await ensureVisualCheckSubject(port, visualCheckLoad.content, Date.now())
+      say(`${VISUAL_CHECK_SUBJECT_NAME} is ready in Your subjects.`)
+    } catch {
+      fail(`Couldn’t update the ${VISUAL_CHECK_SUBJECT_NAME} subject.`)
+    }
+    return
+  }
+  const folderBacked = isFolderBackedSubject(subject) || (await folderBackedFor(port, subject.id))
+  if (folderBacked || subject.name !== VISUAL_CHECK_SUBJECT_NAME) return
+  const next = reconcileVisualCheckSubject(subject, visualCheckLoad.content, Date.now())
+  if (next !== subject) {
+    edit(next)
+    say('Visual check refreshed from the content file.')
+  } else say('Visual check is up to date.')
+}
+
+// ---- The runner -------------------------------------------------------------------------------
+
+const verdicts = [
+  { id: 'looks-right', label: 'Works', key: '1' },
+  { id: 'needs-work', label: 'Needs work', key: '2' },
+  { id: 'broken', label: 'Broken', key: '3' },
+  { id: 'cant-test', label: 'Can’t test', key: '4' },
+] as const satisfies readonly { id: VisualCheckStatus; label: string; key: string }[]
+
+const verdictLabel = Object.fromEntries(verdicts.map((v) => [v.id, v.label])) as Record<VisualCheckStatus, string>
+
+const tagLabel: Record<VisualCheckItem['tag'], string> = {
+  new: 'New',
+  changed: 'Changed',
+  fixed: 'Fixed after your note',
+}
+
+function Example({ lab }: { lab: ExampleLab }) {
+  switch (lab.kind) {
+    case 'bank':
+    case 'sheet':
+      return <VisualBankLab lab={lab} />
+    case 'today':
+    case 'desk':
+    case 'access':
+      return <VisualDeskLab lab={lab} />
+    case 'shell':
+    case 'saving':
+    case 'library':
+      return <VisualLibraryLab lab={lab} />
+    case 'sitting':
+      return <VisualSittingLab lab={lab} />
+    case 'study':
+      return <VisualStudyLab mode={lab.mode} />
   }
 }
 
-const statuses = [
-  { id: 'looks-right', label: 'Looks right' },
-  { id: 'needs-work', label: 'Needs work' },
-  { id: 'broken', label: 'Broken' },
-  { id: 'cant-test', label: 'Couldn’t test' },
-] as const satisfies readonly { id: VisualCheckStatus; label: string }[]
-
-function tallyText(tally: VisualCheckTally) {
-  const flags = [
-    tally.byStatus.broken ? `${tally.byStatus.broken} broken` : '',
-    tally.byStatus['needs-work'] ? `${tally.byStatus['needs-work']} needs work` : '',
-    tally.byStatus['cant-test'] ? `${tally.byStatus['cant-test']} couldn’t test` : '',
-  ].filter(Boolean)
-  return `${tally.reviewed} of ${tally.total} reviewed${flags.length ? ` · ${flags.join(' · ')}` : ''}`
+/** Bold the words wrapped in **double asterisks**: the controls a step names. */
+function Marked({ text }: { text: string }) {
+  const parts = text.split(/\*\*(.+?)\*\*/g)
+  return (
+    <>
+      {parts.map((part, index) => (index % 2 ? <strong key={index}>{part}</strong> : part))}
+    </>
+  )
 }
 
-export function VisualCheckPanel({
-  pageId,
-  stageIndex,
-  stageCount,
-  review,
-  content = visualCheckContent,
-  isFinalSection,
-  onChangeNote,
-  onFlush,
-  onDone,
-  onOpen,
-  onJump,
-}: {
-  pageId: string
-  stageIndex: number
-  stageCount: number
+function stateText(state: CheckState, status: VisualCheckStatus | undefined) {
+  if (state === 'todo') return 'To test'
+  if (state === 'retest') return 'Retest'
+  return status ? verdictLabel[status] : 'To test'
+}
+
+const typing = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable="true"]'))
+
+export type VisualCheckBenchProps = {
+  load?: VisualCheckLoad
   review?: VisualCheckReview
-  content?: VisualCheckContent
-  isFinalSection?: boolean
-  onChangeNote: (pageId: string, patch: VisualCheckNotePatch) => void
-  onFlush?: () => void
+  onRate: (check: VisualCheckItem, patch: VisualCheckNotePatch) => void
   onDone: () => void
-  onOpen: (commandId: string, arg: string) => void
-  /** Open another section in place of this one. Without it the section list only reports. */
-  onJump?: (sectionId: string) => void
-}) {
-  const page = visualCheckPages(content).find((candidate) => candidate.id === pageId)
-  const pageSection = content.sections.find((section) =>
-    section.pages.some((candidate) => candidate.id === pageId),
-  )
-  const sectionIndex = pageSection ? content.sections.indexOf(pageSection) : -1
-  const finalSection =
-    isFinalSection ??
-    (pageSection ? pageSection.id === content.sections.at(-1)?.id : false)
-  const note = review?.notes[pageId]
-  const status = note?.status
-  const text = note?.text ?? ''
-  const okPage = page?.kind === 'ok' ? page : undefined
-  const opens = okPage ? (okPage.opens ?? (okPage.open ? [okPage.open] : [])) : []
-  const steps = okPage?.steps ?? []
-  const checked = new Set(note?.checked ?? [])
-  const errorPage = page?.kind === 'error' ? page : undefined
-  const progress = visualCheckProgress(content, review)
-  const nextOpen = progress.sections.find(
-    (section) => section.id !== pageSection?.id && section.firstOpenPageId,
-  )
-  return (
-    <section className="visual-check-panel" aria-label={`Review notes for ${pageId}`}>
-      <div className="visual-check-head">
-        <span className="visual-check-head-left">
-          {okPage?.area && <span className="visual-check-area">{okPage.area}</span>}
-          <small className="visual-check-page-id">{pageId}</small>
-        </span>
-        <small className="visual-check-position">
-          {sectionIndex >= 0 ? `Section ${sectionIndex + 1} of ${content.sections.length} · ` : ''}
-          Page {stageIndex + 1} of {stageCount}
-        </small>
-      </div>
-      {page?.kind === 'ok' ? (
-        <strong className="visual-check-title">{page.title}</strong>
-      ) : (
-        <small>invalid page</small>
-      )}
-      {okPage?.where && (
-        <p className="visual-check-where">
-          <span>Where:</span> {okPage.where}
-        </p>
-      )}
-      {errorPage && (
-        <div className="visual-check-error" role="alert">
-          <strong>Page {errorPage.displayId} is invalid</strong>
+  onOpen: (command: string, arg: string) => void
+  onFlush?: () => void
+}
+
+export function VisualCheckBench({ load = visualCheckLoad, ...props }: VisualCheckBenchProps) {
+  if (!load.ok) {
+    return (
+      <section className="vc-bench" aria-label="Visual check">
+        <div className="vc-error" role="alert">
+          <strong>The visual check content file is invalid</strong>
           <ul>
-            {errorPage.issues.map((issue, index) => (
-              <li key={index}>
-                <code>{issue.path}</code> {issue.message}
+            {load.issues.map((issue) => (
+              <li key={issue}>
+                <code>{issue}</code>
               </li>
             ))}
           </ul>
         </div>
-      )}
-      {steps.length > 0 && (
-        <fieldset className="visual-check-steps">
-          <legend>
-            Checklist · {steps.filter((_, index) => checked.has(index)).length} of {steps.length} done
-          </legend>
-          <ol>
-            {steps.map((step, index) => (
-              <li key={index}>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={checked.has(index)}
-                    onChange={(event) =>
-                      onChangeNote(pageId, { step: { index, done: event.target.checked } })
-                    }
-                  />
-                  <span>{step}</span>
-                </label>
+      </section>
+    )
+  }
+  return <Bench content={load.content} {...props} />
+}
+
+function Bench({
+  content,
+  review,
+  onRate,
+  onDone,
+  onOpen,
+  onFlush,
+}: Omit<VisualCheckBenchProps, 'load'> & { content: VisualCheckContent }) {
+  const checks = content.checks
+  const [currentId, setCurrentId] = useState(
+    () => nextOpenCheck(content, review)?.id ?? checks[0]!.id,
+  )
+  const [resets, setResets] = useState<Record<string, number>>({})
+  const [finished, setFinished] = useState(false)
+  const root = useRef<HTMLElement>(null)
+  const noteField = useRef<HTMLTextAreaElement>(null)
+  const index = Math.max(0, checks.findIndex((check) => check.id === currentId))
+  const check = checks[index]!
+  const note = review?.notes[check.id]
+  const state = checkState(check, note)
+  const tally = visualCheckTally(content, review)
+
+  function go(id: string) {
+    onFlush?.()
+    setFinished(false)
+    setCurrentId(id)
+    root.current?.scrollIntoView?.({ block: 'start' })
+  }
+  function step(delta: number) {
+    go(checks[(index + delta + checks.length) % checks.length]!.id)
+  }
+  function rate(status: VisualCheckStatus) {
+    const clearing = note?.status === status && state === 'rated'
+    onRate(check, { status: clearing ? null : status })
+    if (clearing) return
+    if (status === 'looks-right') {
+      // Looks right moves on; the review passed in is from before this rating.
+      const after = nextOpenCheck(content, review, check.id)
+      if (after && after.id !== check.id) go(after.id)
+      else setFinished(true)
+    } else noteField.current?.focus()
+  }
+
+  // Number keys rate and arrows move, unless you are typing or working inside the example.
+  const keys = useRef<(event: KeyboardEvent) => void>(() => {})
+  keys.current = (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
+    if (typing(event.target)) return
+    const target = event.target instanceof Node ? event.target : null
+    if (target && target !== document.body && !root.current?.contains(target)) return
+    if (target instanceof Element && target.closest('.vc-example')) return
+    const verdict = verdicts.find((v) => v.key === event.key)
+    if (verdict) {
+      event.preventDefault()
+      rate(verdict.id)
+    } else if (event.key === 'ArrowRight' || event.key === 'j') {
+      event.preventDefault()
+      step(1)
+    } else if (event.key === 'ArrowLeft' || event.key === 'k') {
+      event.preventDefault()
+      step(-1)
+    }
+  }
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => keys.current(event)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
+
+  const resetCount = resets[check.id] ?? 0
+  // Memory is keyed by check and revision only, so it survives leaving the subject; the reset
+  // count just remounts the example after Reset has forgotten its memory.
+  const scopeId = `${check.id}@${check.rev}`
+  const flagged = tally.byStatus['needs-work'] + tally.byStatus.broken + tally.byStatus['cant-test']
+
+  return (
+    <section className="vc-bench" aria-label="Visual check" ref={root} tabIndex={-1}>
+      <header className="vc-top">
+        <div className="vc-count">
+          <strong>{tally.left ? `${tally.left} left to test` : 'All tested'}</strong>
+          <small>
+            {tally.total} checks
+            {flagged ? ` · ${flagged} flagged` : ''}
+            {review?.doneAt !== undefined ? ` · marked done ${new Date(review.doneAt).toLocaleString()}` : ''}
+          </small>
+        </div>
+        <ol className="vc-strip" aria-label="Checks">
+          {checks.map((item, i) => {
+            const itemNote = review?.notes[item.id]
+            const itemState = checkState(item, itemNote)
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  aria-label={`${i + 1}. ${item.title} · ${stateText(itemState, itemNote?.status)}`}
+                  aria-current={item.id === check.id ? 'step' : undefined}
+                  data-state={itemState}
+                  data-status={itemState === 'rated' ? itemNote?.status : undefined}
+                  onClick={() => go(item.id)}
+                />
               </li>
-            ))}
-          </ol>
-        </fieldset>
-      )}
-      <div className="visual-check-status" role="group" aria-label="Review status">
-        {statuses.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            data-status={option.id}
-            aria-pressed={status === option.id}
-            onClick={() => onChangeNote(pageId, { status: status === option.id ? null : option.id })}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-      <label className="visual-check-note">
-        <span>Note for Claude</span>
-        <textarea
-          aria-label="Note for Claude"
-          rows={2}
-          maxLength={4000}
-          placeholder="What looks off, or what should stay?"
-          value={text}
-          onChange={(event) => onChangeNote(pageId, { text: event.target.value })}
-          onBlur={() => onFlush?.()}
-        />
-      </label>
-      <div className="visual-check-actions">
-        {opens.map((open, index) => (
-          <button
-            key={`${open.command}-${index}`}
-            type="button"
-            className="outline"
-            onClick={() => onOpen(open.command, open.arg ?? '')}
-          >
-            {open.label ?? (opens.length > 1 ? `Open ${open.command}` : 'Open it')}
-          </button>
-        ))}
-        {stageIndex === stageCount - 1 && finalSection && (
-          <button type="button" className="outline" onClick={onDone}>
-            Done reviewing
-          </button>
-        )}
-        {review?.doneAt !== undefined && (
-          <small className="visual-check-done-at">Done · {new Date(review.doneAt).toLocaleString()}</small>
-        )}
-      </div>
-      <details className="visual-check-progress">
-        <summary>Overall: {tallyText(progress.overall)}</summary>
-        <ol>
-          {progress.sections.map((section) => (
-            <li key={section.id} aria-current={section.id === pageSection?.id ? 'true' : undefined}>
-              <span className="visual-check-progress-title">{section.title}</span>
-              <small>{tallyText(section.tally)}</small>
-              {onJump && section.id !== pageSection?.id && (
+            )
+          })}
+        </ol>
+      </header>
+
+      {finished && !tally.left ? (
+        <Finished tally={tally} done={review?.doneAt !== undefined} onDone={onDone} onBack={() => setFinished(false)} />
+      ) : (
+        <article className="vc-check" aria-labelledby={`vc-title-${check.id}`} key={check.id}>
+          <div className="vc-kicker">
+            <span className="vc-area">{check.area}</span>
+            <span className="vc-tag" data-tag={check.tag}>
+              {tagLabel[check.tag]}
+            </span>
+            {state === 'retest' && <span className="vc-tag" data-tag="retest">Changed since you rated it</span>}
+            <small className="vc-position">
+              {index + 1} of {checks.length}
+            </small>
+          </div>
+          <h2 id={`vc-title-${check.id}`}>{check.title}</h2>
+
+          {check.youSaid && (
+            <div className="vc-said">
+              <p>
+                <span>You said</span> “{check.youSaid}”
+              </p>
+              <p>
+                <span>What changed</span> {check.fix}
+              </p>
+            </div>
+          )}
+          {!check.youSaid && check.fix && (
+            <p className="vc-said">
+              <span>What changed</span> {check.fix}
+            </p>
+          )}
+
+          <dl className="vc-why">
+            <div>
+              <dt>Why it helps</dt>
+              <dd>{check.why}</dd>
+            </div>
+            <div>
+              <dt>When you’d use it</dt>
+              <dd>{check.when}</dd>
+            </div>
+          </dl>
+
+          <div className="vc-plan">
+            <Section title="Try it">
+              <ol>
+                {check.steps.map((item) => (
+                  <li key={item}>
+                    <Marked text={item} />
+                  </li>
+                ))}
+              </ol>
+            </Section>
+            <Section title="Right looks like">
+              <ul>
+                {check.expect.map((item) => (
+                  <li key={item}>
+                    <Marked text={item} />
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          </div>
+
+          {check.example && (
+            <div className="vc-example" aria-label="Live example">
+              <div className="vc-example-bar">
+                <small>Live example · invented data · nothing is sent</small>
                 <button
                   type="button"
                   className="outline"
-                  aria-label={`Go to ${section.title}`}
-                  onClick={() => onJump(section.id)}
+                  onClick={() => {
+                    forgetExample(scopeId)
+                    setResets({ ...resets, [check.id]: resetCount + 1 })
+                  }}
                 >
-                  Go
+                  Reset example
                 </button>
-              )}
-            </li>
-          ))}
-        </ol>
-        {onJump && nextOpen && (
-          <button type="button" className="outline" onClick={() => onJump(nextOpen.id)}>
-            Go to the first unreviewed section · {nextOpen.title}
-          </button>
-        )}
-      </details>
+              </div>
+              <ExampleScope id={scopeId} key={`${scopeId}#${resetCount}`}>
+                <Example lab={check.example} />
+              </ExampleScope>
+            </div>
+          )}
+          {check.open && (
+            <p className="vc-open">
+              <button type="button" className="outline" onClick={() => onOpen(check.open!.command, check.open!.arg ?? '')}>
+                {check.open.label}
+              </button>
+              <small>Opens the real thing in this check subject. Your edits there are saved like any subject.</small>
+            </p>
+          )}
+
+          <footer className="vc-verdict">
+            <div role="group" aria-label="Your verdict" className="vc-verdicts">
+              {verdicts.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  data-status={v.id}
+                  aria-pressed={state === 'rated' && note?.status === v.id}
+                  aria-keyshortcuts={v.key}
+                  onClick={() => rate(v.id)}
+                >
+                  {v.label}
+                  <kbd aria-hidden="true">{v.key}</kbd>
+                </button>
+              ))}
+            </div>
+            <label className="vc-note">
+              <span>Note for Claude</span>
+              <textarea
+                ref={noteField}
+                rows={2}
+                maxLength={4000}
+                placeholder="What looks off, or what should stay? Optional when it works."
+                value={note?.text ?? ''}
+                onChange={(event) => onRate(check, { text: event.target.value })}
+                onBlur={() => onFlush?.()}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') event.currentTarget.blur()
+                }}
+              />
+            </label>
+            {state === 'retest' && note?.status && (
+              <small className="vc-earlier">
+                Earlier you said: {verdictLabel[note.status]}
+                {note.text ? ` · “${note.text}”` : ''}
+              </small>
+            )}
+          </footer>
+
+          <nav className="vc-nav" aria-label="Move between checks">
+            <button type="button" className="outline" onClick={() => step(-1)}>
+              ← Previous <kbd aria-hidden="true">←</kbd>
+            </button>
+            {tally.left === 0 && (
+              <button type="button" className="outline" onClick={() => setFinished(true)}>
+                Finish
+              </button>
+            )}
+            <button type="button" className="outline" onClick={() => step(1)}>
+              Next <kbd aria-hidden="true">→</kbd>
+            </button>
+          </nav>
+        </article>
+      )}
     </section>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="vc-section">
+      <h3>{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+function Finished({
+  tally,
+  done,
+  onDone,
+  onBack,
+}: {
+  tally: ReturnType<typeof visualCheckTally>
+  done: boolean
+  onDone: () => void
+  onBack: () => void
+}) {
+  const flagged = tally.byStatus['needs-work'] + tally.byStatus.broken + tally.byStatus['cant-test']
+  return (
+    <div className="vc-finished" role="status">
+      <h2>Every check has a verdict</h2>
+      <p>
+        {tally.byStatus['looks-right']} work
+        {flagged ? ` · ${flagged} flagged for Claude` : ''}. Tell Claude you’re done and it reads your notes.
+      </p>
+      <div className="vc-nav">
+        <button type="button" className="outline" onClick={onBack}>
+          Back to the checks
+        </button>
+        <button type="button" className="primary" onClick={onDone} disabled={done}>
+          {done ? 'Marked done' : 'Mark done'}
+        </button>
+      </div>
+    </div>
   )
 }

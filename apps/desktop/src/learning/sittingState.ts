@@ -1,4 +1,4 @@
-import type { SittingRun, Subject } from '../contracts'
+import { isCalendarDay, type SittingRun, type Subject } from '../contracts'
 
 // A required context for every function that serves help. A full Subject fits it, and a
 // test or call outside a subject can name the no-sitting context explicitly instead of
@@ -17,7 +17,8 @@ export function activeSitting(subject: SittingContext): SittingRun | undefined {
 
 /** The exam date comes from the class contract; absent on subjects saved before it existed. */
 export function examDate(subject: Subject): string | undefined {
-  return subject.contract?.exam?.date
+  const date = subject.contract?.exam?.date
+  return date && isCalendarDay(date) ? date : undefined
 }
 
 /** During an active sitting only saved-sheet entries remain lookupable. */

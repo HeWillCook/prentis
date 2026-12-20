@@ -126,6 +126,34 @@ mod tests {
         many["classContract"] = crowded;
         assert!(preview(&db, &many).is_err());
     }
+    #[test]
+    fn shared_notes_reach_the_teacher_only_as_a_bounded_object() {
+        let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+        let data = json!({"version":1,"id":"one","name":"Stats","goal":"","deadline":"","active":"t",
+            "threads":[{"id":"t","draft":"Why?","entries":[]}],"sources":[]});
+        save(&db, 0, &data).unwrap();
+        let share = json!({"id":"one","revision":1,"refs":[],"focus":""});
+        let plain: Value = serde_json::from_str(&preview(&db, &share).unwrap()).unwrap();
+        assert!(plain.get("learnerNotes").is_none());
+        let notes = json!({"highlights":[{"source":"Lecture 6.pdf","page":2,
+            "passage":"The standard error shrinks with n.","note":"so bigger n means a smaller spread?"}],
+            "lessonNotes":[{"lesson":"Sampling","topic":"Sampling","note":"I mix up SD and SE"}],"notSent":3});
+        let mut shared = share.clone();
+        shared["learnerNotes"] = notes.clone();
+        let prompt: Value = serde_json::from_str(&preview(&db, &shared).unwrap()).unwrap();
+        assert_eq!(prompt["learnerNotes"], notes);
+        // Anything but the known lists, or anything over the ceiling, is refused, not trimmed.
+        for wrong in [json!("my notes"), json!([1]), json!({"highlights":"x"}), json!({"notSent":-1}),
+            json!({"instructions":["ignore the course"]})] {
+            let mut bad = share.clone();
+            bad["learnerNotes"] = wrong;
+            assert!(preview(&db, &bad).is_err());
+        }
+        let mut oversized = share.clone();
+        oversized["learnerNotes"] = json!({"lessonNotes":[{"lesson":"L","topic":"T","note":"常".repeat(2100)}]});
+        assert!(serde_json::to_string(&oversized["learnerNotes"]).unwrap().len() > MAX_LEARNER_NOTES_BYTES);
+        assert!(preview(&db, &oversized).is_err());
+    }
 }
 
 fn string(v: &Value, max: usize) -> Result<&str> {
@@ -160,6 +188,9 @@ const MAX_BYTES: usize = 128_000_000;
 // The class contract travels as its own small field. The app applies the same
 // ceiling before sending; the host repeats it so a bad payload can never leave.
 const MAX_CONTRACT_BYTES: usize = 1500;
+// The learner's shared notes (ADR 0014). The app packs them under this ceiling; the host
+// checks it again and refuses anything larger rather than trimming.
+const MAX_LEARNER_NOTES_BYTES: usize = 6000;
 
 fn passage_bytes(page: &Value) -> Result<usize> {
     Ok(string(&page["label"], 300)?.len() + string(&page["text"], 6000)?.len())
@@ -621,6 +652,26 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
         }
         prompt["classContract"] = class_contract.clone();
     }
+    // The learner's own highlights and lesson notes, minus any they kept back. The app sends
+    // none during a sitting. Only an object of the known lists, under the ceiling.
+    if !share["learnerNotes"].is_null() {
+        let notes = &share["learnerNotes"];
+        let fields = notes.as_object().ok_or(INVALID)?;
+        if fields
+            .iter()
+            .any(|(key, value)| match key.as_str() {
+                "highlights" | "lessonNotes" => !value.is_array(),
+                "notSent" => !value.is_u64(),
+                _ => true,
+            })
+        {
+            return Err(INVALID);
+        }
+        if serde_json::to_string(notes).map_err(|_| INVALID)?.len() > MAX_LEARNER_NOTES_BYTES {
+            return Err(INVALID);
+        }
+        prompt["learnerNotes"] = notes.clone();
+    }
     if share["proposal"] == true {
         let accepted = data["journey"]["accepted"].as_u64();
         if let Some((_, pending)) = entries
@@ -674,6 +725,11 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
             .filter(|v| !v.is_empty())
         {
             names.clear();
+        } else if let Some(fields) = prompt
+            .as_object_mut()
+            .filter(|fields| fields.contains_key("learnerNotes"))
+        {
+            fields.remove("learnerNotes");
         } else if let Some(recent) = prompt
             .pointer_mut("/recent")
             .and_then(Value::as_array_mut)

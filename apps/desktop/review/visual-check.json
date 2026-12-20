@@ -1,1423 +1,177 @@
 {
-  "version": "trial4-a",
-  "title": "Prentis visual check",
-  "seed": {
-    "bank": [
-      {
-        "id": "vc-suggested-se",
-        "kind": "formula",
-        "title": "Standard error of the mean",
-        "body": "$$\\sigma_{\\bar{x}} = \\frac{\\sigma}{\\sqrt{n}}$$\n\nHow much $\\bar{x}$ varies from sample to sample: it shrinks as $n$ grows.",
-        "source": {
-          "kind": "teacher",
-          "label": "Suggested by the teacher"
-        },
-        "status": "unverified",
-        "by": "teacher",
-        "createdAt": 1797300000000,
-        "updatedAt": 1797300000000,
-        "symbols": [
-          {
-            "symbol": "\\sigma_{\\bar{x}}",
-            "meaning": "Standard error of the sample mean",
-            "color": "mint"
-          },
-          {
-            "symbol": "\\sigma",
-            "meaning": "Population standard deviation",
-            "color": "sky"
-          },
-          {
-            "symbol": "n",
-            "meaning": "Sample size",
-            "color": "violet"
-          }
-        ]
+  "version": "bench-4",
+  "title": "Visual check",
+  "intro": "One check at a time. Read Try it, do it in the live example or the real thing, then rate it with 1 Works, 2 Needs work, 3 Broken or 4 Can’t test. Works moves you on. The other ratings put your cursor in the note. Use ← and → to step between checks.",
+  "seedExampleBank": true,
+  "checks": [
+    {
+      "id": "share-toggle",
+      "rev": 1,
+      "area": "Notes",
+      "tag": "new",
+      "title": "Your teacher reads your notes, and you can keep any one back",
+      "why": "A note in your own words is where a mix-up shows first, so the teacher now reads your highlights and lesson notes to spot gaps. Each note has a Share with teacher box. Untick it and that note stays with you.",
+      "when": "When you jot something you are unsure about, or a thought you'd rather keep to yourself.",
+      "steps": [
+        "Read the line under the Notes heading",
+        "Look at **What the next message carries from Notes** below the list",
+        "Untick **Share with teacher** on the highlight with the note “Square-root law.”",
+        "Untick it on the lesson note too, then tick both again"
+      ],
+      "expect": [
+        "The line says your teacher reads these notes and how to keep one back",
+        "Every note starts ticked, and the box below lists it",
+        "An unticked note disappears from the box at once; ticking it brings it back",
+        "With everything unticked the box says nothing from Notes is sent"
+      ],
+      "example": {
+        "kind": "library",
+        "mode": "teacher"
       },
-      {
-        "id": "vc-suggested-pi",
-        "kind": "formula",
-        "title": "Suggested: prediction interval",
-        "body": "$$\\bar{x} \\pm t_{\\alpha/2,n-1} s\\sqrt{1+\\frac{1}{n}}$$\n\nCovers one future observation, so it is wider than a confidence interval for the mean.",
-        "source": {
-          "kind": "teacher",
-          "label": "Suggested by the teacher"
-        },
-        "status": "unverified",
-        "by": "teacher",
-        "createdAt": 1797300000000,
-        "updatedAt": 1797300000000,
-        "symbols": [
-          {
-            "symbol": "\\bar{x}",
-            "meaning": "Sample mean",
-            "color": "sky"
-          },
-          {
-            "symbol": "t_{\\alpha/2,n-1}",
-            "meaning": "Critical t value",
-            "color": "clay"
-          }
-        ]
+      "targets": [
+        "Share with teacher",
+        "Your teacher reads these notes",
+        "What the next message carries from Notes"
+      ]
+    },
+    {
+      "id": "reader-share",
+      "rev": 1,
+      "area": "Notes",
+      "tag": "new",
+      "title": "A new highlight under the page says the teacher sees it",
+      "why": "The short list under a file page is where most highlights are made, so it carries the same box and a one-line reminder.",
+      "when": "Right after you highlight a line while reading.",
+      "steps": [
+        "Select a sentence in **Sampling notes.md** and choose **Highlight**",
+        "Choose **Save note** or **Cancel** on the note field",
+        "Look under the highlight"
+      ],
+      "expect": [
+        "The list under the page says your teacher sees these notes unless you untick one",
+        "The highlight has a ticked **Share with teacher** box",
+        "The line and box fit without crowding the page"
+      ],
+      "example": {
+        "kind": "study",
+        "mode": "reader"
       },
-      {
-        "id": "vc-working-ci",
-        "kind": "formula",
-        "title": "Two-sided 100(1 - α)% CI on μ",
-        "body": "$$\\bar{x} \\pm t_{\\alpha/2,n-1}\\frac{s}{\\sqrt{n}}$$\n\nUse when the population standard deviation is unknown.",
-        "source": {
-          "kind": "learner",
-          "label": "Seeded for this check"
-        },
-        "status": "confirmed",
-        "by": "learner",
-        "createdAt": 1797300000000,
-        "updatedAt": 1797300000000,
-        "symbols": [
-          {
-            "symbol": "\\bar{x}",
-            "meaning": "Sample mean",
-            "color": "sky"
-          },
-          {
-            "symbol": "t_{\\alpha/2,n-1}",
-            "meaning": "Critical t value with n - 1 degrees of freedom",
-            "color": "clay"
-          },
-          {
-            "symbol": "s",
-            "meaning": "Sample standard deviation",
-            "color": "gold"
-          },
-          {
-            "symbol": "\\sqrt{n}",
-            "meaning": "Square root of the sample size",
-            "color": "violet"
-          }
-        ],
-        "appliesWhen": "The population standard deviation σ is unknown and the sample is roughly normal.",
-        "mistake": "Used z instead of t when σ was unknown.",
-        "topic": "Confidence intervals",
-        "pinned": true
+      "targets": [
+        "Sampling notes.md"
+      ]
+    },
+    {
+      "id": "writing-gone",
+      "rev": 1,
+      "area": "Library",
+      "tag": "changed",
+      "title": "Writing is gone: draft essays in your own editor",
+      "why": "Google Docs and Word are better essay editors than Prentis will ever be, and drafting there doesn't need the teacher. Prentis keeps what helps you learn: lessons, practice, the bank, exams, planning and notes. Upload a finished essay and the teacher can give feedback against your class rules.",
+      "when": "Whenever you look for a place to keep something.",
+      "steps": [
+        "Read the tabs along the top of this example",
+        "Choose **Open your real Library** and read the tabs there",
+        "In the real message box, type **/write** and press Enter"
+      ],
+      "expect": [
+        "Tabs read All · Files · Notes · Bank · Saved · History, with no Writing",
+        "The real Library matches",
+        "/write says there is no such command and sends nothing"
+      ],
+      "example": {
+        "kind": "library",
+        "mode": "notes"
       },
-      {
-        "id": "vc-kept-pi",
-        "kind": "formula",
-        "title": "100(1 - α)% prediction interval for one future value",
-        "body": "$$\\bar{x} \\pm t_{\\alpha/2,n-1} s\\sqrt{1+\\frac{1}{n}}$$\n\nWider than the CI for μ: it has to cover one new observation, not just the mean.",
-        "source": {
-          "kind": "learner",
-          "label": "Seeded for this check"
-        },
-        "status": "confirmed",
-        "by": "learner",
-        "createdAt": 1797300000000,
-        "updatedAt": 1797300000000,
-        "symbols": [
-          {
-            "symbol": "\\bar{x}",
-            "meaning": "Sample mean",
-            "color": "sky"
-          },
-          {
-            "symbol": "t_{\\alpha/2,n-1}",
-            "meaning": "Critical t value with n - 1 degrees of freedom",
-            "color": "clay"
-          },
-          {
-            "symbol": "s",
-            "meaning": "Sample standard deviation",
-            "color": "gold"
-          },
-          {
-            "symbol": "\\sqrt{1+\\frac{1}{n}}",
-            "meaning": "Extra width for one new observation",
-            "color": "violet"
-          }
-        ],
-        "appliesWhen": "The target is one future observation rather than the mean.",
-        "mistake": "Forgot the 1 under the square root.",
-        "topic": "Prediction intervals"
-      },
-      {
-        "id": "vc-dup-ci",
-        "kind": "formula",
-        "title": "Two-sided 100(1 - α)% CI on μ",
-        "body": "$$\\bar{x} \\pm z_{\\alpha/2}\\frac{\\sigma}{\\sqrt{n}}$$\n\nUse when the population standard deviation is known.",
-        "source": {
-          "kind": "learner",
-          "label": "Seeded for this check"
-        },
-        "status": "confirmed",
-        "by": "learner",
-        "createdAt": 1797300000000,
-        "updatedAt": 1797300000000,
-        "symbols": [
-          {
-            "symbol": "\\bar{x}",
-            "meaning": "Sample mean",
-            "color": "sky"
-          },
-          {
-            "symbol": "z_{\\alpha/2}",
-            "meaning": "Critical z value",
-            "color": "clay"
-          },
-          {
-            "symbol": "\\sigma",
-            "meaning": "Known population standard deviation",
-            "color": "mint"
-          }
-        ],
-        "appliesWhen": "The population standard deviation σ is known.",
-        "topic": "Confidence intervals"
-      },
-      {
-        "id": "vc-def-residual",
-        "kind": "definition",
-        "title": "Residual",
-        "body": "The difference between an observed value and the value predicted by the model:\n$e = y - \\hat{y}$.",
-        "source": {
-          "kind": "learner",
-          "label": "Seeded for this check"
-        },
-        "status": "confirmed",
-        "by": "learner",
-        "createdAt": 1797300000000,
-        "updatedAt": 1797300000000,
-        "symbols": [
-          {
-            "symbol": "e",
-            "meaning": "Residual for one observation"
-          },
-          {
-            "symbol": "\\hat{y}",
-            "meaning": "Fitted value from the model"
-          }
-        ],
-        "topic": "Regression"
-      },
-      {
-        "id": "vc-const-g",
-        "kind": "constant",
-        "title": "Gravity at sea level",
-        "body": "$g = 9.8\\ \\mathrm{m/s^2}$",
-        "source": {
-          "kind": "learner",
-          "label": "Seeded for this check"
-        },
-        "status": "confirmed",
-        "by": "learner",
-        "createdAt": 1797300000000,
-        "updatedAt": 1797300000000,
-        "symbols": [
-          {
-            "symbol": "g",
-            "meaning": "Acceleration due to gravity",
-            "color": "mint"
-          }
-        ],
-        "topic": "Constants"
-      },
-      {
-        "id": "vc-table-z",
-        "kind": "table",
-        "title": "Common normal critical values",
-        "body": "| Confidence | $z_{\\alpha/2}$ |\n| --- | --- |\n| 90% | 1.645 |\n| 95% | 1.96 |\n| 99% | 2.576 |",
-        "source": {
-          "kind": "learner",
-          "label": "Seeded for this check"
-        },
-        "status": "confirmed",
-        "by": "learner",
-        "createdAt": 1797300000000,
-        "updatedAt": 1797300000000,
-        "topic": "Normal distribution"
-      },
-      {
-        "id": "vc-rule-chain",
-        "kind": "rule",
-        "title": "Chain rule",
-        "body": "$\\frac{d}{dx} f(g(x)) = f'(g(x)) g'(x)$\n\nDifferentiate the outside and multiply by the derivative of the inside.",
-        "source": {
-          "kind": "learner",
-          "label": "Seeded for this check"
-        },
-        "status": "confirmed",
-        "by": "learner",
-        "createdAt": 1797300000000,
-        "updatedAt": 1797300000000,
-        "symbols": [
-          {
-            "symbol": "f'(g(x))",
-            "meaning": "Derivative of the outer function at the inner function",
-            "color": "clay"
-          },
-          {
-            "symbol": "g'(x)",
-            "meaning": "Derivative of the inner function",
-            "color": "sky"
-          }
-        ],
-        "topic": "Derivatives"
+      "targets": [
+        "Notes",
+        "Bank",
+        "Saved",
+        "History"
+      ],
+      "open": {
+        "command": "notebook",
+        "label": "Open your real Library"
       }
-    ]
-  },
-  "sections": [
+    },
     {
-      "id": "start",
-      "title": "Start here",
-      "pages": [
-        {
-          "id": "how-to",
-          "title": "How this trial4 check works",
-          "check": "**What changed:** This is the trial4 debug check. It covers every change from the resizable desk, Today, Bank polish, the simplified Library shell and Phase 3 core, and it upgrades the check itself: each page shows a feature area, where to test it, a tickable checklist, up to four Open buttons, a Couldn't test status and an overall progress list that can jump between sections.\n\n**Why it helps:** You can test the whole release in one pass, and any unchecked step or broken page is easy to name in your notes.\n\n**When you'd use it:** Now, over one or two sittings. Expect about 45 to 60 minutes for every page; you can stop and come back because notes and ticks save as you type.\n\n**Try it:** Read the five parts, try each checklist step, pick Looks right / Needs work / Broken / Couldn't test, and add a Note for Claude. Use the Open buttons to reach a surface. Open Overall to jump to another section. Done reviewing appears only on the final page.\n\n**Right looks like:** notes, ticks and statuses survive leaving and reopening the subject; the progress counts update; the panel never talks to the teacher; no page shows a red Invalid page error.",
-          "area": "Review tools",
-          "where": "The Prentis visual check subject; your real courses are untouched except where a page asks you to try something there.",
-          "steps": [
-            "Read the five parts on each page before trying it",
-            "Tick each checklist step as you test it",
-            "Pick Looks right, Needs work, Broken or Couldn't test",
-            "Leave a Note for Claude when anything looks off",
-            "Use Open to jump to a surface, and Overall to jump sections",
-            "Leave and reopen the subject to confirm notes and ticks persist"
-          ]
-        },
-        {
-          "id": "reading-map",
-          "title": "Where each change lives",
-          "check": "**What changed:** The check has ten areas: Start here; Simplified shell; Saving, folders and recovery; Today; Resizable desk and reading focus; Bank offers, undo and working set; Bank formulas, sheet and help; Phase 3 core; Review tools and visual samples. Pages marked Where ask you to open a real course or a real folder; the rest work in this visual check subject.\n\n**Why it helps:** You can use the areas as a map and skip a page only after marking it Couldn't test with a reason.\n\n**When you'd use it:** When you want to jump straight to one feature, or to resume after a break.\n\n**Try it:** Use the stage rail or Overall to move between sections. Use Open on a page when it is offered. For pages marked Where, open that course in another visit and come back to this one.\n\n**Right looks like:** every section opens from the rail or Overall without contacting the teacher; the current section is marked; each page keeps its own note, ticks and status; no old trial3 pages from before this release remain in the run.",
-          "area": "Overview",
-          "where": "Anywhere in the Prentis visual check subject; use Other subjects to switch to a real course when Where says so.",
-          "steps": [
-            "Open Start here, Simplified shell, Saving and recovery",
-            "Open Today and Resizable desk",
-            "Open Bank offers and Bank formulas and sheet",
-            "Open Phase 3 core",
-            "Open Review tools and visual samples",
-            "Use Overall to jump back to any area"
-          ]
-        }
+      "id": "teacher-uses-notes",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "In a real course, the teacher picks up a gap from your note",
+      "why": "This is the reason for sharing notes. Only the real teacher can show whether it notices.",
+      "when": "Any lesson where you have written a note.",
+      "steps": [
+        "Open a real course and a file in it",
+        "Highlight a line and add a note that is slightly wrong, such as mixing up two terms",
+        "Ask the teacher: “Is anything in my notes off?”",
+        "Optional: untick that note, ask again, then tick it again or remove it"
+      ],
+      "expect": [
+        "The teacher refers to your note and straightens out the mix-up",
+        "After you untick it, the teacher no longer knows that note",
+        "If you'd rather not try it on a real course, rate 4 Can’t test"
+      ],
+      "open": {
+        "command": "clips",
+        "label": "Open your real Notes"
+      }
+    },
+    {
+      "id": "bank-manage",
+      "rev": 1,
+      "area": "Bank",
+      "tag": "changed",
+      "title": "The Bank in the Library: one search, Pinned and My note, a shorter form",
+      "why": "The Library had a search and then the Bank had a second one under it, with the list shown twice. Now the Library search drives everything. Plain names replace “Working set” and “Mistake I made”. The edit form shows the five fields you use and tucks symbols and “applies when” under More.",
+      "when": "When you tidy your bank before an exam or fix an entry.",
+      "steps": [
+        "Choose **Manage entries**",
+        "Type **residual** in the Library search at the top, then clear it",
+        "Find the **Pinned** group at the top",
+        "Choose **Edit** on Common normal critical values, look at the form, open **More**, then **Cancel**",
+        "Choose **Edit** on the CI entry in Pinned and look at the form"
+      ],
+      "expect": [
+        "There is only one search box, and the entries follow it",
+        "The short list doesn't show again under the manage view",
+        "Pinned entries sit under **Pinned**, and the learner's line reads **My note**",
+        "That form shows Kind, Title, The fact itself, My note and Topic, with More closed",
+        "The CI entry already has symbols, so More starts open"
+      ],
+      "example": {
+        "kind": "library",
+        "mode": "manage"
+      },
+      "targets": [
+        "Manage entries",
+        "Bank"
       ]
     },
     {
-      "id": "shell",
-      "title": "Simplified shell and Library",
-      "pages": [
-        {
-          "id": "shell-three-tabs",
-          "title": "One top bar: Learn, Progress, Library",
-          "check": "**What changed:** A subject now has one top bar with only three destinations: Learn, Progress and Library. The old Topics and Artifacts navigation and extra top bars are gone. Back to Subjects, the subject name, save status, Settings and the reading-line controls remain.\n\n**Why it helps:** There are fewer places to check, so finding a tool or returning to your work is faster.\n\n**When you'd use it:** Every time you open a subject.\n\n**Try it:** Open a real course or this visual check subject. Switch Learn, Progress and Library. Narrow the window to about phone width. Tab through the tabs, Back to Subjects and Settings.\n\n**Right looks like:** exactly three subject tabs with the current one highlighted; the content fills the window without a second navigation bar; every control is reachable by keyboard; no horizontal scrolling; Settings still opens the subject settings dialog.",
-          "area": "Shell",
-          "where": "Any real course (for example ISYE 3770 or Math 2552) and this visual check subject.",
-          "steps": [
-            "Open a real course and note the single top bar",
-            "Switch Learn -> Progress -> Library -> Learn",
-            "Narrow the window to its minimum width",
-            "Tab through Library directory tabs and the top bar buttons",
-            "Confirm Settings opens and Escape closes it",
-            "Confirm there is no separate Topics or Artifacts sidebar"
-          ]
-        },
-        {
-          "id": "library-search",
-          "title": "Library search across everything",
-          "check": "**What changed:** Library has one search box that looks across files, saved items, History and the Bank. The section tabs are All, Files, Saved, History and Bank, and each section shows only matching rows with a clear empty message when nothing matches.\n\n**Why it helps:** You do not need to remember which section holds a formula, a file or an old change before you search.\n\n**When you'd use it:** When you are looking for anything in a course, or tidying up files and saved cards.\n\n**Try it:** Open Library. Search for a word from a formula, a filename, and a History label. Switch between All, Files, Saved, History and Bank. Clear the search and open a Bank row.\n\n**Right looks like:** the query stays while you switch tabs; results match in every section that contains the text; empty tabs say there are no matches instead of showing stale rows; the Bank tab lists entries and opens the exact one you choose.",
-          "area": "Library",
-          "where": "Any real course with files, saved cards or Bank entries; this visual check subject also has seeded Bank entries.",
-          "steps": [
-            "Press Open Library or go to the Library tab",
-            "Search for a formula word such as interval",
-            "Search for part of a file name",
-            "Switch All, Files, Saved, History and Bank tabs",
-            "Clear the search and confirm the full lists return",
-            "Open a Bank row and confirm the right entry opens"
-          ],
-          "open": {
-            "command": "notebook",
-            "label": "Open Library"
-          }
-        },
-        {
-          "id": "library-history-undo",
-          "title": "History includes teacher changes and Undo",
-          "check": "**What changed:** Library -> History now records changes the teacher made, such as revising your path or creating a card, alongside your own saved changes. Undo from the chat reply and Undo from History are one operation: either clears both, and Undo works only until you close the subject; History says so plainly.\n\n**Why it helps:** You can see what changed and reverse it in one place, without an old Undo wiping out newer work.\n\n**When you'd use it:** After a teacher reply changes your plan or cards, or after any Bank, sheet or profile change.\n\n**Try it:** Make or receive a change, open Library -> History, press Undo there, and check the chat reply chip also clears. Make a second change to the same entry, then try the older Undo: it should refuse and say the newer change must be undone first. Close and reopen the subject and confirm the old Undo is no longer offered.\n\n**Right looks like:** History lists the teacher and learner changes with their labels; Undo reverses only the change it names and once only; a stale Undo refuses with a clear sentence and stays visible; undoing a profile note keeps other concurrent edits; History states Undo works until you close this subject.",
-          "area": "Library",
-          "where": "A real course where a teacher reply has made a change, and any Bank entry for the stale-Undo check.",
-          "steps": [
-            "Open a teacher reply with a saved change and note its chip",
-            "Open Library -> History and find the same change",
-            "Press Undo in History and check both places clear",
-            "Change the same entry again, then try the older Undo",
-            "Confirm the refusal says the newer change must be undone first",
-            "Close and reopen the subject and confirm Undo is no longer offered"
-          ],
-          "open": {
-            "command": "notebook",
-            "label": "Open Library"
-          }
-        },
-        {
-          "id": "library-bank-open",
-          "title": "Library opens the exact Bank entry",
-          "check": "**What changed:** Opening a Bank row in Library reveals the exact entry in the Bank module, including teacher suggestions and two entries that share a title. When a Beat answer field is open on the desk, opening a kept entry from Library records reference help for that attempt, just like /f does.\n\n**Why it helps:** Duplicate titles never send you to the wrong formula, and a lookup from Library is counted honestly as help.\n\n**When you'd use it:** When you search Library for a formula, or open a suggestion from Library during practice.\n\n**Try it:** Open Library -> Bank and open each of the two rows named Two-sided 100(1 - alpha)% CI on mu: the first uses t and the second uses z. Then open a Beat problem, press Enter in its answer field or use /f to search, open the same entry from Library, and check the attempt is marked with reference help when checked.\n\n**Right looks like:** the selected row scrolls into view, expands and takes focus; the two equal titles open different entries; hiding and showing the desk does not scroll or re-read the entry; a later checkpoint is not marked as helped by that old read; the entry read during a problem records With reference once.",
-          "area": "Library",
-          "where": "Visual check subject for the duplicate-title rows; a real course with an open Beat problem for reference help.",
-          "steps": [
-            "Open Library -> Bank",
-            "Open the t formula and confirm it is the t formula",
-            "Open the z formula with the same title and confirm it differs",
-            "Open a Beat answer field in a real course",
-            "Open a kept entry from Library while the field is open",
-            "Check the attempt counts as with reference, not clean independent"
-          ],
-          "open": {
-            "command": "notebook",
-            "label": "Open Library"
-          }
-        },
-        {
-          "id": "library-continue",
-          "title": "Continue here keeps your place",
-          "check": "**What changed:** Going from open work to Library and back with Continue here keeps the Beat stage, card position and scroll position where they were. Library rows do not reset your draft or reopen the wrong saved copy.\n\n**Why it helps:** You can look something up in Library without losing where you were in a problem.\n\n**When you'd use it:** When you leave a long explanation or Beat to check a formula in Library.\n\n**Try it:** Open a Beat with several stages and scroll partway down. Open Library, switch sections or open a row preview, then choose Continue here. Also close Library with Escape and with the Back action.\n\n**Right looks like:** the same Beat stage and scroll position are restored; the draft is unchanged; Escape returns to the desk; no new copy of the Beat is created; Library's own scroll position is kept while switching sections.",
-          "area": "Library",
-          "where": "A real course with an open Beat card.",
-          "steps": [
-            "Open a multi-stage Beat and scroll down",
-            "Open Library from the top bar or a command",
-            "Switch to another Library section and back",
-            "Press Continue here or Escape",
-            "Confirm the Beat stage and scroll did not move"
-          ],
-          "open": {
-            "command": "notebook",
-            "label": "Open Library"
-          }
-        },
-        {
-          "id": "lazy-boundaries",
-          "title": "Panels load on demand and fail safely",
-          "check": "**What changed:** Settings, Bank, Library, the exam sheet, review, Mistake ledger and other panels now load only when opened, keeping startup faster. If a panel fails to load after an update, it shows Try again instead of a blank window; if it still cannot load, it offers a way back to your subjects.\n\n**Why it helps:** A failed lazy load never strands you on a blank screen or makes you restart the app.\n\n**When you'd use it:** When opening a panel for the first time, or right after an app update.\n\n**Try it:** Use the Open buttons to open Library, the exam sheet, Settings and the Mistake ledger. Close each with Escape. Move quickly between them, and check the Evaluate checkbox for what happens when a lazy chunk is unavailable: a retry button, then a back to subjects action.\n\n**Right looks like:** each panel shows a brief labeled loading line rather than a blank frame; Escape closes the surface and returns focus; the desk and message box appear without a loading flash; a failed lazy panel shows Try again; an unrecoverable error shows a route back to Your subjects.",
-          "area": "Recovery",
-          "where": "This visual check subject; failures are easiest to see by testing with a developer simulation flag, otherwise judge the loading and Escape flow.",
-          "steps": [
-            "Open Library from the Open buttons and close it",
-            "Open the exam sheet and close it",
-            "Open Settings and close it",
-            "Open the Mistake ledger and return",
-            "Repeat quickly and watch for blank frames or stuck Escape",
-            "Confirm the desk and composer never flash a loading screen"
-          ],
-          "open": [
-            {
-              "command": "notebook",
-              "label": "Open Library"
-            },
-            {
-              "command": "sheet",
-              "label": "Open Sheet"
-            },
-            {
-              "command": "settings",
-              "label": "Open Settings"
-            },
-            {
-              "command": "errors",
-              "label": "Open Mistake ledger"
-            }
-          ]
-        },
-        {
-          "id": "shell-access",
-          "title": "Text size, line focus and high contrast across the new layout",
-          "check": "**What changed:** Accessibility settings still apply on Library, Progress, the Bank module, review cards and the Today card: whole-app text size, line focus on reading blocks, high contrast and reduced motion. Focus rings and screen reader labels travel with the simplified layout.\n\n**Why it helps:** A cleaner layout must not lose the reading and visibility controls you rely on.\n\n**When you'd use it:** If you keep Line focus on, use larger text or high contrast, or navigate by keyboard or screen reader.\n\n**Try it:** Open Settings -> Access. Change Text size, turn Line focus on, try high contrast and reduced motion. Visit Learn, Progress, Library and Bank. Tab through the new tabs and panels.\n\n**Right looks like:** text size changes every new surface consistently; Line focus still dims paragraphs and brightens the current line; Today still appears with Line focus on; high contrast keeps dividers, focus rings and statuses visible; reduced motion stops arrival sliding; no control is cut off at large text.",
-          "area": "Access",
-          "where": "This visual check subject or any course; Settings is in the top bar.",
-          "steps": [
-            "Open Settings -> Access",
-            "Increase text size to the largest setting",
-            "Turn on Line focus and high contrast",
-            "Visit Learn, Progress, Library and Bank",
-            "Check tabs, dividers and focus rings remain visible",
-            "Confirm Today still appears with Line focus on"
-          ],
-          "open": {
-            "command": "settings",
-            "label": "Open Settings"
-          }
-        }
-      ]
-    },
-    {
-      "id": "saving",
-      "title": "Saving, folders and recovery",
-      "pages": [
-        {
-          "id": "save-queue-retry",
-          "title": "Saving is one queue and Retry really retries",
-          "check": "**What changed:** Every save now goes through one queue, one write at a time, so overlapping saves cannot hide a failure. The Not saved warning stays while you keep typing and clears only after a save succeeds. If saving fails after you added files, the files stay waiting and Retry saves them with their course sources.\n\n**Why it helps:** Your work is never silently dropped or marked saved when the disk write did not happen.\n\n**When you'd use it:** Whenever the Not saved warning appears, especially after adding files or when a folder drive is unavailable.\n\n**Try it:** In a course linked to a folder, add a file or make an edit while the folder drive is disconnected, or use a folder that rejects writes. Watch the Not saved warning, type in another field, then reconnect and press Retry. Close and reopen the course with unsaved work to see the leave dialog.\n\n**Right looks like:** Not saved stays visible until a real save succeeds; typing does not clear it; Retry writes the failed file and source and only then clears the warning; other edits still save; leaving with unsaved work offers Retry save or Leave without saving; the app never traps you in the course.",
-          "area": "Saving",
-          "where": "A real course with a subject folder on a drive you can disconnect or a folder you can make read-only. If you cannot simulate a failure, mark Couldn't test with a note.",
-          "steps": [
-            "Open a real course linked to a subject folder",
-            "Add a file or edit a note while writes will fail",
-            "Confirm Not saved appears and stays while typing",
-            "Restore the folder and press Retry save",
-            "Confirm the file and its source are both kept",
-            "Try leaving with a failed save and confirm both choices work"
-          ]
-        },
-        {
-          "id": "folder-uploads",
-          "title": "Uploads, closing the folder and sync warnings",
-          "check": "**What changed:** While a file is copying into the subject folder, you cannot close the folder panel and leave the upload running unseen. The Check sync warning is back on the files button when the folder drifts. A filing or organize failure is reported without corrupting your source edits, and sync tolerates iCloud timestamp drift.\n\n**Why it helps:** You can see when a file is still copying and when the folder needs attention, and a folder problem never blocks your other work.\n\n**When you'd use it:** When adding files to a folder-backed course, organizing uploads, or using a synced folder.\n\n**Try it:** Open a folder-backed course. Start adding a file and try to close the folder panel while it copies. After uploads appear, organize a file into a folder. If possible, make an iCloud or external drive copy drift and press Check sync.\n\n**Right looks like:** the close control is blocked or clearly reports that the copy is still running; the upload finishes or reports an error you can act on; the files button shows a Check sync warning when needed; filing a file moves only that upload; a failure leaves course sources and folder files intact.",
-          "area": "Saving",
-          "where": "A real course linked to a folder with at least one upload. Use Couldn't test if no folder is connected.",
-          "steps": [
-            "Open a folder-backed course",
-            "Add a file in the folder panel",
-            "Try closing the panel during the copy",
-            "Organize an upload into a folder",
-            "Check the files button for the Check sync warning",
-            "Confirm a failed filing leaves sources intact"
-          ]
-        },
-        {
-          "id": "save-card-dialog",
-          "title": "Save button names the card and Save to Library",
-          "check": "**What changed:** Each card's Save button now names the card it saves, and the dialog title is Save to Library. Saving keeps the card, its topic, files and source list; renaming a saved card does not overwrite another card.\n\n**Why it helps:** You always know which card a Save button belongs to and where the saved copy will appear.\n\n**When you'd use it:** When saving or renaming a card from the desk.\n\n**Try it:** Open a card with work, press its Save button, read the dialog title and suggested name, save it, then open Library -> Saved and find it. Use /rename on a saved card and check the old and new names.\n\n**Right looks like:** the button names the specific card; the dialog says Save to Library; the saved row appears in Library; reopening the saved copy restores the work; renaming changes only that saved item; every dialog closes with Escape.",
-          "area": "Saving",
-          "where": "Any real course with an open card.",
-          "steps": [
-            "Open a Beat or card with some work",
-            "Press its Save button and read the label",
-            "Confirm the dialog title says Save to Library",
-            "Save and find the card in Library -> Saved",
-            "Rename it and confirm only that item changes"
-          ]
-        },
-        {
-          "id": "profile-saves",
-          "title": "Profile saves queue and protect newer edits",
-          "check": "**What changed:** Profile notes now save through the same queue and keep concurrent edits when a save finishes late. Undoing a profile change that has already been superseded refuses instead of overwriting the newer edit.\n\n**Why it helps:** A slow profile save or an old Undo cannot erase something you wrote later.\n\n**When you'd use it:** When editing the learner profile, or undoing a profile change from History.\n\n**Try it:** Open your learner profile, edit a note, and while it is saving type another change or open History and try to undo an older profile change. Check the note stays as you last wrote it and the stale Undo explains the refusal.\n\n**Right looks like:** the latest profile text wins; a late save does not overwrite newer text; a stale profile Undo refuses with a clear message; a failed profile save shows a warning instead of claiming success.",
-          "area": "Saving",
-          "where": "This visual check subject or any course via the learner profile dialog.",
-          "steps": [
-            "Open the learner profile dialog",
-            "Edit a profile note and save",
-            "Make a second edit quickly",
-            "Confirm the latest text survives",
-            "Try an old profile Undo from History and confirm it refuses cleanly"
-          ]
-        },
-        {
-          "id": "corrupt-data-recovery",
-          "title": "A damaged sitting or log does not block the course",
-          "check": "**What changed:** Stored data from a newer version is tolerated where it can be isolated. A sitting that fails validation is set aside on load and carried on unrelated saves, even after a failed save or folder open. A corrupt discrimination log and impossible exam date are repaired on load while the rest of the course opens.\n\n**Why it helps:** One damaged record cannot stop a whole subject from opening or silently erase future work.\n\n**When you'd use it:** When opening an older, newer or interrupted course, especially after an update or a folder move.\n\n**Try it:** Open each of your real courses and confirm they load normally. This developer check is validated by the load-recovery tests; on screen, look for no course that fails to open, no lost cards, and a bad saved panel size falling back to the normal desk layout.\n\n**Right looks like:** every course opens even with a bad saved size or corrupt sitting; a future-version sitting is preserved on disk until a new valid sitting replaces it; a failed save keeps that data; folder open and organize accept it; other corruption still reports an error.",
-          "area": "Recovery",
-          "where": "Real courses and the load-recovery test suite; there is no button to inject corrupt data in the app.",
-          "steps": [
-            "Open every real course and confirm each loads",
-            "Open a course with a saved desk size and resize it oddly, then reopen",
-            "Confirm a bad saved size falls back to the normal layout",
-            "Confirm normal saves still succeed after recovery"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "today",
-      "title": "Today as next step",
-      "pages": [
-        {
-          "id": "today-full",
-          "title": "Full Today card on a clear desk",
-          "check": "**What changed:** With no cards open on the desk, Today shows as a full card with one big lead action, its plain why-now line and an estimated time when known. Other options and Close sit beside it. Opening it puts focus on the lead only when the composer is empty, so Enter starts the lead; /today focuses the lead once without stealing focus forever.\n\n**Why it helps:** You get one obvious first step instead of choosing from a blank desk or a pile of controls.\n\n**When you'd use it:** When you open a course with no cards open, or after closing the desk down.\n\n**Try it:** Open a real course with no open cards and no draft in the message box. Look at Today, press Enter to start the lead, then return and type a draft before pressing /today. Try erasing a draft back to empty while Today is open.\n\n**Right looks like:** one lead button with short why-now text and no em dash; focus lands on the lead only from an empty composer; a saved draft keeps focus in the composer; /today focuses the lead once; Other options and Close are reachable by Tab; Enter on an empty message or mistyped command does not hide Today.",
-          "area": "Today",
-          "where": "A real course with no open cards and some work due or a next step waiting.",
-          "steps": [
-            "Open a course with a clear desk",
-            "Confirm the full Today card shows with one lead action",
-            "Press Enter on the lead and return to Today",
-            "Type a draft and confirm focus stays in the composer",
-            "Type /today and confirm the lead takes focus once",
-            "Erase the draft and confirm focus is not stolen again"
-          ],
-          "open": {
-            "command": "today",
-            "label": "Open Today"
-          }
-        },
-        {
-          "id": "today-bar",
-          "title": "Slim Today bar over open cards",
-          "check": "**What changed:** When cards are already open, Today appears as a slim bar above them showing the lead and time. Other options opens the rest without covering your cards, and Close hides it. Long Beat titles shorten with an ellipsis, not pushing Other options or Close off screen. Cards do not slide or shrink when the bar appears, and the bar holds its space while loading.\n\n**Why it helps:** You keep your desk and still see the single next step, without losing your place or covering work.\n\n**When you'd use it:** Whenever you open a course that has cards already open on the desk.\n\n**Try it:** Open a course with one or more open cards and watch the bar appear. If you have Line focus on, confirm it still shows. Open Other options, then resize the window very narrow. Type in the composer; click a card; then close the bar and reopen the course. Also try with a long Beat title.\n\n**Right looks like:** the bar says the lead and ~minutes, with Other options and Close always visible even in a narrow window; the title truncates with an ellipsis; the bar never steals the cursor from the composer or a card; cards stay still on appearance; space is held while loading; Line focus doesn't hide it.",
-          "area": "Today",
-          "where": "A real course with cards open on Learn.",
-          "steps": [
-            "Open a course with at least one card open",
-            "Confirm the slim Today bar sits above cards",
-            "Open Other options and close it",
-            "Narrow the window with a long Beat title shown",
-            "Type in the composer and confirm focus is not stolen",
-            "Confirm the cards did not slide or shrink on appearance"
-          ]
-        },
-        {
-          "id": "today-options",
-          "title": "Other options, due reviews and returned work",
-          "check": "**What changed:** Other options is the disclosure on both card and bar. It lists due review when it is not the lead, any waiting backlog, returned parked steps and Beats you left, the one session watch-for offer, and Ask. A Beat left for more than two days drops behind due reviews, says the day you left it, and has a Resume button; due reviews come first.\n\n**Why it helps:** The first action stays simple while everything else is still one click away and ranked honestly.\n\n**When you'd use it:** When you want to choose something other than Today's single lead, or come back to work you left.\n\n**Try it:** Open Today with a review due and a Beat left more than two days ago. Open Other options. Check the order: due review first, then the returned Beat with its day and Resume. Press Resume and confirm the Beat opens where you left it. Confirm re-reading an old Beat did not count as working on it.\n\n**Right looks like:** due reviews rank ahead of a stale Beat; the stale Beat is under Other options with its left day and Resume; a returned park also appears; only one session watch-for offer shows; Ask is present when it is not the lead; re-reading an old Beat does not move its worked-on time.",
-          "area": "Today",
-          "where": "A real course with due review items and a Beat left for a couple of days; use the other options even if empty to check its layout.",
-          "steps": [
-            "Open Today with reviews due",
-            "Open Other options",
-            "Confirm review is listed first or is the lead",
-            "Find a Beat left for more than two days",
-            "Confirm its day label and Resume button",
-            "Press Resume and confirm it opens where you left off"
-          ],
-          "open": {
-            "command": "today",
-            "label": "Open Today"
-          }
-        },
-        {
-          "id": "today-escape-focus",
-          "title": "Escape, Close and focus return",
-          "check": "**What changed:** With Other options open, Escape closes the options first and returns focus to the button; a second Escape hides Today for the visit. A dialog, palette or card chat keeps its own Escape. Closing Today with Close returns focus to the composer even if focus fell to the page body, and hiding Today is not saved across courses.\n\n**Why it helps:** Keyboard users never lose focus to nowhere or hide Today by accident while backing out of a popover.\n\n**When you'd use it:** When you open Today's options with the keyboard or dismiss Today with Close or Escape.\n\n**Try it:** Open a course with Today showing. Open Other options, press Escape once and confirm options close but Today stays, then press Escape again. Reopen the course with /today or a fresh visit and check Today returns. Press Close with a mouse and type without clicking to confirm the composer has focus.\n\n**Right looks like:** first Escape closes only the options and focus lands on Other options; second Escape hides Today for this visit; Escape inside a dialog does not close Today; Close returns focus to the message box; a fresh visit shows Today again; nothing behind it triggered.",
-          "area": "Today",
-          "where": "Any course with Today visible and a draft or empty composer.",
-          "steps": [
-            "Open Today and its Other options",
-            "Press Escape once and confirm options close first",
-            "Press Escape again and confirm Today hides",
-            "Return to the course and confirm Today shows anew",
-            "Press Close with the mouse and type directly",
-            "Confirm typing lands in the message box"
-          ]
-        },
-        {
-          "id": "today-line-focus",
-          "title": "Today works with Line focus on",
-          "check": "**What changed:** Today is no longer hidden when Line focus is on. The full card, slim bar and Other options all appear, while reading blocks keep their bright-line behavior. Math in the lead label is shown cleanly and tooltips strip dollar delimiters instead of showing raw $ signs.\n\n**Why it helps:** A reading setting you leave on all the time must not remove your next-step guidance.\n\n**When you'd use it:** If you use Line focus all day or switch it on temporarily.\n\n**Try it:** Open Settings -> Access and turn Line focus on. Return to Learn with no open cards, then with an open card. Hover the lead button and check its title tooltip; read a paragraph in a Beat.\n\n**Right looks like:** Today appears as the full card with no cards open and as the slim bar with cards open; its lead label has no raw dollar signs; the tooltip has no $ delimiters; the sentence has no em dash; hovering a reading block still highlights the line under the pointer; changing text size keeps the bright line.",
-          "area": "Today",
-          "where": "This visual check subject or any course; Settings -> Access has the Line focus toggle.",
-          "steps": [
-            "Turn Line focus on in Settings -> Access",
-            "Return to Learn with no open cards",
-            "Confirm the full Today card is visible",
-            "Open a card and confirm the slim bar appears",
-            "Hover the lead button and read its tooltip",
-            "Check reading text still follows the pointer line"
-          ],
-          "open": {
-            "command": "settings",
-            "label": "Open Settings"
-          }
-        },
-        {
-          "id": "today-progress",
-          "title": "Progress shows the same lead and retry",
-          "check": "**What changed:** Progress stays the place for the full picture and now names Today's lead in one line with a start button. If Today's ranking fails to load, both Today and Progress show the same error and a Retry button instead of loading forever.\n\n**Why it helps:** You see a consistent next step on either surface and a way out when loading fails.\n\n**When you'd use it:** When you open Progress, or when a lazy Today chunk fails after an update.\n\n**Try it:** Open Progress and read the Today line near the top; press its lead button and confirm it starts the same action as Today. If you can simulate a load failure, check both the card or bar and Progress show Today couldn't load with Retry.\n\n**Right looks like:** the Progress line names the same lead as Today and starts the same thing; Progress and Learn never offer two different session watch-for drafts; a failed Today load shows an error and Retry in both bodies; retry clears the error without reloading the app.",
-          "area": "Today",
-          "where": "A real course with Progress available; failure state is easiest to check with a developer simulation or the Today boundary tests.",
-          "steps": [
-            "Open Progress in a real course",
-            "Read the Today line and press its lead button",
-            "Confirm the same action starts as from Learn",
-            "Return to Today and confirm the same lead is shown",
-            "If failure can be simulated, press Retry on both surfaces"
-          ]
-        },
-        {
-          "id": "today-beat-ending",
-          "title": "Beat endings hand off to review",
-          "check": "**What changed:** A finished Beat offers the due review at its ending, and Today can lead with the right Beat or a real mid-way continue. A teacher reply arriving does not make Today pop back up on top of the reply every time, and a brand-new subject's starting question hides Today until there is real work to rank.\n\n**Why it helps:** The handoff from a Beat to review happens where you finish, and Today only appears when it has something real to say.\n\n**When you'd use it:** When finishing a Beat, when a teacher replies, or in a brand-new course.\n\n**Try it:** Finish a Beat and check its ending offers review. Open Today after a teacher reply and confirm it did not pop back over the reply. Open a brand-new course and check Today does not cover the starting question; type /today there to confirm nothing jumps over it.\n\n**Right looks like:** the Beat ending offers review without sending to the teacher; Today does not cover a brand-new starting question; a teacher reply does not force Today back over the conversation; the Beat named by Today is the right one; a stale Beat stays behind due reviews.",
-          "area": "Today",
-          "where": "A real course with a nearly finished Beat and a brand-new course if available.",
-          "steps": [
-            "Open a real course with a Beat near its last block",
-            "Finish the Beat and look for the review offer",
-            "Send a teacher message and confirm Today does not pop over the reply",
-            "Open a brand-new course and check the starting question is clear",
-            "Try /today in the brand-new course"
-          ]
-        },
-        {
-          "id": "today-timing",
-          "title": "Today timing, decisions and stale work",
-          "check": "**What changed:** Today's ranking uses the same review queue and Beat data as the rest of the app: a Beat worked on in the last two days can lead ahead of review, older Beats step behind due reviews, and opening or re-reading a Beat does not mark it worked on. Decide now vs later still affects due dates, and a parked step that is due back comes back without being buried by a stale Beat.\n\n**Why it helps:** The suggestion stays honest as days pass and as you actually work, instead of freezing on whatever you opened last.\n\n**When you'd use it:** Across several days of study, especially after parking a Beat or leaving one half done.\n\n**Try it:** Work through a Beat, leave another parked, wait until a review is due and an old Beat is more than two days old, then open Today. Check which action leads and which sits in Other options. Finish the due review and reopen Today.\n\n**Right looks like:** the lead changes to match what is actually due; a stale Beat never pushes due reviews or returned parked steps out of the lead; opening a Beat without recording work does not update its last-worked time; the displayed time estimates match the action's kind.",
-          "area": "Today",
-          "where": "A real course observed over a couple of days; most of this ranking is covered by Today tests.",
-          "steps": [
-            "Open Today and note the lead and why-now line",
-            "Complete the lead or its due review",
-            "Return to Today and confirm the lead changes",
-            "Check a parked step due back appears in Other options",
-            "Re-read an old Beat explanation and confirm its time does not change"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "desk",
-      "title": "Resizable desk and reading focus",
-      "pages": [
-        {
-          "id": "desk-drag",
-          "title": "Resize desk columns by dragging",
-          "check": "**What changed:** Open cards on the desk can be resized by dragging the dividers between them. The divider stays visible on hover and focus, the cursor shows the split direction, and the cards keep sensible proportions. Escape, switching windows or losing the mouse cancels a drag without saving it; Escape never reaches a button behind it.\n\n**Why it helps:** You can give a formula card or a Beat more room without closing the other card or fighting the window size.\n\n**When you'd use it:** When two side cards are open and one needs more width or height.\n\n**Try it:** Open two or more cards on the desk. Drag the divider between them left and right and up and down. While dragging, press Escape, and also try switching windows mid-drag. Try with high contrast on, then reload the course and confirm the split returned.\n\n**Right looks like:** the divider follows the pointer smoothly; cards keep at least a readable size; release saves the split for that course; Escape, window switch or lost pointer cancels the drag and leaves the old split; the divider is visible in high contrast; focus and screen reader labels name the cards, even when two share a title.",
-          "area": "Desk",
-          "where": "A real course with at least two open cards on the desk.",
-          "steps": [
-            "Open two cards side by side",
-            "Drag the divider left and right",
-            "Drag a row divider up and down if present",
-            "Start a drag and press Escape to cancel",
-            "Start a drag and switch windows to cancel",
-            "Reload the course and confirm the saved split returns"
-          ]
-        },
-        {
-          "id": "desk-limits-recovery",
-          "title": "Desk limits, small windows and bad saved sizes",
-          "check": "**What changed:** The desk caps side cards and keeps each card above a readable minimum height even with unusual saved values or a very small window. A saved split that is out of range or damaged is ignored and the normal layout is used, so one bad number cannot stop a whole course from opening. Opening or closing a card refreshes the layout only for real card changes.\n\n**Why it helps:** The desk adapts to small screens and bad saved data without hiding content or blocking the course.\n\n**When you'd use it:** When shrinking the window, using a small laptop screen, or opening a course with an unusual saved layout.\n\n**Try it:** Open a course with cards, shrink the window as far as it goes, open and close cards, and press Escape mid-drag. If you can edit saved data or use an old course with an odd split, reopen it and confirm it opens normally.\n\n**Right looks like:** no side card shrinks below a readable height; content scrolls inside a card instead of being clipped; a bad saved split falls back to the default layout while the course still opens; card titles stay readable; resizing cancels cleanly when a new card opens mid-drag.",
-          "area": "Desk",
-          "where": "Real courses, including any saved before this update; try a very narrow window.",
-          "steps": [
-            "Open a course with at least two cards",
-            "Shrink the window to its smallest size",
-            "Confirm no card becomes unreadably short",
-            "Open another card while dragging a divider",
-            "Reload a course with a saved split and confirm it restores",
-            "If an odd saved split is available, confirm the course still opens"
-          ]
-        },
-        {
-          "id": "desk-motion-arrival",
-          "title": "Card arrival motion and repeated titles",
-          "check": "**What changed:** New cards still arrive with their short motion, loaded with the main app so it cannot flicker or miss highlights. The Today bar and resizing do not replay that animation on existing cards. Two side cards with the same title get separate divider names for screen readers.\n\n**Why it helps:** New work feels anchored and existing work stays still, including for screen readers.\n\n**When you'd use it:** When the teacher opens a new card, when Today's bar first appears, or when two cards share a title.\n\n**Try it:** Ask the teacher for a new card and watch it arrive while another card stays open. Open and close Today's bar. Open two cards with the same title if available and inspect divider names with a screen reader or accessibility tree.\n\n**Right looks like:** the new card animates in once; existing cards do not slide, shrink or replay animation; no blank or flickering highlight appears while a card loads; repeated titles still have distinct divider labels; reduced motion turns the arrival animation off.",
-          "area": "Desk",
-          "where": "A real course where a teacher can create a card; repeated titles are easiest with two copies of the same Beat or saved card.",
-          "steps": [
-            "Open a course with one card on the desk",
-            "Ask the teacher for another card or reopen a saved card",
-            "Watch the new card arrive and existing cards stay still",
-            "Toggle Today's bar and check cards do not re-animate",
-            "Inspect divider names if two cards share a title"
-          ]
-        },
-        {
-          "id": "desk-keyboard-focus",
-          "title": "Tab brings a whole block forward",
-          "check": "**What changed:** With Line focus on, hovering the pointer brings the line under it forward, and pressing Tab brings the whole reading block forward instead of only one line. Dragging a desk divider no longer rescans every reading block, and the Settings hint explains both mouse and Tab behavior.\n\n**Why it helps:** Keyboard readers get a clear whole paragraph target, and pointer readers keep a stable line highlight.\n\n**When you'd use it:** When reading long explanations with Line focus on, or when resizing beside text.\n\n**Try it:** Turn Line focus on in Settings. Hover a line in the sample explanation on this page, click a paragraph and use the down arrow, then press Tab through the blocks. Drag a desk divider while a long explanation is open and watch for flicker. Read the Settings hint.\n\n**Right looks like:** the line under the pointer is bright over dimmed paragraph text; Tab brings a whole block forward with a clear focus ring; moving focus to another block moves the emphasis; no green band appears; dragging a divider does not flicker or rescan paragraphs; the Settings hint matches this behavior.",
-          "area": "Desk",
-          "where": "This visual check subject for the sample explanation; any course with a long Beat for the drag check.",
-          "steps": [
-            "Turn Line focus on in Settings -> Access",
-            "Hover a line in the sample explanation below",
-            "Click a paragraph and press the down arrow",
-            "Press Tab to move block focus",
-            "Read the Settings hint for Line focus"
-          ],
-          "open": {
-            "command": "settings",
-            "label": "Open Settings"
-          },
-          "blocks": [
-            {
-              "kind": "explain",
-              "id": "reading-sample-box",
-              "title": "Sample long explanation",
-              "steps": [
-                {
-                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. Read each line slowly and watch which line stays bright while the rest of the paragraph dims. "
-                },
-                {
-                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. Read each line slowly and watch which line stays bright while the rest of the paragraph dims. "
-                },
-                {
-                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. Read each line slowly and watch which line stays bright while the rest of the paragraph dims. "
-                },
-                {
-                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. Read each line slowly and watch which line stays bright while the rest of the paragraph dims. "
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "reading-line",
-          "title": "Bright line and dimmed paragraph",
-          "check": "**What changed:** With Line focus on, the line you are reading keeps full-strength ink and the rest of that paragraph turns grey. The old green band is gone. The bright line follows the pointer or keyboard position, survives a text-size change, and never covers or shifts the words.\n\n**Why it helps:** Your eye lands on one line without a colored bar sitting on top of text.\n\n**When you'd use it:** Long explanations, or whenever you lose your place while reading.\n\n**Try it:** Turn on Line focus, hover the paragraphs below, click one and use arrow keys, change Text size in Settings while pointing at a line, and then turn high contrast on and off.\n\n**Right looks like:** only the paragraph you are in dims; the current line is fully legible; no band or overlay sits on the glyphs; text size changes keep the same line bright; line breaks do not jump; high contrast keeps the distinction readable.",
-          "area": "Reading",
-          "where": "Visual check subject, sample explanation below; enable Line focus in Settings -> Access.",
-          "steps": [
-            "Enable Line focus in Settings",
-            "Hover several lines in the sample below",
-            "Click a paragraph and use arrow keys",
-            "Change Text size while pointing at a line",
-            "Switch high contrast on and check readability"
-          ],
-          "open": {
-            "command": "settings",
-            "label": "Open Settings"
-          },
-          "blocks": [
-            {
-              "kind": "explain",
-              "id": "reading-sample-box",
-              "title": "Sample long explanation",
-              "steps": [
-                {
-                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. Read each line slowly and watch which line stays bright while the rest of the paragraph dims. "
-                },
-                {
-                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. Read each line slowly and watch which line stays bright while the rest of the paragraph dims. "
-                },
-                {
-                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. Read each line slowly and watch which line stays bright while the rest of the paragraph dims. "
-                },
-                {
-                  "say": "A point estimate like $\\bar{x} = 100$ gives one guess but says nothing about how far off it might be. An interval estimate attaches a margin to that guess, and the margin depends on what you are trying to capture: the mean $\\mu$, one future observation, or most of the population. Read each line slowly and watch which line stays bright while the rest of the paragraph dims. "
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "desk-quiet",
-          "title": "Quieter desk chrome",
-          "check": "**What changed:** The desk keeps a calm surface while cards are open: only the active explanation is prominent, the canvas view and side cards stay readable, and Today's bar does not add motion or take focus. High contrast keeps the card frame and divider visible without adding noise.\n\n**Why it helps:** Less visual noise makes the actual explanation and work the focus, especially in a long session.\n\n**When you'd use it:** Whenever multiple cards are open, or when reading in high contrast or large text.\n\n**Try it:** Open a Beat plus a formula card or upload. Compare the active and inactive cards in Paper and Blueprint themes and in high contrast. Use large text and confirm the card header and controls remain readable.\n\n**Right looks like:** the active card is clear without heavy outlines; inactive cards remain present but quieter; controls stay reachable and labeled; theme changes keep text contrast; no card overlaps the composer or top bar.",
-          "area": "Desk",
-          "where": "Real courses with multiple cards; switch theme and high contrast in Settings if desired.",
-          "steps": [
-            "Open two or more cards of different kinds",
-            "Compare active and inactive cards",
-            "Switch theme in Settings",
-            "Turn high contrast on and inspect frames and dividers",
-            "Increase text size and check headers and controls"
-          ],
-          "open": {
-            "command": "settings",
-            "label": "Open Settings"
-          }
-        }
-      ]
-    },
-    {
-      "id": "bank-offers",
-      "title": "Bank offers, undo and working set",
-      "pages": [
-        {
-          "id": "bank-suggested-top",
-          "title": "Suggested entries sit at the top of Bank",
-          "check": "**What changed:** Formulas the teacher suggests without you asking appear in a Suggested group at the top of the Bank module with Keep and Not now controls. The visual check seed includes two suggestions: Standard error of the mean and Suggested: prediction interval. Keeping one records a normal saved change and moves it into your kept entries.\n\n**Why it helps:** Teacher suggestions are noticed straight away and never used to check your work until you choose to keep them.\n\n**When you'd use it:** When a teacher offers formulas during a lesson, or when you open the Bank with suggestions waiting.\n\n**Try it:** Open the Bank from Library -> Bank or /f. Find Suggested at the top with both seed suggestions. Press Keep on Standard error of the mean. Watch the row change to Kept with Undo and focus move to the next row. Press Not now on the other suggestion.\n\n**Right looks like:** Suggested is above Working set and kept entries; each suggestion has Keep and Not now; Keep removes the Suggested label and adds it to kept entries; focus moves to the next entry; Not now hides only that suggestion; suggestions are never eligible to pin; no teacher message is sent.",
-          "area": "Bank",
-          "where": "Visual check subject (two seeded teacher suggestions) or a real course with a pending suggestion.",
-          "steps": [
-            "Open the Bank module from Library or /f",
-            "Confirm Suggested is the first group",
-            "Press Keep on Standard error of the mean",
-            "Check the row becomes Kept with Undo",
-            "Press Not now on the other suggestion",
-            "Confirm suggestions cannot be pinned"
-          ],
-          "open": [
-            {
-              "command": "notebook",
-              "label": "Open Library"
-            },
-            {
-              "command": "find",
-              "arg": "Standard error",
-              "label": "Open Bank search"
-            }
-          ]
-        },
-        {
-          "id": "bank-reply-offer",
-          "title": "Inline Keep or Not now offer on a teacher reply",
-          "check": "**What changed:** When a teacher reply proposes Bank entries, the reply shows a compact inline offer with Keep for each row and Not now, plus Undo after Keep. The offer stays as you switch between the desk, chat log and History; each kept row keeps its own Undo timer, and Undo is hidden when no Undo is available.\n\n**Why it helps:** You can decide on suggested formulas right where the teacher wrote them instead of hunting at the bottom of the Bank.\n\n**When you'd use it:** After asking a question whose reply includes formulas worth keeping.\n\n**Try it:** Ask the teacher a question that offers formulas. On the reply, press Keep on one row and Undo on it, then Keep both rows. Switch to History and back and confirm your choices stay. Press Not now on another row and switch views again.\n\n**Right looks like:** the reply shows Keep and Not now inline; keeping a row updates it to Kept with Undo; Undo reverses only its own row; two rows kept close together keep separate Undos; Not now stays dismissed across view switches; switching desk, chat and History never resets the offer; no extra Bank turn is sent.",
-          "area": "Bank",
-          "where": "A real course; after a teacher reply that proposes bank entries. The seeded suggestions cover the Bank panel side.",
-          "steps": [
-            "Ask a teacher question that proposes formulas",
-            "Find the inline offer on the reply",
-            "Keep one row and press its Undo",
-            "Keep another row and switch to History",
-            "Return and confirm choices persisted",
-            "Press Not now on a row and switch views again"
-          ]
-        },
-        {
-          "id": "bank-remove-undo",
-          "title": "Remove is inline with Undo and History",
-          "check": "**What changed:** Every entry can be removed. Removing replaces the row in place with Removed and an Undo button for ten seconds or until the next Bank action. History keeps the same change and its Undo, and pressing Undo in either place clears both.\n\n**Why it helps:** You can tidy the Bank without fear of losing an entry or hunting for Undo.\n\n**When you'd use it:** When you added something by mistake or no longer need an entry.\n\n**Try it:** Open the Bank module and press Remove on the prediction interval entry. Confirm the row becomes Removed with Undo and focus lands on Undo. Press Undo and confirm the entry returns in the same place. Remove it again and undo from Library -> History instead; confirm the inline row clears too.\n\n**Right looks like:** the row is replaced in place, not a popup; Undo is focused and works once; the entry returns in its original position and contents; History has the same change; undoing from History clears the inline row; after ten seconds or another Bank action the inline Undo disappears while History keeps its record; stale Undo refuses cleanly.",
-          "area": "Bank",
-          "where": "Visual check subject with seeded Bank entries or any real course with Bank entries.",
-          "steps": [
-            "Open the Bank module",
-            "Press Remove on a kept entry",
-            "Confirm the row becomes Removed with Undo focused",
-            "Press Undo and confirm the entry returns in place",
-            "Remove again and undo from Library -> History",
-            "Confirm both the inline row and History chip clear"
-          ],
-          "open": {
-            "command": "find",
-            "arg": "prediction interval",
-            "label": "Open Bank search"
-          }
-        },
-        {
-          "id": "bank-keep-undo",
-          "title": "Keeping a suggestion has its own Undo",
-          "check": "**What changed:** Keeping a Bank suggestion records one exact change with one Undo token. Pressing Undo only reverses that keep; if you edited or changed the entry again since, the old Undo refuses instead of reverting newer work. The chat chip and the inline row refer to the same change.\n\n**Why it helps:** An old Undo can never silently undo a newer edit.\n\n**When you'd use it:** After keeping a teacher suggestion and then editing it or changing it again.\n\n**Try it:** Keep Standard error of the mean, watch it move and show Kept with Undo. Press Undo and confirm it returns to Suggested. Keep it again, edit its title or body, then try the old Undo from History; it should refuse and explain the newer change must be undone first.\n\n**Right looks like:** Keep has one inline Undo for ten seconds; Undo restores the suggestion with its original status and content; after a later edit the old Undo refuses; the refusal stays visible; History and the inline row act as one change; keeping two different suggestions gives each its own Undo.",
-          "area": "Bank",
-          "where": "Visual check subject's seeded suggestions.",
-          "steps": [
-            "Open the Bank Suggested group",
-            "Keep Standard error of the mean",
-            "Press its inline Undo and confirm it is Suggested again",
-            "Keep it again and edit its body",
-            "Try the older Undo from History",
-            "Confirm it refuses and explains the newer change"
-          ],
-          "open": {
-            "command": "find",
-            "arg": "Standard error",
-            "label": "Open Bank search"
-          }
-        },
-        {
-          "id": "bank-stale-undo",
-          "title": "History and Bank share exact Undo tokens",
-          "check": "**What changed:** Bank changes carry the exact operation token they announce, so History's Undo clears the matching inline row and a superseded Bank Undo cannot undo a different operation. Refusals stay on screen long enough to read instead of vanishing with the row.\n\n**Why it helps:** Undo targeting is predictable even when several Bank changes happen quickly.\n\n**When you'd use it:** When you make several keeps, edits, pins or removes in one session.\n\n**Try it:** Make two changes to different entries quickly, then undo the older one from History. Make two changes to the same entry and try the older Undo. Press Keep, edit, and Remove in quick succession and confirm each chip's Undo reverses only its own change.\n\n**Right looks like:** each Undo names and reverses only its own change; an older Undo for the same entry refuses with a sentence; History clears the matching inline row only; a refusal stays readable rather than being hidden by the dismissed row; the Bank still shows the real entry state.",
-          "area": "Bank",
-          "where": "Visual check subject with several seeded Bank entries.",
-          "steps": [
-            "Edit one entry and pin another",
-            "Undo the edit from History",
-            "Confirm the pin is untouched",
-            "Edit the same entry twice and try the older Undo",
-            "Remove an entry and press a Bank action before Undo expires",
-            "Confirm the inline Undo closes and History still works"
-          ],
-          "open": {
-            "command": "notebook",
-            "label": "Open Library"
-          }
-        },
-        {
-          "id": "bank-working-set",
-          "title": "Working set: pin formulas for quick access",
-          "check": "**What changed:** Pinned entries form a Working set group after Suggested and before the rest of your kept entries. The working set shows pinned entries first in /f. Pin and Unpin update the same saved Bank entry; entries removed or kept by the teacher suggestion flow follow normal rules.\n\n**Why it helps:** Your most-used formulas stay together at the top of the Bank and the chat lookup list.\n\n**When you'd use it:** When you want the few formulas you use every day within one glance or one /f keystroke.\n\n**Try it:** The seeded CI on mu is already pinned. Open the Bank and find Working set after Suggested. Pin the prediction interval too, then unpin the first. Open the composer and type /f to see working-set entries first. Reload the course and confirm pins persist.\n\n**Right looks like:** Working set appears only when something is pinned; pin and unpin work from the row control; pinned entries sort ahead of other matches in /f; both pinned and kept entries keep their colors and content; pins persist after reload; suggestions do not offer Pin.",
-          "area": "Bank",
-          "where": "Visual check subject with seeded Bank entries or any real course.",
-          "steps": [
-            "Open the Bank module",
-            "Find Working set after Suggested",
-            "Pin the prediction interval entry",
-            "Unpin and repin one entry",
-            "Open the composer and type /f",
-            "Confirm working-set entries list first"
-          ],
-          "open": {
-            "command": "find",
-            "arg": "interval",
-            "label": "Open Bank search"
-          }
-        },
-        {
-          "id": "bank-pin-rules",
-          "title": "Pinned rows and suggestion rules",
-          "check": "**What changed:** Only a confirmed kept entry can belong to the working set. An unverified teacher suggestion is refused with a clear reason if a pin is attempted, and old migrated entries are pinned only if they were confirmed. Pinning changes only the desk hint and never changes the fact's status or timestamps.\n\n**Why it helps:** Untrusted suggestions stay out of the place where you expect only your own kept formulas.\n\n**When you'd use it:** When keeping or cleaning the working set, or after migrating older Bank entries.\n\n**Try it:** Open Suggested and confirm there is no Pin control. Keep one suggestion, then pin it. Unpin it and check the entry still marks its update time as the keep or edit time, not as the pin time. Open /f and confirm empty-bank and no-match wording still reads correctly.\n\n**Right looks like:** suggestions have no Pin control; a kept entry can be pinned and unpinned; unpinning leaves the entry confirmed with its content intact; pinned state survives reload; the Working set heading disappears when empty; the /f panel lists working-set items first and never shows an unverified entry.",
-          "area": "Bank",
-          "where": "Visual check subject; seeded suggestions and kept formulas cover all states.",
-          "steps": [
-            "Open Suggested and confirm no Pin buttons",
-            "Keep one suggestion",
-            "Pin it and confirm it moves to Working set",
-            "Unpin it and confirm it returns to kept entries",
-            "Open /f and check the list order",
-            "Reload and confirm pins persist"
-          ],
-          "open": {
-            "command": "find",
-            "arg": "interval",
-            "label": "Open Bank search"
-          }
-        },
-        {
-          "id": "bank-focus-reveal",
-          "title": "Focus returns where it belongs in Bank",
-          "check": "**What changed:** After Keep, Remove or Save, focus moves to the next entry's control (or the previous one), then to the search field when the list empties. Opening an entry from a search, a teacher suggestion or Library scrolls that exact row into view and moves focus to it. A fresh mount does not re-scroll the active row; only a real reveal scrolls.\n\n**Why it helps:** Keyboard and screen reader users stay in place instead of being dropped at the top of a long Bank.\n\n**When you'd use it:** When managing a large Bank with many entries, especially by keyboard.\n\n**Try it:** Open the Bank and search for interval. Press Enter or click a row; confirm it scrolls into view, expands and takes focus. Hide and show the desk; confirm it does not scroll or re-read the entry. Keep or Remove two rows by keyboard and watch focus move onward. Clear the search to one row and confirm focus reaches search.\n\n**Right looks like:** focus follows the next then previous row and falls back to search; the revealed entry is highlighted once and visible; remounting the Bank does not replay scroll or reference help; the active row never steals scroll on first load; closing restores your prior focus.",
-          "area": "Bank",
-          "where": "Visual check subject with seeded entries; also test opening Bank from /f inside a Beat.",
-          "steps": [
-            "Open Bank and search for interval",
-            "Open one matching row and confirm it scrolls, expands and focuses",
-            "Hide and show the desk and confirm no scroll replay",
-            "Keep or remove two rows with the keyboard",
-            "Confirm focus moves to the next or previous row",
-            "Clear the search to one row and confirm focus reaches search"
-          ],
-          "open": {
-            "command": "find",
-            "arg": "interval",
-            "label": "Open Bank search"
-          }
-        }
-      ]
-    },
-    {
-      "id": "bank-formulas",
-      "title": "Bank formulas, sheet and help",
-      "pages": [
-        {
-          "id": "bank-formula-terms",
-          "title": "Formula terms keep their colors and hit boxes",
-          "check": "**What changed:** Annotated formulas underline terms in the calculate colors: same pigments as the Beat, with the legend below in matching colors. Terms keep exact glyph hit boxes with no overlapping padding, and one-letter or tiny symbols use the nearest-symbol hit rule so pointing at a small s does not stretch the formula's spacing.\n\n**Why it helps:** You can recognise each piece of a saved formula and hover even tiny symbols accurately.\n\n**When you'd use it:** Whenever you read a saved formula in the Bank or compare it with its Beat.\n\n**Try it:** Compare the formula block below with the pinned Two-sided CI entry in the Bank. Hover each colored term, especially the small s and the sqrt(n). Move the pointer slowly between adjacent terms and watch which term highlights. Check the legend lines below match the colors.\n\n**Right looks like:** each term is outlined in its own pigment and listed once below in the same color; hovering selects the nearest term without changing spacing; no tooltip is cut off or hidden under a neighbor; math renders cleanly in Paper, Blueprint and high contrast; learner bullets stay in the body.",
-          "area": "Bank",
-          "where": "Visual check subject; compare the formula block with the pinned Bank entry Two-sided 100(1 - alpha)% CI on mu.",
-          "steps": [
-            "Read the formula block below and in the Bank entry",
-            "Hover each colored term",
-            "Move slowly between the small s and neighboring terms",
-            "Confirm the matching legend appears once in the right color",
-            "Check the formula spacing did not change on hover"
-          ],
-          "open": {
-            "command": "find",
-            "arg": "Two-sided",
-            "label": "Open pinned Bank formula"
-          },
-          "blocks": [
-            {
-              "kind": "formula",
-              "id": "formula-sample-box",
-              "title": "Two-sided 100(1 - α)% CI on μ",
-              "latex": "\\bar{x} \\pm t_{\\alpha/2,n-1}\\,\\frac{s}{\\sqrt{n}}",
-              "caption": "Use when σ is unknown and the sample is roughly normal.",
-              "parts": [
-                {
-                  "symbol": "\\bar{x}",
-                  "label": "Sample mean",
-                  "role": "Centre of the interval.",
-                  "color": "sky"
-                },
-                {
-                  "symbol": "t_{\\alpha/2,n-1}",
-                  "label": "Critical t value",
-                  "role": "Upper tail half of α with n - 1 degrees of freedom.",
-                  "color": "clay",
-                  "note": "Use z when σ is known."
-                },
-                {
-                  "symbol": "\\frac{s}{\\sqrt{n}}",
-                  "label": "Standard error",
-                  "role": "How much the sample mean varies.",
-                  "color": "violet"
-                },
-                {
-                  "symbol": "s",
-                  "label": "Sample standard deviation",
-                  "role": "Spread of one sample.",
-                  "color": "gold"
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "bank-legend-cards",
-          "title": "Legend and symbol cards",
-          "check": "**What changed:** Formula legends and plain symbol lists are now term-over-definition cards with pigment outlines and ink text, with no em dash separator. A plain symbol list with no colors still gets outlined cards, one color per symbol, so definitions and formulas read the same way.\n\n**Why it helps:** Meanings are easier to scan and no longer run together as one line of text.\n\n**When you'd use it:** When opening a formula, definition, rule or constant in the Bank.\n\n**Try it:** Open Residual and Chain rule in the Bank. Read the symbol cards under each body. Check Residual's plain symbols for outlined cards and eye the long meanings wrapping onto two lines. Confirm there is no stray dash before any meaning and no duplicate legend entry.\n\n**Right looks like:** each symbol sits on top of its meaning in a colored outlined card; meanings never start with a lone dash; long meanings wrap inside the card; each meaning appears once; colors match any formula terms; screen readers read symbol and meaning as separate text; cards stay inside narrow Bank panels.",
-          "area": "Bank",
-          "where": "Visual check subject with seeded Residual, Chain rule and CI entries.",
-          "steps": [
-            "Open Residual in the Bank",
-            "Check the two plain symbol cards",
-            "Open Chain rule and check colored symbol cards",
-            "Narrow the Bank panel and check wrapping",
-            "Confirm no meaning starts with an em dash"
-          ],
-          "open": {
-            "command": "find",
-            "arg": "Residual",
-            "label": "Open Bank search"
-          }
-        },
-        {
-          "id": "bank-symbol-hover",
-          "title": "Hovering tiny formula symbols",
-          "check": "**What changed:** Hovering a formula term now picks the closest symbol to the pointer instead of requiring a wide padding target. Formula spacing is unchanged, and the hovered term and its legend entry highlight together with enough contrast in both themes.\n\n**Why it helps:** Small symbols like s or n are easy to inspect without missing them or making the formula look loose.\n\n**When you'd use it:** While reading any annotated formula, especially one with one-letter terms.\n\n**Try it:** Open the pinned CI formula and the prediction interval. Point at the small s, the t subscript and the sqrt term, then quickly sweep across the formula. Repeat in Blueprint and high contrast.\n\n**Right looks like:** the nearest term highlights immediately; gaps between symbols remain normal; the matching legend card highlights in the same color; no text is obscured by a box; the same term stays selected when the pointer rests still.",
-          "area": "Bank",
-          "where": "Visual check subject and any real course with annotated formulas.",
-          "steps": [
-            "Open a Bank formula with one-letter terms",
-            "Point at the smallest symbol",
-            "Sweep across adjacent terms",
-            "Check the matching legend card highlights",
-            "Repeat in the other theme"
-          ],
-          "open": {
-            "command": "find",
-            "arg": "Two-sided",
-            "label": "Open Bank search"
-          }
-        },
-        {
-          "id": "bank-math-body",
-          "title": "Maths and dashes inside Bank bodies",
-          "check": "**What changed:** Math written in formula bodies, notes and learner bullet lines typesets instead of showing raw LaTeX. Learner-authored symbol bullets stay as written, while dashes stay attached to the preceding word when text wraps. Review cards and the exam sheet use the same typesetting.\n\n**Why it helps:** Saved facts read like the lesson instead of showing code, on every surface that displays them.\n\n**When you'd use it:** When reading any Bank entry on its own, in the review card or on the exam sheet.\n\n**Try it:** Open Residual, Chain rule and the table entry. Read their bodies and notes and make the window narrow so lines wrap. Check the review card for a Bank recall item and the exam sheet preview for the same formulas.\n\n**Right looks like:** no raw backslash or underscore commands remain; superscripts and subscripts are small and legible; a dash never begins a wrapped line; learner bullet wording is preserved; table rows align and scroll rather than overflow.",
-          "area": "Bank",
-          "where": "Visual check subject for Bank and sheet; a real course with due Bank review items for the review card.",
-          "steps": [
-            "Open Residual and Chain rule and read the body",
-            "Narrow the window and watch line wrapping",
-            "Open the table entry and check alignment",
-            "Open the exam sheet preview and check formulas",
-            "Open a Bank recall review card if one is due"
-          ],
-          "open": {
-            "command": "find",
-            "arg": "Chain rule",
-            "label": "Open Bank search"
-          }
-        },
-        {
-          "id": "bank-search-highlight",
-          "title": "Search marks and filters",
-          "check": "**What changed:** Search marks matching text with a soft tint and accent underline that stays readable in Paper and Blueprint and in high contrast. Kind filters and the unverified filter still narrow results, and the highlighted match is visible without hiding the active row. The Bank list shows up to 200 kept and 200 suggested entries per page with a count when more are hidden.\n\n**Why it helps:** You can see why a result matched while still reading the row comfortably.\n\n**When you'd use it:** When searching a large Bank or filtering by kind.\n\n**Try it:** Open the Bank search with interval. Switch Paper and Blueprint themes, then high contrast. Toggle the kind filters and Suggested only. Search a term that appears in a body and another that appears only in a title. Check the list count when many entries exist.\n\n**Right looks like:** matched letters are tinted gently with a visible underline; text on the tint has good contrast; title matches rank ahead of body matches; filters narrow the list and clear correctly; the active row is highlighted separately; no more than 200 entries render per group.",
-          "area": "Bank",
-          "where": "Visual check subject or a real larger course Bank.",
-          "steps": [
-            "Open Bank search with interval",
-            "Switch between Paper and Blueprint",
-            "Turn high contrast on and off",
-            "Try kind and Suggested filters",
-            "Search a word only in a body",
-            "Confirm the active row and match marks are both visible"
-          ],
-          "open": {
-            "command": "find",
-            "arg": "interval",
-            "label": "Open Bank search"
-          }
-        },
-        {
-          "id": "bank-recall-drill",
-          "title": "Recall drill and its self-marks",
-          "check": "**What changed:** A recall drill asks one kept fact at a time. Formulas are judged by the symbolic engine, constants by their value and tolerance, definitions and rules are marked by you, and tables are skipped. Show it counts as a miss and resets the rung; a drill never records evidence and only updates the last-drill hint. Saving a drill session leaves one Drilled chip, not one per answer.\n\n**Why it helps:** You can test recall without it pretending to be a graded attempt or moving your learning path.\n\n**When you'd use it:** When you want to practise formulas from memory from your Bank.\n\n**Try it:** Open the Bank module and start the Recall drill. Answer a formula correctly, miss one with Show it, and self-mark a definition. Press Escape to end and check only one Drilled chip appears. Reopen the drill and confirm missed entries come first next time.\n\n**Right looks like:** answer fields match the entry kind; a correct formula advances its rung; Show it marks a miss and returns the rung to zero; definitions wait for your mark; tables never appear; Escape ends safely; one Drilled chip is announced; no evidence record is created.",
-          "area": "Bank",
-          "where": "Visual check subject with seeded formulas, definition and table; or any real course with confirmed entries.",
-          "steps": [
-            "Open the Bank module and start Recall drill",
-            "Answer a formula correctly",
-            "Use Show it on another entry",
-            "Self-mark a definition",
-            "End the drill and confirm one Drilled chip",
-            "Reopen and check missed entries come first"
-          ],
-          "open": {
-            "command": "find",
-            "arg": "Two-sided",
-            "label": "Open Bank search"
-          }
-        }
-      ]
-    },
-    {
-      "id": "bank-sheet",
-      "title": "Exam sheet and reference help",
-      "pages": [
-        {
-          "id": "sheet",
-          "title": "Exam sheet starts with kept entries and stays empty when cleared",
-          "check": "**What changed:** With no saved sheet yet, /sheet opens with your kept entries ticked and says it is starting from them; unticking any entry is your choice. If you untick everything and save, the sheet stays explicitly empty the next time instead of refilling itself. Unticked entries stay out; a saved sheet reopens exactly as saved.\n\n**Why it helps:** You can build a formula sheet from what you saved without fighting defaults or losing a deliberately empty sheet.\n\n**When you'd use it:** Before an exam that allows a formula sheet, or when drafting a reference sheet.\n\n**Try it:** Press Open Sheet. On the visual check subject with no saved sheet, confirm kept entries are ticked and suggestions are not. Untick everything, save, close, and open /sheet again. Tick two entries, reorder them, save, reopen, and check the order and preview.\n\n**Right looks like:** the first open starts with kept entries ticked and explains that; suggestions do not start ticked; saving an empty selection keeps it empty next open with the cleared message; saved picks and order return; the dialog keeps full width; formula preview typesets math; print preview only prints the sheet or checklist.",
-          "area": "Sheet",
-          "where": "Visual check subject; reset the sheet by unticking all and saving to test the empty state.",
-          "steps": [
-            "Open the exam sheet with no saved sheet",
-            "Confirm kept entries are ticked and suggestions are not",
-            "Untick everything and save",
-            "Close and reopen the sheet; confirm it is still empty",
-            "Tick two entries, reorder and save",
-            "Reopen and confirm order and preview"
-          ],
-          "open": {
-            "command": "sheet"
-          }
-        },
-        {
-          "id": "sheet-print",
-          "title": "Exam sheet preview and print",
-          "check": "**What changed:** The exam sheet preview and print layout typeset formulas and tables from Bank entries, keep the learner's order, and hide the editing controls when printing. Sheet topics filter the checklist and preview while saved picks still keep the rest of the sheet on one printed page.\n\n**Why it helps:** What you print matches what you chose, with readable maths and no clipped columns.\n\n**When you'd use it:** Before printing a reference sheet for class or an exam.\n\n**Try it:** Open the sheet with at least two saved entries. Use a topic filter and confirm hidden picks stay saved. Open Print preview for both the sheet and the checklist. Check narrow windows and large text.\n\n**Right looks like:** preview shows typeset maths and tables in your order; topic filter narrows the checklist without dropping other saved picks from the printed sheet; print shows only the sheet content; columns fit the page; controls return after printing; Escape closes the dialog.",
-          "area": "Sheet",
-          "where": "Visual check subject with saved sheet entries.",
-          "steps": [
-            "Open the sheet with two entries saved",
-            "Inspect the preview for typeset math",
-            "Apply a topic filter and check saved picks remain",
-            "Open print preview for the sheet",
-            "Check the checklist mode too",
-            "Confirm the dialog closes cleanly"
-          ],
-          "open": {
-            "command": "sheet",
-            "label": "Open Sheet"
-          }
-        },
-        {
-          "id": "bank-reference-help",
-          "title": "Bank reads count as reference help",
-          "check": "**What changed:** Reading a confirmed Bank entry while a Beat checkpoint answer field is open records reference help for that attempt, by /f, Library -> Bank, the Bank module or search. The entry remains visible beside the answer; the same read is not counted twice or attached to a later checkpoint. Saved exam sheet entries are the planned free exception.\n\n**Why it helps:** Your evidence stays honest: a right answer found with the formula open is counted with reference, not as clean independent recall.\n\n**When you'd use it:** During practice when you open the Bank to check a formula.\n\n**Try it:** Open a Beat checkpoint so its answer field is active. Press Enter to open the bank lookup, read an entry, close it, and check the answer. Repeat using /f and using Library -> Bank while the field is active. Also hide and show the desk and move to the next checkpoint.\n\n**Right looks like:** the entry opens beside the answer without typing into it; inspecting a confirmed entry marks the attempt with reference help; /f and Library paths behave the same; hiding and showing the desk does not double-count; a later checkpoint is not marked helped; an unverified suggestion never counts as clean.",
-          "area": "Bank",
-          "where": "A real course with an open Beat checkpoint; visual check cannot run a graded Beat checkpoint.",
-          "steps": [
-            "Open a Beat checkpoint answer field",
-            "Press Enter in the answer field to see the bank lookup",
-            "Open a confirmed entry and return to the answer",
-            "Check the answer and confirm With reference is used",
-            "Repeat with /f and Library -> Bank paths",
-            "Move to the next checkpoint and confirm it is not marked helped"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "phase3",
-      "title": "Phase 3 core: sittings and items",
-      "pages": [
-        {
-          "id": "sitting-contract",
-          "title": "Exam date in the class contract",
-          "check": "**What changed:** The class contract now carries an optional exam date alongside the sheet rule, calculator and notes. An impossible date like 2026-02-30 is refused as a whole update and keeps any existing valid date; a stored impossible date is omitted on load while the rest of the contract survives. A contract with only a timestamp sends no field to the teacher.\n\n**Why it helps:** A sitting needs a real exam date, and a bad date cannot corrupt the rest of the class contract.\n\n**When you'd use it:** Before planning exam practice, when setting up a class's exam rules.\n\n**Try it:** Open Settings -> Class contract on a real course. Enter a valid exam date and save, reopen Settings and check it persists. Enter an impossible date and confirm the save is refused and the old date remains. Clear the date and confirm the other contract fields survive.\n\n**Right looks like:** the date is optional and accepts a real calendar day; an impossible date refuses the whole update without clearing sheet or calculator; a valid existing date is preserved on refusal; the saved contract reopens with the same fields; the teacher receives the exam rules only when relevant.",
-          "area": "Phase 3",
-          "where": "A real course via Settings -> Class contract; sitting start itself has no UI button yet in this build.",
-          "steps": [
-            "Open Settings -> Class contract in a real course",
-            "Enter a valid exam date and save",
-            "Reopen and confirm the date persisted",
-            "Enter an impossible date and try to save",
-            "Confirm the update is refused and old date kept",
-            "Clear the date and confirm other fields remain"
-          ],
-          "open": {
-            "command": "settings",
-            "label": "Open Settings"
-          }
-        },
-        {
-          "id": "sitting-takeover",
-          "title": "A sitting takes over the whole room",
-          "check": "**What changed:** When a sitting is active, the course shows only the exam sitting surface below the subject bar, plus Settings and the way back to subjects. The desk, composer, chat, Library, Progress, Bank, sheet, Practice card, Today and overlays do not mount, so no screen leaks an answer. Drafts and cards return after submit or abandon.\n\n**Why it helps:** Exam conditions must be enforced by what is on screen, not by hoping every button remembers to check.\n\n**When you'd use it:** During an exam sitting. This build has the sitting engine and surface; the visible Start sitting button is not wired yet, so these pages wait for that UI slice.\n\n**Try it:** Once it can be started, confirm the desk disappears and only the sitting and Settings remain. Leave and reopen mid-sitting to confirm it returns with drafts. Submit returns the desk; abandon returns saved work.\n\n**Right looks like:** only the exam and Settings stay mounted; no composer, Library, Bank, Review or Today leaks; drafts and cards return intact after submit or abandon; leaving and returning restores the sitting; damaged sitting data does not block the course.",
-          "area": "Phase 3",
-          "where": "No Start sitting button is wired in this build; verify via the sitting UI tests now and re-test here once the entry point lands.",
-          "steps": [
-            "Note the sitting entry point is not yet in the UI",
-            "Run the sitting UI tests to confirm takeover",
-            "Confirm drafts and cards survive abandon",
-            "Confirm submit returns the desk",
-            "Confirm leaving and returning keeps an active sitting"
-          ]
-        },
-        {
-          "id": "sitting-questions",
-          "title": "Answering, flagging and timing a sitting",
-          "check": "**What changed:** The sitting surface lists the chosen questions and lets you answer, flag questions for later review, and reveal or hide the timer on request. You choose timed or untimed before starting; the clock is hidden until you ask. Submitting asks for confirmation and marks checked answers as under exam conditions; abandon also confirms, keeps your work and writes no evidence.\n\n**Why it helps:** Exam practice behaves like an exam without surprising time pressure or losing your work.\n\n**When you'd use it:** During a sitting, and at submit or abandon.\n\n**Try it:** With a sitting active, answer one question correctly, leave one blank, and flag one. Toggle the clock visible and back. Try submitting before all are answered and confirm the confirmation. Then abandon a second sitting and confirm work is kept with no evidence added.\n\n**Right looks like:** each question shows its saved format; blanks count for nothing; a checked answer records under exam conditions and counts as proof; a flagged question is easy to find; the timer can be shown and hidden; a question whose answer or marking rule changed after start is not marked; abandon keeps work as incomplete with no evidence.",
-          "area": "Phase 3",
-          "where": "No Start sitting button is wired in this build; verify via the sitting tests and retest when the UI entry lands.",
-          "steps": [
-            "Confirm sitting surface shows each question",
-            "Answer one and leave one blank",
-            "Flag a question and toggle the clock",
-            "Submit and confirm the confirmation dialog",
-            "Abandon another sitting and confirm work is kept",
-            "Confirm no evidence is written by abandon"
-          ]
-        },
-        {
-          "id": "sitting-gates",
-          "title": "Help stays off at every source",
-          "check": "**What changed:** During a sitting, hints, walkthroughs, reveals, chat, composer sends, teacher checks, fresh variants, parking, review, Bank edits, Bank opens and evidence are blocked in the portable app layer as well as by the takeover screen. Only saved exam-sheet entries can be looked up; an off-sheet entry refuses with a clear sentence and never reveals its fact.\n\n**Why it helps:** A missed button or a later screen cannot leak answers or record ordinary evidence during an exam.\n\n**When you'd use it:** During an exam sitting, and when adding future sitting UI.\n\n**Try it:** Try the slash shortcut and global shortcuts: they should say Help is off during the sitting except Settings. Try a slash command or help button, and verify an off-sheet Bank read refuses while a saved-sheet entry stays available. Run the sitting export tests to confirm every help path requires a sitting context.\n\n**Right looks like:** the sitting notice explains blocked help; only Settings and leaving work; `/` and other help shortcuts refuse; off-sheet lookup says only exam-sheet entries can be read; a saved-sheet entry still reads; no answer body appears; helpers called without a context fail typecheck.",
-          "area": "Phase 3",
-          "where": "No Start sitting button is wired in this build; the sitting export and refusal tests cover the gates now.",
-          "steps": [
-            "Confirm off-sheet lookup refusal copy in tests",
-            "Confirm saved-sheet lookup still works",
-            "Confirm slash and shortcuts refuse during a sitting",
-            "Confirm Settings still opens during a sitting",
-            "Confirm every help export requires a sitting context"
-          ]
-        },
-        {
-          "id": "sitting-boundary",
-          "title": "Sitting failure still lets you abandon",
-          "check": "**What changed:** If the sitting surface fails to load, a fallback keeps Abandon available with an accessible confirmation dialog, so a broken screen never traps you in a sitting. Damaged sitting records are quarantined on load, preserved on unrelated saves and carried through folder open and organize. A sitting start whose item cannot be snapshotted refuses without changing the subject.\n\n**Why it helps:** Even a failure in the sitting screen or its saved data leaves you a safe way out and protects the rest of the course.\n\n**When you'd use it:** If a lazy sitting panel fails after an update, or saved sitting data is damaged.\n\n**Try it:** The check cannot inject a failure; verify with the sitting boundary, loading, failure and adapter tests, and confirm a normal course still opens after an interrupted sitting.\n\n**Right looks like:** a failed sitting panel shows an explanatory fallback with Abandon; Abandon opens a dialog and sets the sitting to incomplete with drafts intact; damaged sitting data is dropped only from the screen and preserved on disk; a failed save keeps preserved sitting data; folder open and organize tolerate it; no course is blocked from opening.",
-          "area": "Phase 3",
-          "where": "No failure-injection button is available; verify with sitting-failure, sitting-loading and tauri-adapter tests.",
-          "steps": [
-            "Confirm the failure fallback Abandon flow in tests",
-            "Confirm a damaged sitting is quarantined on load",
-            "Confirm a failed save preserves quarantined data",
-            "Confirm folder open and organize still succeed",
-            "Confirm start refusal leaves subject unchanged"
-          ]
-        },
-        {
-          "id": "items-mixed",
-          "title": "Portable items and mixed sets",
-          "check": "**What changed:** Items derive from keyed Beat checkpoints and confirmed non-table Bank entries with stable ids and fresh variants. Mixed sets build 6 to 10 items from at least three topics, interleaved so neighbors do not share a topic, without contacting the teacher. Confusion logs never count as evidence or move the path; they keep the newest 500 and salvage valid records.\n\n**Why it helps:** Practice can draw across topics while every item stays traceable and evidence never inflates.\n\n**When you'd use it:** When mixed practice or exam sittings draw items across topics; the visible Mixed set command is not wired yet in this build.\n\n**Try it:** With the current build, verify these with the items and mixed-set tests: a mixed set is off during a sitting, refuses with fewer than six or fewer than three topics, never uses tables or unconfirmed entries, and never changes the path or evidence.\n\n**Right looks like:** items come from keyed checkpoints and confirmed non-table Bank entries; mixed sets follow the 6 to 10 size and 3-topic interleave rules; refusals are clear; mixed practice is off during a sitting; confusions never write evidence; corrupt log entries do not block a course.",
-          "area": "Phase 3",
-          "where": "No Mixed set UI button is wired in this build; verify with items.test.ts and mixed-set.test.ts.",
-          "steps": [
-            "Confirm items derive from checkpoints and confirmed Bank entries",
-            "Confirm tables and unverified entries are excluded",
-            "Confirm mixed sets need 6 to 10 items and 3 topics",
-            "Confirm neighboring items do not share a topic",
-            "Confirm mixed sets are off during a sitting",
-            "Confirm confusion records never write evidence"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "review-tools",
-      "title": "Review tools and visual samples",
-      "pages": [
-        {
-          "id": "panel-tools",
-          "title": "The upgraded review panel",
-          "check": "**What changed:** Each page now carries a short area tag, an optional Where line, a tickable checklist, up to four Open buttons, a Couldn't test status and a note box that saves on blur as well as while typing. The panel shows your section and page position and keeps Done reviewing only for the final page of the final section.\n\n**Why it helps:** A long release check is easier to complete and your notes say exactly which step was untested.\n\n**When you'd use it:** On every page of this trial4 check.\n\n**Try it:** Look at the panel on this page: area tag, checklist, status buttons, note box. Tick one step, choose Couldn't test, type a note, leave the field and see it save. Use any Open buttons on pages that have them and check all four layouts.\n\n**Right looks like:** the area tag matches this page; Where appears when provided; checklist ticks persist per page; all four statuses show and one is pressed at a time; the note saves and restores; multiple Open buttons are labelled clearly; Done reviewing does not appear early; panel controls stay usable at narrow width and large text.",
-          "area": "Review tools",
-          "where": "This visual check subject.",
-          "steps": [
-            "Identify the area tag and page position",
-            "Tick and untick a checklist step",
-            "Press Couldn't test and confirm it highlights",
-            "Type a note and blur the field",
-            "Confirm the note persists after reopening",
-            "Check Open buttons on pages that offer them"
-          ]
-        },
-        {
-          "id": "panel-progress",
-          "title": "Overall progress and section jump",
-          "check": "**What changed:** The Overall disclosure tallies reviewed pages and any broken, needs-work or Couldn't test statuses for every section. Section rows can jump straight to another section, and a shortcut goes to the first unreviewed section. Jumping closes the current visual check section and opens the target without calling the teacher.\n\n**Why it helps:** You can resume a long check at the exact unreviewed part instead of walking through dozens of pages.\n\n**When you'd use it:** When resuming after a break, or when one section needs a retest later.\n\n**Try it:** Open the visual check subject and expand Overall at the bottom of the panel. Review pages across two sections, then use a Go button or the first unreviewed section button to jump. Confirm the current section closes and the target section opens at its first page.\n\n**Right looks like:** the summary counts match statuses in this subject; each section row shows its own progress; the current section has no Go button; Go and the first unreviewed button open the target module in place; notes from the previous section are kept; jumping never sends a teacher request.",
-          "area": "Review tools",
-          "where": "Any point in this visual check.",
-          "steps": [
-            "Expand Overall on the panel",
-            "Check overall and per-section tallies",
-            "Review a page in another section",
-            "Jump to that section and back",
-            "Use the first unreviewed section shortcut",
-            "Confirm the target opens in place"
-          ]
-        },
-        {
-          "id": "notes-export",
-          "title": "Notes survive reload and export with checklists",
-          "check": "**What changed:** Review notes, checklist ticks, statuses and done time live on the visual check subject's visualCheck record. The pnpm review:notes command exports a summary with reviewed/total counts and per-status totals, lists each page's area, checklist completion and any unchecked steps for incomplete or failed pages, and still works with legacy page content.\n\n**Why it helps:** You can leave notes across restarts and hand a compact, complete report back without copying from the screen.\n\n**When you'd use it:** When pausing the check, or when you have finished and want to send the notes back.\n\n**Try it:** Type notes on two pages, mark one Needs work with an unticked step and one Couldn't test, quit and reopen the app, confirm everything returns. Then run pnpm review:notes from the repository and inspect the header summary and that page's Checklist and Unchecked lines.\n\n**Right looks like:** notes and ticks restore after restart; blur saves before the timer; the export includes the summary line, Area, Status, Checklist count, Unchecked steps for incomplete or failed pages, Updated time and Note text; legacy content still exports; switching sections loses no note.",
-          "area": "Review tools",
-          "where": "This repository with the app's study database; run pnpm review:notes after making notes.",
-          "steps": [
-            "Note and tick a page, then quit and reopen",
-            "Confirm note, ticks and status restored",
-            "Run pnpm review:notes",
-            "Inspect the Summary line",
-            "Confirm Area and Checklist lines appear",
-            "Confirm Unchecked steps list for an incomplete page"
-          ]
-        },
-        {
-          "id": "visual-samples",
-          "title": "Formula and table sample blocks",
-          "check": "**What changed:** The debug check still renders real math and table blocks beside the review panel: a formula with colored parts, a caption and a table with typeset cells. These samples let you judge formula colors, label wrapping, table alignment and theme contrast inside the same long Beat.\n\n**Why it helps:** Visual bugs in formula and table rendering are caught alongside the feature checks instead of needing a separate pass.\n\n**When you'd use it:** Now, or whenever checking themes and text sizes.\n\n**Try it:** Read the formula and table below. Hover formula parts, narrow the window so the table scrolls, switch Paper and Blueprint, then turn high contrast on. Check no raw LaTeX appears and no cell or part label is clipped.\n\n**Right looks like:** formula terms have colored underlines and a readable legend; the caption wraps cleanly; table headers and math cells align; a narrow window scrolls the table horizontally instead of crushing columns; both themes and high contrast remain legible; no raw dollar signs appear outside math.",
-          "area": "Review tools",
-          "where": "This visual check subject; use Settings to switch theme and high contrast.",
-          "steps": [
-            "Read the formula sample below",
-            "Hover each formula part",
-            "Check the caption and legend wrapping",
-            "Narrow the window and inspect the table",
-            "Switch Paper and Blueprint themes",
-            "Turn high contrast on and check both blocks"
-          ],
-          "open": {
-            "command": "settings",
-            "label": "Open Settings"
-          },
-          "blocks": [
-            {
-              "kind": "formula",
-              "id": "formula-sample-box",
-              "title": "Two-sided 100(1 - α)% CI on μ",
-              "latex": "\\bar{x} \\pm t_{\\alpha/2,n-1}\\,\\frac{s}{\\sqrt{n}}",
-              "caption": "Use when σ is unknown and the sample is roughly normal.",
-              "parts": [
-                {
-                  "symbol": "\\bar{x}",
-                  "label": "Sample mean",
-                  "role": "Centre of the interval.",
-                  "color": "sky"
-                },
-                {
-                  "symbol": "t_{\\alpha/2,n-1}",
-                  "label": "Critical t value",
-                  "role": "Upper tail half of α with n - 1 degrees of freedom.",
-                  "color": "clay",
-                  "note": "Use z when σ is known."
-                },
-                {
-                  "symbol": "\\frac{s}{\\sqrt{n}}",
-                  "label": "Standard error",
-                  "role": "How much the sample mean varies.",
-                  "color": "violet"
-                },
-                {
-                  "symbol": "s",
-                  "label": "Sample standard deviation",
-                  "role": "Spread of one sample.",
-                  "color": "gold"
-                }
-              ]
-            },
-            {
-              "kind": "table",
-              "id": "table-sample-box",
-              "title": "Common normal critical values",
-              "columns": [
-                "Confidence",
-                "z critical"
-              ],
-              "rows": [
-                {
-                  "cells": [
-                    "90%",
-                    "$1.645$"
-                  ]
-                },
-                {
-                  "cells": [
-                    "95%",
-                    "$1.96$"
-                  ]
-                },
-                {
-                  "cells": [
-                    "99%",
-                    "$2.576$"
-                  ]
-                }
-              ]
-            }
-          ]
-        }
+      "id": "bank-desk-names",
+      "rev": 1,
+      "area": "Bank",
+      "tag": "changed",
+      "title": "The Bank card on the desk uses the same names",
+      "why": "One name per idea: Pinned (not Working set), Suggested (never “unverified”) and My note.",
+      "when": "Whenever the Bank card is open beside a lesson.",
+      "steps": [
+        "Read the group headings in the card",
+        "Open the CI entry and read its notes"
+      ],
+      "expect": [
+        "Groups read **Suggested — keep or remove** and **Pinned**",
+        "The pinned group says the entries are pinned to stay at the top",
+        "The CI entry shows **My note**"
+      ],
+      "example": {
+        "kind": "bank",
+        "mode": "working"
+      },
+      "targets": [
+        "Pinned",
+        "Suggested — keep or remove"
       ]
     }
   ]

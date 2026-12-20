@@ -555,16 +555,31 @@ function beatWorkAddsHelp(before: Work, after: Work): boolean {
   )
 }
 
+// Steps and cards keep a revealed answer on the current work or, once the learner moves on,
+// on that step's saved response. A write reveals an answer when it adds a newly shown step.
+function revealedSteps(work: Work): Set<number> {
+  const revealed = new Set<number>()
+  if (work.shown) revealed.add(work.index)
+  for (const [step, response] of Object.entries(work.responses ?? {})) {
+    if (response.shown) revealed.add(Number(step))
+  }
+  return revealed
+}
+
+function nonBeatWorkAddsReveal(before: Work, after: Work): boolean {
+  const was = revealedSteps(before)
+  return [...revealedSteps(after)].some((step) => !was.has(step))
+}
+
 // Per-module state updates: strictly isolated to the addressed moduleId.
 export function updateModuleWork(data: Subject, moduleId: string, work: Work): Subject {
   const current = ensureWorkspace(data).modules.find((m) => m.id === moduleId)
-  if (
-    current?.kind === 'activity' &&
-    current.tool.kind === 'beat' &&
-    beatWorkAddsHelp(current.work, work) &&
-    !sittingAllows(data, 'evidence').allowed
-  ) {
-    return data
+  if (current?.kind === 'activity' && !sittingAllows(data, 'evidence').allowed) {
+    const addsHelp =
+      current.tool.kind === 'beat'
+        ? beatWorkAddsHelp(current.work, work)
+        : nonBeatWorkAddsReveal(current.work, work)
+    if (addsHelp) return data
   }
   return withWorkspace(data, (ws) => ({
     ...ws,
@@ -573,6 +588,7 @@ export function updateModuleWork(data: Subject, moduleId: string, work: Work): S
 }
 
 export function updateModulePart(data: Subject, moduleId: string, part: number): Subject {
+  if (!sittingAllows(data, 'walkthrough').allowed) return data
   return withWorkspace(data, (ws) => ({
     ...ws,
     modules: ws.modules.map((m) => {
@@ -594,6 +610,7 @@ export function updateModulePart(data: Subject, moduleId: string, part: number):
 }
 
 export function updateModuleCompanionWork(data: Subject, moduleId: string, nextWork: Work): Subject {
+  if (!sittingAllows(data, 'walkthrough').allowed) return data
   return withWorkspace(data, (ws) => ({
     ...ws,
     modules: ws.modules.map((m) =>

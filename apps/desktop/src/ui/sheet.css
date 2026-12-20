@@ -202,3 +202,17 @@
   body.sheet-printing.sheet-checklist .sheet-entry p { display: none; }
   body.sheet-printing.sheet-checklist .sheet-entry { margin-bottom: 2px; }
 }
+.sheet-bulk, .sheet-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sheet-bulk strong { margin-right: auto; }
+.sheet-bulk button { padding: 5px 8px; font-size: .85rem; }
+.sheet-panel-inline .sheet-layout { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+.sheet-print-inline { display: none; }
+@media print {
+  .sheet-preview-title, .sheet-start, .sheet-inline-title { display: none; }
+  /* Inline print uses a copy of only the preview attached to <body>. Hide every top-level
+     sibling, including Beat chrome and its containment, so the page cannot be clipped or
+     come out blank. */
+  body.sheet-printing.sheet-inline-printing { background: #fff; }
+  body.sheet-printing.sheet-inline-printing > *:not(.sheet-print-inline) { display: none !important; }
+  body.sheet-printing.sheet-inline-printing .sheet-print-inline { display: block; margin: 0; padding: 0; }
+}

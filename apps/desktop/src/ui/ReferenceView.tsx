@@ -40,7 +40,7 @@ export function ReferenceView({
               <div className="reference-section-head">
                 {section.heading ? (
                   <h3>
-                    <MathText>{section.heading}</MathText>
+                    <MathText bareMath>{section.heading}</MathText>
                   </h3>
                 ) : (
                   <span className="reference-section-num">Section {num}</span>
@@ -59,7 +59,7 @@ export function ReferenceView({
               </div>
             )}
             <div className="reference-section-body">
-              <MarkdownText>{section.body}</MarkdownText>
+              <MarkdownText bareMath>{section.body}</MarkdownText>
             </div>
             {sectionNotes.map((note) => (
               <aside key={note.id} className="module-note anchored-inline" role="note" data-note-id={note.id}>
@@ -69,7 +69,7 @@ export function ReferenceView({
                 <div className="module-note-content">
                   {note.label && <strong className="module-note-label">{note.label}</strong>}
                   <p>
-                    <MathText>{note.text}</MathText>
+                    <MathText bareMath>{note.text}</MathText>
                   </p>
                   {note.spoiler && onRevealSpoiler && (
                     <button type="button" className="suggestion" onClick={() => onRevealSpoiler(note.id)}>

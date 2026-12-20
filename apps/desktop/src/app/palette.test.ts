@@ -58,3 +58,25 @@ test('a slash prefix still wins over a word in a title', () => {
   expect(matchCommands('ba')[0]!.id).toBe('back')
   expect(matchCommands('ba').map((c) => c.id)).toContain('find')
 })
+
+test('/mix [n], /sit <name> and /blind are local commands that pass their argument as plain text', () => {
+  expect(commands.find((c) => c.id === 'mix')).toMatchObject({ slash: 'mix', uses: 'local', arg: 'n' })
+  expect(commands.find((c) => c.id === 'sit')).toMatchObject({ slash: 'sit', uses: 'local', arg: 'name' })
+  expect(commands.find((c) => c.id === 'blind')).toMatchObject({ slash: 'blind', uses: 'local' })
+
+  expect(parseSlash('/mix')).toMatchObject({ kind: 'command', command: { id: 'mix' }, arg: '' })
+  expect(parseSlash('/mix 8')).toMatchObject({ kind: 'command', command: { id: 'mix' }, arg: '8' })
+  expect(parseSlash('/MIX   10')).toMatchObject({ kind: 'command', command: { id: 'mix' }, arg: '10' })
+  expect(parseSlash('/sit')).toMatchObject({ kind: 'command', command: { id: 'sit' }, arg: '' })
+  expect(parseSlash('/sit Midterm 2')).toMatchObject({
+    kind: 'command',
+    command: { id: 'sit' },
+    arg: 'Midterm 2',
+  })
+  expect(parseSlash('/blind')).toMatchObject({ kind: 'command', command: { id: 'blind' }, arg: '' })
+  expect(parseSlash('/blind ')).toMatchObject({ kind: 'command', command: { id: 'blind' }, arg: '' })
+
+  expect(matchCommands('mix').map((c) => c.id)).toContain('mix')
+  expect(matchCommands('sit').map((c) => c.id)).toContain('sit')
+  expect(matchCommands('blind').map((c) => c.id)).toContain('blind')
+})

@@ -37,7 +37,7 @@ export function PracticeSession({ children, ...connection }: Connection & { chil
   )
 }
 
-export function PracticeMode() {
+export function PracticeMode({ onSitting }: { onSitting?: () => void } = {}) {
   const session = useContext(Session)
   if (!session) return null
   return (
@@ -46,11 +46,18 @@ export function PracticeMode() {
       aria-label="Practice mode"
       value={session.mode}
       disabled={session.busy}
-      onChange={(e) => session.choose(e.target.value as Mode)}
+      onChange={(e) => {
+        if (e.target.value === 'Sitting') {
+          onSitting?.()
+          return
+        }
+        session.choose(e.target.value as Mode)
+      }}
     >
       <option>Guided</option>
       <option>Independent</option>
       <option>Explore</option>
+      {onSitting && <option>Sitting</option>}
     </select>
   )
 }

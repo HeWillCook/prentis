@@ -151,7 +151,7 @@ function openRoom(initial: Subject) {
       home={() => {}}
     />,
   )
-  return { saved, save }
+  return { saved, save, port }
 }
 
 const wall = ['.whiteboard', '.study-log', '.study-compose', '.practice', '.bank-module', '.today-shell']
@@ -238,6 +238,7 @@ test('Submit asks to confirm, then returns the room with the draft intact', asyn
   expect(composer).toHaveValue(draft)
   expect(screen.queryByRole('heading', { name: 'Exam sitting' })).not.toBeInTheDocument()
   await waitFor(() => expect(saved().sitting?.status).toBe('submitted'))
+  expect(await screen.findByRole('dialog', { name: 'Blind review' })).toBeVisible()
   expect(saved().threads[0]!.draft).toBe(draft)
   const modules = ensureWorkspace(saved()).modules
   expect(modules.filter((m) => m.open).every((m) => m.minimized === true)).toBe(true)
@@ -271,4 +272,82 @@ test('the sitting surface exposes a marked question slot to a later UI lane', as
   expect(within(slot).getByRole('list', { name: 'Served items' })).toBeVisible()
   expect(within(slot).getByText('MSE')).toBeVisible()
   expect(within(slot).getByText('BEAT-QUESTION-9137')).toBeVisible()
+})
+
+test('Progress opens local exam practice without touching the draft', async () => {
+  const user = userEvent.setup()
+  const initial = sittingSubject()
+  delete initial.sitting
+  openRoom(initial)
+  await user.click(await screen.findByRole('button', { name: 'Progress' }))
+  await user.click(await screen.findByRole('button', { name: 'Exam sitting' }))
+  const setup = await screen.findByRole('dialog', { name: 'Set up a sitting' })
+  await user.click(within(setup).getByRole('button', { name: 'Close' }))
+  await user.click(screen.getByRole('button', { name: 'Mixed practice' }))
+  expect(await screen.findByRole('dialog', { name: 'Mixed practice' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Blind review' })).not.toBeInTheDocument()
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
+  await user.click(screen.getByRole('button', { name: 'Learn' }))
+  expect(await screen.findByLabelText('Ask the teacher')).toHaveValue(draft)
+})
+
+test.each([
+  ['/sit Midterm', 'Set up a sitting · Midterm'],
+  ['/mix 8', 'Mixed practice'],
+  ['/blind', 'Blind review'],
+])('%s opens inside the room without contacting a teacher', async (command, title) => {
+  const user = userEvent.setup()
+  const initial = sittingSubject()
+  delete initial.sitting
+  const { port } = openRoom(initial)
+  const box = await screen.findByLabelText('Ask the teacher')
+  await user.clear(box)
+  await user.type(box, command + '{Enter}')
+  expect(await screen.findByRole('dialog', { name: title })).toBeVisible()
+  expect(port.teach).not.toHaveBeenCalled()
+  expect(port.preview).not.toHaveBeenCalled()
+})
+
+test('a learner can launch from Progress, answer, flag, submit and retry inside the room', async () => {
+  const user = userEvent.setup()
+  const initial = sittingSubject()
+  delete initial.sitting
+  const { port, saved } = openRoom(initial)
+  await user.click(await screen.findByRole('button', { name: 'Progress' }))
+  await user.click(await screen.findByRole('button', { name: 'Exam sitting' }))
+  await user.click(await screen.findByRole('button', { name: 'Start sitting' }))
+  await user.type(await screen.findByLabelText('Answer question 1'), '13')
+  await user.click(screen.getByLabelText('Flag question 1'))
+  await user.click(screen.getByRole('button', { name: 'Submit' }))
+  await user.click(screen.getByRole('button', { name: 'Submit sitting' }))
+  const review = await screen.findByRole('dialog', { name: 'Blind review' })
+  await user.type(await within(review).findByLabelText('Blind answer for question 1'), '1')
+  await user.click(within(review).getByRole('button', { name: 'Save blind answer' }))
+  expect(await within(review).findByRole('button', { name: 'Compare with the key' })).toBeVisible()
+  await waitFor(() => expect(saved().sitting?.status).toBe('submitted'))
+  expect(saved().threads[0]!.draft).toBe(draft)
+  expect(port.teach).not.toHaveBeenCalled()
+})
+
+test('/open reaches a Bank entry by title without sending the draft', async () => {
+  const user = userEvent.setup()
+  const initial = sittingSubject()
+  delete initial.sitting
+  const { port } = openRoom(initial)
+  const box = await screen.findByLabelText('Ask the teacher')
+  await user.clear(box)
+  await user.type(box, '/open MSE{Enter}')
+  await waitFor(() => expect(document.querySelector('[data-bank-entry-id="b-sheet"] .bank-module-toggle')).toHaveAttribute('aria-expanded', 'true'))
+  expect(port.teach).not.toHaveBeenCalled()
+})
+
+test('a permitted exam sheet typesets formulas without opening the Bank', async () => {
+  const user = userEvent.setup()
+  const data = sittingSubject()
+  data.contract = { exam: { date: '2026-12-20', sheet: 'One A4 page' } }
+  data.bank = [{ ...data.bank![0]!, body: String.raw`$$\frac{1}{n}$$` }]
+  openRoom(data)
+  await user.click(await screen.findByRole('button', { name: 'Show exam sheet' }))
+  expect(screen.getByRole('region', { name: 'Exam sheet' }).querySelector('.katex .mfrac')).not.toBeNull()
+  expect(document.querySelector('.bank-module')).toBeNull()
 })

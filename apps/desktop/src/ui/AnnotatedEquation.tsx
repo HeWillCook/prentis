@@ -76,18 +76,33 @@ export function AnnotatedEquation({
   label,
   onAsk,
   showMissing = true,
+  activePart,
+  onActivePart,
 }: {
   latex: string
   parts: EquationPart[]
   label: string
   onAsk?: (part: EquationPart) => void
   showMissing?: boolean
+  /** A part highlighted from outside, such as its matching legend card. */
+  activePart?: number
+  /** Reports the part currently hovered, focused or stepped to, or undefined when cleared. */
+  onActivePart?: (part: number | undefined) => void
 }) {
-  const marked = useMemo(() => markEquationParts(latex, parts.map((p) => p.symbol)), [latex, parts])
+  const partsRef = useRef(parts)
+  partsRef.current = parts
+  const symbolKey = parts.map((p) => p.symbol).join('\u0000')
+  const colorKey = parts.map((p) => p.color ?? 'mint').join('\u0000')
+  const marked = useMemo(
+    () => markEquationParts(latex, partsRef.current.map((p) => p.symbol)),
+    [latex, symbolKey],
+  )
   const host = useRef<HTMLDivElement>(null)
   const math = useRef<HTMLSpanElement>(null)
   const liveId = useId()
   const rects = useRef<RectCache | undefined>(undefined)
+  const activeCallback = useRef(onActivePart)
+  activeCallback.current = onActivePart
   const [shown, setShown] = useState<Shown>()
 
   function measure(): RectCache | undefined {
@@ -125,11 +140,12 @@ export function AnnotatedEquation({
     }
     for (const node of el.querySelectorAll<HTMLElement>('[data-part]')) {
       const index = Number(node.dataset.part)
-      const p = parts[index]
+      const p = partsRef.current[index]
+      if (node.querySelector('.mfrac, .sqrt')) node.classList.add('eq-stacked')
       node.classList.add('eq-term', 'pigment-' + (p?.color ?? 'mint'))
     }
     rects.current = undefined
-  }, [marked.latex, latex, parts])
+  }, [marked.latex, latex, colorKey])
 
   // Cached glyph rects stay true through scrolling and resizing without a layout read per move.
   useEffect(() => {
@@ -142,13 +158,22 @@ export function AnnotatedEquation({
       window.removeEventListener('resize', refresh)
       window.removeEventListener('scroll', refresh, true)
     }
-  }, [marked.latex, latex, parts])
+  }, [marked.latex, latex])
 
-  // Highlight every occurrence of the shown term.
+  // Highlight every occurrence of the active term, whether hovered here or paired from outside.
+  const highlightedPart = activePart ?? shown?.part
   useEffect(() => {
     for (const node of math.current?.querySelectorAll<HTMLElement>('[data-part]') ?? [])
-      node.classList.toggle('active', shown !== undefined && Number(node.dataset.part) === shown.part)
-  }, [shown])
+      node.classList.toggle(
+        'active',
+        highlightedPart !== undefined && Number(node.dataset.part) === highlightedPart,
+      )
+  }, [highlightedPart, marked.latex, colorKey])
+
+  // Keep a host such as the Bank legend in step with the term the learner is on.
+  useEffect(() => {
+    activeCallback.current?.(shown?.part)
+  }, [shown?.part])
 
   // A kept-open explanation closes when the learner clicks anywhere else.
   useEffect(() => {

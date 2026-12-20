@@ -325,6 +325,70 @@ describe('the exam sheet panel', () => {
     expect(within(preview).getByText('Before dividing by y.')).toBeVisible()
   })
 
+  test('inline print carries only the selected preview to a top-level print surface and cleans up after printing', async () => {
+    const user = userEvent.setup()
+    const print = vi.fn(() => {
+      expect(document.body.classList.contains('sheet-printing')).toBe(true)
+      expect(document.body.classList.contains('sheet-inline-printing')).toBe(true)
+      const surface = Array.from(document.body.children).find((node) =>
+        node.classList.contains('sheet-print-inline'),
+      ) as HTMLElement | undefined
+      expect(surface).toBeTruthy()
+      const page = surface!.querySelector('.sheet-page') as HTMLElement
+      expect(within(page).getByText('Always state the interval')).toBeVisible()
+      expect(within(page).queryByText('Integrating factor')).not.toBeInTheDocument()
+      expect(surface!.textContent).not.toContain('Your class')
+      expect(surface!.textContent).not.toContain('Save sheet')
+    })
+    vi.spyOn(window, 'print').mockImplementation(print)
+    render(
+      <div className="beat-view">
+        <SheetPanel inline data={data()} close={vi.fn()} save={vi.fn(() => undefined)} />
+      </div>,
+    )
+    const check = screen.getByRole('region', { name: 'Your kept Bank entries' })
+    await user.click(within(check).getByRole('checkbox', { name: 'Integrating factor' }))
+    await user.click(screen.getByRole('button', { name: 'Print the sheet' }))
+    expect(print).toHaveBeenCalledTimes(1)
+    expect(document.body.classList.contains('sheet-printing')).toBe(true)
+    window.dispatchEvent(new Event('afterprint'))
+    expect(document.body.classList.contains('sheet-printing')).toBe(false)
+    expect(document.body.classList.contains('sheet-inline-printing')).toBe(false)
+    expect(document.querySelector('.sheet-print-inline')).toBeNull()
+  })
+
+  test('inline print styles escape Beat containment instead of clipping a fixed preview', () => {
+    const here = new URL(import.meta.url)
+    const css = readFileSync(new URL('../src/ui/sheet.css', here), 'utf8')
+    expect(css).not.toMatch(/\.sheet-panel-inline \.sheet-page\s*\{[^}]*position:\s*fixed/)
+    expect(css).toMatch(/body\.sheet-printing\.sheet-inline-printing\s*>\s*\*:not\(\.sheet-print-inline\)\s*\{[^}]*display:\s*none/)
+    expect(css).toMatch(/\.sheet-print-inline/)
+  })
+
+  test('printing an empty preview says so instead of sending a blank sheet to the printer', async () => {
+    const user = userEvent.setup()
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    const empty = { ...data(), sheet: { entryIds: [], updatedAt: 10 } }
+    render(<SheetPanel data={empty} close={vi.fn()} save={vi.fn(() => undefined)} />)
+    await user.click(screen.getByRole('button', { name: 'Print the sheet' }))
+    expect(print).not.toHaveBeenCalled()
+    expect(document.body.classList.contains('sheet-printing')).toBe(false)
+    expect(screen.getByText('Nothing to print yet.')).toBeVisible()
+  })
+
+  test('bulk picks report what changed concisely and saving reports the result', async () => {
+    const user = userEvent.setup()
+    render(<SheetPanel data={data()} close={vi.fn()} save={vi.fn(() => undefined)} />)
+    await user.click(screen.getByRole('button', { name: 'Clear shown' }))
+    expect(screen.getByText('Removed 2 entries.')).toBeVisible()
+    expect(screen.getByText('0 selected')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Select shown' }))
+    expect(screen.getByText('Added 2 entries.')).toBeVisible()
+    expect(screen.getByText('2 selected')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Save sheet' }))
+    expect(screen.getByText('Sheet saved.')).toBeVisible()
+  })
+
   test('the dialog keeps its 1120px width and the sheet search wins the shared input rule', () => {
     // Not new URL('../src/ui/x', import.meta.url): vitest rewrites that pair to the server URL.
     const here = new URL(import.meta.url)
@@ -441,4 +505,16 @@ test('saving with nothing ticked stores an explicit empty sheet and it stays emp
   expect(boxes.every((node) => !node.checked)).toBe(true)
   expect(within(dialog).queryByText(/Starting with your/)).not.toBeInTheDocument()
   expect(teacher).not.toHaveBeenCalled()
+})
+
+test('bulk picks affect only visible results and stay drafts until saved', async () => {
+  const user = userEvent.setup()
+  const save = vi.fn()
+  render(<SheetPanel data={data()} close={vi.fn()} save={save} />)
+  await user.type(screen.getByRole('searchbox'), 'integrating')
+  await user.click(screen.getByRole('button', {name: 'Clear shown'}))
+  expect(screen.getByText('1 selected')).toBeVisible()
+  expect(save).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', {name: 'Save sheet'}))
+  expect(save).toHaveBeenCalledWith(['b'])
 })

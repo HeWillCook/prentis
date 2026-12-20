@@ -40,6 +40,8 @@ import {
   noteHelp,
   activeExplanation,
   activeSitting,
+  examDate,
+  subjectItems,
   answer as answerSitting,
   abandon as abandonSitting,
   fitsWork,
@@ -69,6 +71,7 @@ import {
   parseLesson,
   parseFiling,
   lessonContext,
+  lessonShare,
   firstLessonRequest,
   type Checkpoint,
   ensureWorkspace,
@@ -208,6 +211,9 @@ const hintAsk = (level: number) => 'Give me a level ' + level + ' hint (of 3) fo
 
 // The exam sheet is its own lazy chunk: the Bank, MathText and print styles are already
 // loaded, but a learner who never opens it never pays for its panel.
+const SittingSetup = lazy(() => import('./SittingSetup').then(m => ({ default: m.SittingSetup })))
+const SittingReview = lazy(() => import('./SittingReview').then(m => ({ default: m.SittingReview })))
+const MixedPractice = lazy(() => import('./MixedPractice').then(m => ({ default: m.MixedPractice })))
 const SittingSurface = lazy(() =>
   import('./SittingSurface').then((module) => ({ default: module.SittingSurface })),
 )
@@ -277,6 +283,7 @@ export function changesNote(items: { label: string; undo?: () => void }[]): stri
 // is announced, kept visibly with the chip, and the chip stays instead of vanishing with
 // nothing undone.
 export type SavedChip = {
+  historyLabel?: string
   label: string
   undo?: () => void
   refusal?: (data: Subject) => Refusal | undefined
@@ -286,7 +293,7 @@ export type SavedChip = {
 }
 type LoggedChip = SavedChip & { id: string }
 
-export type LibrarySection = 'all' | 'files' | 'saved' | 'history' | 'bank'
+export type LibrarySection = 'all' | 'files' | 'notes' | 'bank' | 'saved' | 'history'
 export function undoChip(chip: SavedChip, data: Subject, announce: (note: string) => void): boolean {
   if (!chip.undo) return true
   const refusal = chip.refusal?.(data) ?? (chip.item ? changedSince(chip.item, data) : undefined)
@@ -384,6 +391,8 @@ export function StudyRoom({
   const { narrow, setDrawing, reveal } = view
   const [librarySection, setLibrarySection] = useState<LibrarySection>('all')
   const [subjectSettings,showSubjectSettings]=useState(false)
+  const [exam, showExam] = useState<{ mode: 'mix' | 'sit' | 'blind'; size?: number; name?: string }>()
+  const closeExam = () => showExam(undefined)
   const [sheetOpen, showSheet] = useState<{ topic?: string }>()
   // The Practice card takes the desk while open. It is local: opening or answering it never
   // messages the teacher.
@@ -486,7 +495,7 @@ export function StudyRoom({
     return () => document.removeEventListener('focusin', track)
   }, [])
   // Reference help is recorded once per live Beat attempt, and only when a confirmed entry
-  // is actually opened in the Bank module while a Beat attempt has a checkpoint open.
+  // is actually opened in the Bank or Library while a Beat attempt has a checkpoint open.
   // Reading again after the attempt spent or cleared its help counts for the new attempt.
   function bankEntryRead(entry: BankEntry) {
     if (entry.status !== 'confirmed') return
@@ -805,6 +814,7 @@ export function StudyRoom({
     next: Subject,
     change: {
       label: string
+      historyLabel?: string
       undo: (live: Subject) => Subject
       refusal?: (live: Subject) => Refusal | undefined
       item?: ChangeItem
@@ -813,6 +823,7 @@ export function StudyRoom({
     edit(next)
     const item: SavedChip = {
       label: change.label,
+      historyLabel: change.historyLabel,
       ...(change.refusal ? { refusal: change.refusal } : {}),
       ...(change.item ? { item: change.item } : {}),
     }
@@ -918,10 +929,6 @@ export function StudyRoom({
   const note=entry.continuation&&!entry.tool?entry.insight:undefined
   const standaloneWalkthrough=!entry.tool&&!note&&!!method?.walkthrough
   const ws = ensureWorkspace(data)
-  const finalVisualCheckModuleId =
-    import.meta.env.DEV && visualCheckModule
-      ? ws.modules.filter((m) => visualCheckModule.isVisualCheckModuleId(m.id)).at(-1)?.id
-      : undefined
   useEffect(() => {
     if (maximizedId && !ws.modules.some((m) => m.id === maximizedId && m.open && !m.minimized)) setMaximizedId(undefined)
   })
@@ -1491,6 +1498,10 @@ export function StudyRoom({
         return completedBeat() ? undefined : 'Finish the Beat on your desk first.'
       case 'topic':
         return locked ? 'Wait for the current reply to finish.' : undefined
+      case 'mix':
+      case 'sit':
+      case 'blind':
+        return examBusy ? 'Wait for the current reply to finish.' : undefined
       case 'sheet':
         // A pack command is hidden from a subject whose packs exclude it, and refused if
         // typed. The same `commandsFor` gate feeds the palette and the composer, so the
@@ -1521,6 +1532,10 @@ export function StudyRoom({
     return result.moduleId
   }
   function pickQuick(item: QuickItem, page?: number) {
+    if (item.kind === 'bank' && item.entryId) {
+      if (!activeSitting(journal.data)) openBankEntry(item.entryId)
+      return
+    }
     const id = openQuickItem(item, page)
     if (!id) {
       fail('That item is no longer available.')
@@ -1598,6 +1613,16 @@ export function StudyRoom({
     }
     saveCard(mod)
   }
+  function openExam(mode: 'mix' | 'sit' | 'blind', arg = '') {
+    if (examBusy || activeSitting(journal.data)) return
+    if (mode === 'mix' && arg && !/^(?:[6-9]|10)$/.test(arg)) {
+      fail('Choose 6 to 10 questions, for example /mix 8.')
+      return
+    }
+    setSittingNotice('')
+    showExam({ mode, ...(mode === 'mix' && arg ? { size: Number(arg) } : {}),
+      ...(mode === 'sit' && arg ? { name: arg.slice(0, 80) } : {}) })
+  }
   function runCommand(command: Command, arg: string, fromPalette = false) {
     const blocked = unavailableCommand(command.id)
     setDeskNotice('')
@@ -1628,7 +1653,12 @@ export function StudyRoom({
           showPalette('open')
           return
         }
-        const found = searchWithPage(quickItems(journal.data), arg)
+        const live = journal.data
+        const items = quickItems(live)
+        const kept = new Set(live.bank?.filter(entry => entry.status === 'confirmed').map(entry => entry.id))
+        const found = searchWithPage(openBeatAttemptForReference(live)
+          ? items.filter(item => item.kind !== 'bank' || (item.entryId && kept.has(item.entryId)))
+          : items, arg)
         const top = found.results[0]
         if (!top) fail('Nothing matches “' + arg + '”. Press ⌘O to browse.')
         else pickQuick(top, top.kind === 'upload' ? found.page : undefined)
@@ -1680,10 +1710,18 @@ export function StudyRoom({
         return
       }
       case 'notebook':
-        openLibrary('saved')
+        openLibrary('all')
+        return
+      case 'clips':
+        openLibrary('notes')
         return
       case 'settings':
         showSubjectSettings(true)
+        return
+      case 'mix':
+      case 'sit':
+      case 'blind':
+        openExam(command.id, arg)
         return
       case 'sheet':
         showSheet({ ...(arg.trim() ? { topic: arg.trim() } : {}) })
@@ -1747,6 +1785,7 @@ export function StudyRoom({
       draft.includes('My response was “' + entry.work.input + '”'))
   const full = thread.entries.length >= (busy ? 499 : 500)
   const locked = busy && !sending && !checking
+  const examBusy = busy || !!chatBusyId || !!otherTeacher
   // A sitting's own status line, separate from the desk's command notice.
   const [sittingNotice, setSittingNotice] = useState('')
   // Today opens as the full card when no card is open on the desk, or as the slim bar above
@@ -1759,8 +1798,9 @@ export function StudyRoom({
       if (todayShown) showToday(false)
     } else if (deskEmpty && !firstLesson && !locked) showToday(true)
   })
+  const reviewing = import.meta.env.DEV && !!data.visualCheck
   const todayBlocked =
-    locked || busy || !!otherTeacher || practiceOpen || pending >= 0 || firstLesson
+    reviewing || locked || busy || !!otherTeacher || practiceOpen || pending >= 0 || firstLesson
   const todayBarOpen =
     page === 'Learn' && showDesk && hasOpenCard && !todayBlocked && !todayClosed
   const todayFullOpen = !todayBlocked && !todayClosed && !hasOpenCard && (todayPinned || todayShown)
@@ -1978,7 +2018,7 @@ export function StudyRoom({
     // A mentioned card is opened before anything else: the question is about it, so it
     // belongs to the teacher rather than a bank lookup.
     if (!checkpoint && !directQuestion && mode === 'send' && !targetModuleId) {
-      const mentioned = findMentions(question, quickItems(journal.data))
+      const mentioned = findMentions(question, quickItems(journal.data, 'mention'))
       const opened = mentioned.map((item) => openQuickItem(item)).filter((id): id is string => !!id)
       if (opened.length) targetModuleId = opened[0]
     }
@@ -2050,7 +2090,11 @@ export function StudyRoom({
         install,
         model,
         refs,
-        ...lessonContext(snapshot, sessionStart, refs, request, targetModuleId),
+        // Notes travel on lesson turns, where the prompt explains them; a checkpoint review is a
+        // short, separate lane that never sees them (ADR 14).
+        ...(checkpoint
+          ? lessonContext(snapshot, sessionStart, refs, request, targetModuleId)
+          : lessonShare(snapshot, sessionStart, refs, request, targetModuleId)),
         ...(checkpoint ? { check: checkpoint.check, focus: sharedFocus!, catalog: false, proposal: false } : {}),
         brief: learnerBrief(snapshot, profile, Date.now(), localDay(), fastCheck(sharedFocus) ? 'check' : 'lesson'),
       }
@@ -2328,7 +2372,10 @@ export function StudyRoom({
             : null
         answerTarget.current = field
         showPalette(field ? 'bank' : 'all')
-      } else showPalette('open')
+      } else {
+        answerTarget.current = null
+        showPalette('open')
+      }
     }
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
@@ -2349,6 +2396,7 @@ export function StudyRoom({
       }
       setSittingNotice('')
       edit(result.data)
+      if (kind === 'submit') showExam({ mode: 'blind' })
     }
     const answerSittingItem = (itemId: string, input: string) => {
       const result = answerSitting(journal.data, itemId, input, localClock().now)
@@ -2500,6 +2548,7 @@ export function StudyRoom({
       const base = canShareModule(live, mod, refs)
         ? describeModuleFocus(mod, live)
         : { moduleId: mod.id, moduleKind: mod.kind, title: mod.title }
+      // Module chat is a quick lane whose prompt doesn't cover notes, so it sends none (ADR 14).
       const { since: _since, ...context } = lessonContext(live, sessionStart, refs, undefined, moduleId)
       const share: Share = {
         id: data.id,
@@ -2617,7 +2666,7 @@ export function StudyRoom({
     const sheetEntryIds = live.sheet?.entryIds ?? []
     // No answer field open: reveal the entry in the Bank module itself.
     if (!target?.isConnected) {
-      bankState.openBank(chosen.id)
+      openBankEntry(chosen.id)
       return
     }
     const block = target?.closest('[data-answer-block]')?.getAttribute('data-answer-block') ?? undefined
@@ -2678,7 +2727,7 @@ export function StudyRoom({
     if (todayOpen) dismissToday()
     bankState.openBank(entry.id)
   }
-  const offer = !offerClosed && !busy && !thread.returnTo && !todayFullOpen ? openingOffer(data, localDay()) : undefined
+  const offer = !reviewing && !offerClosed && !busy && !thread.returnTo && !todayFullOpen ? openingOffer(data, localDay()) : undefined
   function tryOne() {
     closeOffer(true)
     const text = 'Give me one fresh question on what I needed help with last time.'
@@ -3056,7 +3105,10 @@ export function StudyRoom({
         <span className="top-spacer" aria-hidden="true" />
         {page === 'Learn' && hasBoard && (
           <div className="board-tools">
-            {showBench && ws.modules.some((m) => m.open && !m.minimized && m.kind === 'activity' && m.tool.kind !== 'beat') && <PracticeMode />}
+            {showBench && ws.modules.some((m) => m.open && !m.minimized && m.kind === 'activity' && m.tool.kind !== 'beat') && (
+              <PracticeMode onSitting={!examBusy && examDate(data) && subjectItems(data).length
+                ? () => openExam('sit') : undefined} />
+            )}
             <button
               type="button"
               className="panel-toggle"
@@ -3144,6 +3196,7 @@ export function StudyRoom({
                 keepDraft={keepWatchDraft}
                 draftOffer={draftOffer}
                 openReview={openPractice}
+                openExam={examBusy ? undefined : openExam}
                 today={plan}
                 startToday={startTodayLead}
                 todayLoadFailed={todayLoadFailed}
@@ -3168,9 +3221,10 @@ export function StudyRoom({
                 busy={busy}
                 section={librarySection}
                 onSection={setLibrarySection}
-                changes={changeLog}
+                changes={changeLog.map(change => ({ ...change, label: change.historyLabel ?? change.label }))}
                 onUndoChange={undoLoggedChange}
                 bank={bankState}
+                onReadBankEntry={bankEntryRead}
                 onRevealBankEntry={(entry) => openBankEntry(entry.id)}
                 onOpenSaved={(id) => {
                   const opened = openSaved(journal.data, id, Date.now())
@@ -3232,6 +3286,7 @@ export function StudyRoom({
                 }
                 onOpenDocument={openDocumentOnDesk}
                 onAsk={ask}
+                onEdit={(next) => edit(next)}
                 materials={materials}
                 viewingFile={viewingFile}
                 onViewFile={setViewingFile}
@@ -3315,7 +3370,7 @@ export function StudyRoom({
                 )
               // After a turn the bubble stays empty unless the reply has nowhere else to be (no card took it).
               // Saved changes with Undo, Stay on this, recalls and Try another way live in History.
-              const showGlobalStatusText = !!ws.status && !statusShownInModule
+              const showGlobalStatusText = !reviewing && !!ws.status && !statusShownInModule
               const hasBubbleContent =
                 unavailable > 0 ||
                 !!error ||
@@ -3442,9 +3497,12 @@ export function StudyRoom({
                           entries={data.bank ?? []}
                           subject={data}
                           request={bankState.request}
+                          drill={{ record: bankState.drill, finish: bankState.finishDrill }}
+                          onSheet={() => showSheet({})}
                           highlight={bankState.highlight}
                           lookupOnly={!!openBeatAttemptForReference(journal.data)}
                           onEntryRead={bankEntryRead}
+                          onHistory={() => openLibrary('history')}
                           onRemove={bankState.remove}
                           onConfirm={bankState.confirm}
                           onPin={bankState.pin}
@@ -3498,6 +3556,7 @@ export function StudyRoom({
                           controlledPage={mod.page}
                           controlledZoom={mod.zoom}
                           onViewChange={(patch) => edit(updateModuleDocument(journal.data, mod.id, patch))}
+                          reader={{ data, edit: (next) => edit(next), onAsk: ask }}
                         />
                       </Suspense>
                     </SurfaceBoundary>
@@ -3669,7 +3728,30 @@ export function StudyRoom({
                       : undefined
                   // Side examples and reopened saved copies are practice: no evidence, no path moves.
                   const isDetourLike = isPracticeCopy(mod)
-                  body = (
+                  const Bench =
+                    import.meta.env.DEV && visualCheckModule?.isVisualCheckModuleId(mod.id)
+                      ? visualCheckModule.VisualCheckBench
+                      : undefined
+                  body = Bench ? (
+                    // Dev-only visual check: its own runner instead of Beat stages. Nothing
+                    // on it asks the teacher; notes save into this dev subject.
+                    <Bench
+                      review={data.visualCheck}
+                      onRate={(check, patch) =>
+                        edit(visualCheckModule!.updateVisualCheckNote(journal.data, check, patch, Date.now()))
+                      }
+                      onDone={() => edit(visualCheckModule!.completeVisualCheck(journal.data, Date.now()))}
+                      onFlush={() => void flush()}
+                      onOpen={(commandId) => {
+                        const target = commands.find((candidate) => candidate.id === commandId)
+                        if (!target) {
+                          fail('That command is not available.')
+                          return
+                        }
+                        runCommand(target, '', true)
+                      }}
+                    />
+                  ) : (
                     <fieldset disabled={locked}>
                       <PrivateCopy value={!shareable}>
                         <BeatView
@@ -3788,23 +3870,9 @@ export function StudyRoom({
                               mod.id,
                             )
                           }}
-                          {...(import.meta.env.DEV && data.visualCheck
-                            ? (() => {
-                                // The review run is one long local Beat: the forward button opens
-                                // the next section, and nothing on it asks the teacher.
-                                const after = visualCheckModule?.visualCheckSectionAfter(journal.data, mod.id)
-                                const next = after?.next
-                                return next
-                                  ? {
-                                      onNextBeat: () => {
-                                        if (maximizedId === mod.id) setMaximizedId(next.id)
-                                        edit(visualCheckModule!.advanceVisualCheck(journal.data, mod.id))
-                                      },
-                                      nextBeatLabel: `Next section · ${next.title}`,
-                                    }
-                                  : {}
-                              })()
-                            : { onNextBeat: nextBeat, onPracticeSimilar: similarBeat, onChangeTopic: changeTopic })}
+                          onNextBeat={nextBeat}
+                          onPracticeSimilar={similarBeat}
+                          onChangeTopic={changeTopic}
                           onCheckKey={ask}
                           disputeFor={
                             isDetourLike
@@ -3847,57 +3915,6 @@ export function StudyRoom({
                                   saveKeyDispute(mod.entryIndex ?? thread.current, result)
                                   return result.reason
                                 }
-                          }
-                          stageFooter={
-                            import.meta.env.DEV &&
-                            visualCheckModule &&
-                            visualCheckModule.isVisualCheckModuleId(mod.id)
-                              ? (stage, stageIdx) => {
-                                  const Panel = visualCheckModule.VisualCheckPanel
-                                  return (
-                                    <Panel
-                                      pageId={stage.id}
-                                      stageIndex={stageIdx}
-                                      stageCount={beatStageCount}
-                                      review={data.visualCheck}
-                                      isFinalSection={finalVisualCheckModuleId === mod.id}
-                                      onChangeNote={(pageId, patch) =>
-                                        edit(
-                                          visualCheckModule.updateVisualCheckNote(
-                                            journal.data,
-                                            pageId,
-                                            patch,
-                                            Date.now(),
-                                          ),
-                                        )
-                                      }
-                                      onFlush={() => void flush()}
-                                      onDone={() =>
-                                        edit(visualCheckModule.completeVisualCheck(journal.data, Date.now()))
-                                      }
-                                      onJump={(sectionId) => {
-                                        const target = visualCheckModule.visualCheckModuleId(sectionId)
-                                        if (maximizedId === mod.id) setMaximizedId(target)
-                                        edit(
-                                          visualCheckModule.jumpToVisualCheckSection(
-                                            journal.data,
-                                            mod.id,
-                                            sectionId,
-                                          ),
-                                        )
-                                      }}
-                                      onOpen={(commandId, arg) => {
-                                        const target = commands.find((candidate) => candidate.id === commandId)
-                                        if (!target) {
-                                          fail('That command is not available.')
-                                          return
-                                        }
-                                        runCommand(target, arg, true)
-                                      }}
-                                    />
-                                  )
-                                }
-                              : undefined
                           }
                         />
                       </PrivateCopy>
@@ -4233,7 +4250,7 @@ export function StudyRoom({
                 openModel={setup}
                 submit={(mode) => void submit(mode)}
                 stop={stop}
-                items={quickItems(data)}
+                items={quickItems(data, 'mention')}
                 commands={commandsFor(data)}
                 runCommand={runAfterClear}
                 bank={data.bank}
@@ -4282,7 +4299,7 @@ export function StudyRoom({
                   openModel={setup}
                   submit={(mode) => void submit(mode)}
                   stop={stop}
-                  items={quickItems(data)}
+                  items={quickItems(data, 'mention')}
                   commands={commandsFor(data)}
                   runCommand={runAfterClear}
                   bank={data.bank}
@@ -4344,6 +4361,29 @@ export function StudyRoom({
           </Suspense>
         </SurfaceBoundary>
       )}
+      {exam && (
+        <SurfaceBoundary close={closeExam}>
+          <Modal title={exam.mode === 'mix' ? 'Mixed practice' : exam.mode === 'blind' ? 'Blind review'
+            : exam.name ? 'Set up a sitting · ' + exam.name : 'Set up a sitting'} close={closeExam}>
+            <Suspense fallback={<p role="status">Opening practice…</p>}>
+              {exam.mode === 'mix' ? (
+                <MixedPractice data={data} edit={edit} close={closeExam} size={exam.size} />
+              ) : exam.mode === 'blind' ? (
+                data.sitting?.status === 'submitted' ? (
+                  <SittingReview data={data} edit={edit} close={closeExam} />
+                ) : (
+                  <>
+                    <p>Submit a sitting to retry flagged questions before seeing the key.</p>
+                    <button type="button" onClick={() => openExam('sit')}>Set up a sitting</button>
+                  </>
+                )
+              ) : (
+                <SittingSetup busy={examBusy} data={data} edit={edit} close={closeExam} />
+              )}
+            </Suspense>
+          </Modal>
+        </SurfaceBoundary>
+      )}
       {sheetOpen && (
         <SurfaceBoundary close={() => showSheet(undefined)}>
           <Suspense fallback={null}>
@@ -4369,6 +4409,7 @@ export function StudyRoom({
                 showPalette(undefined)
               }}
               run={(command) => runCommand(command, '', true)}
+              lookupOnly={!!openBeatAttemptForReference(data)}
               pick={pickQuick}
               lookup={pickBankEntry}
               everything={() => showPalette('all')}

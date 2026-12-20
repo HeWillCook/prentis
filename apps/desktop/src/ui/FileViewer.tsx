@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ChevronLeft,
@@ -10,10 +10,17 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import type { StoredMaterial, StudioPort } from '../contracts'
+import type { StoredMaterial, StudioPort, Subject } from '../contracts'
 import { FileBadge, fileExtension, folderLabel, formatFileSize } from './FileBadge'
 import { MathText } from './MathText'
+import { ReaderSelection } from './ReaderSelection'
 import { usePdfCanvas } from './usePdfCanvas'
+
+export type FileViewerReader = {
+  data: Subject
+  edit: (next: Subject) => void
+  onAsk: (text: string) => void
+}
 
 function decodeBase64Bytes(encoded: string) {
   const binary = atob(encoded)
@@ -100,11 +107,15 @@ function PdfCanvasViewer({
   page,
   zoom,
   onPages,
+  sourceId,
+  reader,
 }: {
   data: string
   page: number
   zoom: number
   onPages: (total: number) => void
+  sourceId: string
+  reader?: FileViewerReader
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>()
   const [error, setError] = useState('')
@@ -178,7 +189,19 @@ function PdfCanvasViewer({
           {text && (
             <details className="viewer-page-text">
               <summary>Page {page} text</summary>
-              <p>{text}</p>
+              {reader ? (
+                <ReaderSelection
+                  data={reader.data}
+                  edit={reader.edit}
+                  sourceId={sourceId}
+                  page={page}
+                  onAsk={reader.onAsk}
+                >
+                  <p>{text}</p>
+                </ReaderSelection>
+              ) : (
+                <p>{text}</p>
+              )}
             </details>
           )}
         </>
@@ -199,6 +222,7 @@ export function FileViewer({
   controlledPage,
   controlledZoom,
   onViewChange,
+  reader,
 }: {
   subjectId: string
   port: StudioPort
@@ -211,6 +235,7 @@ export function FileViewer({
   controlledPage?: number
   controlledZoom?: number
   onViewChange?: (patch: { page?: number; zoom?: number }) => void
+  reader?: FileViewerReader
 }) {
   const [payload, setPayload] = useState<{ data: string; size: number }>()
   const [error, setError] = useState('')
@@ -275,6 +300,7 @@ export function FileViewer({
   useEffect(() => {
     if (embedded || !isPdf || totalPages <= 1) return
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
       const target = e.target as HTMLElement | null
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
       if (e.key === 'ArrowLeft') setPage((p) => Math.max(1, p - 1))
@@ -306,6 +332,21 @@ export function FileViewer({
     if (!isNotebook || !decodedText) return null
     return parseNotebook(decodedText)
   }, [isNotebook, decodedText])
+
+  const withReader = (content: ReactNode) =>
+    reader ? (
+      <ReaderSelection
+        data={reader.data}
+        edit={reader.edit}
+        sourceId={file.id}
+        page={isPdf ? page : 1}
+        onAsk={reader.onAsk}
+      >
+        {content}
+      </ReaderSelection>
+    ) : (
+      content
+    )
 
   return (
     <section className={embedded ? 'file-viewer embedded' : 'file-viewer'} aria-label={'Viewing ' + file.name}>
@@ -426,7 +467,14 @@ export function FileViewer({
             <Loader2 className="spin" aria-hidden="true" /> Loading {file.name}…
           </p>
         ) : isPdf ? (
-          <PdfCanvasViewer data={payload.data} page={page} zoom={zoom} onPages={setTotalPages} />
+          <PdfCanvasViewer
+            data={payload.data}
+            page={page}
+            zoom={zoom}
+            onPages={setTotalPages}
+            sourceId={file.id}
+            reader={reader}
+          />
         ) : mime ? (
           <div className="viewer-image-stage">
             <img
@@ -436,54 +484,62 @@ export function FileViewer({
             />
           </div>
         ) : isMarkdown && !rawView ? (
-          <article className="viewer-prose">
-            <MathText>{decodedText}</MathText>
-          </article>
+          withReader(
+            <article className="viewer-prose">
+              <MathText>{decodedText}</MathText>
+            </article>,
+          )
         ) : isNotebook && notebookCells && !rawView ? (
-          <div className="viewer-notebook">
-            {notebookCells.map((cell, i) => {
-              const src = Array.isArray(cell.source) ? cell.source.join('') : (cell.source ?? '')
-              if (cell.cell_type === 'markdown') {
+          withReader(
+            <div className="viewer-notebook">
+              {notebookCells.map((cell, i) => {
+                const src = Array.isArray(cell.source) ? cell.source.join('') : (cell.source ?? '')
+                if (cell.cell_type === 'markdown') {
+                  return (
+                    <article key={i} className="viewer-nb-md">
+                      <MathText>{src}</MathText>
+                    </article>
+                  )
+                }
                 return (
-                  <article key={i} className="viewer-nb-md">
-                    <MathText>{src}</MathText>
-                  </article>
+                  <div key={i} className="viewer-nb-code">
+                    <small>In [{cell.execution_count ?? i + 1}]</small>
+                    <pre>{src}</pre>
+                  </div>
                 )
-              }
-              return (
-                <div key={i} className="viewer-nb-code">
-                  <small>In [{cell.execution_count ?? i + 1}]</small>
-                  <pre>{src}</pre>
-                </div>
-              )
-            })}
-          </div>
+              })}
+            </div>,
+          )
         ) : isTable && table && !rawView ? (
-          <div className="viewer-table-wrap">
-            {table.truncated && <small>Showing first 500 rows. Switch to Raw or open in Finder for all rows.</small>}
-            <table className="viewer-table">
-              {table.rows[0] && (
-                <thead>
-                  <tr>
-                    {table.rows[0].map((cell, i) => (
-                      <th key={i}>{cell}</th>
-                    ))}
-                  </tr>
-                </thead>
+          withReader(
+            <div className="viewer-table-wrap">
+              {table.truncated && (
+                <small>Showing first 500 rows. Switch to Raw or open in Finder for all rows.</small>
               )}
-              <tbody>
-                {table.rows.slice(1).map((r, ri) => (
-                  <tr key={ri}>
-                    {r.map((cell, ci) => (
-                      <td key={ci}>{cell}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              <table className="viewer-table">
+                {table.rows[0] && (
+                  <thead>
+                    <tr>
+                      {table.rows[0].map((cell, i) => (
+                        <th key={i}>{cell}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                )}
+                <tbody>
+                  {table.rows.slice(1).map((r, ri) => (
+                    <tr key={ri}>
+                      {r.map((cell, ci) => (
+                        <td key={ci}>{cell}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>,
+          )
         ) : isText ? (
-          <pre className="viewer-code">{decodedText}</pre>
+          withReader(<pre className="viewer-code">{decodedText}</pre>)
         ) : (
           <div className="viewer-fallback">
             <FileBadge name={file.name} />

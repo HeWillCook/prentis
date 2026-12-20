@@ -41,20 +41,24 @@ _Avoid_: Course, chapter, static worksheet
 A reusable piece of learning material, such as a simulation or annotated diagram. The same artifact can support many activities.
 
 **Saved**:
-An artifact the learner chose to keep and name with ⌘S. It keeps the definition, never the work done in it, so reopening gives a fresh practice copy. Only the learner saves, renames or removes it. Uploads are always available and are not saved again. Saved items and annotated pages appear in the Saved section of the Library.
+An artifact the learner chose to keep and name with ⌘S. It keeps the definition, never the work done in it, so reopening gives a fresh practice copy. Only the learner saves, renames or removes it. Uploads are always available and are not saved again. Saved items appear in the Saved section of the Library; notes on lesson pages are Notes, not Saved.
 _Avoid_: Bookmark, favorite, curated
 
 **Library**:
-One searchable destination for a subject's files, Saved items, History and Bank entries, with a single search box at the top and section filters All · Files · Saved · History · Bank. Bank entries are findable there beside saved items without being duplicated into Saved. Selecting a Bank entry reveals that entry in the Bank, including a suggested entry while a checkpoint is open.
-_Avoid_: Notebook, Artifacts, Bank drawer (each is a section of the Library)
+One searchable destination for everything a subject keeps, with a single search box at the top and a tab for each kind: All · Files · Notes · Bank · Saved · History. `/library` opens it. Bank entries are findable there beside saved items without being duplicated into Saved. Selecting a Bank entry reveals that entry in the Bank, including a suggested entry while a checkpoint is open.
+_Avoid_: Notebook, Artifacts, Bank drawer, "Your tools" (each is a section of the Library)
+
+**Note**:
+Anything the learner writes or marks for themselves, kept in one Notes list grouped by topic: a highlight (a passage selected in a file, with the page and an optional note) or a note on a lesson page. A highlight takes the topic of the lesson in front of the learner when it is saved and can be moved to another of the subject's topics. Notes are never evidence. The teacher reads them to spot gaps in understanding, except a note the learner keeps back with **Share with teacher**, and none are sent during a sitting, when the list is hidden ([ADR 14](docs/adr/0014-learning-not-office-tools.md)). Selecting text in a file offers Highlight, Add to bank and Ask; to quiz yourself on a line, add it to the bank, which review already serves. `/notes` opens the list.
+_Avoid_: Clip, reading note, margin note, personal note, quote, tag (older names; quotes, recall cards and tags became highlights and note text on 2026-12-19)
 
 **History**:
 The Library section holding closed cards and earlier explanations, plus the saved changes made since the subject was opened. Undo works until the learner closes the subject and is not persisted across restarts. Closed cards and earlier explanations reopen as continuation copies with a Return to my work banner.
 _Avoid_: Log, archive, notebook history
 
 **Bank entry**:
-A typed fact a subject keeps — a formula, constant, table, definition or rule — with its source, symbols, when it applies and the learner's own note on the mistake they made with it. An entry the learner adds is kept on adding; a teacher or an import may suggest one, which stays a suggestion until the learner keeps it. Only kept entries may be read by a checker, hint, answer key, the exam sheet or the drill. The bank records what the learner keeps; it never records evidence or moves the learning path.
-_Avoid_: Flashcard, note, bookmark
+A typed fact a subject keeps — a formula, constant, table, definition or rule — with its source, symbols, when it applies and **My note**, the learner's own line on what to watch for. A kept entry can be **pinned** to stay at the top under Pinned. The edit form shows kind, title, the fact, My note and topic; symbols and when it applies sit under More. In the Library, the one Library search also filters the bank. An entry the learner adds is kept on adding; a teacher or an import may suggest one, which stays a suggestion until the learner keeps it. Only kept entries may be read by a checker, hint, answer key, the exam sheet or the drill. The bank records what the learner keeps; it never records evidence or moves the learning path.
+_Avoid_: Flashcard, note, bookmark, working set, unverified (say Pinned and Suggested), "Mistake I made" (say My note)
 
 **Sheet**:
 The exam reference the learner builds from kept bank entries under the class's rule, such as one side and handwritten. The learner picks and orders its entries; saving keeps those picks, not new facts, and never records evidence. An entry removed, or no longer kept, drops off with a note.

@@ -67,6 +67,7 @@ type Props = {
   focus?: { kind: 'ledger' | 'watch'; nonce: number }
   keepDraft?: (draft: WatchForDraft) => void
   draftOffer?: DraftOffer
+  openExam?: (mode: 'mix' | 'sit' | 'blind') => void
   openReview?: () => void
   today?: TodayPlan
   startToday?: () => void
@@ -99,6 +100,7 @@ export function SubjectProgress({
   keepDraft,
   draftOffer,
   openReview,
+  openExam,
   today,
   startToday,
   todayLoadFailed,
@@ -256,6 +258,7 @@ export function SubjectProgress({
                 setActiveFile(undefined)
                 ask(q)
               }}
+              reader={{ data, edit: (next) => edit(next), onAsk: ask }}
             />
           </Suspense>
         </SurfaceBoundary>
@@ -336,6 +339,15 @@ export function SubjectProgress({
                 </p>
               )}
             </div>
+            {openExam && (
+              <div className="practice-actions" role="group" aria-label="Exam practice">
+                <button onClick={() => openExam('mix')}>Mixed practice</button>
+                <button onClick={() => openExam('sit')}>Exam sitting</button>
+                {data.sitting?.status === 'submitted' && (
+                  <button onClick={() => openExam('blind')}>Blind review</button>
+                )}
+              </div>
+            )}
             {plan ? (
               <>
                 <ProposalView

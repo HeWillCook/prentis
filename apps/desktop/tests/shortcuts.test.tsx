@@ -120,7 +120,7 @@ test('slash commands run locally, and an unknown one is never sent', async () =>
   expect(await screen.findByText('Finish the Beat on your desk first.')).toBeVisible()
 
   await user.clear(box)
-  await user.type(box, '/notebook')
+  await user.type(box, '/library')
   expect(screen.getByRole('option', { name: /Open the Library/ })).toBeVisible()
   await user.keyboard('{Enter}')
   expect(await screen.findByRole('heading', { name: 'Library' })).toBeVisible()
@@ -222,4 +222,59 @@ test('finishing a reopened saved Beat is practice: the path does not move', asyn
   )
   expect(saved().journey!.next).toBe('logistic')
   expect(saved().evidence ?? []).toEqual([])
+})
+
+test('/notes opens the Library on Notes without sending a message, and /write is gone', async () => {
+  const { user, teach, preview } = enter(desk())
+  await user.click(await screen.findByRole('button', {name:'Calculus'}))
+  await user.type(await screen.findByLabelText('Ask the teacher'), '/notes{Enter}')
+  expect(await screen.findByRole('heading', { name: 'Library' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Notes' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('region', { name: 'Notes' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Writing' })).toBeNull()
+  expect(teach).not.toHaveBeenCalled()
+  expect(preview).not.toHaveBeenCalled()
+})
+
+test.each(['/write', '/draft', '/clips', '/export', '/notebook'])('the old command %s is no longer a command and is never sent', async (command) => {
+  const { user, teach } = enter(desk())
+  await user.click(await screen.findByRole('button', {name:'Calculus'}))
+  await user.type(await screen.findByLabelText('Ask the teacher'), command + '{Enter}')
+  expect(await screen.findByText(new RegExp(`No command “${command}”`))).toBeVisible()
+  expect(teach).not.toHaveBeenCalled()
+})
+
+test('Library reopens this subject’s notes without disturbing the chat draft, and an old essay draft stays saved but hidden', async () => {
+  const { user, teach, saved } = enter({...desk(), writing: {
+    stage:'draft', title:'A short essay', body:'The sample varied.', outline:'', checked:[], updatedAt:1,
+  }, clips:[{id:'clip', sourceId:'source', text:'A saved line', kind:'quote', page:1, createdAt:1}]})
+  await user.click(await screen.findByRole('button', {name:'Calculus'}))
+  await user.type(await screen.findByLabelText('Ask the teacher'), 'A separate draft')
+  await user.click(screen.getByRole('button', {name:'Library'}))
+  await user.click(await screen.findByRole('button', {name:'Notes'}))
+  expect(await screen.findByText(/A saved line/)).toBeVisible()
+  expect(screen.queryByText('The sample varied.')).toBeNull()
+  await user.click(screen.getByRole('button', {name:'Learn'}))
+  expect(await screen.findByLabelText('Ask the teacher')).toHaveValue('A separate draft')
+  expect(teach).not.toHaveBeenCalled()
+  expect(saved().writing?.body).toBe('The sample varied.')
+})
+
+test('a lesson message hands the shared notes to the teacher preview, minus a kept-back one', async () => {
+  const start = {
+    ...desk(),
+    sources: [{ id: 'src', name: 'Notes.md', count: 2, gaps: 0 }],
+    clips: [
+      { id: 'a', sourceId: 'src', text: 'SHARED_LINE', kind: 'highlight' as const, page: 1, createdAt: 1, note: 'my reading of it' },
+      { id: 'b', sourceId: 'src', text: 'KEPT_LINE', kind: 'highlight' as const, page: 2, createdAt: 2, private: true as const },
+    ],
+  }
+  const { user, preview } = enter(start)
+  await user.click(await screen.findByRole('button', {name:'Calculus'}))
+  await user.type(await screen.findByLabelText('Ask the teacher'), 'Is my note right?{Enter}')
+  await waitFor(() => expect(preview).toHaveBeenCalled())
+  const share = preview.mock.calls[0]![0]
+  expect(share.learnerNotes?.highlights).toEqual([{ source: 'Notes.md', page: 1, passage: 'SHARED_LINE', note: 'my reading of it' }])
+  expect(JSON.stringify(share)).not.toContain('KEPT_LINE')
+  expect(share.brief ?? '').not.toContain('SHARED_LINE')
 })

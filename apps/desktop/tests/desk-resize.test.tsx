@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { useState } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
@@ -311,4 +312,39 @@ test('maximize and restore keep the learner-sized split', async () => {
   expect(restored).toHaveAttribute('aria-valuenow', '52')
   expect(splitOf().main).toBe(0.52)
   expect(widthOf('beat')).toBe(savedWidth)
+})
+
+test('three stacked side cards keep even, non-overlapping gaps', async () => {
+  let data = desk()
+  data = addModule(data, createReferenceModule('r3', { ...sheet, title: 'Three' }, 4))
+  render(<DeskHarness initial={data} />)
+  await screen.findByRole('separator', { name: /resize columns/i })
+  const card = (id: string) => {
+    const el = document.querySelector<HTMLElement>(`[data-id="${id}"]`)!
+    return { top: Number.parseFloat(el.style.top), height: Number.parseFloat(el.style.height) }
+  }
+  const cards = ['r1', 'r2', 'r3'].map(card)
+  const gaps = cards.slice(1).map((next, index) => next.top - (cards[index]!.top + cards[index]!.height))
+  for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(0)
+  expect(Math.abs(gaps[0]! - gaps[1]!)).toBeLessThanOrEqual(1)
+})
+
+test('the divider being dragged follows the pointer and drops its glow transition', async () => {
+  render(<DeskHarness initial={desk()} />)
+  const divider = await screen.findByRole('separator', { name: 'Resize columns' })
+  fireEvent.pointerDown(divider, { button: 0, clientX: 400, clientY: 100, pointerId: 1 })
+  expect(divider).toHaveAttribute('data-dragging')
+  fireEvent.pointerUp(window, { clientX: 400, clientY: 100, pointerId: 1 })
+  expect(divider).not.toHaveAttribute('data-dragging')
+
+  const sheet = readFileSync(new URL('../src/ui/whiteboard.css', new URL(import.meta.url)), 'utf8')
+  // The captured handle moves with the live resize delta instead of staying where the drag
+  // started, and its glow does not lag behind the pointer on a transition.
+  expect(sheet).toMatch(
+    /\.desk-stage\.rz-x \.desk-divider\.col\[data-dragging\]\s*\{[^}]*translateX\(calc\(-50% \+ var\(--dz, 0px\)\)\)/,
+  )
+  expect(sheet).toMatch(
+    /\.desk-stage\.rz-y \.desk-divider\.row\[data-dragging\]\s*\{[^}]*translateY\(calc\(-50% \+ var\(--dz, 0px\)\)\)/,
+  )
+  expect(sheet).toMatch(/\.desk-stage\.rz \.desk-divider\[data-dragging\]::after\s*\{[^}]*transition:\s*none/)
 })

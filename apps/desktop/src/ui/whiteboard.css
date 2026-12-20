@@ -669,6 +669,17 @@
 .desk-stage[data-size-change] .desk-window{transition:none}
 .desk-stage.rz .desk-divider{opacity:.35}
 .desk-stage.rz .desk-divider:focus{opacity:1}
+/* The captured handle travels with the live resize delta instead of staying where the drag
+   began. While dragging it keeps its lit bar and drops the glow transition, so the bar sits
+   exactly where the pointer is. */
+.desk-stage.rz .desk-divider[data-dragging]{opacity:1}
+.desk-stage.rz-x .desk-divider.col[data-dragging]{transform:translateX(calc(-50% + var(--dz, 0px)))}
+.desk-stage.rz-y .desk-divider.row[data-dragging]{transform:translateY(calc(-50% + var(--dz, 0px)))}
+.desk-stage.rz .desk-divider[data-dragging]::after{
+  background:var(--accent);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 26%,transparent);
+  transition:none;
+}
 .desk-stage.rz{user-select:none}
 .desk-stage.rz-x .desk-window[data-dc="left"]{width:calc(var(--bw) + var(--dz,0px))!important}
 .desk-stage.rz-x .desk-window[data-dc="right"]{left:calc(var(--bx) + var(--dz,0px))!important;width:calc(var(--bw) - var(--dz,0px))!important}

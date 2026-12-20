@@ -5,9 +5,13 @@ import {
   bankLookupItems,
   commands,
   commandsFor,
+  ensureWorkspace,
+  isPracticeCopy,
   matchCommands,
+  nextCheckpointBlock,
   quickItems,
   searchWithPage,
+  stepAt,
   usableBankEntries,
   type Command,
   type CommandId,
@@ -29,7 +33,22 @@ type Row = {
   disabled?: string
 }
 
-const icons = { upload: FileText, saved: Bookmark, desk: LayoutGrid }
+const icons = { upload: FileText, saved: Bookmark, desk: LayoutGrid, bank: BookOpen }
+
+// During a live Beat attempt, searching the bank answers lookups from kept entries only,
+// just as the desk Bank module does. Browsing with no query still shows every allowed entry.
+function hasOpenAttempt(data: Subject): boolean {
+  return ensureWorkspace(data).modules.some(
+    (module) =>
+      module.open &&
+      !module.minimized &&
+      module.kind === 'activity' &&
+      module.tool.kind === 'beat' &&
+      !isPracticeCopy(module) &&
+      !!stepAt(data, module) &&
+      !!nextCheckpointBlock(module.tool, module.work.beat, { practice: false }),
+  )
+}
 
 // The ⌘K / ⌘O panel. Opening something here is a local action: it places a card on the desk
 // and sends nothing to the teacher. Teacher commands are marked so their cost is never a surprise.
@@ -46,6 +65,7 @@ export function CommandPalette({
   everything,
   mention,
   initialQuery,
+  lookupOnly,
 }: {
   data: Subject
   scope: PaletteScope
@@ -59,13 +79,25 @@ export function CommandPalette({
   mention?: (item: QuickItem) => void
   /** A query to start with, e.g. the words after /f. */
   initialQuery?: string
+  /** The room's exact open-attempt flag; when omitted the room snapshot decides. */
+  lookupOnly?: boolean
 }) {
   const [query, setQuery] = useState(initialQuery ?? '')
   const [active, setActive] = useState(0)
   const list = useId()
   const items = useMemo(() => quickItems(data), [data])
   const available = useMemo(() => commandsFor(data), [data])
-  const found = searchWithPage(items, query)
+  const bankById = useMemo(() => new Map((data.bank ?? []).map((entry) => [entry.id, entry] as const)), [data.bank])
+  const attempt = useMemo(() => lookupOnly ?? hasOpenAttempt(data), [lookupOnly, data])
+  const searching = !!query.trim()
+  const searchable = useMemo(
+    () =>
+      attempt && searching
+        ? items.filter((item) => item.kind !== 'bank' || bankById.get(item.entryId ?? '')?.status === 'confirmed')
+        : items,
+    [attempt, searching, items, bankById],
+  )
+  const found = searchWithPage(searchable, query)
   const bankLookup = useMemo(
     () => (scope === 'bank' ? bankLookupItems(data.bank ?? [], query, data) : { entries: [] }),
     [scope, data, query],
@@ -113,8 +145,14 @@ export function CommandPalette({
     close()
     if (row.command) run(row.command)
     else if (row.entry) lookup?.(row.entry, query)
-    else if (row.item && asMention && mention) mention(row.item)
-    else if (row.item) pick(row.item, row.item.kind === 'upload' ? found.page : undefined)
+    else if (row.item && row.item.kind !== 'bank' && asMention && mention) mention(row.item)
+    else if (row.item?.kind === 'bank') {
+      const entry = row.item.entryId ? bankById.get(row.item.entryId) : undefined
+      // A bank entry opens through the same path as a lookup so the room can focus the exact
+      // entry id, respect a sitting's sheet rule, and record reference help on an open attempt.
+      if (entry && lookup) lookup(entry, query)
+      else pick(row.item)
+    } else if (row.item) pick(row.item, row.item.kind === 'upload' ? found.page : undefined)
   }
   return (
     <Modal
@@ -142,14 +180,14 @@ export function CommandPalette({
               ? 'Search your bank'
               : scope === 'all'
                 ? 'Search commands, files and saved items'
-                : 'Search files and saved items'
+                : 'Search files, saved items and bank entries'
           }
           placeholder={
             scope === 'bank'
               ? 'Search formulas, constants, definitions…'
               : scope === 'all'
                 ? 'Type a command, file or saved item…'
-                : 'Open a file or saved item… (add p.12 for a page)'
+                : 'Open a file, saved item or bank entry… (add p.12 for a page)'
           }
           value={query}
           onChange={(e) => {
@@ -237,7 +275,7 @@ export function CommandPalette({
           <li className="palette-empty">
             {scope === 'bank'
               ? (bankLookup.reason ?? 'No kept entry matches. Only entries you have kept appear here.')
-              : 'Nothing matches. Saved items, files and cards on your desk appear here.'}
+              : 'Nothing matches. Saved items, files, bank entries and cards on your desk appear here.'}
           </li>
         )}
       </ul>
@@ -245,7 +283,7 @@ export function CommandPalette({
         {scope === 'bank'
           ? 'Enter reads it beside your answer · Esc closes · Nothing is typed into your answer'
           : 'Enter opens' +
-            (mention ? ' · Shift+Enter mentions it in your message' : '') +
+            (mention && rows[current]?.item?.kind !== 'bank' ? ' · Shift+Enter mentions it in your message' : '') +
             ' · Esc closes · Opening never messages your teacher'}
       </small>
     </Modal>

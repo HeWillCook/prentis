@@ -458,6 +458,48 @@ export function abandon(data: Subject, clock: Clock): SittingResultResponse {
 
 // ---- After the sitting: blind review, miss tags, wrapper ----
 
+export type SkippedQuestion = {
+  itemId: string
+  question: number
+  reason: string
+}
+
+type ServedItemCheck = { ok: true; item: Item } | { ok: false; reason: string }
+
+/**
+ * Verify the current source still matches the hash recorded when the item was served.
+ * A missing source, a missing hash, or a source changed at any point leaves the item
+ * unreviewable: nothing from the altered item can stand in for what the learner saw.
+ */
+function servedItem(data: Subject, sitting: SittingRun, itemId: string): ServedItemCheck {
+  const item = findItem(data, itemId)
+  if (!item) return { ok: false, reason: 'Its source is no longer in the subject.' }
+  if (sitting.results?.[itemId]?.changed) {
+    return { ok: false, reason: 'It changed during the sitting and was not judged.' }
+  }
+  const snapshot = sitting.served?.[itemId]
+  if (snapshot === undefined) {
+    return { ok: false, reason: 'Its served copy could not be verified.' }
+  }
+  if (itemSnapshot(data, item) !== snapshot) {
+    return { ok: false, reason: 'Its source changed since the sitting started.' }
+  }
+  return { ok: true, item }
+}
+
+function skippedQuestion(sitting: SittingRun, itemId: string, reason: string): SkippedQuestion {
+  const at = sitting.itemIds.indexOf(itemId)
+  return { itemId, question: at >= 0 ? at + 1 : 0, reason }
+}
+
+function withSkipped<T extends unknown[]>(
+  items: T,
+  skipped: SkippedQuestion[],
+): T & { skipped: SkippedQuestion[] } {
+  Object.defineProperty(items, 'skipped', { value: skipped, enumerable: false })
+  return items as T & { skipped: SkippedQuestion[] }
+}
+
 export type BlindReviewItem = {
   id: string
   stem: string
@@ -466,27 +508,34 @@ export type BlindReviewItem = {
   flagged: true
 }
 
+export type BlindReviewQueue = BlindReviewItem[] & { skipped: SkippedQuestion[] }
+
 function submittedSitting(data: Subject): SittingRun | undefined {
   return data.sitting?.status === 'submitted' ? data.sitting : undefined
 }
 
 /**
  * Flagged items in sitting order, projected without the key or distractor reasons so the
- * learner re-answers blind. Nothing is shown for an item they did not flag.
+ * learner re-answers blind. Nothing is shown for an item they did not flag, or whose source
+ * changed or disappeared; skipped holds a concise explanation for each one.
  */
-export function blindReviewItems(data: Subject): BlindReviewItem[] {
+export function blindReviewItems(data: Subject): BlindReviewQueue {
   const sitting = submittedSitting(data)
-  if (!sitting) return []
+  if (!sitting) return withSkipped([], [])
   const flagged = new Set(sitting.flags ?? [])
-  const byId = new Map(subjectItems(data).map((item) => [item.id, item]))
   const out: BlindReviewItem[] = []
+  const skipped: SkippedQuestion[] = []
   for (const id of sitting.itemIds) {
     if (!flagged.has(id)) continue
-    const item = byId.get(id)
-    if (!item) continue
+    const checked = servedItem(data, sitting, id)
+    if (!checked.ok) {
+      skipped.push(skippedQuestion(sitting, id, checked.reason))
+      continue
+    }
+    const item = checked.item
     out.push({ id: item.id, stem: item.stem, type: item.type, ref: item.ref, flagged: true })
   }
-  return out
+  return withSkipped(out, skipped)
 }
 
 export function answerBlindReview(
@@ -500,6 +549,8 @@ export function answerBlindReview(
   if (!(sitting.flags ?? []).includes(itemId)) {
     return { data, reason: 'Only flagged items are re-answered in blind review.' }
   }
+  const checked = servedItem(data, sitting, itemId)
+  if (!checked.ok) return { data, reason: checked.reason }
   if (input.length > 8000) return { data, reason: 'That answer is too long to save.' }
   const blind: Record<string, BlindAnswer> = {
     ...(sitting.blind ?? {}),
@@ -520,18 +571,25 @@ export type BlindComparison = {
   improved: boolean
 }
 
+export type BlindComparisonList = BlindComparison[] & { skipped: SkippedQuestion[] }
+
 /** Release the key for the compare stage: both answers, the key, and what changed. */
-export function compareBlindReview(data: Subject): BlindComparison[] {
+export function compareBlindReview(data: Subject): BlindComparisonList {
   const sitting = submittedSitting(data)
-  if (!sitting) return []
+  if (!sitting) return withSkipped([], [])
   const flagged = new Set(sitting.flags ?? [])
-  const byId = new Map(subjectItems(data).map((item) => [item.id, item]))
   const out: BlindComparison[] = []
+  const skipped: SkippedQuestion[] = []
   for (const id of sitting.itemIds) {
     if (!flagged.has(id)) continue
-    const item = byId.get(id)
+    const checked = servedItem(data, sitting, id)
+    if (!checked.ok) {
+      skipped.push(skippedQuestion(sitting, id, checked.reason))
+      continue
+    }
+    const item = checked.item
     const second = sitting.blind?.[id]?.input
-    if (!item || second === undefined) continue
+    if (second === undefined) continue
     const result = sitting.results?.[id]
     const first = result?.input ?? sitting.answers?.[id]?.input ?? ''
     const firstCorrect = result?.judged ? result.correct : undefined
@@ -550,7 +608,7 @@ export function compareBlindReview(data: Subject): BlindComparison[] {
       improved,
     })
   }
-  return out
+  return withSkipped(out, skipped)
 }
 
 export type TagMissResult = {
@@ -574,8 +632,9 @@ export function tagMiss(
   if (!result || !result.judged || result.correct !== false) {
     return { data, reason: 'Only a judged miss can be tagged.' }
   }
-  const item = findItem(data, itemId)
-  if (!item) return { data, reason: 'That item is no longer in the subject.' }
+  const checked = servedItem(data, sitting, itemId)
+  if (!checked.ok) return { data, reason: checked.reason }
+  const item = checked.item
   const tag: MissTag = {
     itemId,
     type: item.type,
@@ -696,6 +755,7 @@ export type SittingMissReview = {
     type: ItemType
     cause?: MissCause
   }[]
+  skipped?: SkippedQuestion[]
 }
 
 /** Subject-bound local answer helper (gated by an active sitting). */
@@ -711,14 +771,18 @@ export function subjectBankLookupItems(data: Subject, query: string) {
 export function sittingMissReview(data: Subject): SittingMissReview | undefined {
   const sitting = submittedSitting(data)
   if (!sitting) return undefined
-  const byId = new Map(subjectItems(data).map((item) => [item.id, item]))
   const causes = new Map((sitting.misses ?? []).map((tag) => [tag.itemId, tag.cause]))
   const misses: SittingMissReview['misses'] = []
+  const skipped: SkippedQuestion[] = []
   for (const id of sitting.itemIds) {
     const result = sitting.results?.[id]
     if (!result || !result.judged || result.correct !== false) continue
-    const item = byId.get(id)
-    if (!item) continue
+    const checked = servedItem(data, sitting, id)
+    if (!checked.ok) {
+      skipped.push(skippedQuestion(sitting, id, checked.reason))
+      continue
+    }
+    const item = checked.item
     const cause = causes.get(id)
     misses.push({
       itemId: id,
@@ -729,5 +793,5 @@ export function sittingMissReview(data: Subject): SittingMissReview | undefined 
       ...(cause ? { cause } : {}),
     })
   }
-  return { sitting: sitting.id, misses }
+  return { sitting: sitting.id, misses, ...(skipped.length ? { skipped } : {}) }
 }

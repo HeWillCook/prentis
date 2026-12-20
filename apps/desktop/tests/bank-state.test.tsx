@@ -97,3 +97,15 @@ test('the undo map stays bounded under a burst of changes', () => {
   expect(hook.result.current.info('e0')).toBeUndefined()
   expect(hook.result.current.info('e' + (bank.length - 1))).toBeTruthy()
 })
+
+test('History can restore one named removal after the inline Undo has expired', () => {
+  vi.useFakeTimers()
+  const data = { ...newSubject('s', 'Stats'), bank: [entry('a'), entry('b')] }
+  const { hook, changes } = setup(data)
+  act(() => { hook.result.current.remove('a'); hook.result.current.remove('b') })
+  act(() => vi.advanceTimersByTime(bankUndoMs + 1))
+  const first = changes[0] as typeof changes[number] & {refusal?: (data: Subject) => string | undefined}
+  const live = { ...data, bank: [] }
+  expect(first.refusal?.(live)).toBeUndefined()
+  act(() => { expect(first.undo(live).bank).toEqual([data.bank[0]]) })
+})

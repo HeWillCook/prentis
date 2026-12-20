@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { contractForTeacher, contractSummary } from '../app'
 import { contractLimits, isCalendarDay, type ClassContract } from '../contracts'
+import { ExamDatePicker } from './ExamDatePicker'
 
 // What the learner can change. The timestamp is bookkeeping, so the form never shows it.
 type Editable = Omit<ClassContract, 'updatedAt'>
@@ -530,14 +531,11 @@ export function ContractSettings({
             set={(examSheet) => change((d) => ({ ...d, examSheet }))}
           />
         </div>
-        <div className="settings-row settings-row-text">
-          <Field
-            label="Exam date"
+        <div className="settings-row">
+          <ExamDatePicker
             value={draft.examDate}
-            maxLength={10}
-            placeholder="YYYY-MM-DD"
             problem={problems.examDate}
-            set={(examDate) => change((d) => ({ ...d, examDate }))}
+            onChange={(examDate) => change((d) => ({ ...d, examDate }))}
           />
         </div>
         <div className="settings-choice" role="radiogroup" aria-label="Calculator">

@@ -803,8 +803,12 @@ test('opening a confirmed Bank entry from Library during an open checkpoint reco
   const { flush, teach, preview } = room(subjectWithBeat())
   await user.click(screen.getByRole('button', { name: 'Library' }))
   await user.click(await screen.findByRole('button', { name: 'Bank' }))
-  const row = await screen.findByRole('button', { name: 'Open MSE in Bank' })
+  const row = await screen.findByRole('button', { name: 'Open MSE in Library' })
   await user.click(row)
+  expect(row).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.queryByRole('searchbox', { name: 'Search the bank' })).toBeNull()
+  const inline = document.querySelector<HTMLElement>('[data-bank-entry-id="b-mse"] .library-bank-detail')!
+  await user.click(within(inline).getByRole('button', { name: 'Open on desk' }))
   const search = await screen.findByRole('searchbox', { name: 'Search the bank' })
   const module = search.closest('[data-tile-id]') as HTMLElement
   await waitFor(() =>
@@ -827,8 +831,8 @@ test('opening a confirmed Bank entry from Library outside a checkpoint records n
   const { flush, teach } = room(checkedBeat())
   await user.click(screen.getByRole('button', { name: 'Library' }))
   await user.click(await screen.findByRole('button', { name: 'Bank' }))
-  await user.click(await screen.findByRole('button', { name: 'Open MSE in Bank' }))
-  await screen.findByRole('searchbox', { name: 'Search the bank' })
+  await user.click(await screen.findByRole('button', { name: 'Open MSE in Library' }))
+  expect(screen.getByRole('heading', { name: 'Library' })).toBeVisible()
   const data = await flush()
   expect(data?.pendingHelp).toBeUndefined()
   expect(data?.evidence).toBeUndefined()

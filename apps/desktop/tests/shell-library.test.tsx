@@ -14,6 +14,7 @@ import {
 } from '../src/app'
 import { activity, bankEntry, blankWork, subject, teacherModels, type BankEntry, type StudioPort, type Subject } from '../src/contracts'
 import { StudyRoom } from '../src/ui/StudyRoom'
+import { SubjectLibrary } from '../src/ui/SubjectLibrary'
 import { Shell } from '../src/ui/Shell'
 import { SubjectFolder } from '../src/ui/SubjectFolder'
 import { useSubject } from '../src/ui/useSubject'
@@ -282,17 +283,21 @@ test('file badge opens the subject folder and the top bar has no Subject folder 
   expect(await screen.findByRole('dialog', { name: 'Subject folder' }, { timeout: 3000 })).toBeVisible()
 })
 
-test('Library has one search over files, saved items, History and Bank, with filters and a labelled History', async () => {
+test('Library has one search over files, notes, bank, saved items and History, with a tab for each', async () => {
   const user = userEvent.setup()
   room(librarySubject())
   await user.click(screen.getByRole('button', { name: 'Library' }))
   expect(await screen.findByRole('heading', { name: 'Library' }, { timeout: 3000 })).toBeVisible()
   const search = screen.getByRole('searchbox', { name: 'Search library' })
   const filters = within(screen.getByRole('group', { name: 'Library sections' })).getAllByRole('button')
-  expect(filters.map((b) => b.textContent)).toEqual(['All', 'Files', 'Saved', 'History', 'Bank'])
+  expect(filters.map((b) => b.textContent)).toEqual(['All', 'Files', 'Notes', 'Bank', 'Saved', 'History'])
+  expect(screen.queryByRole('region', { name: 'Private tools' })).toBeNull()
   expect(screen.getAllByRole('searchbox')).toHaveLength(1)
   expect(screen.getByRole('heading', { name: 'History' })).toBeVisible()
   expect(screen.getByText('Everything you closed, removed or changed. Undo works until you close this subject.')).toBeVisible()
+  expect(screen.getByText('1 file · uploads to read here')).toBeVisible()
+  expect(screen.getByText('⌘S keeps a card here · open it to practise again')).toBeVisible()
+  expect(screen.getByText('Closed cards and changes · Undo')).toBeVisible()
   expect(screen.getByText('Lecture 6.pdf')).toBeVisible()
   expect(screen.getByText('Trig identities · reference sheet')).toBeVisible()
   expect(screen.getByText('Laplace pairs')).toBeVisible()
@@ -312,24 +317,32 @@ test('Library has one search over files, saved items, History and Bank, with fil
   expect(screen.getByText('Trig identities · reference sheet')).toBeVisible()
   await user.clear(search)
   await user.type(search, 'mse')
-  expect(screen.getByRole('button', { name: 'Open MSE in Bank' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Open MSE in Library' })).toBeVisible()
   // Switching section keeps what the learner typed. A bank entry is found through the
   // Library search, not duplicated into Saved.
   await user.click(screen.getByRole('button', { name: 'Saved' }))
   expect(screen.getByRole('searchbox', { name: 'Search library' })).toHaveValue('mse')
   expect(screen.queryByRole('heading', { name: 'History' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Open MSE in Bank' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Open MSE in Library' })).toBeNull()
   expect(screen.queryByText('MSE', { selector: '.math-copy' })).toBeNull()
 })
 
-test('selecting a Bank result reveals it in the Bank by entry id', async () => {
+test('expanding a Bank result shows its math inline and Open on desk reveals it by entry id', async () => {
   const user = userEvent.setup()
   room(librarySubject())
   await user.click(screen.getByRole('button', { name: 'Library' }))
   await user.click(await screen.findByRole('button', { name: 'Bank' }, { timeout: 3000 }))
   const search = await screen.findByRole('searchbox', { name: 'Search library' }, { timeout: 3000 })
   await user.type(search, 'mse')
-  await user.click(screen.getByRole('button', { name: 'Open MSE in Bank' }))
+  const row = screen.getByRole('button', { name: 'Open MSE in Library' })
+  await user.click(row)
+  expect(row).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('heading', { name: 'Library' })).toBeVisible()
+  expect(screen.queryByRole('searchbox', { name: 'Search the bank' })).toBeNull()
+  const inline = document.querySelector<HTMLElement>('[data-bank-entry-id="b1"] .library-bank-detail')!
+  expect(inline).toBeVisible()
+  expect(within(inline).getByText('MSE = SSE / (n - p)')).toBeVisible()
+  await user.click(within(inline).getByRole('button', { name: 'Open on desk' }))
   const bankSearch = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   expect(bankSearch).toHaveValue('')
   const module = bankSearch.closest('[data-tile-id]') as HTMLElement
@@ -339,13 +352,78 @@ test('selecting a Bank result reveals it in the Bank by entry id', async () => {
   expect(article).toHaveAttribute('data-bank-entry-id', 'b1')
 })
 
-test('/notebook still works and opens Library → Saved', async () => {
+test('duplicate-titled Bank rows expand exactly their own entry inline', async () => {
+  const user = userEvent.setup()
+  const bank = [
+    entry({ id: 'newer', title: 'Shared formula', body: '$a = 1$', createdAt: 2, updatedAt: 2 }),
+    entry({ id: 'older', title: 'Shared formula', body: '$a = 2$', createdAt: 1, updatedAt: 1 }),
+  ]
+  room({ ...newSubject('s1', 'Statistics'), bank })
+  await user.click(screen.getByRole('button', { name: 'Library' }))
+  await user.click(await screen.findByRole('button', { name: 'Bank' }, { timeout: 3000 }))
+  const rows = await screen.findAllByRole('button', { name: 'Open Shared formula in Library' }, { timeout: 3000 })
+  await user.click(rows[1]!)
+  expect(rows[0]).toHaveAttribute('aria-expanded', 'false')
+  expect(rows[1]).toHaveAttribute('aria-expanded', 'true')
+  expect(document.querySelector('[data-bank-entry-id="newer"] .library-bank-detail')).toBeNull()
+  const inline = document.querySelector<HTMLElement>('[data-bank-entry-id="older"] .library-bank-detail')!
+  expect(inline).toBeVisible()
+  expect(inline.querySelector('.katex')).not.toBeNull()
+  expect(screen.queryByRole('searchbox', { name: 'Search the bank' })).toBeNull()
+})
+
+test('expanding a confirmed Bank row inline reports one read, ignores suggestions and does not open the desk', async () => {
+  const user = userEvent.setup()
+  const onRead = vi.fn()
+  const onReveal = vi.fn()
+  const confirmed = entry({ id: 'confirmed', title: 'Kept fact', status: 'confirmed' })
+  const suggested = entry({ id: 'suggested', title: 'Suggested fact', status: 'unverified' })
+  const data = { ...newSubject('s1', 'Statistics'), bank: [confirmed, suggested] }
+  render(
+    <SubjectLibrary
+      port={{ findMaterials: async () => [], readMaterial: async () => [] } as never}
+      data={data}
+      busy={false}
+      section="bank"
+      onSection={vi.fn()}
+      changes={[]}
+      onUndoChange={vi.fn()}
+      onRevealBankEntry={onReveal}
+      onReadBankEntry={onRead}
+      onOpenSaved={vi.fn()}
+      onRenameSaved={vi.fn()}
+      onRemoveSaved={vi.fn()}
+      onOpenModule={vi.fn()}
+      onDeleteModule={vi.fn()}
+      onSaveModule={vi.fn()}
+      onOpenPage={vi.fn()}
+      onWriteAnnotation={vi.fn()}
+    />,
+  )
+  const kept = screen.getByRole('button', { name: 'Open Kept fact in Library' })
+  await user.click(kept)
+  expect(onRead).toHaveBeenCalledTimes(1)
+  expect(onRead).toHaveBeenCalledWith(confirmed)
+  expect(onReveal).not.toHaveBeenCalled()
+  await user.click(kept)
+  expect(onRead).toHaveBeenCalledTimes(1)
+  await user.click(screen.getByRole('button', { name: 'Open Suggested fact in Library · Suggested' }))
+  expect(onRead).toHaveBeenCalledTimes(1)
+  await user.click(kept)
+  const inline = document.querySelector<HTMLElement>('[data-bank-entry-id="confirmed"] .library-bank-detail')!
+  await user.click(within(inline).getByRole('button', { name: 'Open on desk' }))
+  expect(onReveal).toHaveBeenCalledTimes(1)
+  expect(onReveal).toHaveBeenCalledWith(confirmed)
+  expect(onRead).toHaveBeenCalledTimes(2)
+})
+
+test('/library opens the Library on All', async () => {
   const user = userEvent.setup()
   room(librarySubject())
   const box = screen.getByLabelText('Ask the teacher')
-  await user.type(box, '/notebook{Enter}')
+  await user.type(box, '/library{Enter}')
   expect(await screen.findByRole('heading', { name: 'Library' }, { timeout: 3000 })).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Saved' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('Topics is a section of Progress and opens a topic history with exercises and artifacts', async () => {
@@ -947,8 +1025,12 @@ test('a suggested Bank result is named Suggested and reveals while a checkpoint 
   const { saved } = room(beatWithSuggestions())
   await user.click(screen.getByRole('button', { name: 'Library' }))
   await user.click(await screen.findByRole('button', { name: 'Bank' }, { timeout: 3000 }))
-  const row = await screen.findByRole('button', { name: /Open MSE rule of thumb in Bank.*Suggested/ }, { timeout: 3000 })
+  const row = await screen.findByRole('button', { name: /Open MSE rule of thumb in Library.*Suggested/ }, { timeout: 3000 })
   await user.click(row)
+  expect(row).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.queryByRole('searchbox', { name: 'Search the bank' })).toBeNull()
+  const inline = document.querySelector<HTMLElement>('[data-bank-entry-id="b-suggested"] .library-bank-detail')!
+  await user.click(within(inline).getByRole('button', { name: 'Open on desk' }))
   const bankSearch = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   const module = bankSearch.closest('[data-tile-id]') as HTMLElement
   const article = await within(module).findByRole('article', { name: 'MSE rule of thumb' }, { timeout: 3000 })
@@ -1075,7 +1157,8 @@ test('closing a Bank card opened from Library focuses the board heading', async 
   room(librarySubject())
   await user.click(screen.getByRole('button', { name: 'Library' }))
   await user.click(await screen.findByRole('button', { name: 'Bank' }, { timeout: 3000 }))
-  await user.click(await screen.findByRole('button', { name: 'Open MSE in Bank' }))
+  await user.click(await screen.findByRole('button', { name: 'Open MSE in Library' }))
+  await user.click(within(document.querySelector('[data-bank-entry-id="b1"] .library-bank-detail') as HTMLElement).getByRole('button', { name: 'Open on desk' }))
   const bankSearch = await screen.findByRole('searchbox', { name: 'Search the bank' })
   const module = bankSearch.closest('[data-tile-id]') as HTMLElement
   await user.keyboard('{Escape}{Escape}')
@@ -1164,8 +1247,10 @@ test('selecting one of two same-titled Bank entries reveals the chosen entry id'
   room({ ...newSubject('s1', 'Statistics'), bank })
   await user.click(screen.getByRole('button', { name: 'Library' }))
   await user.click(await screen.findByRole('button', { name: 'Bank' }, { timeout: 3000 }))
-  const rows = await screen.findAllByRole('button', { name: 'Open Shared formula in Bank' }, { timeout: 3000 })
+  const rows = await screen.findAllByRole('button', { name: 'Open Shared formula in Library' }, { timeout: 3000 })
   await user.click(rows[1]!)
+  const inline = document.querySelector<HTMLElement>('[data-bank-entry-id="older"] .library-bank-detail')!
+  await user.click(within(inline).getByRole('button', { name: 'Open on desk' }))
   const bankSearch = await screen.findByRole('searchbox', { name: 'Search the bank' }, { timeout: 3000 })
   const module = bankSearch.closest('[data-tile-id]') as HTMLElement
   await waitFor(() =>

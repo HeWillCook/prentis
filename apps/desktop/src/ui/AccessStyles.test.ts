@@ -119,6 +119,19 @@ test('line focus uses theme text tokens whose dimmed and active colours stay rea
   expect(access).toMatch(/@media \(forced-colors: active\)/)
 })
 
+test('keyboard Tab focus dims the other reading blocks and tints the one that holds focus', () => {
+  const access = css('access.css')
+  // Tab focus marks the room via data-reading-keyboard; every block that neither holds focus
+  // nor the pointer line dims to muted so the visited block stands forward.
+  expect(access).toMatch(
+    /\.study-room\[data-line-focus='on'\]\[data-reading-keyboard\][\s\S]{0,160}\[data-reading-block\]:not\(:focus\):not\(:focus-within\)[^{]*\{[^}]*color:\s*var\(--muted\)/,
+  )
+  // The focused block keeps full-strength ink and gains a tint plus the existing focus ring.
+  expect(access).toMatch(
+    /\[data-reading-keyboard\][^{]*\[data-reading-block\]:focus-within\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--focus\)/,
+  )
+})
+
 function mediaBlock(cssText: string, query: string) {
   const start = cssText.indexOf(`@media (${query})`)
   if (start < 0) return ''

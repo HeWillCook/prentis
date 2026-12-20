@@ -15,11 +15,15 @@ export type CommandId =
   | 'save'
   | 'rename'
   | 'notebook'
+  | 'clips'
   | 'settings'
   | 'sheet'
   | 'errors'
   | 'watch'
   | 'review'
+  | 'mix'
+  | 'sit'
+  | 'blind'
   | 'today'
   | 'close'
   | 'back'
@@ -44,12 +48,16 @@ const baseCommands: readonly Command[] = [
   { id: 'find', slash: 'f', title: 'Find in your bank', uses: 'local', arg: 'query' },
   { id: 'save', slash: 'save', title: 'Save the focused card', keys: '⌘S', uses: 'local', arg: 'name' },
   { id: 'rename', slash: 'rename', title: 'Rename the focused saved card', uses: 'local', arg: 'new name' },
-  { id: 'notebook', slash: 'notebook', title: 'Open the Library', uses: 'local' },
+  { id: 'notebook', slash: 'library', title: 'Open the Library', uses: 'local' },
+  { id: 'clips', slash: 'notes', title: 'Open your notes', uses: 'local' },
   { id: 'settings', slash: 'settings', title: 'Subject settings and packs', keys: '⌘,', uses: 'local' },
   { id: 'sheet', slash: 'sheet', title: 'Build the exam sheet', uses: 'local', arg: 'topic', pack: 'math-stats' },
   { id: 'errors', slash: 'errors', title: 'See your mistake ledger', uses: 'local' },
   { id: 'watch', slash: 'watch', title: 'Jump to Watch for', uses: 'local' },
   { id: 'review', slash: 'review', title: 'Start today’s review', uses: 'local' },
+  { id: 'mix', slash: 'mix', title: 'Build a mixed practice set', uses: 'local', arg: 'n' },
+  { id: 'sit', slash: 'sit', title: 'Start a sitting', uses: 'local', arg: 'name' },
+  { id: 'blind', slash: 'blind', title: 'Blind review flagged items', uses: 'local' },
   { id: 'today', slash: 'today', title: 'Today: your next step', uses: 'local' },
   { id: 'close', slash: 'close', title: 'Close the focused card', uses: 'local' },
   { id: 'back', slash: 'back', title: 'Return to my work', uses: 'local' },
@@ -149,17 +157,20 @@ export function lookupCountsAsHelp(entry: BankEntry, examSheetEntryIds: readonly
 
 export type QuickItem = {
   key: string
-  kind: 'upload' | 'saved' | 'desk'
+  kind: 'upload' | 'saved' | 'desk' | 'bank'
   label: string
   detail: string
   sourceId?: string
   savedId?: string
   moduleId?: string
+  entryId?: string
 }
 
 // What quick open can reach in the current subject: cards on the desk (including the tray),
-// saved items and uploads. Closed cards stay in History. Each thing appears once.
-export function quickItems(data: Subject): QuickItem[] {
+// saved items, bank entries and uploads. Closed cards stay in History. Each thing appears once.
+// Bank entries obey the same lookup gate as the Bank module: during a sitting only entries on
+// the saved exam sheet remain reachable.
+export function quickItems(data: Subject, scope: 'open' | 'mention' = 'open'): QuickItem[] {
   const modules = data.workspace ? ensureWorkspace(data).modules : []
   const topics = new Map((data.journey?.steps ?? []).map((s) => [s.id, s.topic] as const))
   const savedFrom = new Set(savedItems(data).map((i) => i.from))
@@ -184,6 +195,17 @@ export function quickItems(data: Subject): QuickItem[] {
         ...(copy ? { moduleId: copy.id } : {}),
       }
     })
+  const bank: QuickItem[] = scope === 'mention' ? [] : (data.bank ?? [])
+    .filter((entry) => sittingAllows(data, 'lookup', { entryId: entry.id }).allowed)
+    .map((entry) => ({
+      key: 'b:' + entry.id,
+      kind: 'bank',
+      label: entry.title,
+      detail: ['Bank', bankEntryDetail(entry), entry.status !== 'confirmed' ? 'Suggested' : '']
+        .filter(Boolean)
+        .join(' · '),
+      entryId: entry.id,
+    }))
   const uploads: QuickItem[] = data.sources.map((s) => {
     const card = modules.find((m) => m.kind === 'document' && m.sourceId === s.id && m.open && !m.minimized)
     return {
@@ -196,7 +218,7 @@ export function quickItems(data: Subject): QuickItem[] {
       sourceId: s.id,
     }
   })
-  return [...desk, ...saved, ...uploads]
+  return [...desk, ...saved, ...bank, ...uploads]
 }
 
 function subsequence(word: string, text: string) {

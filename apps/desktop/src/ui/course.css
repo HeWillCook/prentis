@@ -176,7 +176,8 @@ button.topic-link {
 .subject-library .library-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent); }
 .subject-library .library-search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 4px 0; font-size: 1rem; outline: none; }
 .subject-library .library-nav { margin-bottom: 18px; }
-.subject-library .library-nav .tabs { flex-wrap: wrap; display: inline-flex; }
+.subject-library .library-nav .tabs { flex-wrap: wrap; display: inline-flex; gap: 6px; }
+.subject-library .library-nav .tabs button { min-height: 38px; padding: 7px 14px; font-size: .95rem; }
 .subject-library .library-section { margin: 0 0 26px; }
 .subject-library .library-section + .library-section { border-top: 1px solid var(--line); padding-top: 22px; }
 .subject-library .library-note { margin: -6px 0 12px; font-size: .9rem; color: var(--muted); }
@@ -187,3 +188,5 @@ button.topic-link {
 .subject-library .library-bank-manage-actions { margin-top: 14px; }
 .subject-library .library-changes { margin-bottom: 14px; }
 .subject-library .library-section .modules-history { margin-top: 8px; }
+.subject-library .library-bank-detail{padding:0 11px 10px;display:grid;gap:6px;font-size:.9rem;border-bottom:1px solid var(--line)}
+.subject-library .library-bank-detail p{margin:0}

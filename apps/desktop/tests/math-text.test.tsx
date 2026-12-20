@@ -1,6 +1,7 @@
 import { render, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { MarkdownText, MathText } from '../src/ui/MathText'
+import { ReferenceView } from '../src/ui/ReferenceView'
 
 test('MathText keeps single newlines as line breaks', () => {
   const view = render(<MathText>{'Step 1\nStep 2\nStep 3'}</MathText>)
@@ -44,6 +45,66 @@ test('MarkdownText renders delimited and Bank bare LaTeX inside list items', () 
   expect(items[0]!.querySelectorAll('.formula')).toHaveLength(2)
   expect(items[1]!.querySelectorAll('.formula').length).toBeGreaterThan(0)
   expect(items[0]!.textContent).toContain('known\u00a0— otherwise')
+})
+
+test('ReferenceView typesets bare LaTeX and keeps the bullet list in a legacy reference body', () => {
+  const view = render(
+    <ReferenceView
+      sections={[
+        {
+          id: 's1',
+          heading: 'Critical value',
+          body:
+            'Use $\\bar{x} \\pm z_{\\alpha/2}\\frac{s}{\\sqrt n}$ for the interval.\n\n' +
+            '- z_{\\alpha/2} is the critical value\n' +
+            '- \\bar{x} is the sample mean',
+        },
+      ]}
+      notes={[]}
+    />,
+  )
+  const body = view.container.querySelector<HTMLElement>('.reference-section-body')!
+  expect(body.querySelectorAll('.formula')).toHaveLength(3)
+  expect(body.querySelectorAll('.formula .katex')).toHaveLength(3)
+  expect(body.querySelectorAll('.md-list li')).toHaveLength(2)
+  expect(body.textContent).toContain('is the critical value')
+  expect(body.textContent).toContain('is the sample mean')
+  // The visible KaTeX layer has no raw LaTeX commands left.
+  const html = [...body.querySelectorAll('.katex-html')].map((node) => node.textContent ?? '').join(' ')
+  expect(html).not.toContain('\\')
+})
+
+test('ReferenceView typesets bare LaTeX in a section heading and anchored note', () => {
+  const view = render(
+    <ReferenceView
+      sections={[
+        {
+          id: 's1',
+          heading: 'Critical value z_{\\alpha/2}',
+          body: 'Use the sample mean.',
+        },
+      ]}
+      notes={[
+        {
+          id: 'n1',
+          target: 's1',
+          label: 'Check',
+          createdAt: 1,
+          text: 'The sample mean \\bar{x} sits under the critical value.',
+        },
+      ]}
+    />,
+  )
+  const heading = view.container.querySelector<HTMLElement>('.reference-section-head h3')!
+  expect(heading.querySelectorAll('.formula .katex')).toHaveLength(1)
+  const visibleHeading = [...heading.querySelectorAll('.katex-html')].map((node) => node.textContent ?? '').join(' ')
+  expect(visibleHeading).not.toContain('\\')
+  const note = view.container.querySelector<HTMLElement>('.module-note-content p')!
+  expect(note.querySelectorAll('.formula .katex')).toHaveLength(1)
+  expect(note.textContent).toContain('The sample mean')
+  expect(note.textContent).toContain('sits under the critical value.')
+  const visibleNote = [...note.querySelectorAll('.katex-html')].map((node) => node.textContent ?? '').join(' ')
+  expect(visibleNote).not.toContain('\\')
 })
 
 test('MathText renders a Bank bare LaTeX symbol or inline expression with bareMath', () => {

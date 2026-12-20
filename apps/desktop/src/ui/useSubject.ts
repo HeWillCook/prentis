@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DiskFile, StudioPort, Subject, FilingPlan } from '../contracts'
 
-import { migrateBankModules, migrateLearnerBankEntries, registerFiles } from '../app'
+import { migrateBankModules, migrateLearnerBankEntries, migrateReaderClips, registerFiles } from '../app'
 
 type PendingOp =
   | { kind: 'addFiles'; files: DiskFile[] }
@@ -12,7 +12,7 @@ export function useSubject(
   port: StudioPort,
   saves: Map<string, () => Promise<number | null>>,
 ) {
-  const [boot] = useState(() => migrateBankModules(migrateLearnerBankEntries(initial.data)))
+  const [boot] = useState(() => migrateReaderClips(migrateBankModules(migrateLearnerBankEntries(initial.data))))
   const [data, render] = useState(boot)
   const [status, setStatus] = useState('Saved locally')
   const [saveError, setSaveError] = useState('')

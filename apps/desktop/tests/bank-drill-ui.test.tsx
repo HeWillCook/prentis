@@ -247,7 +247,9 @@ async function openBank(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: 'Bank' }))
   await user.click(screen.getByRole('button', { name: 'Manage entries' }))
   // The bank is its own lazy chunk, so the section arrives a tick after the tab is pressed.
-  await screen.findByRole('searchbox', { name: 'Search the bank' })
+  // In the Library it follows the Library search, so it has no search box of its own.
+  await screen.findByRole('combobox', { name: 'Filter by kind' })
+  expect(screen.getAllByRole('searchbox')).toHaveLength(1)
 }
 
 test('a drilled entry is written through the room, announced once, and leaves evidence and levels alone', async () => {
