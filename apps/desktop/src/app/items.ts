@@ -1,6 +1,7 @@
 import {
   type BankEntry,
   type Beat,
+  type ExamQuestion,
   type CheckpointBlock,
   type Item,
   type ItemDistractor,
@@ -14,11 +15,14 @@ import { activeSitting, effectiveEvidence, outsideSitting, taskHash } from '../l
 import { checkBeatCheckpoint } from '../teaching-tools'
 import { recallResult } from './bankDrill'
 import { beatBlockKey, beatTaskKey } from './beat'
+import { allExamItems, keptExamItems } from './exam'
+import { checkExamAnswer } from './examCheck'
 
 // Items are derived from what the subject already holds: keyed Beat checkpoints (including
-// each fresh variant) and confirmed, non-table bank entries as recall prompts. There is no
-// teacher turn, no generated item, and no copy of the material beyond the stem and key the
-// item itself needs; every item points back to its source.
+// each fresh variant), confirmed, non-table bank entries as recall prompts, and practice-exam
+// questions whose key the learner kept (ADR 0017). There is no generated item and no copy of
+// the material beyond the stem and key the item itself needs; every item points back to its
+// source.
 
 type Entry = Subject['threads'][number]['entries'][number]
 
@@ -35,6 +39,7 @@ export type LocatedItem =
       key: string
     }
   | { kind: 'bank'; entry: BankEntry }
+  | { kind: 'exam'; question: ExamQuestion }
 
 export type ItemCheck = {
   keyed: boolean
@@ -44,9 +49,9 @@ export type ItemCheck = {
 }
 
 export function itemFamily(item: Pick<Item, 'ref'>): string {
-  return item.ref.kind === 'checkpoint'
-    ? `checkpoint:${item.ref.thread}:${item.ref.board}:${item.ref.block}`
-    : `bank:${item.ref.entry}`
+  const ref = item.ref
+  if (ref.kind === 'checkpoint') return `checkpoint:${ref.thread}:${ref.board}:${ref.block}`
+  return ref.kind === 'bank' ? `bank:${ref.entry}` : `exam:${ref.question}`
 }
 
 function moduleFor(
@@ -171,6 +176,17 @@ export function subjectItems(data: Subject): Item[] {
       ref: { kind: 'bank', entry: entry.id },
     })
   }
+  // Only a kept key may be served by the ordinary pools; a whole practice exam, suggested keys
+  // included, is served only by `sittingItems` for the sitting that sits it.
+  for (const item of keptExamItems(data)) push(item)
+  return items
+}
+
+/** What a sitting may serve and look up: every subject item plus suggested exam questions. */
+export function sittingItems(data: Subject): Item[] {
+  const items = subjectItems(data)
+  const ids = new Set(items.map((item) => item.id))
+  for (const item of allExamItems(data)) if (!ids.has(item.id)) items.push(item)
   return items
 }
 
@@ -179,6 +195,10 @@ export function locateItem(data: Subject, item: Item): LocatedItem | undefined {
   if (ref.kind === 'bank') {
     const entry = (data.bank ?? []).find((candidate) => candidate.id === ref.entry)
     return entry ? { kind: 'bank', entry } : undefined
+  }
+  if (ref.kind === 'exam') {
+    const question = (data.examQuestions ?? []).find((candidate) => candidate.id === ref.question)
+    return question ? { kind: 'exam', question } : undefined
   }
   const { thread, board, block: blockKey, variant } = ref
   const entry = data.threads.find((candidate) => candidate.id === thread)?.entries[board]
@@ -201,6 +221,7 @@ export function locateItem(data: Subject, item: Item): LocatedItem | undefined {
 /** The 16-hex task id a checkpoint item records under; bank recall items get their own key. */
 export function itemTaskId(data: Subject, item: Item): string | undefined {
   if (item.ref.kind === 'bank') return taskHash('bank\n' + item.ref.entry)
+  if (item.ref.kind === 'exam') return taskHash('exam\n' + item.ref.question)
   const located = locateItem(data, item)
   if (located?.kind !== 'checkpoint') return undefined
   return taskHash(beatTaskKey(located.tool, located.stage, located.blockIdx, located.prompt))
@@ -262,6 +283,10 @@ export function itemAnswerSeen(data: Subject, item: Item): boolean {
     const entry = (data.bank ?? []).find((candidate) => candidate.id === ref.entry)
     return entry?.drill?.outcome === 'self-wrong'
   }
+  // Keeping or fixing a key means the learner has read it, so a later try is not a first try.
+  if (ref.kind === 'exam') {
+    return (data.examQuestions ?? []).find((candidate) => candidate.id === ref.question)?.status === 'kept'
+  }
   const task = itemTaskId(data, item)
   if (!task) return false
   return effectiveEvidence(data.evidence ?? [], data.keyDisputes).some(
@@ -283,6 +308,17 @@ export function checkItem(data: Subject, item: Item, input: string): ItemCheck |
     const checked = recallResult(located.entry, input, outsideSitting)
     if (checked.outcome === 'unchecked') return undefined
     return { keyed: true, matches: checked.outcome === 'correct' }
+  }
+  if (located.kind === 'exam') {
+    // A suggested key is untrusted: the checker abstains until the learner keeps or fixes it.
+    const checked = checkExamAnswer(located.question, input)
+    if (!checked) return undefined
+    return {
+      keyed: true,
+      matches: checked.matches,
+      ...(checked.slip ? { slip: checked.slip } : {}),
+      ...(checked.message ? { message: checked.message } : {}),
+    }
   }
   const checked = checkBeatCheckpoint(located.block, input, located.variant)
   if (!checked) return undefined

@@ -53,6 +53,7 @@ export function loadToday() {
   return import('./today')
 }
 export * from './items'
+export * from './exam'
 export * from './mixedSet'
 export * from './sitting'
 export * from './readerClips'

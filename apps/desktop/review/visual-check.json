@@ -1,96 +1,118 @@
 {
-  "version": "bench-4",
+  "version": "bench-5",
   "title": "Visual check",
   "intro": "One check at a time. Read Try it, do it in the live example or the real thing, then rate it with 1 Works, 2 Needs work, 3 Broken or 4 Can’t test. Works moves you on. The other ratings put your cursor in the note. Use ← and → to step between checks.",
   "seedExampleBank": true,
   "checks": [
     {
-      "id": "share-toggle",
+      "id": "exam-read",
       "rev": 1,
-      "area": "Notes",
+      "area": "Practice exam",
       "tag": "new",
-      "title": "Your teacher reads your notes, and you can keep any one back",
-      "why": "A note in your own words is where a mix-up shows first, so the teacher now reads your highlights and lesson notes to spot gaps. Each note has a Share with teacher box. Untick it and that note stays with you.",
-      "when": "When you jot something you are unsure about, or a thought you'd rather keep to yourself.",
+      "title": "Your teacher turns a practice exam into questions",
+      "why": "You prepared for the ISYE final around its practice exam. Now Prentis can read one: the teacher reads only the file you pick and suggests each question with a key, which stays hidden until you mark it.",
+      "when": "When you add a past paper or practice exam to a course.",
       "steps": [
-        "Read the line under the Notes heading",
-        "Look at **What the next message carries from Notes** below the list",
-        "Untick **Share with teacher** on the highlight with the note “Square-root law.”",
-        "Untick it on the lesson note too, then tick both again"
+        "Keep **Sample practice final.pdf** chosen and press **Read this exam**",
+        "Wait for the simulated teacher, then read the status line",
+        "Open **Questions** under the exam"
       ],
       "expect": [
-        "The line says your teacher reads these notes and how to keep one back",
-        "Every note starts ticked, and the box below lists it",
-        "An unticked note disappears from the box at once; ticking it brings it back",
-        "With everything unticked the box says nothing from Notes is sent"
+        "While it reads, the line says which pages it is reading and **Stop** is offered",
+        "It says it added 4 questions and passes on the teacher's note about the formula sheet",
+        "Each question shows its number and text, which table it needs, and that its key is hidden until you mark it",
+        "No key is visible anywhere in the list"
       ],
       "example": {
-        "kind": "library",
-        "mode": "teacher"
+        "kind": "sitting",
+        "mode": "exam-read"
       },
       "targets": [
-        "Share with teacher",
-        "Your teacher reads these notes",
-        "What the next message carries from Notes"
+        "Read this exam",
+        "Sample practice final.pdf",
+        "reads only the file you choose"
       ]
     },
     {
-      "id": "reader-share",
+      "id": "exam-practise",
       "rev": 1,
-      "area": "Notes",
+      "area": "Practice exam",
       "tag": "new",
-      "title": "A new highlight under the page says the teacher sees it",
-      "why": "The short list under a file page is where most highlights are made, so it carries the same box and a one-line reminder.",
-      "when": "Right after you highlight a line while reading.",
+      "title": "Try a question first, then check its key when you mark it",
+      "why": "A key the teacher guessed is never trusted on its own. You see it only after you answer, and you keep or fix it before anything is marked.",
+      "when": "Working through a practice exam on your own.",
       "steps": [
-        "Select a sentence in **Sampling notes.md** and choose **Highlight**",
-        "Choose **Save note** or **Cancel** on the note field",
-        "Look under the highlight"
+        "Press **Read this exam** and wait, then press **Practise**",
+        "Answer 1a with `0.159` and press **Mark**, then **The key is right**",
+        "Answer 1b with `(x-mu)/sigma`, mark it, keep the key",
+        "Answer 2 with `4.5`, mark it, keep the key",
+        "Answer 3 in words, mark it, choose **Fix the key**, change it and save, then mark it yourself"
       ],
       "expect": [
-        "The list under the page says your teacher sees these notes unless you untick one",
-        "The highlight has a ticked **Share with teacher** box",
-        "The line and box fit without crowding the page"
+        "Before you mark, the key is never on screen; 1a and 2 say which table they need",
+        "After **Mark** the suggested key appears with **The key is right** and **Fix the key**, and nothing is marked yet",
+        "1a and 1b say Right (0.159 is close enough to 0.1587); 2 says Not this time",
+        "3 asks you to compare and mark it yourself, with **I had it** and **I didn't**",
+        "The end line counts what was done, right, marked by you and keys checked, and says nothing changes your mastery"
       ],
       "example": {
-        "kind": "study",
-        "mode": "reader"
+        "kind": "sitting",
+        "mode": "exam-read"
       },
       "targets": [
-        "Sampling notes.md"
+        "Read this exam"
       ]
     },
     {
-      "id": "writing-gone",
+      "id": "exam-mark",
       "rev": 1,
-      "area": "Library",
-      "tag": "changed",
-      "title": "Writing is gone: draft essays in your own editor",
-      "why": "Google Docs and Word are better essay editors than Prentis will ever be, and drafting there doesn't need the teacher. Prentis keeps what helps you learn: lessons, practice, the bank, exams, planning and notes. Upload a finished essay and the teacher can give feedback against your class rules.",
-      "when": "Whenever you look for a place to keep something.",
+      "area": "Practice exam",
+      "tag": "new",
+      "title": "After sitting a practice exam, mark each answer against its key",
+      "why": "Sit it like the real thing, keys hidden, then mark it the way you would with a solutions sheet. The marks count in that sitting's score only, never as topic evidence.",
+      "when": "Right after you submit a sitting of a practice exam.",
       "steps": [
-        "Read the tabs along the top of this example",
-        "Choose **Open your real Library** and read the tabs there",
-        "In the real message box, type **/write** and press Enter"
+        "Read **Mark your exam answers** at the top of the review",
+        "For questions 1 and 2 press **The key is right**",
+        "For question 3 (4.5) press **The key is right**",
+        "For question 4 press **Fix the key**, edit it and save, then mark it yourself"
       ],
       "expect": [
-        "Tabs read All · Files · Notes · Bank · Saved · History, with no Writing",
-        "The real Library matches",
-        "/write says there is no such command and sends nothing"
+        "Each card shows the question, your answer and the suggested key",
+        "Keeping a key marks the answer at once and the card leaves the list",
+        "Question 3 is marked as a miss and then appears under miss tags",
+        "Written answers ask you to mark them yourself; when the list is empty the section disappears"
       ],
       "example": {
-        "kind": "library",
-        "mode": "notes"
+        "kind": "sitting",
+        "mode": "exam-mark"
       },
       "targets": [
-        "Notes",
-        "Bank",
-        "Saved",
-        "History"
+        "Mark your exam answers",
+        "Suggested key"
+      ]
+    },
+    {
+      "id": "exam-real",
+      "rev": 1,
+      "area": "Practice exam",
+      "tag": "new",
+      "title": "In a real course, read one of your practice exams",
+      "why": "Only a real file and a real teacher show whether the questions and keys come out right. This needs a teacher connection, so rate 4 Can't test until Claude Code or Codex is connected.",
+      "when": "Once a teacher is connected.",
+      "steps": [
+        "Open Math 2552 and type **/exam**",
+        "Choose **parctice final.pdf** and press **Read this exam**",
+        "Practise two or three questions, checking each key"
+      ],
+      "expect": [
+        "The questions match the paper, with sub-parts split out and given values included",
+        "Keys are the final answers; any wrong one is easy to fix",
+        "Nothing from your other files, notes or lessons is sent"
       ],
       "open": {
-        "command": "notebook",
-        "label": "Open your real Library"
+        "command": "exam",
+        "label": "Open your real Practice exams"
       }
     },
     {
@@ -99,7 +121,7 @@
       "area": "Teacher",
       "tag": "new",
       "title": "In a real course, the teacher picks up a gap from your note",
-      "why": "This is the reason for sharing notes. Only the real teacher can show whether it notices.",
+      "why": "Carried over from bench-4, where you had no teacher usage left. Retest once Claude Code or Codex is connected.",
       "when": "Any lesson where you have written a note.",
       "steps": [
         "Open a real course and a file in it",
@@ -116,63 +138,6 @@
         "command": "clips",
         "label": "Open your real Notes"
       }
-    },
-    {
-      "id": "bank-manage",
-      "rev": 1,
-      "area": "Bank",
-      "tag": "changed",
-      "title": "The Bank in the Library: one search, Pinned and My note, a shorter form",
-      "why": "The Library had a search and then the Bank had a second one under it, with the list shown twice. Now the Library search drives everything. Plain names replace “Working set” and “Mistake I made”. The edit form shows the five fields you use and tucks symbols and “applies when” under More.",
-      "when": "When you tidy your bank before an exam or fix an entry.",
-      "steps": [
-        "Choose **Manage entries**",
-        "Type **residual** in the Library search at the top, then clear it",
-        "Find the **Pinned** group at the top",
-        "Choose **Edit** on Common normal critical values, look at the form, open **More**, then **Cancel**",
-        "Choose **Edit** on the CI entry in Pinned and look at the form"
-      ],
-      "expect": [
-        "There is only one search box, and the entries follow it",
-        "The short list doesn't show again under the manage view",
-        "Pinned entries sit under **Pinned**, and the learner's line reads **My note**",
-        "That form shows Kind, Title, The fact itself, My note and Topic, with More closed",
-        "The CI entry already has symbols, so More starts open"
-      ],
-      "example": {
-        "kind": "library",
-        "mode": "manage"
-      },
-      "targets": [
-        "Manage entries",
-        "Bank"
-      ]
-    },
-    {
-      "id": "bank-desk-names",
-      "rev": 1,
-      "area": "Bank",
-      "tag": "changed",
-      "title": "The Bank card on the desk uses the same names",
-      "why": "One name per idea: Pinned (not Working set), Suggested (never “unverified”) and My note.",
-      "when": "Whenever the Bank card is open beside a lesson.",
-      "steps": [
-        "Read the group headings in the card",
-        "Open the CI entry and read its notes"
-      ],
-      "expect": [
-        "Groups read **Suggested — keep or remove** and **Pinned**",
-        "The pinned group says the entries are pinned to stay at the top",
-        "The CI entry shows **My note**"
-      ],
-      "example": {
-        "kind": "bank",
-        "mode": "working"
-      },
-      "targets": [
-        "Pinned",
-        "Suggested — keep or remove"
-      ]
     }
   ]
 }

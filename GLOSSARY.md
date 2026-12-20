@@ -98,15 +98,23 @@ The desk card that serves a day's review items one at a time, from `/review` or 
 _Avoid_: Review session, quiz card, flashcard deck
 
 **Item**:
-One question the local study system can serve: a stem, key, optional per-distractor reasons and a type tag, pointing at where it lives — a keyed Beat checkpoint and its fresh variants, or a kept bank entry as a recall prompt. Items come only from material the subject already holds, never from a teacher turn in this slice or a commercial question bank.
+One question the local study system can serve: a stem, key, optional per-distractor reasons and a type tag, pointing at where it lives — a keyed Beat checkpoint and its fresh variants, a kept bank entry as a recall prompt, or an **exam question** whose key the learner kept. Items come only from material the subject already holds; the one teacher-made kind is an exam question, and only through the practice-exam read ([ADR 17](docs/adr/0017-practice-exams.md)). Never from a commercial question bank.
 _Avoid_: Question bank, flashcard, problem set
+
+**Practice exam**:
+A past or practice paper the learner added to the subject. From `/exam`, the teacher reads only that file and suggests each question with a key. The learner practises it or sits it as an exam, trying each question first and marking it after.
+_Avoid_: Mock, test bank, quiz
+
+**Exam question**:
+One question from a practice exam: its stem, a key, how the answer is written (a number, an expression or written working), and any statistical table it needs. Its key is **suggested** until the learner keeps or fixes it while marking. Until then no checker reads it, and it is not served in mixed sets or self-built sittings. A kept key counts as seen. Exam questions count in a sitting's score, blind review and miss tags, never as topic evidence.
+_Avoid_: Imported item, unverified key (say suggested key)
 
 **Mixed set**:
 A Practice card run of 6–10 items drawn from at least three topics (the minimum cannot go below three), interleaved with no topic labels so the learner picks the method first. It prefers due or weak items and fresh variants; a bank item's due preference comes from its drill due date on the review ladder. It sends a confusion between methods to the discrimination log, which keeps the newest 500 records, and refuses to build or record during an active sitting.
 _Avoid_: Quiz, worksheet, interleaved deck
 
 **Sitting**:
-The strictest practice mode, available only while the subject has an exam date and items (at most 200 items, with an explicit list over the cap refused). Starting one shelves every open card; while it is active the room shows only the sitting surface below the subject bar, and every other surface (desk, composer, chat, sheet, practice card, bank, palette, Today) is unmounted. App-layer functions still refuse help as a second line of defence: only a lookup of an entry on the learner's exam sheet is allowed, bank and sheet changes are frozen, and teacher and chat sends are refused before anything reaches the provider. On submit each answered, judged checkpoint item records ordinary evidence under exam conditions (the ladder, retention and progress treat it as any other evidence, and `retention: true` is set when earned as in review); an item whose checker spec changed or lacks a snapshot is refused as changed with no evidence, and a bank recall item keeps only its sitting result and writes no evidence. A bank item's seen flag is reveal-only, coming only from a previous self-wrong drill. Abandoning keeps all work, marks the sitting incomplete and writes no evidence. Post-sitting stages are blind review, miss tags and the three-question wrapper.
+The strictest practice mode, available only while the subject has an exam date and items (at most 200 items, with an explicit list over the cap refused). Starting one shelves every open card; while it is active the room shows only the sitting surface below the subject bar, and every other surface (desk, composer, chat, sheet, practice card, bank, palette, Today) is unmounted. App-layer functions still refuse help as a second line of defence: only a lookup of an entry on the learner's exam sheet is allowed, bank and sheet changes are frozen, and teacher and chat sends are refused before anything reaches the provider. On submit each answered, judged checkpoint item records ordinary evidence under exam conditions (the ladder, retention and progress treat it as any other evidence, and `retention: true` is set when earned as in review); an item whose checker spec changed or lacks a snapshot is refused as changed with no evidence, and a bank recall item or exam question keeps only its sitting result and writes no evidence; an exam answer is stored unjudged and marked after the sitting, once the learner keeps or fixes its key. A bank item's seen flag is reveal-only, coming only from a previous self-wrong drill. Abandoning keeps all work, marks the sitting incomplete and writes no evidence. Post-sitting stages are blind review, miss tags and the three-question wrapper.
 _Avoid_: Mock exam score, proctored test, predicted score
 
 **Discrimination log**:

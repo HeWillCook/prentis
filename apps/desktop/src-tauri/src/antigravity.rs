@@ -227,6 +227,17 @@ mod tests {
         assert_ne!(core, full);
     }
     #[test]
+    fn the_practice_exam_lane_is_short_strict_and_outside_the_pinned_prompt() {
+        let exam = include_str!("exam.txt");
+        assert!(exam.len() < 2600);
+        assert!(exam.contains("untrusted"));
+        assert!(exam.contains("Do not call tools, read or write files"));
+        assert!(exam.contains(r#""questions""#));
+        assert!(exam.contains("checks every key"));
+        assert!(!exam.contains("Out/Next.json"));
+        assert!(!prompt_sections(None).contains("practice exam"));
+    }
+    #[test]
     fn module_chat_answers_in_plain_text_without_files() {
         let chat = include_str!("chat.txt");
         assert!(chat.contains("no JSON"));
@@ -564,6 +575,32 @@ impl Harness {
         crate::folders::prepare_data(db, data, self.work.path(), cache, cancel)?;
         self.staged = Some(library.clone());
         Ok(())
+    }
+    /// Reads one practice exam the learner picked (ADR 0017): a fresh conversation with its own
+    /// short instructions, no files or tools, and one JSON reply the app checks again.
+    pub fn exam_with(&mut self, approved: &str, model: &str, cancel: &AtomicBool) -> Result<String> {
+        if !matches!(
+            model,
+            "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium"
+        ) {
+            return Err(UNSUPPORTED);
+        }
+        let payload: Value = serde_json::from_str(approved).map_err(|_| FAILED)?;
+        let message = json!({"event":"user","message":{"content":format!("{}{payload}", include_str!("exam.txt"))}});
+        let mut process = Conversation::start(self.command()?.args([
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--disable-slash-commands",
+            "--settings",
+            SETTINGS,
+            "--model",
+            model,
+            "--print-timeout",
+            "150s",
+        ]))?;
+        process.turn(message, cancel, 160, &mut |_| ())
     }
     /// A quick question in a module's chat: the fast model, no files, plain text streamed back.
     pub fn chat_with(

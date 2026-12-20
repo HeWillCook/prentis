@@ -13,12 +13,14 @@ export type SittingSetupProps = {
   data: Subject
   edit: (next: Subject) => void
   close: () => void
+  /** A practice exam's questions, in its order (ADR 0017). Absent builds from fresh items. */
+  itemIds?: readonly string[]
 }
 
 // The parent supplies the surface: a modal in the room and an inline panel in the visual
 // lab. This form never starts on mount; it reads the same gates as startSitting, asks the
 // learner to choose the count and optional limit, and only writes a sitting on Start.
-export function SittingSetup({ data, edit, close, busy = false }: SittingSetupProps) {
+export function SittingSetup({ data, edit, close, busy = false, itemIds }: SittingSetupProps) {
   const baseId = useId()
   const requirementsId = `${baseId}-requirements`
   const countId = `${baseId}-count`
@@ -27,7 +29,7 @@ export function SittingSetup({ data, edit, close, busy = false }: SittingSetupPr
   const minutesNoteId = `${baseId}-minutes-note`
   const timingName = `${baseId}-timing`
 
-  const fresh = useMemo(() => selectFreshItems(data), [data])
+  const fresh = useMemo(() => (itemIds ? [...itemIds] : selectFreshItems(data)), [data, itemIds])
   const poolCount = fresh.length
   const available = Math.min(poolCount, maxSittingItems)
   const date = examDate(data)
@@ -63,7 +65,7 @@ export function SittingSetup({ data, edit, close, busy = false }: SittingSetupPr
 
   const countNumber = Number(count.trim())
   const countProblem =
-    available === 0
+    itemIds || available === 0
       ? undefined
       : !count.trim() || !Number.isInteger(countNumber) || countNumber < 1
         ? 'A sitting needs at least one item.'
@@ -96,7 +98,11 @@ export function SittingSetup({ data, edit, close, busy = false }: SittingSetupPr
     }
     const timing: SittingTiming =
       timed ? { mode: 'timed', minutes: minuteNumber } : { mode: 'untimed' }
-    const result = startSitting(data, localClock(), { timing, size: countNumber, busy })
+    const result = startSitting(
+      data,
+      localClock(),
+      itemIds ? { timing, itemIds: [...itemIds], busy } : { timing, size: countNumber, busy },
+    )
     if (result.reason || !result.sitting) {
       setProblem(result.reason ?? 'The sitting could not start.')
       setConfirming(false)
@@ -145,6 +151,11 @@ export function SittingSetup({ data, edit, close, busy = false }: SittingSetupPr
         </ul>
       </section>
 
+      {itemIds ? (
+        <p style={{ margin: 0 }}>
+          Every question from this exam, in its order. After you submit, you mark each answer, checking its key first.
+        </p>
+      ) : (
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: 12 }}>
         <label htmlFor={countId} style={{ display: 'grid', gap: 4, margin: 0, width: 150 }}>
           <span>Question count</span>
@@ -180,6 +191,7 @@ export function SittingSetup({ data, edit, close, busy = false }: SittingSetupPr
               : 'No items are ready.')}
         </small>
       </div>
+      )}
 
       <fieldset style={{ border: 0, margin: 0, padding: 0, display: 'grid', gap: 6 }}>
         <legend style={{ padding: 0, fontWeight: 630 }}>Timing</legend>

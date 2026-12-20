@@ -155,6 +155,8 @@ export const studioPort: StudioPort = {
     return track(invoke<string>('teach_lesson', { share, approved, progress }))
   },
   previewChat: (share) => invoke<string>('preview_chat', { share }),
+  previewExam: (share) => track(invoke<string>('preview_exam', { share })),
+  readExam: (share, approved) => track(invoke<string>('read_exam', { share, approved })),
   cancelChat: () => invoke<void>('cancel_chat'),
   chat(share, approved, onText) {
     const text = new Channel<string>()

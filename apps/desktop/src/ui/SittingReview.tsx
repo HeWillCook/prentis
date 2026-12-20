@@ -20,6 +20,7 @@ import {
   type WrapperAnswers,
 } from '../contracts'
 import { localClock } from './clock'
+import { ExamMarking } from './ExamMarking'
 import { MathText } from './MathText'
 
 // After a sitting has been submitted, this panel runs the three local review stages:
@@ -209,6 +210,8 @@ function SubmittedReview({ data, edit, close, sitting }: SubmittedProps) {
           ))}
         </div>
       )}
+
+      <ExamMarking data={data} edit={edit} sitting={sitting} />
 
       <section aria-labelledby={blindId} style={{ display: 'grid', gap: 10 }}>
         <h3 id={blindId}>Blind review</h3>

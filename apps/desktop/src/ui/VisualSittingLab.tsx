@@ -26,6 +26,7 @@ import { SittingSetup } from './SittingSetup'
 import { SittingSurface } from './SittingSurface'
 import { Modal } from './StudySetup'
 import type { ExampleLab as VisualCheckLab } from './exampleLab'
+import { ExamMarkLab, ExamReadLab } from './VisualExamLab'
 
 // Developer-only sitting labs for the visual check. Every mode runs the real app-layer
 // sitting state machine over a synthetic subject: no live calls, no private data and no
@@ -45,6 +46,8 @@ const titles: Record<Extract<VisualCheckLab, {kind: 'sitting'}>['mode'], string>
   setup: 'Sitting: set up and start under the exam rules',
   review: 'Sitting: blind review, miss tags and the wrapper',
   practice: 'Sitting: mixed practice across topics',
+  'exam-read': 'Practice exam: read a file, then practise it',
+  'exam-mark': 'Practice exam: mark answers after the sitting',
 }
 
 function labClock(): Clock {
@@ -673,6 +676,10 @@ function LabBody({ mode }: { mode: VisualCheckLab['mode'] }) {
       return <ReviewLab />
     case 'practice':
       return <PracticeLab />
+    case 'exam-read':
+      return <ExamReadLab />
+    case 'exam-mark':
+      return <ExamMarkLab />
     default:
       return null
   }

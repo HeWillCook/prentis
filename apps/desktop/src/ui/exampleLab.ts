@@ -33,6 +33,7 @@ export const exampleLab = z.discriminatedUnion('kind', [
     kind: z.literal('sitting'),
     mode: z.enum([
       'contract', 'takeover', 'questions', 'gates', 'boundary', 'mixed', 'setup', 'review', 'practice',
+      'exam-read', 'exam-mark',
     ]),
   }),
   z.strictObject({

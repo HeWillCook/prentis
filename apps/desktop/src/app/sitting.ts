@@ -29,7 +29,7 @@ export {
   type SittingHelpKind,
   type SittingPermission,
 } from '../learning'
-import { checkItem, itemAnswerSeen, itemTaskId, locateItem, selectFreshItems, subjectItems } from './items'
+import { checkItem, itemAnswerSeen, itemTaskId, locateItem, selectFreshItems, sittingItems, subjectItems } from './items'
 import { bankLookupItems } from './palette'
 import { localAnswer } from './localAnswer'
 import { maxEvidence, type Clock } from './memory'
@@ -63,7 +63,7 @@ export type SittingStartOptions = {
 }
 
 function findItem(data: Subject, id: string): Item | undefined {
-  return subjectItems(data).find((item) => item.id === id)
+  return sittingItems(data).find((item) => item.id === id)
 }
 
 function stable(value: unknown): unknown {
@@ -88,6 +88,19 @@ function itemSnapshot(data: Subject, item: Item): string | undefined {
   const located = locateItem(data, item)
   if (!located) return undefined
   let checker: unknown
+  if (located.kind === 'exam') {
+    // The key is marked after the sitting, kept or fixed by the learner, so it is not part of
+    // what was served: only the question the learner saw is.
+    const { question } = located
+    return taskHash(
+      JSON.stringify(
+        stable({
+          item: { stem: item.stem, type: item.type, ...(item.topic ? { topic: item.topic } : {}) },
+          checker: { answer: question.answer, table: question.table, source: question.source },
+        }),
+      ),
+    )
+  }
   if (located.kind === 'bank') {
     checker = {
       kind: located.entry.kind,
@@ -143,10 +156,11 @@ export function startSitting(
   if (!examDate(data)) {
     return { data, reason: 'Set an exam date in the class contract before starting a sitting.' }
   }
-  const all = subjectItems(data)
   let chosen: Item[]
   if (options.itemIds) {
-    const byId = new Map(all.map((item) => [item.id, item]))
+    // An explicit list may name a whole practice exam, suggested keys included: those answers
+    // wait to be marked after the sitting (ADR 0017).
+    const byId = new Map(sittingItems(data).map((item) => [item.id, item]))
     // The cap reads the raw list, before duplicate ids are collapsed.
     if (options.itemIds.length > maxSittingItems) {
       return { data, reason: `A sitting holds at most ${maxSittingItems} items.` }
@@ -157,7 +171,7 @@ export function startSitting(
     if (missing) return { data, reason: 'That item is no longer in the subject.' }
     chosen = ids.map((id) => byId.get(id)!)
   } else {
-    const pool = selectFreshItems(data, all)
+    const pool = selectFreshItems(data, subjectItems(data))
     if (pool.length < sittingMinItems) return { data, reason: 'A sitting needs at least one item.' }
     const requested = options.size ?? pool.length
     if (!Number.isInteger(requested) || requested < sittingMinItems) {
@@ -291,7 +305,7 @@ function evidenceRecord(
 ): { record: EvidenceRecord; topicId?: string } | undefined {
   const located = locateItem(data, item)
   const task = itemTaskId(data, item)
-  if (!located || !task || located.kind === 'bank') return undefined
+  if (!located || !task || located.kind !== 'checkpoint') return undefined
   const seen = itemAnswerSeen(data, item)
   const result = checked.matches ? 'match' : 'mismatch'
   const ref = item.ref
@@ -325,7 +339,7 @@ export function submit(
 ): SittingResultResponse {
   const sitting = activeSitting(data)
   if (!sitting) return { data, reason: 'There is no sitting in progress.' }
-  const byId = new Map(subjectItems(data).map((item) => [item.id, item]))
+  const byId = new Map(sittingItems(data).map((item) => [item.id, item]))
   const candidates = reviewCandidates(data)
   const storedEvidence = data.evidence ?? []
   let evidence = effectiveEvidence(storedEvidence, data.keyDisputes)
@@ -391,8 +405,9 @@ export function submit(
       seen,
       ...(checked.slip && !checked.matches ? { slip: checked.slip } : {}),
     }
-    // Bank recall items keep their result in the sitting only: the bank never records evidence.
-    if (item.ref.kind !== 'bank') {
+    // Bank recall and practice-exam items keep their result in the sitting only: neither
+    // records evidence (ADR 0017).
+    if (item.ref.kind === 'checkpoint') {
       const day = dayOf(at)
       const ref = item.ref
       const candidate =

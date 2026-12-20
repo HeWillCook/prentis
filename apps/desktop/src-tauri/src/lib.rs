@@ -80,6 +80,7 @@ enum Operation {
     WriteSubject(i64, Value),
     Browse(Value),
     Preview(Value),
+    PreviewExam(Value),
     Folder(String, String, Option<PathBuf>),
     Create(PathBuf, Value),
     Open(PathBuf, String),
@@ -147,6 +148,7 @@ async fn database(window: WebviewWindow, operation: Operation) -> Result<Value, 
             }
             Operation::Browse(request) => subjects::browse(&db, &request),
             Operation::Preview(share) => subjects::preview(&db, &share).map(Value::String),
+            Operation::PreviewExam(share) => subjects::preview_exam(&db, &share).map(Value::String),
             Operation::Save(revision, draft, pdfs) => {
                 storage::save_with_pdfs(&mut db, revision, &draft, &pdfs)
                     .map(Value::from)
@@ -396,6 +398,8 @@ struct Session {
     // A module chat runs beside a lesson turn, with its own ticket, slot and process.
     chat_pending: Mutex<Option<Arc<AtomicBool>>>,
     chat_preview: Mutex<Option<(Value, Value)>>,
+    // A practice exam read (ADR 0017) holds its own approval and uses the lesson slot.
+    exam_preview: Mutex<Option<(Value, Value)>>,
 }
 impl Session {
     fn cancel_lesson(&self) {
@@ -404,6 +408,7 @@ impl Session {
         }
         self.filing.lock().unwrap().take();
         self.preview.lock().unwrap().take();
+        self.exam_preview.lock().unwrap().take();
     }
     fn cancel(&self) {
         self.cancel_lesson();
@@ -646,6 +651,48 @@ async fn teach_lesson(
 }
 
 #[tauri::command]
+async fn preview_exam(window: WebviewWindow, share: Value) -> Result<Value, &'static str> {
+    authorize(&window)?;
+    let approved = database(window.clone(), Operation::PreviewExam(share.clone())).await?;
+    *window.state::<Session>().exam_preview.lock().unwrap() = Some((share, approved.clone()));
+    Ok(approved)
+}
+
+/// The teacher reads one practice exam and suggests its questions and keys. It never touches
+/// the desk or study data: the renderer checks the reply and keeps every key a suggestion.
+#[tauri::command]
+async fn read_exam(window: WebviewWindow, share: Value, approved: String) -> Result<String, &'static str> {
+    authorize(&window)?;
+    let ticket = window.state::<Session>().exam_preview.lock().unwrap().take();
+    if ticket
+        .as_ref()
+        .is_none_or(|(scope, payload)| scope != &share || payload != &approved)
+    {
+        return Err("Review the question again before sending.");
+    }
+    let session_window = window.clone();
+    with_harness(window, move |dir, cancel| {
+        let session = session_window.state::<Session>();
+        let install = share["install"].as_str().ok_or("Missing harness")?;
+        let harness_dir = dir.join("harness");
+        let mut harness = verified_harness(&session.conversations, &harness_dir, install, || {
+            antigravity::ready(&harness_dir, install, cancel)
+        })?;
+        let db = storage::open(&study_file(dir).map_err(|_| "Unavailable")?)
+            .map_err(|_| "Could not open study data")?;
+        subjects::recheck_exam(&db, &share, &approved)?;
+        let reply = harness
+            .exam_with(&approved, share["model"].as_str().ok_or("Select a model")?, cancel)
+            .inspect_err(|_| session.conversations.lock().unwrap().invalidate_verified())?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Stopped.");
+        }
+        Ok(reply)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn preview_chat(window: WebviewWindow, share: Value) -> Result<Value, &'static str> {
     authorize(&window)?;
     let approved = database(window.clone(), Operation::Preview(share.clone())).await?;
@@ -797,6 +844,8 @@ pub fn run() {
             cancel_lesson,
             preview_chat,
             teach_chat,
+            preview_exam,
+            read_exam,
             cancel_chat,
             load_study,
             load_pdf,

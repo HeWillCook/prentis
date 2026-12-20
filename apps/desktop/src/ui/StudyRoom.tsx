@@ -42,6 +42,7 @@ import {
   activeSitting,
   examDate,
   subjectItems,
+  examItems,
   answer as answerSitting,
   abandon as abandonSitting,
   fitsWork,
@@ -214,6 +215,7 @@ const hintAsk = (level: number) => 'Give me a level ' + level + ' hint (of 3) fo
 const SittingSetup = lazy(() => import('./SittingSetup').then(m => ({ default: m.SittingSetup })))
 const SittingReview = lazy(() => import('./SittingReview').then(m => ({ default: m.SittingReview })))
 const MixedPractice = lazy(() => import('./MixedPractice').then(m => ({ default: m.MixedPractice })))
+const PracticeExam = lazy(() => import('./PracticeExam').then(m => ({ default: m.PracticeExam })))
 const SittingSurface = lazy(() =>
   import('./SittingSurface').then((module) => ({ default: module.SittingSurface })),
 )
@@ -391,7 +393,7 @@ export function StudyRoom({
   const { narrow, setDrawing, reveal } = view
   const [librarySection, setLibrarySection] = useState<LibrarySection>('all')
   const [subjectSettings,showSubjectSettings]=useState(false)
-  const [exam, showExam] = useState<{ mode: 'mix' | 'sit' | 'blind'; size?: number; name?: string }>()
+  const [exam, showExam] = useState<{ mode: 'mix' | 'sit' | 'blind' | 'paper'; size?: number; name?: string; itemIds?: string[] }>()
   const closeExam = () => showExam(undefined)
   const [sheetOpen, showSheet] = useState<{ topic?: string }>()
   // The Practice card takes the desk while open. It is local: opening or answering it never
@@ -1501,6 +1503,7 @@ export function StudyRoom({
       case 'mix':
       case 'sit':
       case 'blind':
+      case 'exam':
         return examBusy ? 'Wait for the current reply to finish.' : undefined
       case 'sheet':
         // A pack command is hidden from a subject whose packs exclude it, and refused if
@@ -1613,7 +1616,7 @@ export function StudyRoom({
     }
     saveCard(mod)
   }
-  function openExam(mode: 'mix' | 'sit' | 'blind', arg = '') {
+  function openExam(mode: 'mix' | 'sit' | 'blind' | 'paper', arg = '') {
     if (examBusy || activeSitting(journal.data)) return
     if (mode === 'mix' && arg && !/^(?:[6-9]|10)$/.test(arg)) {
       fail('Choose 6 to 10 questions, for example /mix 8.')
@@ -1722,6 +1725,9 @@ export function StudyRoom({
       case 'sit':
       case 'blind':
         openExam(command.id, arg)
+        return
+      case 'exam':
+        openExam('paper')
         return
       case 'sheet':
         showSheet({ ...(arg.trim() ? { topic: arg.trim() } : {}) })
@@ -4364,9 +4370,28 @@ export function StudyRoom({
       {exam && (
         <SurfaceBoundary close={closeExam}>
           <Modal title={exam.mode === 'mix' ? 'Mixed practice' : exam.mode === 'blind' ? 'Blind review'
+            : exam.mode === 'paper' ? 'Practice exams'
             : exam.name ? 'Set up a sitting · ' + exam.name : 'Set up a sitting'} close={closeExam}>
             <Suspense fallback={<p role="status">Opening practice…</p>}>
-              {exam.mode === 'mix' ? (
+              {exam.mode === 'paper' ? (
+                <PracticeExam
+                  data={data}
+                  edit={edit}
+                  close={closeExam}
+                  port={port}
+                  install={install}
+                  model={model}
+                  flush={flush}
+                  busy={examBusy}
+                  sit={(sourceId) =>
+                    showExam({
+                      mode: 'sit',
+                      name: (data.sources.find((source) => source.id === sourceId)?.name ?? 'Practice exam').slice(0, 80),
+                      itemIds: examItems(data, sourceId).map((item) => item.id),
+                    })
+                  }
+                />
+              ) : exam.mode === 'mix' ? (
                 <MixedPractice data={data} edit={edit} close={closeExam} size={exam.size} />
               ) : exam.mode === 'blind' ? (
                 data.sitting?.status === 'submitted' ? (
@@ -4378,7 +4403,7 @@ export function StudyRoom({
                   </>
                 )
               ) : (
-                <SittingSetup busy={examBusy} data={data} edit={edit} close={closeExam} />
+                <SittingSetup busy={examBusy} data={data} edit={edit} close={closeExam} itemIds={exam.itemIds} />
               )}
             </Suspense>
           </Modal>

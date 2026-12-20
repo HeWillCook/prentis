@@ -7,6 +7,7 @@ import { packId, type PackId } from './packs'
 import { classContract, examDay, type TeacherClassContract } from './classContract'
 import { discriminationRecord, maxDiscrimination } from './items'
 import { sittingRun } from './sitting'
+import { examQuestion, maxExamQuestions } from './exam'
 import { readerClip, writingDraft, writingLimits, type TeacherNotes } from './writing'
 import {
   evidenceRecord,
@@ -695,6 +696,9 @@ export const subject = z
     writing: writingDraft.optional(),
     // Saved reader highlights, cards and quotes. Absent on subjects saved before they existed.
     clips: z.array(readerClip).max(writingLimits.clips).optional(),
+    // Questions from the learner's practice exams, each with a suggested or kept key
+    // (ADR 0017). Absent on subjects saved before practice exams existed.
+    examQuestions: z.array(examQuestion).max(maxExamQuestions).optional(),
   })
   .refine(
     (s) =>
@@ -702,6 +706,7 @@ export const subject = z
       new Set((s.saved ?? []).map((i) => i.id)).size === (s.saved ?? []).length &&
       new Set((s.bank ?? []).map((e) => e.id)).size === (s.bank ?? []).length &&
       new Set((s.clips ?? []).map((c) => c.id)).size === (s.clips ?? []).length &&
+      new Set((s.examQuestions ?? []).map((q) => q.id)).size === (s.examQuestions ?? []).length &&
       new Set(s.sheet?.entryIds ?? []).size === (s.sheet?.entryIds ?? []).length &&
       new Set((s.review?.deferred ?? []).map((d) => d.item)).size === (s.review?.deferred ?? []).length &&
       new Set((s.packs ?? [])).size === (s.packs ?? []).length &&
@@ -792,6 +797,15 @@ export type Share = {
   learnerNotes?: TeacherNotes
   brief?: string
 }
+// One practice-exam read (ADR 0017): the subject, the chosen file and its page text, and
+// nothing else. The host checks the file is the subject's own and bounds every page.
+export type ExamShare = {
+  id: string
+  revision: number
+  install: Install
+  model: TeacherModel
+  exam: { source: string; pages: { page: number; text: string }[] }
+}
 export interface StudioPort {
   folder?: FolderPort
   list(): Promise<{ id: string; name: string }[]>
@@ -808,6 +822,9 @@ export interface StudioPort {
   previewChat?(share: Share): Promise<string>
   chat?(share: Share, approved: string, onText?: (soFar: string) => void): Promise<string>
   cancelChat?(): Promise<void>
+  // The teacher reads one practice exam and suggests its questions; the reply is checked again.
+  previewExam?(share: ExamShare): Promise<string>
+  readExam?(share: ExamShare, approved: string): Promise<string>
   loadProfile?(): Promise<LearnerProfile>
   saveProfile?(profile: LearnerProfile): Promise<void>
 }

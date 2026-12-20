@@ -5,7 +5,7 @@ import { id } from './activity'
 // tag, plus where it lives in the subject. Like a review item it points at its source and
 // never repeats the Beat or bank entry around it.
 
-export const itemType = z.enum(['numeric', 'symbolic', 'rate', 'property', 'recall'])
+export const itemType = z.enum(['numeric', 'symbolic', 'rate', 'property', 'recall', 'written'])
 export type ItemType = z.infer<typeof itemType>
 
 export const itemId = z.string().min(1).max(160)
@@ -30,6 +30,8 @@ export const itemRef = z.discriminatedUnion('kind', [
     module: id.optional(),
   }),
   z.strictObject({ kind: z.literal('bank'), entry: id }),
+  // A question from a practice exam the learner added (ADR 0017).
+  z.strictObject({ kind: z.literal('exam'), question: id }),
 ])
 export type ItemRef = z.infer<typeof itemRef>
 

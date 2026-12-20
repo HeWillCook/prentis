@@ -127,6 +127,42 @@ mod tests {
         assert!(preview(&db, &many).is_err());
     }
     #[test]
+    fn a_practice_exam_sends_only_its_own_bounded_pages() {
+        let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+        let data = json!({"version":1,"id":"one","name":"Stats","goal":"","deadline":"","active":"t",
+            "threads":[{"id":"t","draft":"private draft","entries":[]}],"topics":["Intervals"],
+            "sources":[{"id":"final","name":"Practice final.pdf","pages":[{"label":"p1","text":"1. Find the CI."}]}]});
+        save(&db, 0, &data).unwrap();
+        let share = json!({"id":"one","revision":1,"exam":{"source":"final","pages":[{"page":1,"text":"1. Find the CI."},{"page":2,"text":"2. Test it."}]}});
+        let approved = preview_exam(&db, &share).unwrap();
+        let prompt: Value = serde_json::from_str(&approved).unwrap();
+        assert_eq!(prompt["file"], "Practice final.pdf");
+        assert_eq!(prompt["topics"], json!(["Intervals"]));
+        assert_eq!(prompt["pages"][1]["page"], 2);
+        // Nothing else from the subject travels: no draft, notes, brief or history.
+        assert!(!approved.contains("private draft"));
+        assert_eq!(prompt.as_object().unwrap().len(), 4);
+        assert!(recheck_exam(&db, &share, &approved).is_ok());
+        // A file the subject does not hold, extra fields, unordered, empty or oversized pages are refused.
+        for wrong in [
+            json!({"source":"other","pages":[{"page":1,"text":"x"}]}),
+            json!({"source":"final","pages":[{"page":1,"text":"x"}],"notes":"y"}),
+            json!({"source":"final","pages":[{"page":1,"text":"x","extra":1}]}),
+            json!({"source":"final","pages":[{"page":2,"text":"x"},{"page":1,"text":"y"}]}),
+            json!({"source":"final","pages":[{"page":1,"text":"  "}]}),
+            json!({"source":"final","pages":[]}),
+            json!({"source":"final","pages":[{"page":1,"text":"x".repeat(6001)}]}),
+            json!({"source":"final","pages":(1..=8).map(|n| json!({"page":n,"text":"x".repeat(5500)})).collect::<Vec<_>>()}),
+            json!({"source":"final","pages":(1..=25).map(|n| json!({"page":n,"text":"x"})).collect::<Vec<_>>()}),
+        ] {
+            let mut bad = share.clone();
+            bad["exam"] = wrong;
+            assert!(preview_exam(&db, &bad).is_err());
+        }
+        // A changed approval is stale.
+        assert!(recheck_exam(&db, &share, "{}").is_err());
+    }
+    #[test]
     fn shared_notes_reach_the_teacher_only_as_a_bounded_object() {
         let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
         let data = json!({"version":1,"id":"one","name":"Stats","goal":"","deadline":"","active":"t",
@@ -490,6 +526,80 @@ pub fn recheck(db: &Connection, share: &Value, approved: &str) -> Result<Value> 
         return Err(STALE);
     }
     Ok(row)
+}
+
+// A practice exam the learner picked (ADR 0017). The app reads the file's text the way the
+// reader does; the host checks the file is one of the subject's own and bounds every page,
+// then builds a short prompt with nothing else from the subject: no notes, brief, profile,
+// history or excerpts. Anything malformed or too large is refused, never trimmed.
+const MAX_EXAM_PAGES: usize = 24;
+const MAX_EXAM_PAGE_CHARS: usize = 6000;
+const MAX_EXAM_BYTES: usize = 40_000;
+
+fn project_exam(share: &Value, row: &Value) -> Result<String> {
+    let data = &row["data"];
+    let exam = share["exam"].as_object().ok_or(INVALID)?;
+    if exam.keys().any(|k| !matches!(k.as_str(), "source" | "pages")) {
+        return Err(INVALID);
+    }
+    let id = key(&share["exam"]["source"])?;
+    let source = array(&data["sources"], MAX_SOURCES)?
+        .iter()
+        .find(|s| s["id"] == id)
+        .ok_or(STALE)?;
+    let pages = array(&share["exam"]["pages"], MAX_EXAM_PAGES)?;
+    if pages.is_empty() {
+        return Err(INVALID);
+    }
+    let mut out = Vec::with_capacity(pages.len());
+    let mut bytes = 0;
+    let mut last = 0;
+    for page in pages {
+        let fields = page.as_object().ok_or(INVALID)?;
+        if fields.keys().any(|k| !matches!(k.as_str(), "page" | "text")) {
+            return Err(INVALID);
+        }
+        let number = page["page"]
+            .as_u64()
+            .filter(|n| *n >= 1 && *n <= 2000 && *n > last)
+            .ok_or(INVALID)?;
+        last = number;
+        let text = string(&page["text"], MAX_EXAM_PAGE_CHARS)?;
+        if text.trim().is_empty() {
+            return Err(INVALID);
+        }
+        bytes += text.len();
+        out.push(json!({"page":number,"text":text}));
+    }
+    if bytes > MAX_EXAM_BYTES {
+        return Err(INVALID);
+    }
+    let topics = array(&data["topics"], 60)?
+        .iter()
+        .map(|t| string(t, 300))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(json!({"subject":string(&data["name"],300)?,"file":string(&source["name"],300)?,
+        "topics":topics,"pages":out})
+    .to_string())
+}
+
+pub fn preview_exam(db: &Connection, share: &Value) -> Result<String> {
+    let row = load(db, key(&share["id"])?)?;
+    if row["revision"] != share["revision"] {
+        return Err(STALE);
+    }
+    project_exam(share, &row)
+}
+
+// An autosave may land while the teacher reads; what was sent must still be exactly what the
+// subject would send now.
+pub fn recheck_exam(db: &Connection, share: &Value, approved: &str) -> Result<()> {
+    let row = load(db, key(&share["id"])?)?;
+    let revision = row["revision"].as_i64().ok_or(STALE)?;
+    if revision < share["revision"].as_i64().ok_or(STALE)? || project_exam(share, &row)? != approved {
+        return Err(STALE);
+    }
+    Ok(())
 }
 
 pub fn preview(db: &Connection, share: &Value) -> Result<String> {
