@@ -196,6 +196,7 @@ export const reviewItemRef = z.union([
     module: id.optional(),
   }),
   z.strictObject({ kind: z.literal('bank'), entry: id }),
+  z.strictObject({ kind: z.literal('interview'), source: z.enum(['mock', 'leetcode']), entry: id }),
 ])
 export type ReviewItemRef = z.infer<typeof reviewItemRef>
 

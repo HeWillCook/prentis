@@ -1,0 +1,134 @@
+{
+  "version": "interview-pack-proposed",
+  "title": "Interview pack checks",
+  "intro": "Use the synthetic examples to check the Interview pack with a scripted teacher. Use a practice subject to check Today and offline behavior.",
+  "checks": [
+    {
+      "id": "interview-pack-confirm",
+      "rev": 1,
+      "area": "Settings",
+      "tag": "new",
+      "title": "The teacher can suggest Interview and you decide when to turn it on",
+      "why": "The pack should appear only after the learner saves it.",
+      "when": "Setting up a synthetic subject for technical interviews.",
+      "steps": [
+        "Open Settings and choose **Ask teacher about the Interview pack** with a fixture set to suggest it",
+        "Choose **Select Interview**, then close Settings before saving",
+        "Open Settings again, enable Interview, and choose **Save packs**",
+        "Open **Interview** from the subject bar. Close it, turn Interview off, then turn it back on"
+      ],
+      "expect": [
+        "The suggestion waits for the learner to select and save",
+        "The Interview button and command appear only when enabled",
+        "Saved Interview work returns when the pack is enabled again"
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "settings"
+      },
+      "targets": [
+        "Open synthetic Settings"
+      ],
+      "open": {
+        "command": "settings",
+        "label": "Open Settings"
+      }
+    },
+    {
+      "id": "interview-mock-guard",
+      "rev": 1,
+      "area": "Mock interview",
+      "tag": "new",
+      "title": "Clarify the prompt, keep your code, and trace the score",
+      "why": "A useful mock lets the candidate talk through decisions without receiving a solution.",
+      "when": "Taking a timed mock with a synthetic prompt and a teacher fixture.",
+      "steps": [
+        "Open the synthetic Interview example, start a round, finish Introduction and type the fixture’s sample answer, return 0.",
+        "Ask about constraints, then try a fixture reply containing a code hint",
+        "Close and reopen Interview, resume the round and continue to Scoring",
+        "Ask for a score with a fixture that marks the tests No",
+        "Repeat in a narrow window with the clock hidden through Accessibility"
+      ],
+      "expect": [
+        "The valid reply supplies a problem fact and the hint reply is held",
+        "The code and its plain-text formatting survive closing and reopening",
+        "The score has four verdicts with excerpts and the first gap names the next retry",
+        "Every relevant control remains reachable by keyboard"
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "mock"
+      },
+      "targets": [
+        "Open synthetic Interview"
+      ],
+      "open": {
+        "command": "interview",
+        "label": "Open Interview after enabling the pack"
+      }
+    },
+    {
+      "id": "interview-story-coverage",
+      "rev": 1,
+      "area": "Story Bank",
+      "tag": "new",
+      "title": "Save a story, inspect coverage, and rehearse one follow-up",
+      "why": "Practice should surface which principles still lack a concrete story.",
+      "when": "Preparing STAR and GenAI examples with synthetic content.",
+      "steps": [
+        "Open the synthetic example, choose **Story Bank**, then choose **Principles and targets**.",
+        "Set two sample principles and a target of one STAR and one GenAI example",
+        "Add a GenAI story with evidence and tag it with one principle",
+        "Find the story by its title and ask for a follow-up with a teacher fixture",
+        "Close and reopen the example. Find the saved story again."
+      ],
+      "expect": [
+        "Coverage names the other principle and the GenAI count reads 1 of 1",
+        "The drill shares the selected story and asks a neutral question",
+        "The saved story remains available after closing the pack."
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "story"
+      },
+      "targets": [
+        "Open synthetic Story Bank"
+      ],
+      "open": {
+        "command": "interview",
+        "label": "Open Interview after enabling the pack"
+      }
+    },
+    {
+      "id": "interview-retry-today",
+      "rev": 1,
+      "area": "Review",
+      "tag": "new",
+      "title": "A hinted solve comes back through Today",
+      "why": "A practice gap should stay visible until the retry succeeds without help.",
+      "when": "Returning on a later day after a hinted coding attempt.",
+      "steps": [
+        "Open the synthetic Review example. It starts with a hinted LeetCode attempt from two days ago.",
+        "In a real subject with an older attempt, also check that Today offers the same item.",
+        "Choose **Open retry**, then copy the problem link",
+        "Log a solved unaided attempt for the same URL and reopen Review"
+      ],
+      "expect": [
+        "Today counts the unresolved attempt and the Review card names the retry",
+        "Opening the retry fills the original problem title and URL",
+        "The successful retry removes that queue item and both attempts remain in the log"
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "review"
+      },
+      "targets": [
+        "Open synthetic Review"
+      ],
+      "open": {
+        "command": "review",
+        "label": "Open Review in the synthetic subject"
+      }
+    }
+  ]
+}

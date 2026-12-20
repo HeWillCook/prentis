@@ -80,6 +80,15 @@ import {
 } from '../src/contracts'
 
 const sittingGated = [
+  'abandonRound',
+  'advanceRound',
+  'editRound',
+  'logAttempt',
+  'markRoundAssisted',
+  'saveInterviewSettings',
+  'saveStory',
+  'scoreRound',
+  'startRound',
   'addBankEntry',
   'addChatMessage',
   'applyModuleUpdate',
@@ -129,6 +138,11 @@ const sittingGated = [
 ] as const
 
 const notHelp = [
+  'firstInterviewGap',
+  'interviewCoverage',
+  'interviewEnabled',
+  'interviewPhase',
+  'interviewTiming',
   'abandon',
   'acceptPlan',
   'acceptProfileText',
@@ -366,6 +380,12 @@ const notHelp = [
 // The reviewer named these: their only UI callers are unmounted during a sitting, so the
 // takeover tests cover them rather than each function carrying its own gate.
 const blockedByTakeover = [
+  'interviewDataFor',
+  'interviewOptions',
+  'interviewReply',
+  'interviewRetries',
+  'storyOptions',
+  'storyReply',
   'ensureBankModule',
   'openSaved',
   'pinBlockAsReference',
@@ -468,7 +488,31 @@ function fixture() {
   return { clock, item, live, mod, work }
 }
 
+function interviewDuringSitting(live: Subject) {
+  const data: Subject = { ...live, packs: ['interview'], sitting: undefined }
+  const started = app.startRound(data, 'round', now)!
+  return { ...started, sitting: live.sitting }
+}
+
 const refusedCases: Record<(typeof sittingGated)[number], (f: ReturnType<typeof fixture>) => boolean> = {
+  abandonRound: ({ live }) => !app.abandonRound(interviewDuringSitting(live), 'round', now),
+  advanceRound: ({ live }) => !app.advanceRound(interviewDuringSitting(live), 'round', 'intro', now),
+  editRound: ({ live }) => !app.editRound(interviewDuringSitting(live), 'round', 'intro', 'Sample', now),
+  markRoundAssisted: ({ live }) => !app.markRoundAssisted(interviewDuringSitting(live), 'round', true, now + 180_000),
+  logAttempt: ({ live }) => !app.logAttempt(interviewDuringSitting(live), {
+    id: 'attempt', title: 'Sample', url: 'https://leetcode.com/problems/sample/', help: 'hinted',
+    solved: true, minutes: 10, bug: 'Off by one', retry: 'Check the first element',
+  }, { now, day }),
+  saveInterviewSettings: ({ live }) => !app.saveInterviewSettings(interviewDuringSitting(live), {
+    principles: ['Ownership'], starTarget: 1, genaiTarget: 1,
+  }),
+  saveStory: ({ live }) => !app.saveStory(interviewDuringSitting(live), {
+    id: 'story', title: 'Sample', kind: 'star', situation: 'A device failed', task: 'Find the cause',
+    actions: 'I ran a test', result: 'The test passed', principles: ['Ownership'],
+  }),
+  scoreRound: ({ live }) => !app.scoreRound(interviewDuringSitting(live), 'round', 'no ""\nno ""\nno ""\nno ""',
+    { day, now: now + 60 * 60_000 }),
+  startRound: ({ live }) => !app.startRound({ ...live, packs: ['interview'] }, 'round', now),
   addBankEntry: (f) =>
     !!addBankEntry(
       f.live,

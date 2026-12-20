@@ -2,12 +2,14 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
+import proposedInterviewChecks from '../../../docs/superpowers/plans/interview-pack-checks.json?raw'
 import type { Subject } from '../src/contracts'
 import { VisualCheckBench } from '../src/ui/VisualCheck'
 import { visualCheckLoad } from '../src/ui/visualCheckContent'
 import {
   buildVisualCheckSubject,
   parseVisualCheckContent,
+  parseVisualCheckJson,
   updateVisualCheckNote,
   type VisualCheckLoad,
 } from '../src/ui/visualCheckLogic'
@@ -65,6 +67,20 @@ test.each(shipped?.checks.filter((check) => check.example) ?? [])(
     }
   },
 )
+
+test('the proposed interview checks load with their synthetic examples', async () => {
+  const load = parseVisualCheckJson(proposedInterviewChecks)
+  if (!load.ok) throw Error(load.issues.join('\n'))
+  const user = userEvent.setup()
+  render(<Harness load={load} />)
+  for (const check of load.content.checks) {
+    await jump(user, check.title)
+    const example = within(screen.getByLabelText('Live example'))
+    for (const target of check.targets ?? []) {
+      expect(example.getByRole('button', { name: target })).toBeVisible()
+    }
+  }
+})
 
 test('every shipped check that embeds an example names at least one target', () => {
   for (const check of shipped?.checks ?? []) if (check.example) expect(check.targets?.length, check.id).toBeGreaterThan(0)

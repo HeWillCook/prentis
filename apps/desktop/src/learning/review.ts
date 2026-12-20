@@ -107,6 +107,7 @@ export type ReviewCandidate = {
   // A confirmed bank entry: when it was confirmed and its last drill.
   confirmedAt?: number
   drill?: BankDrill
+  retry?: { day: string; at: number }
 }
 
 export type ReviewItem = {
@@ -247,7 +248,7 @@ export function earnsRetention(
 
 export type ReviewPlan = {
   // Today's items, in the order the ladder and the ceiling give them: Beat items first,
-  // then the bank entries the half-ceiling leaves room for.
+  // then interview retries and the bank entries the half-ceiling leaves room for.
   items: ReviewItem[]
   // Everything due now, including what the ceiling holds back for later days.
   backlog: number
@@ -286,7 +287,8 @@ export function planReview(
     // A checkpoint that has never been attempted is not an item; a bank entry due its
     // first drill is, because confirming it was the learner's own act.
     if (checkpoint && !candidate.tasks.some((task) => docs.has(task))) continue
-    const schedule = checkpoint
+    if (candidate.retry && candidate.retry.at > now) continue
+    const schedule = candidate.retry ? { step: 0, due: candidate.retry.day, lastSuccess: undefined } : checkpoint
       ? scheduleFrom(candidate.tasks.flatMap((task) => docs.get(task) ?? []), today)
       : drillSchedule(candidate, today, dayOf)
     const until = deferred.get(candidate.id)
@@ -314,7 +316,11 @@ export function planReview(
     })
   }
   const cap = Math.max(0, ceiling)
-  const beat = due.filter(({ candidate }) => candidate.ref.kind === 'checkpoint').sort(byDue)
+  const beat = due.filter(({ candidate }) => candidate.ref.kind !== 'bank').sort((left, right) => {
+    const first = left.candidate.retry?.at
+    const second = right.candidate.retry?.at
+    return (first ?? -1) - (second ?? -1) || byDue(left, right)
+  })
   // The bank's own order: a miss last time first, then the oldest due, as the drill pool does.
   const bank = due.filter(({ candidate }) => candidate.ref.kind === 'bank').sort(
     (left, right) => missed(left.candidate) - missed(right.candidate) || byDue(left, right),
@@ -352,7 +358,10 @@ export function nextDue(
   let soonest: string | undefined
   for (const candidate of candidates) {
     let due: string
-    if (candidate.ref.kind === 'checkpoint') {
+    if (candidate.retry) {
+      if (candidate.retry.at > now) continue
+      due = candidate.retry.day
+    } else if (candidate.ref.kind === 'checkpoint') {
       const records = candidate.tasks.flatMap((task) => docs.get(task) ?? [])
       if (!records.some((record) => record.result !== 'parked')) continue
       due = scheduleFrom(records, today).due

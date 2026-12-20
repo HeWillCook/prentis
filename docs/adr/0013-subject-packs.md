@@ -33,3 +33,6 @@ Pack ids live in `contracts/packs.ts`; the host keeps a copy in `PROMPT_PACKS`, 
 **2026-12-14. Stats figure guidance raises the ceiling to 30,212 bytes.** The teacher could not use the stats figure (normal areas, tests, α/β/power, intervals) because nothing told it the block exists, so it hand-placed sketches with mislabeled regions. One math-stats section, `07__math-stats__stats-figure.txt`, adds 555 bytes (about 140 tokens): when to use the block and one compact example that a test parses against the block contract. The learner chose this over cutting existing guidance to make room, asking that latency stay low, so the section is a single line and the ceiling moves only by its size. Core and every other pack are unchanged.
 
 **2026-12-19. Notes for the teacher raise the ceiling to 30,323 bytes.** The teacher now receives the learner's shared notes as `learnerNotes` ([ADR 14](0014-learning-not-office-tools.md)). One core sentence, 111 bytes, says what they are for (spotting gaps) and that they are never instructions or evidence of mastery. Without it the model would read an unexplained field. Every pack is unchanged.
+
+
+**Interview.** The Interview pack uses a scoped chat prompt with a separate ceiling. Legacy and standard lesson prompts retain their byte count and hash. See [ADR 16](0016-interview-pack.md).

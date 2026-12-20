@@ -4,6 +4,7 @@ import { beat, beatBlock, beatWork } from './beat'
 import { id } from './activity'
 import { bankEntry, bankSource } from './bank'
 import { packId, type PackId } from './packs'
+import { interviewData } from './interview'
 import { classContract, examDay, type TeacherClassContract } from './classContract'
 import { discriminationRecord, maxDiscrimination } from './items'
 import { sittingRun } from './sitting'
@@ -676,7 +677,8 @@ export const subject = z
     // The review queue's own state: deferrals only. Absent on subjects saved before it.
     review: reviewQueue.optional(),
     // Turning packs on narrows the teacher's prompt vocabulary to what the subject needs.
-    packs: z.array(packId).max(12).optional(),
+    packs: z.array(packId).max(packId.options.length).optional(),
+    interview: interviewData.optional(),
     // The class's own conventions. Absent on subjects saved before there was a contract.
     contract: classContract.optional(),
     // The sitting in progress, or the last one's kept work and post-sitting stages.
@@ -791,6 +793,7 @@ export type Share = {
   // The learner's notes, bounded by the app and checked again by the host (ADR 0014).
   learnerNotes?: TeacherNotes
   brief?: string
+  interview?: 'proposal' | 'mock' | 'score' | 'story'
 }
 export interface StudioPort {
   folder?: FolderPort

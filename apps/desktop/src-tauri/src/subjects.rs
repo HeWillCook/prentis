@@ -69,6 +69,40 @@ mod tests {
         assert!(preview(&db, &share).is_err());
     }
     #[test]
+    fn interview_preview_sees_only_the_scope_and_stops_when_pack_or_sitting_changes() {
+        let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+        let mut data = json!({"version":1,"id":"one","name":"Study","goal":"Coding interviews","deadline":"",
+            "active":"t","threads":[{"id":"t","draft":"private draft","entries":[{"text":"private history"}]}],
+            "sources":[],"packs":["interview"],"interview":{"stories":[{"title":"another private story"}]}});
+        save(&db, 0, &data).unwrap();
+        let mut share = json!({"id":"one","revision":1,"thread":"t","refs":[],"interview":"mock",
+            "previous":true,"brief":"private profile","learnerNotes":"private notes",
+            "focus":"{\"scope\":\"round-1\",\"question\":\"What are the constraints?\"}"});
+        let approved = preview(&db, &share).unwrap();
+        assert!(approved.contains("What are the constraints?"));
+        assert!(!approved.contains("private"));
+        assert!(!approved.contains("Coding interviews"));
+        assert_eq!(recheck(&db, &share, &approved).unwrap()["revision"], 1);
+        let mut refs = share.clone();
+        refs["refs"] = json!([{"id":"other","page":0}]);
+        assert!(preview(&db, &refs).is_err());
+
+        data["packs"] = json!([]);
+        save(&db, 1, &data).unwrap();
+        assert!(recheck(&db, &share, &approved).is_err());
+        share["revision"] = json!(2);
+        assert!(preview(&db, &share).is_err());
+        share["interview"] = json!("proposal");
+        let proposal = preview(&db, &share).unwrap();
+        assert!(proposal.contains("Coding interviews"));
+        assert!(!proposal.contains("constraints?"));
+
+        data["sitting"] = json!({"status":"active"});
+        save(&db, 2, &data).unwrap();
+        share["revision"] = json!(3);
+        assert!(preview(&db, &share).is_err());
+    }
+    #[test]
     fn a_subject_carries_its_packs_into_the_teacher_payload() {
         let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
         let data = json!({"version":1,"id":"one","name":"Stats","goal":"","deadline":"","active":"t",
@@ -500,10 +534,48 @@ pub fn preview(db: &Connection, share: &Value) -> Result<String> {
     project(db, share, &row)
 }
 
+// The Interview pack uses the same one-use chat ticket as a card, with its own
+// projection. No lesson history, notes, files or learner profile enter this lane.
+const INTERVIEW_PACK: &str = "interview";
+const INTERVIEW_PROMPT: &str = include_str!("prompt/interview/interview.txt");
+
+fn project_interview(data: &Value, share: &Value, lane: &Value) -> Result<String> {
+    let lane = match lane.as_str() {
+        Some(lane @ ("proposal" | "mock" | "score" | "story")) => lane,
+        _ => return Err(INVALID),
+    };
+    if data["sitting"]["status"] == "active"
+        || !share["thread"].is_string()
+        || !share["refs"].as_array().is_some_and(Vec::is_empty)
+        || (lane != "proposal"
+            && !data["packs"]
+                .as_array()
+                .is_some_and(|packs| packs.contains(&json!(INTERVIEW_PACK))))
+    {
+        return Err(INVALID);
+    }
+    let focus: Value = serde_json::from_str(string(&share["focus"], 12_000)?).map_err(|_| INVALID)?;
+    if !focus.is_object() || key(&focus["scope"]).is_err() {
+        return Err(INVALID);
+    }
+    let visible = if lane == "proposal" {
+        json!({"lane":lane,"subject":data["name"],"goal":data["goal"]})
+    } else {
+        json!({"lane":lane,"work":focus})
+    };
+    Ok(json!({
+        "question": format!("{}\nUse the {} task.", INTERVIEW_PROMPT, lane),
+        "visibleWork": visible
+    }).to_string())
+}
+
 fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
     let data = &row["data"];
     if share["thread"].is_string() && data["active"] != share["thread"] {
         return Err(STALE);
+    }
+    if let Some(lane) = share.get("interview") {
+        return project_interview(data, share, lane);
     }
     let thread = active(data)?;
     let entries = array(&thread["entries"], 500)?;
@@ -630,7 +702,7 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
     // an explicit empty list means core only.
     if !share["packs"].is_null() {
         let mut packs = Vec::new();
-        for pack in array(&share["packs"], 12)? {
+        for pack in array(&share["packs"], 13)? {
             packs.push(string(pack, 32)?);
         }
         prompt["packs"] = json!(packs);

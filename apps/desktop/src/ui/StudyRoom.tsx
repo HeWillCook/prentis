@@ -15,6 +15,7 @@ import { TeacherStatus } from './TeacherStatus'
 import { TiledWorkspace, type PulseTarget } from './TiledWorkspace'
 import { SurfaceBoundary } from './SurfaceBoundary'
 import { SittingBoundary, SittingFallback } from './SittingBoundary'
+import type { InterviewEdit, InterviewRetryRef, InterviewSend } from './interviewActions'
 import './whiteboard.css'
 import { useWorkbenchView } from './useWorkbenchView'
 import { SubjectTabs, ProposalView, ReviewItem, type Page } from './SubjectViews'
@@ -34,6 +35,7 @@ import {
   clearBoardPendingHelp,
   recordStep,
   openBankModule,
+  interviewEnabled,
   pinBankEntry,
   keepDetourOnDesk,
   stepAt,
@@ -211,6 +213,7 @@ const hintAsk = (level: number) => 'Give me a level ' + level + ' hint (of 3) fo
 
 // The exam sheet is its own lazy chunk: the Bank, MathText and print styles are already
 // loaded, but a learner who never opens it never pays for its panel.
+const InterviewPack = lazy(() => import('./InterviewPack').then((module) => ({ default: module.InterviewPack })))
 const SittingSetup = lazy(() => import('./SittingSetup').then(m => ({ default: m.SittingSetup })))
 const SittingReview = lazy(() => import('./SittingReview').then(m => ({ default: m.SittingReview })))
 const MixedPractice = lazy(() => import('./MixedPractice').then(m => ({ default: m.MixedPractice })))
@@ -391,6 +394,8 @@ export function StudyRoom({
   const { narrow, setDrawing, reveal } = view
   const [librarySection, setLibrarySection] = useState<LibrarySection>('all')
   const [subjectSettings,showSubjectSettings]=useState(false)
+  const [interview, setInterview] = useState<{ retry?: InterviewRetryRef }>()
+  const interviewRequest = useRef(false)
   const [exam, showExam] = useState<{ mode: 'mix' | 'sit' | 'blind'; size?: number; name?: string }>()
   const closeExam = () => showExam(undefined)
   const [sheetOpen, showSheet] = useState<{ topic?: string }>()
@@ -1502,11 +1507,12 @@ export function StudyRoom({
       case 'sit':
       case 'blind':
         return examBusy ? 'Wait for the current reply to finish.' : undefined
+      case 'interview':
       case 'sheet':
         // A pack command is hidden from a subject whose packs exclude it, and refused if
         // typed. The same `commandsFor` gate feeds the palette and the composer, so the
         // three can never disagree about which tools a subject has.
-        return commandsFor(data).some((command) => command.id === 'sheet')
+        return commandsFor(data).some((command) => command.id === id)
           ? undefined
           : 'That command belongs to a pack that is off for this subject. Turn it on in Settings (⌘,).'
       default:
@@ -1723,6 +1729,9 @@ export function StudyRoom({
       case 'blind':
         openExam(command.id, arg)
         return
+      case 'interview':
+        setInterview({})
+        return
       case 'sheet':
         showSheet({ ...(arg.trim() ? { topic: arg.trim() } : {}) })
         return
@@ -1786,6 +1795,49 @@ export function StudyRoom({
   const full = thread.entries.length >= (busy ? 499 : 500)
   const locked = busy && !sending && !checking
   const examBusy = busy || !!chatBusyId || !!otherTeacher
+  const editInterview: InterviewEdit = (change) => {
+    const next = change(journal.data)
+    if (!next) return false
+    edit({ interview: next.interview })
+    return true
+  }
+  const sendInterview: InterviewSend | undefined = port.previewChat && port.chat ? async (lane, focus, signal) => {
+    const initial = journal.data
+    if (examBusy || interviewRequest.current) throw 'Wait for the current teacher reply to finish.'
+    if (lane !== 'proposal' && !interviewEnabled(initial)) throw 'Turn on the Interview pack in Settings.'
+    if (!sittingAllows(initial, 'chat').allowed) throw 'Help is off during the sitting.'
+    interviewRequest.current = true
+    setChatBusyId('interview')
+    let sending = false
+    const cancel = () => {
+      if (sending) void port.cancelChat?.().catch(() => {})
+    }
+    signal.addEventListener('abort', cancel)
+    try {
+      const revision = await flush()
+      if (revision === null || signal.aborted) throw 'Couldn’t send the saved work. Try again.'
+      const live = journal.data
+      if (live.active !== initial.active || activeSitting(live) || (lane !== 'proposal' && !interviewEnabled(live))) {
+        throw 'This practice has changed. Open it again to send.'
+      }
+      const share: Share = {
+        id: live.id, thread: live.active, revision, entryCount: 0, install, model, refs: [],
+        focus: JSON.stringify(focus), catalog: false, previous: false, proposal: false, interview: lane,
+      }
+      const approved = await port.previewChat!(share)
+      if (signal.aborted) throw 'Stopped.'
+      sending = true
+      const raw = await port.chat!(share, approved)
+      if (signal.aborted || activeSitting(journal.data) ||
+        (lane !== 'proposal' && !interviewEnabled(journal.data)) || journal.data.active !== initial.active) throw 'Stopped.'
+      return raw
+    } finally {
+      signal.removeEventListener('abort', cancel)
+      interviewRequest.current = false
+      setChatBusyId(null)
+    }
+  } : undefined
+
   // A sitting's own status line, separate from the desk's command notice.
   const [sittingNotice, setSittingNotice] = useState('')
   // Today opens as the full card when no card is open on the desk, or as the slim bar above
@@ -3102,6 +3154,8 @@ export function StudyRoom({
           {data.name}
         </strong>
         <SubjectTabs page={page} go={go} disabled={locked} />
+        {interviewEnabled(data) && <button type="button" className="book-open" onClick={() => setInterview({})}>Interview</button>}
+
         <span className="top-spacer" aria-hidden="true" />
         {page === 'Learn' && hasBoard && (
           <div className="board-tools">
@@ -3320,6 +3374,11 @@ export function StudyRoom({
                   }}
                   lookup={practiceLookup}
                   closeLookup={closePracticeLookup}
+                  openInterviewRetry={(retry) => {
+                    showPractice(false)
+                    setPracticeLookup(undefined)
+                    setInterview({ retry })
+                  }}
                   openInBank={(entryId) => {
                     showPractice(false)
                     setPracticeLookup(undefined)
@@ -4354,10 +4413,21 @@ export function StudyRoom({
           </Suspense>
         </SurfaceBoundary>
       )}
+      {interview && interviewEnabled(data) && (
+        <SurfaceBoundary close={() => setInterview(undefined)}>
+          <Suspense fallback={<p role="status">Opening interview practice…</p>}>
+            <InterviewPack data={data} edit={editInterview} send={sendInterview}
+              retry={interview.retry} close={() => setInterview(undefined)} />
+          </Suspense>
+        </SurfaceBoundary>
+      )}
       {subjectSettings && (
         <SurfaceBoundary close={() => showSubjectSettings(false)}>
           <Suspense fallback={<p role="status">Opening settings…</p>}>
-            <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks} saveContract={saveContract} saveAccess={saveAccess} />
+            <SubjectSettings data={data} close={() => showSubjectSettings(false)} save={savePacks}
+              saveContract={saveContract} saveAccess={saveAccess} askInterview={sendInterview
+                ? (signal) => sendInterview('proposal', { scope: 'interview-proposal' }, signal)
+                : undefined} />
           </Suspense>
         </SurfaceBoundary>
       )}
