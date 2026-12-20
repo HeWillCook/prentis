@@ -124,7 +124,7 @@ export const studioPort: StudioPort = {
       .max(41)
       .parse(await invoke('browse_materials', { request: { id, source, from, query } }))
   },
-  setup: (install, action) => invoke('setup_harness', { install, action }),
+  setup: (install, action, model) => invoke('setup_harness', { install, action, model }),
   async preview(share) {
     await stopping
     const approved = await track(invoke<string>('preview_lesson', { share }))

@@ -65,7 +65,8 @@ test('connect, calibrate, start one lesson, and ask a side question without reve
       }),
     )
   await click('Set up my teacher')
-  await user.selectOptions(screen.getByLabelText('Model'), 'gemini-4-carbon-medium')
+  await user.click(screen.getByRole('radio', { name: /Claude Sonnet 5\.5/ }))
+  await user.click(screen.getByRole('radio', { name: /Quick/ }))
   await click('Check connection')
   await click('Continue')
   await create()
@@ -75,7 +76,7 @@ test('connect, calibrate, start one lesson, and ask a side question without reve
   expect(teach).not.toHaveBeenCalled()
   await click('Send')
   expect(await screen.findByText('Which part feels unfamiliar?')).toBeVisible()
-  expect(teach.mock.calls[0]![0].model).toBe('gemini-4-carbon-medium')
+  expect(teach.mock.calls[0]![0].model).toBe('claude-sonnet-5-5-low')
   await ask('Integrating factors')
   expect(await screen.findByText('Find the multiplier')).toBeVisible()
   expect(screen.queryByText(/What factor turns/)).toBeNull()

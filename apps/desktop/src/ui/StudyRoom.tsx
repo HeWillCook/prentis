@@ -77,6 +77,8 @@ import {
   blankWork,
   workMatchesTool,
   modelNames,
+  familyNames,
+  modelFamily,
   providerName,
   teacherModels,
   type TeacherModel,
@@ -846,7 +848,7 @@ export function StudyRoom({
                                   ? 'Subject folder'
                                   : e.origin === 'local'
                                     ? 'Prentis'
-                                    : modelNames[e.model ?? teacherModels[0]]}
+                                    : familyNames[modelFamily(e.model ?? teacherModels[0])]}
                               </small>
                             )}
                             <p>
@@ -1880,7 +1882,7 @@ export function StudyRoom({
             <div className="study-chat">
               <ComposerDock
                 input={input}
-                modelLabel={modelNames[model]}
+                model={model}
                 showBench={showBench}
                 hasBoard={hasBoard}
                 hasNext={!!next}
@@ -1918,7 +1920,7 @@ export function StudyRoom({
                 {!showBench&&lessonLog}
                 <ComposerDock
                   input={input}
-                  modelLabel={modelNames[model]}
+                  model={model}
                   showBench={showBench}
                   hasBoard={hasBoard}
                   hasNext={!!next}

@@ -195,6 +195,8 @@
  }
  & .question-form .compose-model:hover{color:var(--ink);border-color:var(--accent)}
  & .question-form .compose-model svg{width:14px;height:14px;color:var(--accent)}
+ & .question-form .compose-model .maker-glyph[data-maker=claude]{color:var(--clay)}
+ & .question-form .compose-model .effort-glyph{color:var(--muted)}
  & .whiteboard .study-compose .question-form{border-radius:26px}
  & .whiteboard .question-form:has(details[open]){border-radius:12px}
  & .whiteboard .question-form:has(details[open]) .ask-star{display:none}

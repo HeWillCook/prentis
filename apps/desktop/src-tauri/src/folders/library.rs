@@ -333,7 +333,7 @@ fn long_and_oversize_pdfs_are_addressable_by_original_page() {
 fn live_large_notes() {
     use std::sync::atomic::AtomicBool;
     let cancel = AtomicBool::new(false);
-    let mut harness = crate::antigravity::ready(Path::new("/"), "local", &cancel).unwrap();
+    let mut harness = crate::antigravity::ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap();
     let (db, _dir, mut data) = tests::course(&worksheet(121, 7_000_000), "Course notes.pdf");
     data["threads"][0]["draft"]=json!("Show me an interactive slope field for the final review equation on the last page of my notes. Use its exact initial value. Cite the original page number.");
     subjects::save(&db, 2, &data).unwrap();
@@ -446,7 +446,7 @@ fn office_parts_preserve_slide_numbers_and_ignore_unrelated_archive_paths() {
 fn live_image_only() {
     use std::sync::atomic::AtomicBool;
     let cancel = AtomicBool::new(false);
-    let mut harness = crate::antigravity::ready(Path::new("/"), "local", &cancel).unwrap();
+    let mut harness = crate::antigravity::ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap();
     let (db, _dir, mut data) = tests::course(&scan(), "Review.pdf");
     data["threads"][0]["draft"] =
         json!("Show me the slope field for the review exercise. Use the exact initial condition.");

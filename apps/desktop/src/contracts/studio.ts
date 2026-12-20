@@ -193,19 +193,57 @@ const journey = z
   .refine(
     (p) => p.steps.some((s) => s.id === p.next) && new Set(p.steps.map((s) => s.id)).size === p.steps.length,
   )
+// Every model Antigravity serves for teaching, as family + reasoning effort. Carbon
+// has no high effort: a synthetic drawing there ran past three minutes. The
+// first entry is the default. Saved replies name these IDs, so never remove one.
+// Keep in step with FAMILIES and EFFORTS in src-tauri/src/antigravity.rs.
 export const teacherModels = [
   'gemini-4-neon-medium',
   'gemini-4-carbon-medium',
   'gemini-4-hydrogen-medium',
+  'gemini-4-neon-low',
+  'gemini-4-neon-high',
+  'gemini-4-carbon-low',
+  'gemini-4-hydrogen-low',
+  'gemini-4-hydrogen-high',
+  'claude-sonnet-5-5-low',
+  'claude-sonnet-5-5-medium',
+  'claude-sonnet-5-5-high',
 ] as const
 export type TeacherModel = (typeof teacherModels)[number]
-export const modelNames: Record<TeacherModel, string> = {
-  'gemini-4-neon-medium': 'Gemini 4 Neon',
-  'gemini-4-carbon-medium': 'Gemini 4 Carbon',
-  'gemini-4-hydrogen-medium': 'Gemini 4 Hydrogen',
+export const teacherFamilies = ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon', 'claude-sonnet-5-5'] as const
+export type TeacherFamily = (typeof teacherFamilies)[number]
+export const teacherEfforts = ['low', 'medium', 'high'] as const
+export type TeacherEffort = (typeof teacherEfforts)[number]
+export const familyNames: Record<TeacherFamily, string> = {
+  'gemini-4-hydrogen': 'Gemini 4 Hydrogen',
+  'gemini-4-neon': 'Gemini 4 Neon',
+  'gemini-4-carbon': 'Gemini 4 Carbon',
+  'claude-sonnet-5-5': 'Claude Sonnet 5.5',
 }
-export function providerName(model: TeacherModel) {
-  return model.startsWith('gemini-') ? 'Google' : 'Your provider'
+export const effortNames: Record<TeacherEffort, string> = { low: 'Quick', medium: 'Balanced', high: 'Thorough' }
+export function hasEffort(family: TeacherFamily, effort: TeacherEffort) {
+  return (teacherModels as readonly string[]).includes(`${family}-${effort}`)
+}
+/** The model for a teacher and effort, or that teacher at medium when it lacks the effort. */
+export function teacherModel(family: TeacherFamily, effort: TeacherEffort): TeacherModel {
+  return (hasEffort(family, effort) ? `${family}-${effort}` : `${family}-medium`) as TeacherModel
+}
+export function modelFamily(model: TeacherModel): TeacherFamily {
+  return model.slice(0, model.lastIndexOf('-')) as TeacherFamily
+}
+export function modelEffort(model: TeacherModel): TeacherEffort {
+  return model.slice(model.lastIndexOf('-') + 1) as TeacherEffort
+}
+export function modelMaker(model: TeacherModel) {
+  return model.startsWith('claude-') ? 'Claude' : 'Gemini'
+}
+export const modelNames = Object.fromEntries(
+  teacherModels.map((id) => [id, familyNames[modelFamily(id)] + ' · ' + effortNames[modelEffort(id)]]),
+) as Record<TeacherModel, string>
+// Every teacher model runs inside Google's Antigravity CLI, so Google receives each message.
+export function providerName(_model: TeacherModel) {
+  return 'Google'
 }
 export const recall = z.strictObject({
   key: z.string().regex(/^(?:activity-\d+-\d+|source-[A-Za-z0-9_-]{1,64})$/),
@@ -563,7 +601,7 @@ export interface StudioPort {
   save(data: Subject, revision: number): Promise<number>
   findMaterials(id: string, query: string): Promise<Reference[]>
   readMaterial(id: string, source: string, from: number, query: string): Promise<LocatedPassage[]>
-  setup(install: Install, action: 'check' | 'install' | 'login' | 'terms'): Promise<Connection>
+  setup(install: Install, action: 'check' | 'install' | 'login' | 'terms', model: TeacherModel): Promise<Connection>
   preview(share: Share): Promise<string>
   teach(share: Share, approved: string, onStatus?: (stage: string) => void): Promise<string>
   cancel(): Promise<void>

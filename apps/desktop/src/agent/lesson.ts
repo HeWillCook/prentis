@@ -491,13 +491,43 @@ function normalizeModuleUpdate(raw: unknown) {
   }
 }
 
+// The first complete JSON object in `body`, when nothing but stray closing
+// brackets follows it. Scans strings and escapes; never evaluates anything.
+function leadingObject(body: string) {
+  if (!body.startsWith('{')) return undefined
+  let depth = 0
+  let quoted = false
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i]
+    if (quoted) {
+      if (c === '\\') i++
+      else if (c === '"') quoted = false
+    } else if (c === '"') quoted = true
+    else if (c === '{' || c === '[') depth++
+    else if (c === '}' || c === ']') {
+      depth--
+      if (depth === 0) return /^[\s}\]]*$/.test(body.slice(i + 1)) ? body.slice(0, i + 1) : undefined
+    }
+  }
+  return undefined
+}
+
 export function parseLesson(raw: string, reportInvalidTool = false): TeacherReply {
   if (!raw.trim() || raw.length > 64000) throw Error('Invalid response')
+  const body = raw.trim().replace(/^```(?:json)?\s*|\s*```$/g, '')
   let data
   try {
-    data = JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''))
+    data = JSON.parse(body)
   } catch {
-    if (raw.length <= 16000) return { text: raw }
+    // Some models close one object too many. Keep the complete reply, still validated below.
+    const first = leadingObject(body)
+    try {
+      data = first && JSON.parse(first)
+    } catch {
+      data = undefined
+    }
+    // A reply that began as JSON but cannot be read is never shown to the learner as text.
+    if (!data && !body.startsWith('{') && raw.length <= 16000) return { text: raw }
   }
   if (!data || typeof data.text !== 'string' || !data.text.trim() || data.text.length > 16000)
     throw Error('Invalid response')

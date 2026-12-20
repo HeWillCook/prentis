@@ -56,3 +56,15 @@ test('sampling mean tails and preserving separate step answers', async () => {
   expect(second.input).toBe('')
   expect(navigateWork({ ...second, input: 'Idea two' }, 0)).toMatchObject(first)
 })
+
+test('a reply with stray closing brackets after one complete object keeps its teaching; broken JSON is never shown as text', () => {
+  const reply = { text: 'Same height at every moment.', walkthrough: { title: 'Two motions', steps: [{ how: 'Gravity acts down. {Not a brace}', why: 'Only vertical.' }] } }
+  // Claude Sonnet through Antigravity sometimes closes one object too many.
+  expect(parseLesson(JSON.stringify(reply) + '}')).toEqual(parseLesson(JSON.stringify(reply)))
+  expect(parseLesson('```json\n' + JSON.stringify(reply) + '}}\n```').text).toBe(reply.text)
+  // Anything else after the object, or an object that never closes, is not a usable reply.
+  expect(() => parseLesson(JSON.stringify(reply) + ' {"text":"second"}')).toThrow()
+  expect(() => parseLesson('{"text":"cut off mid')).toThrow()
+  expect(() => parseLesson('```json\n{"text": broken}\n```')).toThrow()
+  expect(parseLesson('Plain reply with {braces} inside.')).toEqual({ text: 'Plain reply with {braces} inside.' })
+})

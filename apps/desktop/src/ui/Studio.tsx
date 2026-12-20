@@ -1,8 +1,9 @@
 import { folderColor } from './folderColor'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronRight, FolderOpen, Plus, Settings2 } from 'lucide-react'
+import { ChevronRight, FolderOpen, Plus } from 'lucide-react'
+import { ModelBadge } from './ModelPicker'
 import { newSubject } from '../app'
-import { teacherModels, modelNames, type StudioPort, type StudyStore, type Subject } from '../contracts'
+import { teacherModels, type StudioPort, type StudyStore, type Subject } from '../contracts'
 import { Modal, Setup } from './StudySetup'
 import { StudyRoom } from './StudyRoom'
 import { ProfileView } from './ProfileView'
@@ -266,7 +267,7 @@ export function Studio({
                     </button>
                   )}
                   <button disabled={busy || !!working} onClick={() => show(true)}>
-                    <Settings2 /> Teacher · {modelNames[model]}
+                    Teacher <ModelBadge model={model} />
                   </button>
                 </div>
               </>

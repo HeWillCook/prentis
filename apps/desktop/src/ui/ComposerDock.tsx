@@ -1,10 +1,11 @@
 import type { RefObject } from 'react'
-import { ArrowUp, FileText, Settings2, Sparkles, Square } from 'lucide-react'
-import type { Reference } from '../contracts'
+import { ArrowUp, FileText, Sparkles, Square } from 'lucide-react'
+import { modelNames, type Reference, type TeacherModel } from '../contracts'
+import { ModelBadge } from './ModelPicker'
 
 type Props = {
   input: RefObject<HTMLTextAreaElement | null>
-  modelLabel: string
+  model: TeacherModel
   showBench: boolean
   hasBoard: boolean
   hasNext: boolean
@@ -33,7 +34,7 @@ type Props = {
 
 export function ComposerDock({
   input,
-  modelLabel,
+  model,
   showBench,
   hasBoard,
   hasNext,
@@ -124,11 +125,11 @@ export function ComposerDock({
           </button>
           <button
             className="compose-model"
-            title={'Model · ' + modelLabel}
+            title={'Teacher · ' + modelNames[model] + ' reasoning'}
             disabled={locked || busy || !!otherTeacher}
             onClick={openModel}
           >
-            <Settings2 /> <span>{modelLabel}</span>
+            <ModelBadge model={model} />
           </button>
           {busy && !hasCurrentRequest ? null : busy ? (
             <button

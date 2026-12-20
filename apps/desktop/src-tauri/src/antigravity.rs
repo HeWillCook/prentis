@@ -43,6 +43,49 @@ fn lesson_instructions(library: bool, continuing: bool) -> String {
 }
 
 pub const FAST_MODEL: &str = "gemini-4-hydrogen-medium";
+const CLAUDE_FAST_MODEL: &str = "claude-sonnet-5-5-low";
+// Models Antigravity 1.5.30 serves, by family and reasoning effort. Keep in step
+// with `teacherModels` in contracts/studio.ts. Opus, xhigh and Carbon at high
+// effort are left out: a synthetic Carbon high drawing ran past 180 s.
+pub const FAMILIES: [&str; 4] = ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "claude-sonnet-5-5"];
+pub const EFFORTS: [&str; 3] = ["low", "medium", "high"];
+
+pub fn supported(model: &str) -> bool {
+    model != "gemini-4-carbon-high"
+        && model
+            .rsplit_once('-')
+            .is_some_and(|(family, effort)| FAMILIES.contains(&family) && EFFORTS.contains(&effort))
+}
+
+fn is_claude(model: &str) -> bool {
+    model.starts_with("claude-")
+}
+
+// The account quota group Antigravity reports for a model, and the two windows that must both have room.
+fn quota_group(model: &str) -> Option<(&'static str, [&'static str; 2])> {
+    if !supported(model) {
+        None
+    } else if is_claude(model) {
+        Some(("Claude and GPT models", ["3p-weekly", "3p-5h"]))
+    } else {
+        Some(("Gemini Models", ["gemini-weekly", "gemini-5h"]))
+    }
+}
+
+// CLI print timeout and the host's own wait, in that order. A synthetic
+// drawing took 92 s on Carbon at medium effort (live_model_latency), so the
+// settings that think longest get a longer wait instead of a lost reply.
+fn limits(fast: bool, library: bool, model: &str) -> (&'static str, u64) {
+    if fast {
+        ("45s", 50)
+    } else if library {
+        ("300s", 310)
+    } else if model.ends_with("-high") || model == "gemini-4-carbon-medium" {
+        ("240s", 250)
+    } else {
+        ("90s", 100)
+    }
+}
 
 pub fn is_fast_check(payload: &Value) -> bool {
     let work = &payload["visibleWork"];
@@ -58,12 +101,14 @@ pub fn effective_model<'a>(payload: &Value, requested: &'a str) -> &'a str {
     }
 }
 
+// A keyed check keeps the learner's provider: Claude checks stay on Claude.
 fn fast_model_for(requested: &str) -> &str {
-    match requested {
-        "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium" => {
-            FAST_MODEL
-        }
-        other => other,
+    if !supported(requested) {
+        requested
+    } else if is_claude(requested) {
+        CLAUDE_FAST_MODEL
+    } else {
+        FAST_MODEL
     }
 }
 
@@ -98,6 +143,49 @@ mod tests {
         assert_eq!(turn_instructions(&json!({}), true, false), lesson_instructions(true, false));
     }
     #[test]
+    fn every_listed_family_and_effort_is_supported_and_nothing_else() {
+        for family in FAMILIES {
+            for effort in EFFORTS {
+                let model = format!("{family}-{effort}");
+                assert_eq!(supported(&model), model != "gemini-4-carbon-high", "{model}");
+            }
+        }
+        for other in ["gemini-4-carbon-high", "gemini-4-neon-xhigh", "claude-opus-5-5-low", "claude-sonnet-5-5", "gemini-pro-orchestrator", "", "-low"] {
+            assert!(!supported(other), "{other}");
+        }
+    }
+    #[test]
+    fn keyed_checks_stay_with_the_selected_provider() {
+        let check = json!({"visibleWork":{"submission":"exercise","keyMatches":true}});
+        for effort in EFFORTS {
+            assert_eq!(effective_model(&check, &format!("claude-sonnet-5-5-{effort}")), "claude-sonnet-5-5-low");
+            assert_eq!(effective_model(&check, &format!("gemini-4-neon-{effort}")), FAST_MODEL);
+        }
+        assert_eq!(effective_model(&json!({}), "claude-sonnet-5-5-high"), "claude-sonnet-5-5-high");
+    }
+    #[test]
+    fn quota_is_read_from_the_selected_models_group() {
+        let usage = |group: &str, ids: [&str; 2], left: f64| json!({"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":group,"buckets":[{"id":ids[0],"remaining_fraction":left},{"id":ids[1],"remaining_fraction":left}]}]}}});
+        let gemini = usage("Gemini Models", ["gemini-weekly", "gemini-5h"], 0.5);
+        let claude = usage("Claude and GPT models", ["3p-weekly", "3p-5h"], 0.5);
+        assert!(has_quota(&gemini, "gemini-4-neon-low"));
+        assert!(!has_quota(&gemini, "claude-sonnet-5-5-low"));
+        assert!(has_quota(&claude, "claude-sonnet-5-5-medium"));
+        assert!(!has_quota(&claude, "gemini-4-hydrogen-low"));
+        assert!(!has_quota(&usage("Claude and GPT models", ["3p-weekly", "3p-5h"], 0.), "claude-sonnet-5-5-low"));
+        assert!(!has_quota(&claude, "claude-opus-5-5-low"));
+    }
+    #[test]
+    fn higher_effort_gets_a_longer_turn_limit() {
+        assert_eq!(limits(false, false, "gemini-4-neon-medium"), ("90s", 100));
+        assert_eq!(limits(false, false, "gemini-4-neon-high"), ("240s", 250));
+        assert_eq!(limits(false, false, "gemini-4-carbon-medium"), ("240s", 250));
+        assert_eq!(limits(false, false, "gemini-4-carbon-low"), ("90s", 100));
+        assert_eq!(limits(true, false, "gemini-4-neon-high"), ("45s", 50));
+        assert_eq!(limits(false, true, "claude-sonnet-5-5-low"), ("300s", 310));
+    }
+    #[test]
     fn teaching_actions_are_available_on_every_turn() {
         for library in [false, true] {
             for continuing in [false, true] {
@@ -121,9 +209,10 @@ mod tests {
     }
     #[test]
     fn reject_billing_fallback_and_failed_or_partial_events() {
-        assert!(!has_quota(&json!({"status":"SUCCESS"})));
+        assert!(!has_quota(&json!({"status":"SUCCESS"}), "gemini-4-neon-medium"));
         assert!(!has_quota(
-            &json!({"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"remaining_fraction":0}]}]}}})
+            &json!({"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"remaining_fraction":0}]}]}}}),
+            "gemini-4-neon-medium"
         ));
         assert!(reply(br#"{"event":"step_update","response":"wrong"}"#).is_err());
         assert!(
@@ -354,7 +443,7 @@ impl Harness {
             .arg(&self.bin);
         Ok(cmd)
     }
-    fn check(&mut self, cancel: &AtomicBool) -> Result<&'static str> {
+    fn check(&mut self, model: &str, cancel: &AtomicBool) -> Result<&'static str> {
         verify(&self.bin, cancel)?;
         // Run the three read-only checks on the verified binary concurrently.
         let mut version_cmd = self.command()?;
@@ -385,7 +474,7 @@ impl Harness {
         };
         self.account = Sha256::digest(&status).into();
         let data = serde_json::from_slice(&bytes?).map_err(|_| FAILED)?;
-        if has_quota(&data) {
+        if has_quota(&data, model) {
             Ok("ready")
         } else {
             Ok("quota")
@@ -432,10 +521,7 @@ impl Harness {
         cancel: &AtomicBool,
         on_phase: &mut dyn FnMut(&'static str),
     ) -> Result<String> {
-        if !matches!(
-            model,
-            "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium"
-        ) {
+        if !supported(model) {
             return Err(UNSUPPORTED);
         }
         let mut payload: Value = serde_json::from_str(approved).map_err(|_| FAILED)?;
@@ -458,6 +544,7 @@ impl Harness {
             crate::folders::clear_output(&work)?;
         }
         let instructions = turn_instructions(&payload, library, self.process.is_some());
+        let (print_timeout, wait) = limits(fast, library, active_model);
         if self.process.is_some() {
             // The CLI already has the conversation. Avoid replaying the transcript.
             payload.as_object_mut().ok_or(FAILED)?.remove("recent");
@@ -476,25 +563,13 @@ impl Harness {
                 "--model",
                 active_model,
                 "--print-timeout",
-                if fast {
-                    "45s"
-                } else if library {
-                    "300s"
-                } else {
-                    "90s"
-                },
+                print_timeout,
             ]))?);
         }
         let result = self.process.as_mut().ok_or(FAILED)?.turn(
             message,
             cancel,
-            if fast {
-                50
-            } else if library {
-                310
-            } else {
-                100
-            },
+            wait,
             on_phase,
         )?;
         if library {
@@ -522,15 +597,21 @@ fn login_state(status: Result<Vec<u8>>, took: Duration, cancel: &AtomicBool) -> 
     }
 }
 
-pub fn ready(dir: &Path, source: &str, cancel: &AtomicBool) -> Result<Harness> {
+pub fn ready(dir: &Path, source: &str, model: &str, cancel: &AtomicBool) -> Result<Harness> {
+    if !supported(model) {
+        return Err(UNSUPPORTED);
+    }
     let mut harness = Harness::open(dir, source)?;
-    if harness.check(cancel)? != "ready" {
-        return Err("Check Google sign-in and Gemini quota in Setup.");
+    if harness.check(model, cancel)? != "ready" {
+        return Err("Check Google sign-in and quota for this model in Setup.");
     }
     Ok(harness)
 }
 
-pub fn setup(dir: &Path, source: &str, action: &str, cancel: &AtomicBool) -> Result<&'static str> {
+pub fn setup(dir: &Path, source: &str, action: &str, model: &str, cancel: &AtomicBool) -> Result<&'static str> {
+    if !supported(model) {
+        return Err(UNSUPPORTED);
+    }
     match action {
         "terms" => {
             run(
@@ -585,22 +666,25 @@ pub fn setup(dir: &Path, source: &str, action: &str, cancel: &AtomicBool) -> Res
             25,
         );
     }
-    match h.check(cancel) {
+    match h.check(model, cancel) {
         Err(UNSUPPORTED) => Ok("incompatible"),
         x => x,
     }
 }
 
-fn has_quota(data: &Value) -> bool {
+fn has_quota(data: &Value, model: &str) -> bool {
+    let Some((group, windows)) = quota_group(model) else {
+        return false;
+    };
     data["status"] == "SUCCESS"
         && data["command"]["name"] == "usage"
         && data["command"]["data"]["groups"]
             .as_array()
             .is_some_and(|groups| {
                 groups.iter().any(|g| {
-                    g["name"] == "Gemini Models"
+                    g["name"] == group
                         && g["buckets"].as_array().is_some_and(|buckets| {
-                            ["gemini-weekly", "gemini-5h"].iter().all(|id| {
+                            windows.iter().all(|id| {
                                 buckets.iter().any(|b| {
                                     b["id"] == *id
                                         && b["remaining_fraction"]
@@ -638,7 +722,7 @@ fn reply(bytes: &[u8]) -> Result<String> {
 #[ignore = "manual Google quota test, synthetic data only"]
 fn live_synthetic() {
     let cancel = AtomicBool::new(false);
-    let mut h = ready(Path::new("/"), "local", &cancel).unwrap();
+    let mut h = ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap();
     let output=h.ask(r#"{"subject":"Statistics","question":"Use the interactive plot tool for a normal distribution of mean 10 and SD 2 at x=12. Ask me to predict first."}"#,"gemini-4-neon-medium",&cancel).unwrap();
     assert!(output.contains("plot") && output.contains("normal"));
 }
@@ -650,7 +734,7 @@ fn managed_installation() {
     let dir = TempDir::new().unwrap();
     let cancel = AtomicBool::default();
     assert_eq!(
-        setup(dir.path(), "managed", "install", &cancel),
+        setup(dir.path(), "managed", "install", "gemini-4-neon-medium", &cancel),
         Ok("ready")
     );
 }
@@ -698,7 +782,7 @@ fn live_selected_excerpt() {
     let share = json!({"id":"course","revision":1,"refs":[{"id":"m","page":0}],"focus":"","previous":false});
     let preview = crate::subjects::preview(&db, &share).unwrap();
     assert!(!preview.contains("unselected"));
-    let mut h = ready(Path::new("/"), "local", &cancel).unwrap();
+    let mut h = ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap();
     let output = h.ask(&preview, "gemini-4-neon-medium", &cancel).unwrap();
     let parsed: Value = serde_json::from_str(
         output
@@ -719,7 +803,7 @@ fn live_selected_excerpt() {
 #[ignore = "manual synthetic planning session on personal Google quota"]
 fn live_calibration() {
     let cancel = AtomicBool::default();
-    let mut h = ready(Path::new("/"), "local", &cancel).unwrap();
+    let mut h = ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap();
     let output=h.ask(r#"{"phase":"calibration","subject":"Night school","question":"I need to predict stable equilibria for my differential equations exam. I know derivatives but confuse signs. I have 15 minutes and no files. Make the plan and start now."}"#,"gemini-4-neon-medium",&cancel).unwrap();
     let parsed: Value = serde_json::from_str(
         output
@@ -739,7 +823,8 @@ fn live_calibration() {
 #[ignore = "manual Google quota test with a synthetic library"]
 fn live_folder() {
     let cancel = AtomicBool::new(false);
-    let mut h = ready(Path::new("/"), "local", &cancel).unwrap();
+    let model = live_model();
+    let mut h = ready(Path::new("/"), "local", &model, &cancel).unwrap();
     let db = crate::storage::open(Path::new(":memory:")).unwrap();
     let mut data = json!({"id":"s","version":1,"active":"t","threads":[{"id":"t","entries":[{"text":"Practice the product rule.","question":"PRIVATE","work":{"input":"UNSHARED"}}]}],"name":"Calculus","sources":[]});
     crate::subjects::save(&db, 0, &data).unwrap();
@@ -754,7 +839,7 @@ fn live_folder() {
     data["sources"] = json!([{"id":"n","name":"Notes.md","disk":disk}]);
     crate::subjects::save(&db, 1, &data).unwrap();
     h.prepare_library(&db, "s", 2).unwrap();
-    let answer=h.ask(r#"{"subject":"Calculus","question":"Use the exact equation from Notes.md for an interactive ode slope field. Write the JSON lesson file as directed."}"#,"gemini-4-neon-medium",&cancel).unwrap();
+    let answer=h.ask(r#"{"subject":"Calculus","question":"Use the exact equation from Notes.md for an interactive ode slope field. Write the JSON lesson file as directed."}"#,&model,&cancel).unwrap();
 
     let lesson: Value = serde_json::from_str(&answer).unwrap();
     assert_eq!(lesson["tool"]["kind"], "ode");
@@ -769,7 +854,7 @@ fn live_folder() {
 #[ignore = "manual synthetic organization and planning on personal Google quota"]
 fn live_filing() {
     let cancel = AtomicBool::new(false);
-    let mut h = ready(Path::new("/"), "local", &cancel).unwrap();
+    let mut h = ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap();
     let db = crate::storage::open(Path::new(":memory:")).unwrap();
     let folder = tempfile::tempdir().unwrap();
     let mut data = json!({"id":"s","version":1,"active":"t","threads":[{"id":"t","draft":"I have a final on Thursday. Plan a review path based on the course and give me one activity to start.","entries":[{"text":"Set a goal."}]}],"name":"ODE","goal":"","deadline":"","topics":[],"sources":[]});
@@ -813,7 +898,7 @@ fn live_filing() {
 #[ignore = "manual synthetic raw PDF on Google quota"]
 fn live_raw_pdf() {
     let cancel = AtomicBool::new(false);
-    let mut h = ready(Path::new("/"), "local", &cancel).unwrap();
+    let mut h = ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap();
     let dir = h.work.path().join("Library");
     std::fs::create_dir_all(dir.join("Files")).unwrap();
     std::fs::create_dir(h.work.path().join("Out")).unwrap();
@@ -854,7 +939,7 @@ fn live_raw_pdf() {
 fn live_conversation() {
     let cancel = AtomicBool::default();
     let model = "gemini-4-neon-medium";
-    let mut h = ready(Path::new("/"), "local", &cancel).unwrap();
+    let mut h = ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap();
     h.ask(r#"{"subject":"Algebra","question":"Remember my example y = 31x + 8731 for the next question. Just acknowledge it in the text field."}"#,model,&cancel).unwrap();
     let pid = h.process.as_ref().unwrap().id();
     let output = h.ask(r#"{"subject":"Algebra","question":"What was the constant term in my example? Give the number in the text field, no activity."}"#,model,&cancel).unwrap();
@@ -889,7 +974,7 @@ fn live_library_continuity() {
         let prompt: Value = serde_json::from_str(&approved).unwrap();
         let mut scope =
             Scope::new(&share, &prompt, crate::folders::status(&db, "s").unwrap()).unwrap();
-        let mut h = sessions.take(&scope, ready(Path::new("/"), "local", &cancel).unwrap());
+        let mut h = sessions.take(&scope, ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap());
         h.prepare_subject(&db, &data, &prompt["library"], &mut cache, &cancel)
             .unwrap();
         if let Some(id) = pid {
@@ -972,7 +1057,7 @@ fn live_learner_memory() {
         if let Some(work) = work {
             prompt["visibleWork"] = work.clone();
         }
-        let reply = ready(Path::new("/"), "local", &cancel).and_then(|mut h| h.ask(&prompt.to_string(), "gemini-4-neon-medium", &cancel));
+        let reply = ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).and_then(|mut h| h.ask(&prompt.to_string(), "gemini-4-neon-medium", &cancel));
         let parsed = reply.as_deref().ok().and_then(|o| serde_json::from_str::<Value>(o.trim().trim_start_matches("```json").trim_end_matches("```")).ok());
         match parsed {
             Some(reply) => {
@@ -1099,7 +1184,7 @@ Learner data follows.";
 
     // Conversation A: full prompt every turn
     println!("=== CONVERSATION A: FULL PROMPT EVERY TURN ===");
-    let h_a = ready(Path::new("/"), "local", &cancel).unwrap();
+    let h_a = ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap();
     let mut conv_a = start_conv(&h_a, false);
     {
         let inst = lesson_instructions(false, false);
@@ -1117,7 +1202,7 @@ Learner data follows.";
 
     // Conversation B: full prompt on turn 1, short reminder on turns 2..10
     println!("\n=== CONVERSATION B: FULL ON TURN 1, REMINDER ON TURNS 2..10 ===");
-    let h_b = ready(Path::new("/"), "local", &cancel).unwrap();
+    let h_b = ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap();
     let mut conv_b = start_conv(&h_b, false);
     {
         let inst = lesson_instructions(false, false);
@@ -1198,7 +1283,7 @@ Learner data follows.";
 
     // Conversation C: 1 library-mode turn on a synthetic folder to inspect file-read events
     println!("\n=== CONVERSATION C: LIBRARY MODE EVENTS ===");
-    let h_c = ready(Path::new("/"), "local", &cancel).unwrap();
+    let h_c = ready(Path::new("/"), "local", "gemini-4-neon-medium", &cancel).unwrap();
     let db = crate::storage::open(Path::new(":memory:")).unwrap();
     let mut data = json!({"id":"s","version":1,"active":"t","threads":[{"id":"t","entries":[{"text":"Practice ODEs."}]}],"name":"Calculus","sources":[]});
     crate::subjects::save(&db, 0, &data).unwrap();
@@ -1223,4 +1308,80 @@ Learner data follows.";
         }
     }
     println!("SUMMARY mem_results={mem_results:?}");
+}
+
+// The model for single-model live tests. MANYWISE_LIVE_MODEL=claude-sonnet-5-5-low tries another.
+#[cfg(test)]
+fn live_model() -> String {
+    std::env::var("MANYWISE_LIVE_MODEL").unwrap_or_else(|_| "gemini-4-neon-medium".into())
+}
+
+// A keyed answer takes the short checkpoint turn on the provider's fast model.
+#[cfg(test)]
+#[test]
+#[ignore = "manual synthetic keyed check on personal quota"]
+fn live_keyed_check() {
+    let cancel = AtomicBool::default();
+    let model = live_model();
+    let check = json!({"phase":"learning","subject":"Stats review","question":"Is this right?","excerpts":[],
+        "visibleWork":{"kind":"steps","title":"Difference of two means","step":1,"ask":"Find the mean of $D = X - Y$ when $E[X]=12$ and $E[Y]=5$.",
+        "submission":"E[D] = 12 + 5 = 17","keyMatches":false}});
+    println!("fast model for {model}: {}", effective_model(&check, &model));
+    let began = Instant::now();
+    let mut h = ready(Path::new("/"), "local", &model, &cancel).unwrap();
+    let raw = h.ask(&check.to_string(), &model, &cancel).unwrap();
+    println!("KEYED | {model} | total_ms={} | RAW <<<{raw}>>>", began.elapsed().as_millis());
+}
+
+// Per-model latency on the real lesson prompt with synthetic content. For each
+// model: the account check, a drawing question on a fresh CLI (startup
+// included) and a short text follow-up on the same conversation. Two calls per
+// model. MANYWISE_LIVE_MODELS=gemini-4-neon-low,claude-sonnet-5-5-low chooses them.
+#[cfg(test)]
+#[test]
+#[ignore = "manual synthetic latency comparison on personal Google quota"]
+fn live_model_latency() {
+    let cancel = AtomicBool::default();
+    let models = std::env::var("MANYWISE_LIVE_MODELS")
+        .unwrap_or_else(|_| "gemini-4-neon-medium,gemini-4-neon-low,gemini-4-hydrogen-low,claude-sonnet-5-5-low,claude-sonnet-5-5-medium".into());
+    let first = json!({"phase":"learning","subject":"Physics","goal":"Understand motion","question":"Why does a ball thrown sideways land at the same time as one dropped? Show me.","excerpts":[]});
+    let second = json!({"phase":"learning","subject":"Physics","goal":"Understand motion","question":"If I double the sideways speed, does the landing time change? One or two sentences, text only.","excerpts":[]});
+    for model in models.split(',') {
+        let began = Instant::now();
+        let h = ready(Path::new("/"), "local", model, &cancel).unwrap();
+        let check_ms = began.elapsed().as_millis();
+        let mut conv = Conversation::start(h.command().unwrap().args([
+            "--input-format", "stream-json", "--output-format", "stream-json",
+            "--disable-slash-commands", "--settings", SETTINGS, "--model", model,
+            "--print-timeout", "180s",
+        ]))
+        .unwrap();
+        let dump = std::env::var("MANYWISE_LIVE_DUMP").ok();
+        let turns: &[(&str, &Value, bool)] = if dump.is_some() {
+            &[("drawing", &first, false)]
+        } else {
+            &[("drawing", &first, false), ("follow-up", &second, true)]
+        };
+        for (n, &(turn, payload, continuing)) in turns.iter().enumerate() {
+            let inst = lesson_instructions(false, continuing);
+            let msg = json!({"event":"user","message":{"content":format!("{inst}{payload}")}});
+            match conv.turn_observed(msg, &cancel, 190) {
+                Ok((raw, events)) => {
+                    let first_delta = events.iter().find(|(_, e)| e["step_update"]["step_type"] == "agent_response" && e["step_update"]["text_delta"].as_str().is_some_and(|s| !s.is_empty())).map(|(ms, _)| *ms);
+                    let total = events.last().map(|(ms, _)| *ms).unwrap_or(0);
+                    let usage = events.iter().rev().find(|(_, e)| e["event"] == "result").map(|(_, e)| e["result"]["usage"].clone()).unwrap_or_default();
+                    let parsed = serde_json::from_str::<Value>(raw.trim().trim_start_matches("```json").trim_end_matches("```").trim()).ok();
+                    let kinds: Vec<_> = events.iter().filter_map(|(_, e)| e["event"].as_str().map(String::from)).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+                    if std::env::var("MANYWISE_LIVE_RAW").is_ok() { println!("RAW <<<{raw}>>>"); }
+                    if let Some(dir) = &dump {
+                        fs::write(Path::new(dir).join(format!("{model}-{}-{n}.json", began.elapsed().as_millis())), &raw).unwrap();
+                    }
+                    println!("LATENCY | {model} | {turn} | check_ms={check_ms} | first_text_ms={first_delta:?} | total_ms={total} | json_ok={} | tool={} | events={kinds:?} | usage={usage}",
+                        parsed.as_ref().is_some_and(|v| v["text"].is_string()),
+                        parsed.as_ref().and_then(|v| v["tool"]["kind"].as_str()).unwrap_or("-"));
+                }
+                Err(e) => println!("LATENCY | {model} | {turn} | check_ms={check_ms} | FAILED {e}"),
+            }
+        }
+    }
 }

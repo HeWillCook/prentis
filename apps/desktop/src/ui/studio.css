@@ -146,3 +146,54 @@
 }
 .study-top .interrupt { color:var(--accent); }
 .study-compose .study-line > .outline + .primary { margin-left:0; }
+
+/* Teacher picker: one ruled sheet of teachers, then a three-way reasoning switch. */
+.model-picker { display:grid; gap:18px; margin:18px 0; }
+.model-picker fieldset { border:0; margin:0; padding:0; min-width:0; }
+.model-picker legend { font-size:.88rem; font-weight:600; margin-bottom:8px; }
+.model-picker input[type=radio] { position:absolute; opacity:0; width:1px; height:1px; margin:0; pointer-events:none; }
+.maker-glyph[data-maker=gemini] { color:var(--accent); }
+.maker-glyph[data-maker=claude] { color:var(--clay); }
+.teacher-list { border:1px solid var(--line); border-radius:var(--radius, 8px); overflow:hidden; }
+.study-modal .teacher-option {
+  position:relative; display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:2px 12px;
+  margin:0; padding:11px 14px 11px 13px; border-left:3px solid transparent; cursor:pointer;
+  transition:background-color .12s ease;
+}
+.teacher-option + .teacher-option { border-top:1px solid var(--line); }
+.teacher-option:hover { background:var(--hover); }
+.teacher-option[data-selected] { background:color-mix(in srgb, var(--accent) 9%, var(--canvas)); border-left-color:var(--accent); }
+.teacher-option:has(input:focus-visible), .effort-segments label:has(input:focus-visible) { outline:3px solid var(--focus); outline-offset:-3px; }
+.teacher-option .maker-glyph { width:20px; height:20px; }
+.teacher-text { display:grid; min-width:0; }
+.teacher-text strong { font-size:.94rem; font-weight:600; }
+.study-modal .teacher-text small { display:block; line-height:1.4; }
+.reply-speed { display:grid; justify-items:end; gap:3px; font-size:.75rem; color:var(--muted); min-width:52px; }
+.speed-ticks { display:flex; gap:3px; }
+.speed-ticks i { width:9px; height:5px; border-radius:2px; background:var(--line); transition:background-color .2s ease; }
+.speed-ticks i[data-on] { background:var(--mint); }
+.teacher-options:disabled .teacher-option, .effort-options:disabled label { cursor:default; opacity:.55; }
+.effort-segments {
+  display:grid; grid-template-columns:repeat(3, 1fr); padding:3px; gap:3px;
+  border:1px solid var(--line); border-radius:var(--radius, 8px); background:var(--nav);
+}
+.study-modal .effort-segments label {
+  display:flex; align-items:center; justify-content:center; gap:7px; margin:0; padding:7px 6px;
+  border-radius:calc(var(--radius, 8px) - 2px); font-size:.88rem; font-weight:550; cursor:pointer; color:var(--muted);
+}
+.effort-segments label:hover { color:var(--ink); }
+.effort-segments label[data-unavailable] { opacity:.4; cursor:default; text-decoration:line-through; text-decoration-color:var(--line); }
+.effort-segments label[data-selected] { background:var(--canvas); color:var(--ink); box-shadow:0 0 0 1px var(--line), 0 1px 3px var(--shadow); }
+.effort-segments label[data-selected] svg { color:var(--accent); }
+.study-modal .effort-options small { margin-top:7px; }
+.model-badge { display:inline-flex; align-items:center; gap:6px; min-width:0; }
+.model-badge > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.effort-bars rect { fill:currentColor; opacity:.28; }
+.effort-bars rect[data-on] { opacity:1; }
+.effort-segments .effort-bars { width:16px; height:16px; }
+.model-badge .effort-glyph { color:var(--muted); width:14px; height:14px; }
+/* The effort is in the button's name for assistive tech; sighted readers get the signal bars. */
+.model-badge .model-badge-effort { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .teacher-option, .speed-ticks i { transition:none; }
+}

@@ -459,6 +459,7 @@ async fn setup_harness(
     window: WebviewWindow,
     install: String,
     action: String,
+    model: String,
 ) -> Result<String, &'static str> {
     authorize(&window)?;
     let owner = window.clone();
@@ -466,7 +467,7 @@ async fn setup_harness(
         if matches!(action.as_str(), "install" | "login") {
             owner.state::<Session>().conversations.lock().unwrap().clear();
         }
-        antigravity::setup(&dir.join("harness"), &install, &action, cancel).map(String::from)
+        antigravity::setup(&dir.join("harness"), &install, &action, &model, cancel).map(String::from)
     })
     .await
 }
@@ -498,6 +499,7 @@ async fn teach_lesson(
         let fresh = antigravity::ready(
             &dir.join("harness"),
             share["install"].as_str().ok_or("Missing harness")?,
+            share["model"].as_str().ok_or("Select a model")?,
             cancel,
         )?;
         let db = storage::open(&study_file(dir).map_err(|_| "Unavailable")?)
