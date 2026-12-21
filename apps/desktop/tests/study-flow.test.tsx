@@ -68,7 +68,8 @@ test('connect, calibrate, start one lesson, and ask a side question without reve
       }),
     )
   await click('Set up my teacher')
-  await user.selectOptions(screen.getByLabelText('Model'), 'gemini-4-carbon-medium')
+  await user.click(screen.getByText('Change models'))
+  await user.selectOptions(screen.getByLabelText('Lessons'), 'gemini-4-carbon-medium')
   await click('Check connection')
   await click('Continue')
   await create()

@@ -24,6 +24,6 @@ The learner can practise the paper they would otherwise take to an outside chat,
 
 The topic evidence that sittings give checkpoints is not earned from exam questions. A later decision can map exam questions to path topics once real use shows the keys and topics are reliable.
 
-The new lane is another provider call for the harness work to carry: Claude Code and Codex need `exam_with` alongside `ask_with` and `chat_with`. It shares the lesson slot, so it cannot run beside a lesson turn, and Stop cancels it.
+The new lane is another provider call. Claude Code and Codex carry it too (ADR 15): `exam_with` takes only the chosen harness's own models and reads with `exam.txt` in a fresh process, with no tools, that never joins the lesson conversation. It shares the lesson slot, so it cannot run beside a lesson turn, and Stop cancels it.
 
 The glossary's **Item** entry no longer says items never come from a teacher turn. They now can, but only through this lane and only as suggestions.

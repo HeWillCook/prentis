@@ -1,0 +1,9 @@
+(version 1)
+(allow default)
+; Only the signed Codex binary. Its shell, code-mode host, nested sandbox and helpers cannot start.
+(deny process-exec (require-not (literal (param "BIN"))))
+(deny file-read-data file-write* (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp")
+    (subpath "/private/var/folders") (subpath "/private/var/tmp") (subpath "/opt") (subpath (param "HOME")))
+(allow file-read-data (literal (param "BIN")) (subpath (param "KEYCHAIN")))
+; Prentis's own CODEX_HOME (its sign-in, never the learner's ~/.codex) and the turn's folder.
+(allow file-read-data file-write* (subpath (param "WORK")) (subpath (param "CONFIG")))

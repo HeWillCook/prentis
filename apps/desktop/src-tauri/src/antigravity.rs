@@ -1,3 +1,6 @@
+mod claude;
+mod cli;
+mod codex;
 mod conversation;
 mod phase;
 mod sessions;
@@ -18,10 +21,22 @@ use tempfile::TempDir;
 
 type Result<T> = std::result::Result<T, &'static str>;
 const FAILED: &str =
-    "Antigravity could not finish. Check sign-in, quota and connection, then retry.";
+    "The teacher could not finish. Check sign-in, quota and connection, then retry.";
 const UNSUPPORTED: &str =
     "Use the signed Antigravity CLI 1.5.30. Install the managed version in Setup.";
 const PROFILE: &str = include_str!("agy.sb");
+// Fixed prefixes the app reads to name a plan problem and offer another connected teacher
+// (ADR 15). Never include provider output.
+pub const OUT_OF_QUOTA: &str = "Out of quota: your plan has no usage left for this teacher right now.";
+pub const SIGNED_OUT: &str = "Signed out: sign in to this teacher again in Teacher settings.";
+
+/// Which official CLI a harness runs (ADR 2, ADR 15).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Antigravity,
+    Claude,
+    Codex,
+}
 // The roots agy.sb denies. A course folder must live under one, so the sandbox covers it.
 pub const DENIED_ROOTS: [&str; 6] = [
     "/Users",
@@ -109,6 +124,8 @@ fn lesson_instructions(payload: &Value, library: bool, continuing: bool) -> Stri
     prompt_sections(selected_packs(payload).as_deref()).replace("{file_policy}", policy)
 }
 
+// Antigravity's fast lane, recommended by the app for checkpoints and module chat (ADR 15).
+#[cfg_attr(not(test), allow(dead_code))]
 pub const FAST_MODEL: &str = "gemini-4-hydrogen-medium";
 
 pub fn is_fast_check(payload: &Value) -> bool {
@@ -117,21 +134,10 @@ pub fn is_fast_check(payload: &Value) -> bool {
     work["submission"].is_string() && work["keyMatches"].is_boolean() && work["request"].is_null()
 }
 
-pub fn effective_model<'a>(payload: &Value, requested: &'a str) -> &'a str {
-    if is_fast_check(payload) {
-        fast_model_for(requested)
-    } else {
-        requested
-    }
-}
-
-fn fast_model_for(requested: &str) -> &str {
-    match requested {
-        "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium" => {
-            FAST_MODEL
-        }
-        other => other,
-    }
+// The app names the model for each lane: the lightest that fits, unless the learner chose
+// another (ADR 15). The host only checks it belongs to the harness.
+pub fn effective_model<'a>(_payload: &Value, requested: &'a str) -> &'a str {
+    requested
 }
 
 // A simple keyed answer still gets an independent teacher review. Keep the
@@ -156,7 +162,7 @@ mod tests {
             assert!(instructions.contains("point"));
             assert!(!instructions.contains("Out/Next.json"));
             assert!(is_fast_check(&check));
-            assert_eq!(effective_model(&check, "gemini-4-neon-medium"), FAST_MODEL);
+            assert_eq!(effective_model(&check, FAST_MODEL), FAST_MODEL);
         }
         assert!(!is_fast_check(&json!({})));
         let hint = json!({"visibleWork":{"submission":"exercise","keyMatches":false,"request":"hint"}});
@@ -244,7 +250,6 @@ mod tests {
         assert!(chat.contains("Do not call tools, read or write files"));
         assert!(chat.contains("Never give away the answer"));
         assert!(!chat.contains("Out/Next.json"));
-        assert_eq!(fast_model_for("gemini-4-neon-medium"), FAST_MODEL);
     }
     #[test]
     fn the_lesson_prompt_documents_every_teaching_action_for_each_lane() {
@@ -274,6 +279,20 @@ mod tests {
         }
         // Parking needs a next exercise and a date, which only the lesson lane has.
         assert!(!include_str!("checkpoint.txt").contains(r#""park""#));
+    }
+    #[test]
+    fn a_failed_turn_names_a_used_up_plan_or_lost_sign_in_found_by_a_fresh_check() {
+        let idle = AtomicBool::new(false);
+        assert_eq!(explain(FAILED, &idle, || Err::<(), _>(OUT_OF_QUOTA)), OUT_OF_QUOTA);
+        assert_eq!(explain(FAILED, &idle, || Err::<(), _>(SIGNED_OUT)), SIGNED_OUT);
+        // A teacher that still checks out, or another check problem, keeps the plain failure.
+        assert_eq!(explain(FAILED, &idle, || Ok(())), FAILED);
+        assert_eq!(explain(FAILED, &idle, || Err::<(), _>(UNSUPPORTED)), FAILED);
+        // Specific errors and a stopped turn never start a check.
+        let never = || -> Result<()> { panic!("checked") };
+        assert_eq!(explain("Stopped.", &idle, never), "Stopped.");
+        assert_eq!(explain(FAILED, &AtomicBool::new(true), never), FAILED);
+        assert!(!FAILED.contains("Antigravity"));
     }
     #[test]
     fn reject_billing_fallback_and_failed_or_partial_events() {
@@ -450,8 +469,11 @@ fn install(dir: &Path, cancel: &AtomicBool) -> Result<()> {
 }
 
 pub struct Harness {
+    kind: Kind,
     home: PathBuf,
     bin: PathBuf,
+    // Prentis's own config folder for Claude Code or Codex, never the learner's.
+    config: Option<PathBuf>,
     staged: Option<Value>,
     process: Option<Conversation>,
     account: [u8; 32],
@@ -463,18 +485,30 @@ impl Harness {
             .ok_or(FAILED)?
             .canonicalize()
             .map_err(|_| FAILED)?;
-        let path = match source {
-            "managed" => dir.join("agy"),
-            "local" => home.join(".local/bin/agy"),
+        let (kind, path) = match source {
+            "managed" => (Kind::Antigravity, dir.join("agy")),
+            "local" => (Kind::Antigravity, home.join(".local/bin/agy")),
+            "claude" => (Kind::Claude, claude::locate(&home)?),
+            "codex" => (Kind::Codex, codex::locate()?),
             _ => return Err(UNSUPPORTED),
         };
         let bin = path.canonicalize().map_err(|_| "missing")?;
         if !bin.is_file() {
             return Err("missing");
         }
+        let config = match kind {
+            Kind::Antigravity => None,
+            _ => {
+                let config = dir.join(source);
+                fs::create_dir_all(&config).map_err(|_| FAILED)?;
+                Some(config.canonicalize().map_err(|_| FAILED)?)
+            }
+        };
         Ok(Self {
+            kind,
             home,
             bin,
+            config,
             staged: None,
             process: None,
             account: [0; 32],
@@ -482,6 +516,11 @@ impl Harness {
         })
     }
     fn command(&self) -> Result<Command> {
+        match self.kind {
+            Kind::Claude => return claude::command(self),
+            Kind::Codex => return codex::command(self),
+            Kind::Antigravity => (),
+        }
         let mut cmd = system("/usr/bin/sandbox-exec");
         let work = self.work.path().canonicalize().map_err(|_| FAILED)?;
         let cli = self.home.join(".gemini/antigravity-cli");
@@ -511,6 +550,11 @@ impl Harness {
         Ok(cmd)
     }
     fn check(&mut self, cancel: &AtomicBool) -> Result<&'static str> {
+        match self.kind {
+            Kind::Claude => return claude::check(self, cancel),
+            Kind::Codex => return codex::check(self, cancel),
+            Kind::Antigravity => (),
+        }
         verify(&self.bin, cancel)?;
         // Run the three read-only checks on the verified binary concurrently.
         let mut version_cmd = self.command()?;
@@ -579,6 +623,9 @@ impl Harness {
     /// Reads one practice exam the learner picked (ADR 0017): a fresh conversation with its own
     /// short instructions, no files or tools, and one JSON reply the app checks again.
     pub fn exam_with(&mut self, approved: &str, model: &str, cancel: &AtomicBool) -> Result<String> {
+        if self.kind != Kind::Antigravity {
+            return cli::exam(self, approved, model, cancel);
+        }
         if !matches!(
             model,
             "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium"
@@ -610,6 +657,9 @@ impl Harness {
         cancel: &AtomicBool,
         on_text: &mut dyn FnMut(&str),
     ) -> Result<String> {
+        if self.kind != Kind::Antigravity {
+            return cli::ask(self, approved, model, cancel, &mut |_| (), on_text, true);
+        }
         if !matches!(
             model,
             "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium"
@@ -631,7 +681,7 @@ impl Harness {
                 "--settings",
                 SETTINGS,
                 "--model",
-                fast_model_for(model),
+                model,
                 "--print-timeout",
                 "60s",
             ]))?);
@@ -653,6 +703,9 @@ impl Harness {
         cancel: &AtomicBool,
         on_phase: &mut dyn FnMut(&'static str),
     ) -> Result<String> {
+        if self.kind != Kind::Antigravity {
+            return cli::ask(self, approved, model, cancel, on_phase, &mut |_| (), false);
+        }
         if !matches!(
             model,
             "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium"
@@ -773,13 +826,54 @@ pub fn open_verified(
 
 pub fn ready(dir: &Path, source: &str, cancel: &AtomicBool) -> Result<Harness> {
     let mut harness = Harness::open(dir, source)?;
-    if harness.check(cancel)? != "ready" {
-        return Err("Check Google sign-in and Gemini quota in Setup.");
+    match harness.check(cancel)? {
+        "ready" => Ok(harness),
+        "quota" => Err(OUT_OF_QUOTA),
+        "signedOut" => Err(SIGNED_OUT),
+        _ => Err("Check your teacher in Teacher settings."),
     }
-    Ok(harness)
+}
+
+/// A turn that fails without a reason gets one fresh check, so a plan that ran out or a sign-in
+/// that lapsed mid-session is named and the app can offer another connected teacher (ADR 15).
+pub fn explain<T>(
+    err: &'static str,
+    cancel: &AtomicBool,
+    check: impl FnOnce() -> Result<T>,
+) -> &'static str {
+    if err != FAILED || cancel.load(Ordering::SeqCst) {
+        return err;
+    }
+    match check() {
+        Err(found @ (OUT_OF_QUOTA | SIGNED_OUT)) => found,
+        _ => err,
+    }
 }
 
 pub fn setup(dir: &Path, source: &str, action: &str, cancel: &AtomicBool) -> Result<&'static str> {
+    if matches!(source, "claude" | "codex") {
+        // The learner installs and updates these CLIs themselves; Prentis only checks them.
+        if action == "terms" {
+            let url = if source == "claude" {
+                "https://code.claude.com/docs/en/legal-and-compliance"
+            } else {
+                "https://openai.com/policies/terms-of-use/"
+            };
+            run(system("/usr/bin/open").arg(url), None, cancel, 8)?;
+            return Ok("missing");
+        }
+        if !matches!(action, "check" | "login") {
+            return Err(UNSUPPORTED);
+        }
+        let mut h = match Harness::open(dir, source) {
+            Err("missing") => return Ok("missing"),
+            x => x?,
+        };
+        return match h.kind {
+            Kind::Claude => claude::setup(&mut h, action, cancel),
+            _ => codex::setup(&mut h, action, cancel),
+        };
+    }
     match action {
         "terms" => {
             run(
@@ -876,6 +970,7 @@ fn reply(bytes: &[u8]) -> Result<String> {
                     .filter(|s| s.len() <= 64000 && !s.trim().is_empty())
                     .map(String::from);
             }
+            Some("result") if e["result"]["status"] == "QUOTA" => return Err(OUT_OF_QUOTA),
             _ => return Err(FAILED),
         }
     }
@@ -913,6 +1008,8 @@ fn sandbox_separates_course_files_and_personal_customizations() {
     fs::create_dir_all(secret.parent().unwrap()).unwrap();
     fs::write(&secret, "synthetic").unwrap();
     let h = Harness {
+        kind: Kind::Antigravity,
+        config: None,
         home,
         bin: PathBuf::from("/bin/cat"),
         staged: None,

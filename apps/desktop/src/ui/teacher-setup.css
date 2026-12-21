@@ -1,0 +1,104 @@
+/* Teacher setup (ADR 15): pick an app, read one plan, change it behind one disclosure. */
+.study-modal.teacher-setup { width: min(640px, calc(100vw - 32px)); overflow: auto; }
+.teacher-setup .teacher-lede { color: var(--muted); margin-top: 8px; }
+
+.harness-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin: 16px 0 4px;
+}
+.harness-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 8px;
+  min-height: 0;
+  padding: 12px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: 0 2px 0 var(--key-side, var(--line));
+  transition: border-color 120ms, box-shadow 120ms, transform 120ms;
+}
+.harness-card:hover:not(:disabled) { border-color: var(--key-stroke, var(--accent)); }
+.harness-card.is-on {
+  border-color: var(--accent);
+  background: var(--key-face);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent), 0 1px 0 var(--key-side, var(--line));
+  transform: translateY(1px);
+}
+.harness-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.harness-card:disabled { opacity: 0.55; }
+.harness-name { display: flex; flex-direction: column; min-width: 0; }
+.harness-name strong { font-size: 0.98rem; }
+.harness-name small { color: var(--muted); font-size: 0.78rem; font-weight: 450; }
+.harness-state {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 550;
+}
+.harness-card[aria-checked='true'] .harness-state { border-color: var(--accent-line, var(--accent)); color: var(--ink); }
+
+.harness-mark { flex: none; }
+.harness-mark-tile { fill: color-mix(in srgb, currentColor 14%, transparent); stroke: currentColor; stroke-opacity: 0.35; }
+.harness-mark-antigravity { color: var(--sky, var(--accent)); }
+.harness-mark-claude { color: var(--amber, var(--accent)); }
+.harness-mark-codex { color: var(--mint, var(--accent)); }
+
+.lane-plan { margin: 16px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.lane-plan h3 { margin: 0 0 8px; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
+.lane-plan ul { list-style: none; margin: 0; padding: 0; }
+.lane-plan li {
+  display: grid;
+  grid-template-columns: minmax(7.5em, 1fr) minmax(0, 1.4fr) auto;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.lane-plan li:first-child { border-top: 0; }
+.lane-name { color: var(--muted); font-size: 0.88rem; }
+.lane-model { font-weight: 600; }
+.lane-tag { font-size: 0.74rem; color: var(--muted); }
+.lane-tag.is-mine { color: var(--accent); font-weight: 600; }
+.lane-plan li.is-unavailable .lane-model { color: var(--muted); font-weight: 500; }
+.lane-why { grid-column: 1 / -1; color: var(--muted); font-size: 0.8rem; }
+.study-modal .lane-change { margin: 10px 0 0; }
+.study-modal .lane-change summary { color: var(--accent); cursor: pointer; font-weight: 550; }
+.study-modal .lane-change label { margin: 12px 0; }
+.study-modal .lane-change label small { color: var(--muted); margin-top: 4px; }
+
+@media (max-width: 520px) {
+  .harness-picker { grid-template-columns: 1fr; }
+  .lane-plan li { grid-template-columns: 1fr auto; }
+  .lane-name { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .harness-card { transition: none; transform: none; }
+  .harness-card.is-on { transform: none; }
+}
+
+/* The offer under a failed turn: another plan the learner already connected, never automatic. */
+.teacher-switch {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--canvas);
+}
+.teacher-switch p { margin: 0; font-size: 0.88rem; }
+.teacher-switch button { grid-column: 1 / -1; justify-self: start; display: inline-flex; gap: 6px; align-items: center; }

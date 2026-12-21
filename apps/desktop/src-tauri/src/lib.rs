@@ -518,7 +518,7 @@ async fn with_harness(
         job(&dir, &cancel)
     })
     .await;
-    result.map_err(|_| "Antigravity stopped")?
+    result.map_err(|_| "The teacher stopped")?
 }
 
 // Leaves the pending slot only once the job and everything it owned are gone.
@@ -571,7 +571,7 @@ async fn teach_lesson(
 
     let session_window = window.clone();
     with_harness(window, move |dir, cancel| {
-        let _ = progress.send("Connecting to Antigravity".into());
+        let _ = progress.send("Connecting to your teacher".into());
         let begun = std::time::Instant::now();
         let session = session_window.state::<Session>();
         let install = share["install"].as_str().ok_or("Missing harness")?;
@@ -631,7 +631,9 @@ async fn teach_lesson(
             Ok(reply) => reply,
             Err(err) => {
                 session.conversations.lock().unwrap().invalidate_verified();
-                return Err(err);
+                return Err(antigravity::explain(err, cancel, || {
+                    antigravity::ready(&harness_dir, install, cancel)
+                }));
             }
         };
         let checked = subjects::recheck(&db, &share, &approved)?;
@@ -819,7 +821,9 @@ async fn teach_chat(
             Ok(reply) => reply,
             Err(err) => {
                 session.conversations.lock().unwrap().invalidate_verified();
-                return Err(err);
+                return Err(antigravity::explain(err, &cancel, || {
+                    antigravity::ready(&harness_dir, install, &cancel)
+                }));
             }
         };
         if cfg!(debug_assertions) {
@@ -832,7 +836,7 @@ async fn teach_chat(
         Ok(reply)
     })
     .await;
-    result.map_err(|_| "Antigravity stopped")?
+    result.map_err(|_| "The teacher stopped")?
 }
 
 // A stop that lands after the last check must still discard the plan it raced.

@@ -1,0 +1,90 @@
+{
+  "note": "ADR 15 checks in the bench-4 checks[] schema, for merging into t3/research-learning-tools' visual-check.json. Delete this file after merging.",
+  "checks": [
+    {
+      "id": "teacher-picker",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Choose your teacher app; each feature gets a recommended model",
+      "why": "You pick the app you pay for (Antigravity, Claude Code or Codex). Prentis then picks the lightest model on that plan that can do each job, so quick checks don't use up your lesson quota.",
+      "when": "The first time you connect, or when you want to teach with a different plan.",
+      "steps": [
+        "On the home screen press **Teacher · …**",
+        "Tab to the selected app card, then press → twice and ← back",
+        "Read the model list for each app",
+        "Narrow the window to its minimum width"
+      ],
+      "expect": [
+        "Antigravity: **Gemini 4 Neon** for Lessons, **Gemini 4 Hydrogen** for Checkpoints",
+        "Claude Code: **Claude Sonnet 5.5** and **Claude Haiku 5.5**",
+        "Codex: **GPT-6.2 Sol** and **GPT-6 Luna**, and **Folder lessons · Not available** with the reason",
+        "The cards stack on a narrow window with no sideways scrolling"
+      ]
+    },
+    {
+      "id": "teacher-change-models",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Change a feature's model in one place, and go back",
+      "why": "The simple path needs no decisions, but you can still give lessons a stronger model when a topic is hard.",
+      "when": "When a lesson feels too shallow, or you want to save quota.",
+      "steps": [
+        "Open Teacher setup and choose Claude Code",
+        "Open **Change models**",
+        "Set Lessons to Claude Opus 5.5",
+        "Press **Use the recommendations**"
+      ],
+      "expect": [
+        "The heading changes to **Your models**, and only Lessons says **Your choice**",
+        "After **Use the recommendations** every feature says **Recommended** again",
+        "A model you picked in the old Setup is still your lesson model"
+      ]
+    },
+    {
+      "id": "teacher-connect-cli",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Connect Claude Code or Codex with a separate Prentis sign-in",
+      "why": "You can study on whichever plan has usage left. Prentis keeps its own sign-in for each app, so your CLAUDE.md, AGENTS.md, memory, hooks and past sessions never reach a lesson.",
+      "when": "Once per app, before its first lesson.",
+      "steps": [
+        "Choose Claude Code and press **Check connection**",
+        "Press **Sign in with Anthropic** and finish in the browser",
+        "Choose Codex, check, and press **Sign in with ChatGPT**",
+        "Send one real question with each app",
+        "Note how long the first answer took"
+      ],
+      "expect": [
+        "Before sign-in the status says Prentis keeps its own sign-in",
+        "After it: **Connected · signed in with your Claude plan** (or ChatGPT), and the card says Connected",
+        "The answer arrives as usual. This is the first live run of either app from Prentis, so note anything odd"
+      ]
+    },
+    {
+      "id": "teacher-out-of-quota",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Out of usage: the turn says so and offers a plan you already connected",
+      "why": "Running out of Antigravity usage no longer stops a session cold. Prentis never switches by itself, because another app is another subscription.",
+      "when": "When a plan hits its limit mid-session.",
+      "steps": [
+        "Connect a second app in Teacher setup",
+        "Send a question while the first plan is out of usage",
+        "Press **Switch to …**",
+        "Press Send yourself"
+      ],
+      "expect": [
+        "The message names the app, says this question wasn't answered, and says your desk still works",
+        "Your question is still in the box",
+        "The offer names the other app, your plan and its recommended model",
+        "Pressing it sends nothing and shows **Now using …**; your next Send goes to the new app",
+        "In a module chat the offer appears under the chat, your question stays in the chat, and it names the chat model",
+        "With no other app connected there is no switch button"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+(version 1)
+(allow default)
+; Only the signed Claude Code binary and the macOS Keychain helper. No shell, editor, MCP or browser.
+(deny process-exec (require-not (literal (param "BIN"))))
+(allow process-exec (literal "/usr/bin/security"))
+(deny file-read-data file-write* (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp")
+    (subpath "/private/var/folders") (subpath "/private/var/tmp") (subpath "/opt") (subpath (param "HOME")))
+(allow file-read-data (literal (param "BIN")) (subpath (param "KEYCHAIN")))
+; Prentis's own Claude config folder (its sign-in, never the learner's ~/.claude) and the turn's folder.
+(allow file-read-data file-write* (subpath (param "WORK")) (subpath (param "CONFIG")))

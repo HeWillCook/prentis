@@ -4,7 +4,7 @@ status: accepted
 
 # Connect to the learner’s local agent
 
-[ADR 4](0004-subject-folders.md) updates file access and storage for linked subjects.
+[ADR 4](0004-subject-folders.md) updates file access and storage for linked subjects. [ADR 15](0015-claude-code-codex-and-model-choice.md) (proposed) connects Claude Code and Codex for the learner's own use and records the terms evidence.
 
 **Decision:** Prentis is a desktop client of an official, unmodified agent runtime (a harness). The learner installs and signs in to it. Start with [Antigravity](0003-antigravity-study.md). Do not build a Prentis sign-in flow, collect API keys, or proxy inference through a Prentis server. This accepts an architecture, not a claim that every plan or distribution qualifies.
 

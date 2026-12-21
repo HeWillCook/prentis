@@ -385,6 +385,17 @@ const notHelp = [
   'setDeskSplit',
   'sideShareFloor',
   'touchBeatWork',
+  // Which teacher and model a request names (ADR 15). They pick a provider, never help, and a
+  // sitting still refuses every teacher send before one is chosen.
+  'harnessInstall',
+  'laneFor',
+  'laneModels',
+  'parseConnected',
+  'parseTeacherChoice',
+  'providerIssue',
+  'recommendedModel',
+  'switchOffer',
+  'switchTo',
 ] as const
 
 // The reviewer named these: their only UI callers are unmounted during a sitting, so the
