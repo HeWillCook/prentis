@@ -1,11 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import { logAttempt, newSubject } from '../app'
-import { subject, teacherModels, type Share, type StudioPort, type Subject } from '../contracts'
+import { harnessInstall, laneModels, logAttempt, newSubject } from '../app'
+import { subject, type Harness, type Share, type StudioPort, type Subject } from '../contracts'
 import { StudyRoom } from './StudyRoom'
 
-function openRoom(data: Subject, reply?: (share: Share) => string) {
+function openRoom(data: Subject, reply?: (share: Share) => string, harness: Harness = 'antigravity') {
   const save = vi.fn(async (data: Subject, revision: number) => {
     expect(subject.safeParse(data).success).toBe(true)
     return revision + 1
@@ -18,8 +18,11 @@ function openRoom(data: Subject, reply?: (share: Share) => string) {
     preview: lesson, teach: lesson, cancel: async () => {},
     ...(reply ? { previewChat: async () => 'approved', chat } : {}),
   }
+  const choice = { harness, models: {} }
+  const lanes = laneModels(choice)
   const view = render(<StudyRoom port={port} saves={new Map()} working={vi.fn()} visible notify={vi.fn()}
-    initial={{ data, revision: 1 }} model={teacherModels[0]} install="local" setup={vi.fn()} home={vi.fn()} />)
+    initial={{ data, revision: 1 }} model={lanes.lesson} install={harnessInstall(harness, 'local')}
+    teacher={{ choice, lanes, connected: [harness], switchTo: vi.fn() }} setup={vi.fn()} home={vi.fn()} />)
   return { ...view, chat, save, lesson }
 }
 
@@ -49,7 +52,11 @@ test('mock buffers interviewer replies, resumes its code and stores a cited scor
   let codeReplies = 0
   const { chat, save, lesson } = openRoom(enabled, ({ interview }) => {
     if (interview === 'score') return 'yes "return 0"\nno ""\nno ""\nno ""'
-    return codeReplies++ === 0 ? 'constraints\nHere is a hidden answer' : 'constraints'
+    return [
+      'You can start with a hash map.',
+      'def example(values): return 0',
+      'The input has 0 to 100,000 packages.',
+    ][codeReplies++] ?? 'What would you test first?'
   })
   const launch = screen.getByRole('button', { name: 'Interview' })
   await user.click(launch)
@@ -59,8 +66,12 @@ test('mock buffers interviewer replies, resumes its code and stores a cited scor
   await user.type(dialog.getByRole('textbox', { name: 'Code' }), 'return 0')
   expect(chat).not.toHaveBeenCalled()
   await user.click(dialog.getByRole('button', { name: 'Ask for a follow-up' }))
-  expect(await dialog.findByRole('alert')).toHaveTextContent('held back')
-  expect(dialog.queryByText('Here is a hidden answer')).not.toBeInTheDocument()
+  expect(await dialog.findByText(/Reply held back/)).toHaveTextContent('Talk me through your reasoning')
+  expect(dialog.queryByText(/hash map/)).not.toBeInTheDocument()
+  await user.click(dialog.getByRole('button', { name: 'Ask for a follow-up' }))
+  await waitFor(() => expect(chat.mock.calls).toHaveLength(2))
+  expect(dialog.queryByText(/def example/)).not.toBeInTheDocument()
+  expect(dialog.queryByText(/With help/)).not.toBeInTheDocument()
   await user.type(dialog.getByRole('textbox', { name: 'Ask the interviewer' }), 'How big?{Enter}')
   expect(await dialog.findByText(/input has 0 to 100,000 packages/, { selector: 'p' })).toBeVisible()
   await user.keyboard('{Escape}')
@@ -75,7 +86,7 @@ test('mock buffers interviewer replies, resumes its code and stores a cited scor
   expect(dialog.getByText(/Next retry: Trace one normal input/)).toBeVisible()
   await waitFor(() => expect(save.mock.calls.at(-1)?.[0].interview?.rounds[0]?.scored).toBeDefined())
   expect(save.mock.calls.at(-1)?.[0].evidence).toEqual(base.evidence)
-  expect(chat.mock.calls.map(([share]) => share.interview)).toEqual(['mock', 'mock', 'score'])
+  expect(chat.mock.calls.map(([share]) => share.interview)).toEqual(['mock', 'mock', 'mock', 'score'])
   expect(lesson).not.toHaveBeenCalled()
 })
 
@@ -97,4 +108,46 @@ test('Today serves a LeetCode retry in Review and an unaided solve clears it wit
   await waitFor(() => expect(save.mock.calls.at(-1)?.[0].interview?.attempts).toHaveLength(2))
   expect(chat).not.toHaveBeenCalled()
   expect(lesson).not.toHaveBeenCalled()
+})
+
+
+test.each(['claude', 'codex'] as const)(
+  '%s uses the chat lane for a pasted problem and With help stays through scoring', async (harness) => {
+  const user = userEvent.setup()
+  const problem = 'Input: A row of numbered tiles.\nOutput: The number of tiles in the row.'
+  const { chat, save } = openRoom(enabled, (share) => share.interview === 'score'
+    ? 'yes "return count"\nno ""\nno ""\nno ""'
+    : 'Output: The number of tiles in the row.', harness)
+  const launch = screen.getByRole('button', { name: 'Interview' })
+  await user.click(launch)
+  const pack = () => within(screen.getByRole('dialog', { name: 'Interview pack' }))
+  await screen.findByRole('dialog', { name: 'Interview pack' })
+  await user.selectOptions(pack().getByLabelText('Coding problem'), 'paste')
+  await user.type(pack().getByRole('textbox', { name: 'Problem title (optional)' }), 'Sample row')
+  await user.click(pack().getByRole('textbox', { name: 'Problem statement' }))
+  await user.paste(problem)
+  await user.click(pack().getByRole('button', { name: 'Start round' }))
+  await user.click(pack().getByRole('button', { name: 'Finish section' }))
+  expect(pack().getByText('Sample row')).toBeVisible()
+  expect(chat).not.toHaveBeenCalled()
+  await user.type(pack().getByRole('textbox', { name: 'Ask the interviewer' }), 'What should I return?{Enter}')
+  await pack().findByText('Output: The number of tiles in the row.', { selector: '.interview-reply' })
+  const selection = laneModels({ harness, models: {} })
+  expect(chat.mock.calls[0]![0]).toMatchObject({ install: harness, model: selection.chat, interview: 'mock' })
+  expect(JSON.parse(chat.mock.calls[0]![0].focus).problem).toEqual({ title: 'Sample row', prompt: problem })
+  await user.type(pack().getByRole('textbox', { name: 'Ask the interviewer' }), 'Could you give me a hint?{Enter}')
+  expect(pack().getByText(/With help/)).toBeVisible()
+  expect(chat.mock.calls).toHaveLength(1)
+  await user.type(pack().getByRole('textbox', { name: 'Code' }), 'return count')
+  await user.keyboard('{Escape}')
+  await user.click(launch)
+  await screen.findByRole('dialog', { name: 'Interview pack' })
+  await user.click(pack().getByRole('button', { name: 'Resume round' }))
+  expect(pack().getByText(/With help/)).toBeVisible()
+  expect(pack().getByRole('textbox', { name: 'Code' })).toHaveValue('return count')
+  for (let i = 0; i < 3; i++) await user.click(pack().getByRole('button', { name: 'Finish section' }))
+  await user.click(pack().getByRole('button', { name: 'Ask teacher to score' }))
+  expect(await pack().findByText('Runnable unaided code · No')).toBeVisible()
+  expect(chat.mock.calls[1]?.[0]).toMatchObject({ install: harness, model: selection.chat, interview: 'score' })
+  await waitFor(() => expect(save.mock.calls.at(-1)?.[0].evidence).toEqual(base.evidence))
 })

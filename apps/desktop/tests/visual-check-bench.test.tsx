@@ -74,6 +74,7 @@ test('the proposed interview checks load with their synthetic examples', async (
   const user = userEvent.setup()
   render(<Harness load={load} />)
   for (const check of load.content.checks) {
+    expect(shipped?.checks.find((item) => item.id === check.id)).toEqual(check)
     await jump(user, check.title)
     const example = within(screen.getByLabelText('Live example'))
     for (const target of check.targets ?? []) {

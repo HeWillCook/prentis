@@ -9,3 +9,5 @@ export * from './sittingState'
 export * from './sitting'
 
 export * from './interview'
+
+export * from './interviewReply'

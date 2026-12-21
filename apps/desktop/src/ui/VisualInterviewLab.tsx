@@ -43,7 +43,11 @@ export function VisualInterviewLab({ mode }: { mode: Mode }) {
     if (lane === 'story') return 'verify'
     if (lane === 'score') return 'yes "return 0"\nno ""\nno ""\nno ""'
     count((turns) => turns + 1)
-    return mockTurns % 2 === 0 ? 'constraints' : 'constraints\nUse a map.'
+    return [
+      'The input has 0 to 100,000 packages. How would you test your approach?',
+      'Start with a map of weights to indices.',
+      'Here is the code: `return []`.',
+    ][mockTurns % 3]!
   }
   return (
     <div>

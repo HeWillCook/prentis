@@ -1841,7 +1841,8 @@ export function StudyRoom({
         throw 'This practice has changed. Open it again to send.'
       }
       const share: Share = {
-        id: live.id, thread: live.active, revision, entryCount: 0, install, model, refs: [],
+        id: live.id, thread: live.active, revision, entryCount: 0, install,
+        model: laneModel(teacher, model, { chat: true }), refs: [],
         focus: JSON.stringify(focus), catalog: false, previous: false, proposal: false, interview: lane,
       }
       const approved = await port.previewChat!(share)

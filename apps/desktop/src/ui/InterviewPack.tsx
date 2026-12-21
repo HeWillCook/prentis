@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
 import {
-  interviewDataFor, interviewPhase, interviewRetries, startRound,
+  interviewDataFor, interviewPhase, interviewProblems, interviewRetries, startRound,
 } from '../app'
-import type { Subject } from '../contracts'
+import { maxInterviewStatement, problemId, type InterviewProblem, type InterviewProblemId, type Subject } from '../contracts'
 import type { InterviewEdit, InterviewRetryRef, InterviewSend } from './interviewActions'
 import { AttemptLog } from './InterviewAttempts'
 import { MockInterview } from './InterviewRound'
@@ -23,6 +23,9 @@ export function InterviewPack({
   const [section, select] = useState<'mock' | 'story' | 'leetcode'>(retry?.source === 'leetcode' ? 'leetcode' : 'mock')
   const [roundId, pickRound] = useState<string>()
   const [notice, setNotice] = useState('')
+  const [choice, chooseProblem] = useState<InterviewProblemId | 'next' | 'paste'>('next')
+  const [pastedTitle, setPastedTitle] = useState('')
+  const [statement, setStatement] = useState('')
   const first = useRef<HTMLButtonElement>(null)
   const round = stored.rounds.find(({ id }) => id === roundId)
   const requested = retry && interviewRetries(data).find((item) => item.entry === retry.entry && item.source === retry.source)
@@ -31,8 +34,29 @@ export function InterviewPack({
     return phase !== 'finished' && phase !== 'scoring'
   })
   function start(retryOf?: string) {
+    let problem: InterviewProblem | undefined
+    if (!retryOf) {
+      if (choice === 'paste') {
+        if (!statement.trim()) {
+          setNotice('Paste a problem statement to start the round.')
+          return
+        }
+        if (statement.length > maxInterviewStatement) {
+          setNotice('Shorten the problem statement to 12,000 characters or fewer.')
+          return
+        }
+        problem = { title: pastedTitle.trim() || 'Pasted problem', prompt: statement }
+      } else if (choice !== 'next') {
+        problem = choice
+      }
+    }
     const id = crypto.randomUUID()
-    if (edit((live) => startRound(live, id, Date.now(), retryOf))) {
+    if (edit((live) => startRound(live, id, Date.now(), { problem, retryOf }))) {
+      if (choice === 'paste' && !retryOf) {
+        chooseProblem('next')
+        setPastedTitle('')
+        setStatement('')
+      }
       pickRound(id)
       setNotice('')
     } else {
@@ -73,7 +97,33 @@ export function InterviewPack({
           {current ? (
             <button className="primary" type="button" onClick={() => pickRound(current.id)}>Resume round</button>
           ) : (
-            <button className="primary" type="button" onClick={() => start()}>Start round</button>
+            <form onSubmit={(event) => { event.preventDefault(); start() }}>
+              <label className="interview-field">Coding problem
+                <select value={choice} onChange={(event) => {
+                  const selected = event.target.value
+                  const builtIn = problemId.safeParse(selected)
+                  chooseProblem(builtIn.success ? builtIn.data : selected === 'paste' ? 'paste' : 'next')
+                  setNotice('')
+                }}>
+                  <option value="next">Next built-in problem</option>
+                  {problemId.options.map((id) => <option value={id} key={id}>{interviewProblems[id].title}</option>)}
+                  <option value="paste">Paste a problem</option>
+                </select>
+              </label>
+              {choice === 'paste' && (
+                <>
+                  <label className="interview-field">Problem title (optional)
+                    <input maxLength={120} value={pastedTitle} onChange={(event) => setPastedTitle(event.target.value)} />
+                  </label>
+                  <label className="interview-field">Problem statement
+                    <textarea required rows={7} autoComplete="off" spellCheck={false} value={statement}
+                      onChange={(event) => setStatement(event.target.value)} />
+                  </label>
+                  <p>The statement is saved with this round. The interviewer sees it when you send from Live coding or ask for a score.</p>
+                </>
+              )}
+              <button className="primary" type="submit">Start round</button>
+            </form>
           )}
           {notice && <p role="status">{notice}</p>}
           {!!stored.rounds.length && (

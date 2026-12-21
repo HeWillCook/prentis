@@ -103,6 +103,24 @@ mod tests {
         assert!(preview(&db, &share).is_err());
     }
     #[test]
+    fn interview_mock_accepts_a_long_statement_only_in_the_scoped_payload() {
+        let work = json!({"scope":"round-1","problem":{"title":"Tile counts","prompt":"a".repeat(12_000)}});
+        let data = json!({"packs":["interview"],"name":"Private subject","goal":"Private goal"});
+        let share = json!({"thread":"t","refs":[],"focus":work.to_string(),"learnerNotes":"private note"});
+        let projected = project_interview(&data, &share, &json!("mock")).unwrap();
+        let projected: Value = serde_json::from_str(&projected).unwrap();
+        assert_eq!(projected["visibleWork"]["work"]["problem"], work["problem"]);
+        assert!(!projected.to_string().contains("Private"));
+        assert!(!projected.to_string().contains("private note"));
+        assert!(project_interview(&data, &share, &json!("story")).is_err());
+        let mut oversized = share;
+        let mut work = work;
+        work["problem"]["prompt"] = json!("a".repeat(12_001));
+        oversized["focus"] = json!(work.to_string());
+        assert!(project_interview(&data, &oversized, &json!("mock")).is_err());
+    }
+
+    #[test]
     fn a_subject_carries_its_packs_into_the_teacher_payload() {
         let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
         let data = json!({"version":1,"id":"one","name":"Stats","goal":"","deadline":"","active":"t",
@@ -647,7 +665,6 @@ pub fn preview(db: &Connection, share: &Value) -> Result<String> {
 // The Interview pack uses the same one-use chat ticket as a card, with its own
 // projection. No lesson history, notes, files or learner profile enter this lane.
 const INTERVIEW_PACK: &str = "interview";
-const INTERVIEW_PROMPT: &str = include_str!("prompt/interview/interview.txt");
 
 fn project_interview(data: &Value, share: &Value, lane: &Value) -> Result<String> {
     let lane = match lane.as_str() {
@@ -664,7 +681,15 @@ fn project_interview(data: &Value, share: &Value, lane: &Value) -> Result<String
     {
         return Err(INVALID);
     }
-    let focus: Value = serde_json::from_str(string(&share["focus"], 12_000)?).map_err(|_| INVALID)?;
+    // A pasted problem can occupy 12,000 characters on its own. Keep the
+    // wider envelope scoped to mock and score, including JSON escapes.
+    let focus_limit = if matches!(lane, "mock" | "score") { 48_000 } else { 12_000 };
+    let focus: Value =
+        serde_json::from_str(string(&share["focus"], focus_limit)?).map_err(|_| INVALID)?;
+    if let Some(problem) = focus.get("problem") {
+        string(&problem["title"], 120)?;
+        string(&problem["prompt"], 12_000)?;
+    }
     if !focus.is_object() || key(&focus["scope"]).is_err() {
         return Err(INVALID);
     }
@@ -674,7 +699,7 @@ fn project_interview(data: &Value, share: &Value, lane: &Value) -> Result<String
         json!({"lane":lane,"work":focus})
     };
     Ok(json!({
-        "question": format!("{}\nUse the {} task.", INTERVIEW_PROMPT, lane),
+        "interviewLane": lane,
         "visibleWork": visible
     }).to_string())
 }

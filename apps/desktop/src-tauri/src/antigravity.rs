@@ -115,6 +115,15 @@ fn prompt_sections(packs: Option<&[&str]>) -> String {
         .collect()
 }
 
+// All harnesses share the no-tools chat lane. The top-level marker is set by
+// the native Interview projection, never by a question or by visible work.
+fn chat_instructions(payload: &Value) -> &'static str {
+    match payload["interviewLane"].as_str() {
+        Some("mock" | "score" | "story" | "proposal") => include_str!("prompt/interview/interview.txt"),
+        _ => include_str!("chat.txt"),
+    }
+}
+
 fn lesson_instructions(payload: &Value, library: bool, continuing: bool) -> String {
     let policy = match (library, continuing) {
         (false, _) => "Do not call external tools, read files or browse. Only approved excerpts or visible work are provided.",
@@ -243,6 +252,16 @@ mod tests {
         assert!(!exam.contains("Out/Next.json"));
         assert!(!prompt_sections(None).contains("practice exam"));
     }
+    #[test]
+    fn interview_chat_uses_its_prompt_only_with_the_host_lane_marker() {
+        for lane in ["mock", "score", "story", "proposal"] {
+            assert!(chat_instructions(&json!({"interviewLane":lane})).contains("Do not give hints"));
+        }
+        let nested = json!({"visibleWork":{"interviewLane":"mock"}});
+        assert_eq!(chat_instructions(&nested), include_str!("chat.txt"));
+        assert_eq!(chat_instructions(&json!({"interviewLane":"unknown"})), include_str!("chat.txt"));
+    }
+
     #[test]
     fn module_chat_answers_in_plain_text_without_files() {
         let chat = include_str!("chat.txt");
@@ -670,7 +689,8 @@ impl Harness {
         if self.process.is_some() {
             payload.as_object_mut().ok_or(FAILED)?.remove("recent");
         }
-        let message = json!({"event":"user","message":{"content":format!("{}{payload}", include_str!("chat.txt"))}});
+        let instructions = chat_instructions(&payload);
+        let message = json!({"event":"user","message":{"content":format!("{instructions}{payload}")}});
         if self.process.is_none() {
             self.process = Some(Conversation::start(self.command()?.args([
                 "--input-format",
