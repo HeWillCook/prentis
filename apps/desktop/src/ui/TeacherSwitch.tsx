@@ -58,10 +58,13 @@ export function TeacherSwitch({
   teacher,
   trouble,
   switched,
+  again = 'Your draft is unchanged; press Send when you’re ready.',
 }: {
   teacher: RoomTeacher
   trouble: TeacherTrouble
   switched: (message: string) => void
+  /** What to do next after switching, for places that don't send a draft. */
+  again?: string
 }) {
   const offer = trouble.harness === teacher.choice.harness && switchOffer(teacher.choice, teacher.connected, trouble.lane)
   if (!offer) return null
@@ -79,7 +82,7 @@ export function TeacherSwitch({
           switched(
             trouble.lane === 'chat'
               ? `Now using ${info.name}. Ask again in this chat when you’re ready.`
-              : `Now using ${info.name}. Your draft is unchanged; press Send when you’re ready.`,
+              : `Now using ${info.name}. ${again}`,
           )
         }}
       >

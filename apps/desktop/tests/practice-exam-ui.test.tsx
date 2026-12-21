@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
 import { answer, examItems, newSubject, proposeExamQuestions, startSitting, submit } from '../src/app'
 import type { ExamShare, StudioPort, Subject } from '../src/contracts'
+import type { RoomTeacher } from '../src/ui/TeacherSwitch'
 import { PracticeExam } from '../src/ui/PracticeExam'
 import { SittingReview } from '../src/ui/SittingReview'
 
@@ -33,7 +34,7 @@ const reply = JSON.stringify({
   ],
 })
 
-function Host({ initial, port, onEdit }: { initial: Subject; port: Partial<StudioPort>; onEdit?: (next: Subject) => void }) {
+function Host({ initial, port, onEdit, teacher }: { initial: Subject; port: Partial<StudioPort>; onEdit?: (next: Subject) => void; teacher?: RoomTeacher }) {
   const [data, setData] = useState(initial)
   return (
     <PracticeExam
@@ -46,6 +47,7 @@ function Host({ initial, port, onEdit }: { initial: Subject; port: Partial<Studi
       port={{ cancel: vi.fn(async () => {}), ...port } as unknown as StudioPort}
       install="managed"
       model="gemini-4-neon-medium"
+      teacher={teacher}
       flush={async () => 7}
       readPages={async () => [
         { page: 1, text: '1. Find P(Z<1).' },
@@ -90,6 +92,34 @@ test('a reply that is not the expected JSON adds nothing and says so', async () 
   render(<Host initial={subject()} port={{ previewExam: async () => 'ok', readExam: async () => 'I could not read it.' }} />)
   await userEvent.setup().click(screen.getByRole('button', { name: 'Read this exam' }))
   await waitFor(() => expect(screen.getByText(/No new questions.*could not be used/)).toBeTruthy())
+})
+
+test('a read that runs out of usage says so and offers another connected plan', async () => {
+  const switchTo = vi.fn()
+  const teacher: RoomTeacher = {
+    choice: { harness: 'antigravity', models: {} },
+    lanes: {
+      lesson: 'gemini-4-neon-medium',
+      library: 'gemini-4-neon-medium',
+      check: 'gemini-4-hydrogen-medium',
+      chat: 'gemini-4-hydrogen-medium',
+    },
+    connected: ['antigravity', 'claude'],
+    switchTo,
+  }
+  const readExam = vi.fn(async () => {
+    throw 'Out of quota: your plan has no usage left right now.'
+  })
+  render(<Host initial={subject()} port={{ previewExam: async () => 'ok', readExam }} teacher={teacher} />)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Read this exam' }))
+  await waitFor(() => expect(screen.getByText(/no usage left right now, so the exam wasn’t read/)).toBeTruthy())
+  const offer = screen.getByRole('group', { name: 'Use another teacher' })
+  await user.click(within(offer).getByRole('button', { name: 'Switch to Claude Code' }))
+  expect(switchTo).toHaveBeenCalledWith('claude')
+  expect(screen.getByText(/Now using Claude Code.*Read this exam/)).toBeTruthy()
+  // Switching never reads by itself: a different plan is the learner's to spend.
+  expect(readExam).toHaveBeenCalledTimes(1)
 })
 
 function withQuestions(): Subject {

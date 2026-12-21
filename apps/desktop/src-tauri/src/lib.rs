@@ -726,9 +726,19 @@ async fn read_exam(window: WebviewWindow, share: Value, approved: String) -> Res
         let db = storage::open(&study_file(dir).map_err(|_| "Unavailable")?)
             .map_err(|_| "Could not open study data")?;
         subjects::recheck_exam(&db, &share, &approved)?;
-        let reply = harness
-            .exam_with(&approved, share["model"].as_str().ok_or("Select a model")?, cancel)
-            .inspect_err(|_| session.conversations.lock().unwrap().invalidate_verified())?;
+        let reply = match harness.exam_with(
+            &approved,
+            share["model"].as_str().ok_or("Select a model")?,
+            cancel,
+        ) {
+            Ok(reply) => reply,
+            Err(err) => {
+                session.conversations.lock().unwrap().invalidate_verified();
+                return Err(antigravity::explain(err, cancel, || {
+                    antigravity::ready(&harness_dir, install, cancel)
+                }));
+            }
+        };
         if cancel.load(Ordering::SeqCst) {
             return Err("Stopped.");
         }

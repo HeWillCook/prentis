@@ -451,7 +451,8 @@ test('an Ask lead renders, and Escape dismisses it, without writing anything or 
   const data = subject({ evidence: answered })
   const { teacher, saved } = room(data)
   const card = await screen.findByRole('region', { name: 'Today' })
-  expect(within(card).getByRole('button', { name: /Ask for something new/ })).toHaveFocus()
+  // Focus lands in an effect after the card appears.
+  await waitFor(() => expect(within(card).getByRole('button', { name: /Ask for something new/ })).toHaveFocus())
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Today' })).not.toBeInTheDocument())
   expect(teacher).not.toHaveBeenCalled()

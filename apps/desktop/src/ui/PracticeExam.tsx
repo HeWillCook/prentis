@@ -10,12 +10,14 @@ import {
   parseExamReply,
   practiceExams,
   proposeExamQuestions,
+  providerIssue,
   removeExamQuestion,
   type ExamPage,
 } from '../app'
-import type { ExamTable, Install, Item, StoredMaterial, StudioPort, Subject, TeacherModel } from '../contracts'
+import { harnessInfo, type ExamTable, type Install, type Item, type StoredMaterial, type StudioPort, type Subject, type TeacherModel } from '../contracts'
 import { slipLabel } from '../teaching-tools'
 import { MathText } from './MathText'
+import { TeacherSwitch, type RoomTeacher, type TeacherTrouble } from './TeacherSwitch'
 import { localClock } from './clock'
 import { examPages } from './examText'
 import { nestedDialogOwns } from './keys'
@@ -33,6 +35,8 @@ export type PracticeExamProps = {
   port: StudioPort
   install: Install
   model: TeacherModel
+  /** The room's teacher choice, for offering another connected plan when this one can't read. */
+  teacher?: RoomTeacher
   /** Saves pending changes and returns the stored revision the host will check. */
   flush: () => Promise<number | null>
   /** Another teacher request is in flight, so a read cannot start. */
@@ -50,12 +54,13 @@ const readable = (source: StoredMaterial) =>
   /\.(pdf|md|markdown|txt)$/i.test(source.disk?.path ?? source.name) || (!source.disk && !!source.count)
 
 export function PracticeExam(props: PracticeExamProps) {
-  const { data, edit, close, port, install, model, flush, busy = false, sit } = props
+  const { data, edit, close, port, install, model, teacher, flush, busy = false, sit } = props
   const exams = practiceExams(data)
   const files = useMemo(() => data.sources.filter(readable), [data.sources])
   const [chosen, setChosen] = useState(props.initialSource ?? exams[0]?.sourceId ?? files[0]?.id ?? '')
   const [status, setStatus] = useState('')
   const [problem, setProblem] = useState('')
+  const [trouble, setTrouble] = useState<TeacherTrouble>()
   const [reading, setReading] = useState(false)
   const [running, setRunning] = useState<string>()
   const live = useRef(data)
@@ -72,6 +77,7 @@ export function PracticeExam(props: PracticeExamProps) {
   async function read() {
     if (!file || reading || busy || !port.previewExam || !port.readExam) return
     setProblem('')
+    setTrouble(undefined)
     setReading(true)
     stopped.current = false
     setStatus('Opening ' + file.name + '…')
@@ -111,6 +117,17 @@ export function PracticeExam(props: PracticeExamProps) {
       )
     } catch (error) {
       setStatus('')
+      const issue = providerIssue(error)
+      if (issue && teacher) {
+        const name = harnessInfo[teacher.choice.harness].name
+        setTrouble({ issue, lane: 'lesson', harness: teacher.choice.harness })
+        setProblem(
+          issue === 'quota'
+            ? `${name} says your plan has no usage left right now, so the exam wasn’t read. Questions already added are kept.`
+            : `${name} is signed out, so the exam wasn’t read. Sign in again from the teacher button on the home screen.`,
+        )
+        return
+      }
       setProblem(
         error instanceof Error && error.message
           ? error.message
@@ -190,6 +207,18 @@ export function PracticeExam(props: PracticeExamProps) {
         <p className="practice-line wrong" role="alert">
           {problem}
         </p>
+      )}
+      {trouble && teacher && (
+        <TeacherSwitch
+          teacher={teacher}
+          trouble={trouble}
+          again="Press “Read this exam” when you’re ready."
+          switched={(text) => {
+            setTrouble(undefined)
+            setProblem('')
+            setStatus(text)
+          }}
+        />
       )}
       {exams.map((exam) => (
         <section key={exam.sourceId} aria-label={exam.name} style={{ display: 'grid', gap: 8, paddingTop: 8, borderTop: '1px solid var(--rule)' }}>

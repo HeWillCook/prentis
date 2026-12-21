@@ -4499,6 +4499,7 @@ export function StudyRoom({
                   port={port}
                   install={install}
                   model={model}
+                  teacher={teacher}
                   flush={flush}
                   busy={examBusy}
                   sit={(sourceId) =>

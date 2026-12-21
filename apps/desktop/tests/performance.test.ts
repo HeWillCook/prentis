@@ -291,7 +291,9 @@ const realisticBank: BankEntry[] = bank.map((item, i) => ({ ...item, body: reali
 
 // A cold search builds every entry's index, as a reload does. Each run gets fresh entry
 // objects, so nothing can be reused from the previous run.
-function fastestCold(fresh: () => BankEntry[], run: (entries: BankEntry[]) => void, runs = 7): number {
+// More runs than `fastest`: these limits are tight, and a shared CI runner can be slow for
+// several runs in a row.
+function fastestCold(fresh: () => BankEntry[], run: (entries: BankEntry[]) => void, runs = 25): number {
   const samples: number[] = []
   for (let i = 0; i < runs; i++) {
     const entries = fresh()
