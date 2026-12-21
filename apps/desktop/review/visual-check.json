@@ -210,7 +210,11 @@
         "It reads the exam with no error about the model",
         "Questions appear with their keys hidden, as with Antigravity",
         "**Stop** ends the read, and a lesson turn waits until the read is done"
-      ]
+      ],
+      "open": {
+        "command": "exam",
+        "label": "Open your real Practice exams"
+      }
     },
     {
       "id": "teacher-picker",
