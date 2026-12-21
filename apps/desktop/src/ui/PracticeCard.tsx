@@ -4,6 +4,7 @@ import {
   activeSitting,
   drillPrompt,
   dueReview,
+  interviewRetries,
   recallResult,
   reviewCheckpoint,
   sittingAllows,
@@ -42,6 +43,7 @@ export type PracticeActions = {
   closeLookup: () => void
   /** Opens the same entry in the one Bank module, leaving this card. */
   openInBank?: (entryId: string) => void
+  openInterviewRetry?: (ref: Extract<ReviewItem['ref'], { kind: 'interview' }>) => void
 }
 
 type Phase = 'asking' | 'result' | 'summary'
@@ -85,6 +87,7 @@ export function PracticeCard({
   lookup,
   closeLookup,
   openInBank,
+  openInterviewRetry,
 }: PracticeActions) {
   // The queue is fixed when the card opens: recording one item must never reshuffle the
   // rest under the learner's hands. Its own backlog is kept too, so the end of the session
@@ -118,6 +121,9 @@ export function PracticeCard({
   const lookupPermission = entry ? sittingAllows(data, 'lookup', { entryId: entry.id }) : undefined
   const lookupRefusal = lookupPermission && !lookupPermission.allowed ? lookupPermission.refusal : undefined
   const bank = entry && !lookupRefusal ? drillPrompt(entry, data) : undefined
+  const retry = ref?.kind === 'interview'
+    ? interviewRetries(data).find((entry) => entry.entry === ref.entry && entry.source === ref.source)
+    : undefined
 
   useEffect(() => {
     readReference.current = false
@@ -305,7 +311,7 @@ export function PracticeCard({
   function check() {
     if (!item || phase !== 'asking' || settled.current) return
     if (item.ref.kind === 'bank') checkBank()
-    else checkCheckpoint(item)
+    else if (item.ref.kind === 'checkpoint') checkCheckpoint(item)
   }
 
   function next() {
@@ -451,6 +457,20 @@ export function PracticeCard({
             Close
           </button>
         </div>
+      ) : item.ref.kind === 'interview' ? (
+        <article className="practice-item" key={item.id}>
+          <p className="practice-label">Interview retry</p>
+          <h3>{item.title}</h3>
+          <p className="practice-note">{retry?.next ?? 'This retry is no longer due.'}</p>
+          <div className="practice-actions">
+            {retry && openInterviewRetry && (
+              <button className="primary" ref={checkButton} onClick={() => {
+                if (item.ref.kind === 'interview') openInterviewRetry(item.ref)
+              }}>Open retry</button>
+            )}
+            <button className="outline" ref={primary} onClick={retry ? later : next}>{retry ? 'Later' : 'Next'}</button>
+          </div>
+        </article>
       ) : item.ref.kind === 'bank' ? (
         <article className="practice-item" key={item.id}>
           <p className="practice-label">Recall · from your bank</p>

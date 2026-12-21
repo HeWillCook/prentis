@@ -1,0 +1,26 @@
+.study-modal.interview-pack {
+  width: min(46rem, 94vw);
+  max-width: 94vw;
+  overflow: auto;
+}
+.interview-nav, .interview-actions, .interview-stage-head, .interview-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+}
+.interview-stage-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--canvas);
+  justify-content: space-between;
+}
+.interview-nav button[aria-pressed="true"], .interview-stages [aria-current="step"] { font-weight: 700; }
+.interview-pack label.interview-field { margin: .55rem 0; }
+.interview-field input, .interview-field textarea { width: 100%; }
+.interview-actions .interview-field { max-width: 8rem; }
+.interview-field textarea.interview-code { font-family: ui-monospace, monospace; white-space: pre; }
+.interview-pack dd { margin: 0 0 .55rem; }
+.interview-pack dt { font-weight: 650; }
+.interview-pack blockquote { margin-inline: .7rem; white-space: pre-wrap; }

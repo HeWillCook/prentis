@@ -23,6 +23,7 @@ import {
   type ReviewItem,
 } from '../learning'
 import { recordDrillOutcome } from './bank'
+import { interviewReviewCandidates } from './interview'
 import { beatBlockKey, beatTaskKey } from './beat'
 import { daysBetween } from './brief'
 import type { SavedChange } from './change'
@@ -92,7 +93,7 @@ export function reviewCandidates(data: Subject): ReviewCandidate[] {
       ...(entry.drill ? { drill: entry.drill } : {}),
     })
   }
-  return candidates
+  return [...candidates, ...interviewReviewCandidates(data)]
 }
 
 function checkpointCandidate(
@@ -183,7 +184,8 @@ export function dueReview(
     items: plan.items,
     dueToday: plan.items.length,
     backlog: plan.backlog,
-    estimateMinutes: Math.ceil((plan.items.length * reviewItemSeconds) / 60),
+    estimateMinutes: Math.ceil(plan.items.reduce((seconds, item) =>
+      seconds + (item.ref.kind === 'interview' ? (item.ref.source === 'mock' ? 60 : 25) * 60 : reviewItemSeconds), 0) / 60),
     ceiling: plan.ceiling,
     ...(plan.next ? { next: plan.next } : {}),
   }
@@ -286,6 +288,7 @@ export function recordReviewResult(
       ...(result.reason ? { reason: result.reason } : {}),
     }
   }
+  if (item.ref.kind === 'interview') return { data, reason: 'Record the retry in the Interview pack.' }
   if (attempt.kind !== 'checkpoint') {
     return { data, reason: 'That review item is a checkpoint, so it needs an attempt.' }
   }

@@ -87,7 +87,6 @@
   & .proposal li { border-bottom: 1px solid var(--line); padding-block: 8px; }
   & .proposal li::marker { color: var(--accent); font: .86rem var(--mono); }
   & .guide-workspace .course-intro:not(:has(.subject-print)) { display: block; }
-  & .guide-workspace .path-map li { flex-basis: clamp(158px, 31%, 250px); }
   & .guide-workspace .course-intro p { min-width: 0; }
   & .guide-library input { background: var(--nav); border-radius: var(--radius); }
   & .guide-library .tabs { flex-wrap: wrap; }
@@ -159,7 +158,6 @@
     & .study-top button span {
       position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
     }
-    & .study-top .folder-setup { min-width: 32px; }
     & .study-top button svg { flex: none; }
     & .study-top strong svg { display: none; }
     & .study-top .interrupt, & .study-top .compact-interrupt { max-width: 40%; }
@@ -213,7 +211,6 @@
 .explanation .compare-fields { grid-template-columns: repeat(auto-fit,minmax(min(100%,150px),1fr)); align-items: center; }
 .compare-fields small { color: var(--ink); }
 .compare-range { display: block; width: 100%; margin: 10px 0; }
-.help-notice { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Personal practice and teacher-composed drawings use the current paper stock. */
 .study-board .pane-head .practice-mode, .study-modal .practice-mode {

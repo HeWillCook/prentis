@@ -33,16 +33,43 @@ export function SubjectSettings({
   save,
   saveContract = () => ({ changed: false }),
   saveAccess = () => false,
+  askInterview,
 }: {
   data: Subject
   close: () => void
   save: (packs: PackId[] | undefined) => void
   saveContract?: (contract: Omit<ClassContract, 'updatedAt'>) => ContractSaveOutcome
   saveAccess?: (access: Access | undefined) => boolean
+  askInterview?: (signal: AbortSignal) => Promise<string>
 }) {
   const [chosen, setChosen] = useState<PackId[]>(data.packs ?? [])
   const [confirmEmpty, setConfirmEmpty] = useState(false)
   const [note, setNote] = useState('')
+  const [interviewProposal, setInterviewProposal] = useState<'ready' | 'asking'>()
+  const interviewTurn = useRef<AbortController>(null)
+  useEffect(() => () => interviewTurn.current?.abort(), [])
+  async function proposeInterview() {
+    if (!askInterview || interviewTurn.current) return
+    const turn = new AbortController()
+    interviewTurn.current = turn
+    setNote('')
+    setInterviewProposal('asking')
+    try {
+      const reply = (await askInterview(turn.signal)).trim()
+      if (turn.signal.aborted) return
+      setInterviewProposal(reply === 'interview' ? 'ready' : undefined)
+      if (reply !== 'interview') setNote(reply === 'none'
+        ? 'The teacher didn’t suggest Interview for this subject.'
+        : 'The teacher’s suggestion couldn’t be read. Try again.')
+    } catch (problem) {
+      if (!turn.signal.aborted) {
+        setInterviewProposal(undefined)
+        setNote(typeof problem === 'string' ? problem : 'The teacher didn’t answer. Try again.')
+      }
+    } finally {
+      interviewTurn.current = null
+    }
+  }
   const [contractEditing, setContractEditing] = useState(false)
   const [discardContract, setDiscardContract] = useState(false)
   const first = useRef<HTMLInputElement>(null)
@@ -115,6 +142,27 @@ export function SubjectSettings({
           >
             Choose packs
           </button>
+        )}
+        {askInterview && !chosen.includes('interview') && (
+          <div className="settings-warning">
+            {interviewProposal === 'ready' ? (
+              <>
+                <p role="status">The teacher suggests Interview for timed mocks, stories and coding retries.</p>
+                <button type="button" onClick={() => {
+                  toggle('interview')
+                  setInterviewProposal(undefined)
+                  setNote('Interview selected. Choose Save packs to confirm.')
+                }}>Select Interview</button>
+              </>
+            ) : (
+              <>
+                <button type="button" disabled={interviewProposal === 'asking'} onClick={() => void proposeInterview()}>
+                  Ask teacher about the Interview pack
+                </button>
+                <p>{interviewProposal === 'asking' ? 'Waiting for the teacher…' : 'This shares the subject name and goal.'}</p>
+              </>
+            )}
+          </div>
         )}
         <fieldset className="settings-packs">
           <legend>Packs this subject uses</legend>

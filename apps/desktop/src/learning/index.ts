@@ -7,3 +7,5 @@ export * from './slips'
 export * from './today'
 export * from './sittingState'
 export * from './sitting'
+
+export * from './interview'

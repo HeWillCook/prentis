@@ -1,12 +1,13 @@
 import { expect, test } from 'vitest'
 import antigravity from '../src-tauri/src/antigravity.rs?raw'
+import projections from '../src-tauri/src/subjects.rs?raw'
 import { packId, packLabels, subject } from '../src/contracts'
 import { lessonContext } from '../src/app/guidance'
 import { newSubject } from '../src/app/studio'
 
 test('every pack id has one plain label and nothing else does', () => {
   const ids = packId.options
-  expect(ids).toHaveLength(12)
+  expect(ids).toHaveLength(13)
   expect(Object.keys(packLabels).sort()).toEqual([...ids].sort())
   for (const id of ids) expect(packLabels[id].trim()).not.toBe('')
 })
@@ -17,7 +18,9 @@ test('the host selects prompt sections from the same ids, in the same order', ()
   const block = antigravity.match(/const PROMPT_PACKS: \[&str; \d+\] = \[([\s\S]*?)\];/)?.[1]
   expect(block).toBeTruthy()
   const ids = block!.match(/"[^"]+"/g)?.map((id) => id.slice(1, -1))
-  expect(ids).toEqual(packId.options)
+  const scoped = projections.match(/const INTERVIEW_PACK: &str = "([^"]+)";/)?.[1]
+  expect(scoped).toBeTruthy()
+  expect([...(ids ?? []), scoped]).toEqual(packId.options)
 })
 
 test('a subject saved before packs existed parses unchanged', () => {
@@ -36,7 +39,7 @@ test('a subject keeps a short list of distinct packs', () => {
   expect(subject.parse({ ...data, packs: [] }).packs).toEqual([])
   // A duplicate would ask for the same prompt section twice.
   expect(subject.safeParse({ ...data, packs: ['languages', 'languages'] }).success).toBe(false)
-  // Unknown ids and more than the twelve known packs are never stored.
+  // Unknown ids and more than the known packs are never stored.
   expect(subject.safeParse({ ...data, packs: ['astrology'] }).success).toBe(false)
   expect(subject.safeParse({ ...data, packs: [...packId.options, 'music'] }).success).toBe(false)
 })

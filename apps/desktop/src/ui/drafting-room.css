@@ -199,16 +199,10 @@
     background: var(--canvas);
   }
   & .course-path { padding: 8px 0; margin-bottom: 19px; }
-  & .path-map { background: var(--graph), var(--canvas); }
-  & .path-map li { flex-basis: 46%; max-width: 355px; }
-  & .path-map li::before { display: none; }
   & [data-connector] {
     display: block; width: 100%; height: 64px; top: 34px; left: 50%; position: absolute;
     color: var(--accent); stroke: currentColor; stroke-width: 1.6; fill: none; pointer-events: none;
   }
-  & .path-map .path-topic { background: var(--canvas); }
-  & .path-map .up-next { background: var(--canvas); padding: 1px 8px; font: .82rem var(--mono); }
-  & .path-map .path-key { border-radius: 8px; }
   & .topic-status { font-size: .83rem; }
   & .topic-index li:last-child button, & .artifact-rows button:last-child, & .path-list li:last-child { border-bottom: 0; }
   & .topic-index li { border-left: 4px solid var(--violet); }
@@ -279,8 +273,6 @@
     & .course-intro h1 { font-size: 1.5rem; }
     & .course-intro p { margin-top: 4px; }
     & .path-title { margin: 10px 0 6px; }
-    & .path-map li { grid-template-rows: 19px 66px auto; }
-    & .path-map .path-key { height: 42px; width: 46px; }
     & [data-connector] { top: 20px; }
     & .course-path { padding: 4px 0; margin-bottom: 10px; }
     & .next-move { padding: 9px 12px; }
@@ -294,8 +286,6 @@
     & .brandbar .logo { --size: 22px; width: 22px; }
     & .appearance { gap: 2px; }
     & .course-intro { grid-template-columns: 1fr; }
-    & .path-map { justify-content: flex-start; }
-    & .path-map li { flex: 0 0 150px; }
     & .fig-number { display: none; }
     & .event { flex-wrap: wrap; }
     & .event small { display: none; }

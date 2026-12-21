@@ -1,5 +1,5 @@
 {
-  "version": "bench-6",
+  "version": "bench-7",
   "title": "Visual check",
   "intro": "One check at a time. Read Try it, do it in the live example or the real thing, then rate it with 1 Works, 2 Needs work, 3 Broken or 4 Can’t test. Works moves you on. The other ratings put your cursor in the note. Use ← and → to step between checks.",
   "seedExampleBank": true,
@@ -191,6 +191,237 @@
       "open": {
         "command": "export",
         "label": "Open your real export"
+      }
+    },
+    {
+      "id": "exam-other-teacher",
+      "rev": 1,
+      "area": "Practice exam",
+      "tag": "new",
+      "title": "Read a practice exam with Claude Code or Codex as your teacher",
+      "why": "Practice exams first worked only with Antigravity. Now the teacher you picked reads them, using your lesson model on that plan.",
+      "when": "When Antigravity is out of usage, or you teach with Claude Code or Codex.",
+      "steps": [
+        "Connect Claude Code or Codex in **Teacher · …** and choose it",
+        "Open a real course and type **/exam**",
+        "Pick a practice exam and press **Read this exam**"
+      ],
+      "expect": [
+        "It reads the exam with no error about the model",
+        "Questions appear with their keys hidden, as with Antigravity",
+        "**Stop** ends the read, and a lesson turn waits until the read is done"
+      ]
+    },
+    {
+      "id": "teacher-picker",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Choose your teacher app; each feature gets a recommended model",
+      "why": "You pick the app you pay for (Antigravity, Claude Code or Codex). Prentis then picks the lightest model on that plan that can do each job, so quick checks don't use up your lesson quota.",
+      "when": "The first time you connect, or when you want to teach with a different plan.",
+      "steps": [
+        "On the home screen press **Teacher · …**",
+        "Tab to the selected app card, then press → twice and ← back",
+        "Read the model list for each app",
+        "Narrow the window to its minimum width"
+      ],
+      "expect": [
+        "Antigravity: **Gemini 4 Neon** for Lessons, **Gemini 4 Hydrogen** for Checkpoints",
+        "Claude Code: **Claude Sonnet 5.5** and **Claude Haiku 5.5**",
+        "Codex: **GPT-6.2 Sol** and **GPT-6 Luna**, and **Folder lessons · Not available** with the reason",
+        "The cards stack on a narrow window with no sideways scrolling"
+      ]
+    },
+    {
+      "id": "teacher-change-models",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Change a feature's model in one place, and go back",
+      "why": "The simple path needs no decisions, but you can still give lessons a stronger model when a topic is hard.",
+      "when": "When a lesson feels too shallow, or you want to save quota.",
+      "steps": [
+        "Open Teacher setup and choose Claude Code",
+        "Open **Change models**",
+        "Set Lessons to Claude Opus 5.5",
+        "Press **Use the recommendations**"
+      ],
+      "expect": [
+        "The heading changes to **Your models**, and only Lessons says **Your choice**",
+        "After **Use the recommendations** every feature says **Recommended** again",
+        "A model you picked in the old Setup is still your lesson model"
+      ]
+    },
+    {
+      "id": "teacher-connect-cli",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Connect Claude Code or Codex with a separate Prentis sign-in",
+      "why": "You can study on whichever plan has usage left. Prentis keeps its own sign-in for each app, so your CLAUDE.md, AGENTS.md, memory, hooks and past sessions never reach a lesson.",
+      "when": "Once per app, before its first lesson.",
+      "steps": [
+        "Choose Claude Code and press **Check connection**",
+        "Press **Sign in with Anthropic** and finish in the browser",
+        "Choose Codex, check, and press **Sign in with ChatGPT**",
+        "Send one real question with each app",
+        "Note how long the first answer took"
+      ],
+      "expect": [
+        "Before sign-in the status says Prentis keeps its own sign-in",
+        "After it: **Connected · signed in with your Claude plan** (or ChatGPT), and the card says Connected",
+        "The answer arrives as usual. This is the first live run of either app from Prentis, so note anything odd"
+      ]
+    },
+    {
+      "id": "teacher-out-of-quota",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Out of usage: the turn says so and offers a plan you already connected",
+      "why": "Running out of Antigravity usage no longer stops a session cold. Prentis never switches by itself, because another app is another subscription.",
+      "when": "When a plan hits its limit mid-session.",
+      "steps": [
+        "Connect a second app in Teacher setup",
+        "Send a question while the first plan is out of usage",
+        "Press **Switch to …**",
+        "Press Send yourself"
+      ],
+      "expect": [
+        "The message names the app, says this question wasn't answered, and says your desk still works",
+        "Your question is still in the box",
+        "The offer names the other app, your plan and its recommended model",
+        "Pressing it sends nothing and shows **Now using …**; your next Send goes to the new app",
+        "In a module chat the offer appears under the chat, your question stays in the chat, and it names the chat model",
+        "With no other app connected there is no switch button"
+      ]
+    },
+    {
+      "id": "interview-pack-confirm",
+      "rev": 1,
+      "area": "Settings",
+      "tag": "new",
+      "title": "The teacher can suggest Interview and you decide when to turn it on",
+      "why": "The pack should appear only after the learner saves it.",
+      "when": "Setting up a synthetic subject for technical interviews.",
+      "steps": [
+        "Open Settings and choose **Ask teacher about the Interview pack** with a fixture set to suggest it",
+        "Choose **Select Interview**, then close Settings before saving",
+        "Open Settings again, enable Interview, and choose **Save packs**",
+        "Open **Interview** from the subject bar. Close it, turn Interview off, then turn it back on"
+      ],
+      "expect": [
+        "The suggestion waits for the learner to select and save",
+        "The Interview button and command appear only when enabled",
+        "Saved Interview work returns when the pack is enabled again"
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "settings"
+      },
+      "targets": [
+        "Open synthetic Settings"
+      ],
+      "open": {
+        "command": "settings",
+        "label": "Open Settings"
+      }
+    },
+    {
+      "id": "interview-mock-guard",
+      "rev": 1,
+      "area": "Mock interview",
+      "tag": "new",
+      "title": "Clarify the prompt, keep your code, and trace the score",
+      "why": "A useful mock lets the candidate talk through decisions without receiving a solution.",
+      "when": "Taking a timed mock with a synthetic prompt and a teacher fixture.",
+      "steps": [
+        "Open the synthetic Interview example, start a round, finish Introduction and type the fixture’s sample answer, return 0.",
+        "Ask about constraints, then try a fixture reply containing a code hint",
+        "Close and reopen Interview, resume the round and continue to Scoring",
+        "Ask for a score with a fixture that marks the tests No",
+        "Repeat in a narrow window with the clock hidden through Accessibility"
+      ],
+      "expect": [
+        "The valid reply supplies a problem fact and the hint reply is held",
+        "The code and its plain-text formatting survive closing and reopening",
+        "The score has four verdicts with excerpts and the first gap names the next retry",
+        "Every relevant control remains reachable by keyboard"
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "mock"
+      },
+      "targets": [
+        "Open synthetic Interview"
+      ],
+      "open": {
+        "command": "interview",
+        "label": "Open Interview after enabling the pack"
+      }
+    },
+    {
+      "id": "interview-story-coverage",
+      "rev": 1,
+      "area": "Story Bank",
+      "tag": "new",
+      "title": "Save a story, inspect coverage, and rehearse one follow-up",
+      "why": "Practice should surface which principles still lack a concrete story.",
+      "when": "Preparing STAR and GenAI examples with synthetic content.",
+      "steps": [
+        "Open the synthetic example, choose **Story Bank**, then choose **Principles and targets**.",
+        "Set two sample principles and a target of one STAR and one GenAI example",
+        "Add a GenAI story with evidence and tag it with one principle",
+        "Find the story by its title and ask for a follow-up with a teacher fixture",
+        "Close and reopen the example. Find the saved story again."
+      ],
+      "expect": [
+        "Coverage names the other principle and the GenAI count reads 1 of 1",
+        "The drill shares the selected story and asks a neutral question",
+        "The saved story remains available after closing the pack."
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "story"
+      },
+      "targets": [
+        "Open synthetic Story Bank"
+      ],
+      "open": {
+        "command": "interview",
+        "label": "Open Interview after enabling the pack"
+      }
+    },
+    {
+      "id": "interview-retry-today",
+      "rev": 1,
+      "area": "Review",
+      "tag": "new",
+      "title": "A hinted solve comes back through Today",
+      "why": "A practice gap should stay visible until the retry succeeds without help.",
+      "when": "Returning on a later day after a hinted coding attempt.",
+      "steps": [
+        "Open the synthetic Review example. It starts with a hinted LeetCode attempt from two days ago.",
+        "In a real subject with an older attempt, also check that Today offers the same item.",
+        "Choose **Open retry**, then copy the problem link",
+        "Log a solved unaided attempt for the same URL and reopen Review"
+      ],
+      "expect": [
+        "Today counts the unresolved attempt and the Review card names the retry",
+        "Opening the retry fills the original problem title and URL",
+        "The successful retry removes that queue item and both attempts remain in the log"
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "review"
+      },
+      "targets": [
+        "Open synthetic Review"
+      ],
+      "open": {
+        "command": "review",
+        "label": "Open Review in the synthetic subject"
       }
     }
   ]

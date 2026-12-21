@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import interviewPrompt from '../src-tauri/src/prompt/interview/interview.txt?raw'
 import { fullPrompt, promptSections } from './prompt'
 import { canvasBlock } from '../src/contracts/canvas'
 
@@ -38,4 +39,11 @@ test('the stats figure example the teacher copies is a valid stats block', () =>
     if (text[end] === '}' && --depth === 0) break
   }
   expect(canvasBlock.safeParse(JSON.parse(text.slice(start, end + 1))).success).toBe(true)
+})
+
+
+test('the scoped Interview prompt stays under its own ceiling', () => {
+  expect(bytes(interviewPrompt)).toBeLessThanOrEqual(2500)
+  expect(interviewPrompt).toContain('Do not give hints')
+  expect(fullPrompt).not.toContain(interviewPrompt.trim())
 })

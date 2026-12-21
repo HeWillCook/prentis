@@ -136,11 +136,6 @@
 .study-modal:has(.notebook){width:min(640px,95vw);max-width:95vw;height:100dvh;max-height:100dvh;margin:0 0 0 auto;border-radius:14px 0 0 14px;padding:0}
 .study-modal:has(.notebook)>.study-line:first-child{position:sticky;top:0;z-index:2;padding:14px 24px;background:var(--nav);border-bottom:1px solid var(--line);margin:0}
 .notebook{padding:14px clamp(18px,3.2vw,34px) 28px}
-.book-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
-.book-search{display:flex;align-items:center;gap:10px;color:var(--muted);flex:1 1 200px}
-.book-filter{display:flex;gap:4px}
-.book-filter button{font-size:.82rem;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--nav);color:var(--muted)}
-.book-filter button[aria-pressed=true]{color:var(--ink);border-color:var(--mint);background:color-mix(in srgb,var(--mint) 16%,var(--nav));font-weight:600}
 .book-topic{margin-top:18px}
 .book-topic>h3{font-size:.84rem;text-transform:uppercase;letter-spacing:.08em;color:var(--mint);margin:0 0 6px;padding-bottom:6px;border-bottom:1px solid color-mix(in srgb,var(--mint) 35%,var(--line))}
 .reference{margin:0;border-bottom:1px solid var(--line);padding:18px 0;line-height:1.55}
@@ -188,7 +183,6 @@
  & nav .thread-link{min-height:37px}
  & .board-tools{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
  & .board-tools button{font-size:.86rem;color:var(--accent);min-height:28px}
- & .board-tools .previous-board .math-copy{max-width:22vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  & .nav-title{margin:0}
  & .board-tools .practice-mode{width:auto;color:var(--accent);font-size:.88rem;padding:3px 9px;background:var(--nav)}
  & .guidance-line .teacher-name svg,& .ask-star{color:var(--ochre);flex:none}
@@ -227,7 +221,6 @@
  & .canvas-block.teacher-point{position:relative}
  & .pointer-star{position:absolute;left:-20px;top:-12px;color:var(--ochre);width:24px;height:24px}
  @media(max-width:1080px){
-  & .study-top .model-setup span,& .study-top .folder-setup span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   & .study-top strong{max-width:24vw}
   & .brandbar>strong{font-size:1.15rem;padding-inline:9px}
   & .appearance{margin-right:6px}
@@ -583,7 +576,6 @@
   border-color:var(--accent);
   box-shadow:0 12px 32px rgba(0,0,0,.32),0 0 0 2px color-mix(in srgb,var(--accent) 26%,transparent);
 }
-:root[data-theme] .book-search:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 22%,transparent)}
 :root[data-theme] .viewer-page-jump:focus-within{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:4px}
 :root[data-theme] .guide-panes.planning .study-log{
   flex:0 1 auto;overflow:visible;padding:0 0 18px;
@@ -810,11 +802,6 @@
 }
 .tile-ctrl svg{width:14px;height:14px;stroke-width:2}
 .tile-ctrl:hover{transform:translateY(-1px)}
-.tile-ctrl.ctrl-ask:hover,.tile-ctrl.ctrl-ask.active{
-  color:var(--mod-accent);
-  background:color-mix(in srgb,var(--mod-accent) 16%,var(--canvas));
-  border-color:color-mix(in srgb,var(--mod-accent) 45%,var(--line));
-}
 .tile-ctrl.ctrl-tuck{
   color:color-mix(in srgb,var(--ochre) 88%,var(--muted));
   background:color-mix(in srgb,var(--ochre) 10%,transparent);
@@ -969,7 +956,6 @@
 .roaming-status-copy p{margin:0}
 .roaming-alert{margin:0;color:var(--clay);font-weight:500}
 .roaming-status-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.workspace-status-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 
 /* Reference / formula sheet module with rich emerald-teal color accents */
 .reference-view{display:flex;flex-direction:column;gap:12px}

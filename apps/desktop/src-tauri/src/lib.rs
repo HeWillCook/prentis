@@ -409,6 +409,9 @@ async fn save_subject(
 #[tauri::command]
 async fn preview_lesson(window: WebviewWindow, share: Value) -> Result<Value, &'static str> {
     authorize(&window)?;
+    if share.get("interview").is_some() {
+        return Err("Use the Interview pack’s chat lane.");
+    }
     let approved = database(window.clone(), Operation::Preview(share.clone())).await?;
     let session = window.state::<Session>();
     session.filing.lock().unwrap().take();
@@ -803,7 +806,12 @@ async fn teach_chat(
         let db = storage::open(&study_file(&dir).map_err(|_| "Unavailable")?)
             .map_err(|_| "Could not open study data")?;
         subjects::recheck(&db, &share, &approved)?;
-        let scope = antigravity::Scope::new(&share, &prompt, Value::Null)?;
+        let lane = if share["interview"].is_string() {
+            serde_json::json!([share["interview"], prompt["visibleWork"]["work"]["scope"]])
+        } else {
+            Value::Null
+        };
+        let scope = antigravity::Scope::new(&share, &prompt, lane)?;
         let mut harness = session.conversations.lock().unwrap().take_chat(&scope, fresh);
         if cfg!(debug_assertions) {
             eprintln!("[teacher-timing] chat: {} ms before the model starts", begun.elapsed().as_millis());

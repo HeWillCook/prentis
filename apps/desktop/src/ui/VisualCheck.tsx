@@ -4,6 +4,7 @@ import { ExampleScope, forgetExample } from './exampleState'
 import type { ExampleLab } from './exampleLab'
 import { VisualBankLab } from './VisualBankLab'
 import { VisualDeskLab } from './VisualDeskLab'
+import { VisualInterviewLab } from './VisualInterviewLab'
 import { VisualLibraryLab } from './VisualLibraryLab'
 import { VisualSittingLab } from './VisualSittingLab'
 import { VisualStudyLab } from './VisualStudyLab'
@@ -107,6 +108,8 @@ function Example({ lab }: { lab: ExampleLab }) {
       return <VisualLibraryLab lab={lab} />
     case 'sitting':
       return <VisualSittingLab lab={lab} />
+    case 'interview':
+      return <VisualInterviewLab mode={lab.mode} />
     case 'study':
       return <VisualStudyLab mode={lab.mode} />
   }

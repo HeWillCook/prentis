@@ -104,6 +104,8 @@ A subject has a few **packs**: Math & statistics, Physics & engineering, Chemist
 
 Turning a pack off hides its commands and blocks. It deletes nothing.
 
+The Interview pack adds Mock interview, Story Bank and the LeetCode attempt log. A Mock interview uses a scoped interviewer lane and adds rubric gaps to Review. See [ADR 16](../../adr/0016-interview-pack.md).
+
 | Subject | Packs | What's different |
 | --- | --- | --- |
 | Diff Eq | Math & statistics | Phase-line and slope-field blocks, the manipulation checker, notation dictionary (μ(x)), `/sheet` |

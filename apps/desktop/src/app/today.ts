@@ -143,6 +143,9 @@ export function sameTodayInputs(left: Subject, right: Subject): boolean {
       left.calibrating === right.calibrating &&
       left.parked === right.parked &&
       left.review === right.review &&
+      left.packs === right.packs &&
+      left.interview?.attempts === right.interview?.attempts &&
+      left.interview?.rounds === right.interview?.rounds &&
       left.deadline === right.deadline &&
       left.overview === right.overview &&
       left.bank === right.bank &&

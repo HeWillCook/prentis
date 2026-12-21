@@ -16,6 +16,7 @@ export const packId = z.enum([
   'accounting',
   'law',
   'business',
+  'interview',
 ])
 export type PackId = z.infer<typeof packId>
 export const packLabels: Record<PackId, string> = {
@@ -31,4 +32,5 @@ export const packLabels: Record<PackId, string> = {
   accounting: 'Accounting & finance',
   law: 'Law & government',
   business: 'Business & social science',
+  interview: 'Interview',
 }
