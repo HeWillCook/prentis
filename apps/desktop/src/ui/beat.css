@@ -98,6 +98,7 @@
   flex-direction: column;
   gap: 14px;
 }
+.beat-stage-body:focus { outline: none; }
 
 .beat-block {
   border: 1px solid var(--line);
@@ -149,10 +150,28 @@
   cursor: pointer;
 }
 
-.beat-mini-btn:hover,
+.beat-mini-btn:hover:not(.is-banked),
 .beat-mini-btn:focus-visible {
   color: var(--ink);
   border-color: var(--accent);
+}
+
+/* Already kept: still focusable, so it is not dimmed into a different colour it cannot
+   be read in. The muted token keeps its contrast in both themes. */
+.beat-mini-btn.is-banked {
+  cursor: default;
+  color: var(--muted);
+}
+
+.beat-mini-btn.is-banked:hover {
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.beat-formula:focus-visible,
+.beat-table:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .beat-mini-btn svg {
@@ -193,25 +212,53 @@
   font: 0.88rem var(--mono);
 }
 
-/* Equation terms explain themselves: hover, click or arrow keys show what a symbol is. */
+/* Equation terms explain themselves: hover, focus, click or arrow keys show what a symbol is. */
 .eq-annotated { position: relative; }
-.eq-math { border-radius: 6px; outline-offset: 4px; overflow-x: auto; overflow-y: hidden; }
+.eq-math {
+  border-radius: 6px;
+  outline-offset: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* Room inside the scroll clip so padded term underlines never clip subscripts or descenders.
+     The negative margin gives the layout back to KaTeX unchanged. */
+  padding: 0.5em 0.35em;
+  margin: -0.5em -0.35em;
+}
+.eq-math:focus-visible { outline: 2px solid var(--focus, var(--accent)); }
 .eq-math .eq-term {
-  cursor: help;
+  cursor: pointer;
+  color: inherit;
+  background-color: color-mix(in srgb, var(--term-line, var(--term)) 7%, transparent);
+  background-image: linear-gradient(var(--term-line, var(--term)), var(--term-line, var(--term)));
+  background-repeat: no-repeat;
+  /* The term stays inline exactly as KaTeX set it: no display or min-width change, so
+     spacing is unchanged. Hover and click pick the nearest glyph geometrically instead.
+     The underline band sits inside bottom padding, below the glyph box including
+     descenders; the active 3.5px band stays fully inside that padding too. */
+  background-position: 0 calc(100% - 0.11em);
+  background-size: 100% 2.5px;
   border-radius: 3px;
-  transition: background-color 0.15s ease, box-shadow 0.15s ease;
-  box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--term) 55%, transparent);
+  padding: 0 0 0.38em;
+  margin: 0 0 -0.38em;
+  transition: background-color 0.15s ease, background-size 0.15s ease;
 }
 .eq-math .eq-term.active,
 .eq-math .eq-term:hover {
-  background: color-mix(in srgb, var(--term) 22%, transparent);
-  box-shadow: inset 0 -2px 0 var(--term);
+  background-color: color-mix(in srgb, var(--term-line, var(--term)) 20%, transparent);
+  background-size: 100% 3.5px;
 }
-.eq-term.pigment-mint, .eq-tip.pigment-mint { --term: var(--mint); }
-.eq-term.pigment-gold, .eq-tip.pigment-gold { --term: var(--ochre); }
-.eq-term.pigment-clay, .eq-tip.pigment-clay { --term: var(--clay); }
-.eq-term.pigment-violet, .eq-tip.pigment-violet { --term: var(--violet); }
-.eq-term.pigment-ink, .eq-tip.pigment-ink { --term: var(--ink, var(--accent)); }
+.eq-term.pigment-mint, .eq-tip.pigment-mint, .eq-also-term.pigment-mint { --term: var(--mint); }
+.eq-term.pigment-gold, .eq-tip.pigment-gold, .eq-also-term.pigment-gold { --term: var(--ochre); }
+.eq-term.pigment-clay, .eq-tip.pigment-clay, .eq-also-term.pigment-clay { --term: var(--clay); }
+.eq-term.pigment-violet, .eq-tip.pigment-violet, .eq-also-term.pigment-violet { --term: var(--violet); }
+.eq-term.pigment-ink, .eq-tip.pigment-ink, .eq-also-term.pigment-ink { --term: var(--ink, var(--accent)); }
+.eq-term.pigment-sky, .eq-tip.pigment-sky, .eq-also-term.pigment-sky { --term: var(--sky); }
+.eq-term.pigment-mint { --term-line: var(--underline-mint); }
+.eq-term.pigment-gold { --term-line: var(--underline-gold); }
+.eq-term.pigment-clay { --term-line: var(--underline-clay); }
+.eq-term.pigment-violet { --term-line: var(--underline-violet); }
+.eq-term.pigment-ink { --term-line: var(--underline-ink); }
+.eq-term.pigment-sky { --term-line: var(--underline-sky); }
 .eq-tip {
   position: absolute;
   z-index: 3;
@@ -231,9 +278,49 @@
 .eq-tip small { color: var(--muted); }
 .eq-tip .beat-mini-btn { justify-self: start; }
 .eq-live { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
-.eq-also { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; font-size: 0.82rem; color: var(--muted); }
-.eq-also-term { all: unset; cursor: help; border-bottom: 1px dotted var(--line); }
-.eq-also-term:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.eq-also {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 8px;
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.eq-also-term {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.4em;
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-height: 0;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--term, var(--line)) 45%, var(--line));
+  background: color-mix(in srgb, var(--term, var(--line)) 8%, transparent);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  text-decoration: none;
+  appearance: none;
+  cursor: help;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.eq-also .eq-also-term:hover,
+.eq-also .eq-also-term:focus-visible,
+.eq-also .eq-also-term:active {
+  border-color: var(--term, var(--accent));
+  background: color-mix(in srgb, var(--term, var(--accent)) 16%, transparent);
+}
+.eq-also .eq-also-term:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.eq-legend-glyph { flex: 0 0 auto; display: inline-flex; align-items: center; line-height: 1; }
+.eq-legend-glyph .katex { font-size: 1em; }
+.eq-legend-label { min-width: 0; overflow-wrap: anywhere; }
 
 /* Live regime / lookup table */
 .beat-table-scroll {
@@ -485,6 +572,14 @@
   border-left: 3px solid var(--ochre);
 }
 
+/* The checker's name for a mistake, before its line: quiet, never an alarm. */
+.beat-slip {
+  color: var(--muted);
+  font-size: 0.82rem;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
 .beat-escalate {
   display: flex;
   flex-wrap: wrap;
@@ -495,6 +590,72 @@
   border: 1px dashed var(--accent);
   border-radius: 6px;
   font-size: 0.86rem;
+}
+
+/* A calm, in-place claim that the checkpoint's key is wrong. */
+.beat-dispute {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--ochre);
+  background: var(--nav);
+  border-radius: 0 6px 6px 0;
+  font-size: 0.88rem;
+}
+
+.beat-dispute-status {
+  margin: 0;
+  color: var(--ink);
+}
+
+/* Programmatic focus after Send is the only cue that the claim landed, so it shows for a
+   mouse too, not just for :focus-visible. */
+.beat-dispute-status:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.beat-dispute-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.beat-dispute-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.beat-dispute-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.beat-dispute-note {
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.beat-dispute-reason {
+  margin: 0;
+  color: var(--ochre);
+  font-size: 0.86rem;
+}
+
+.beat-dispute-link {
+  align-self: flex-start;
 }
 
 .beat-action-bar {
@@ -615,6 +776,15 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.beat-reviews {
+  font-size: 0.9rem;
+}
+.beat-reviews .suggestion {
+  margin: 0;
+  padding: 2px 0;
+  font-weight: 600;
 }
 
 .beat-wrapup-actions {
@@ -755,7 +925,8 @@
   cursor: pointer;
 }
 .beat-explain-next:disabled { opacity: 0.6; cursor: default; border-color: var(--line); }
-.beat-explain-next svg, .beat-explain-done svg { width: 15px; height: 15px; }
-.beat-explain-done { display: inline-flex; align-items: center; gap: 6px; color: var(--mint); font-weight: 600; }
+.beat-explain-next svg { width: 15px; height: 15px; }
 @keyframes beat-explain-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .beat-explain-steps li.current { animation: none; } }
+/* A stacked term needs its children's full height, including the denominator. */
+.eq-math .eq-term.eq-stacked { display: inline-block; vertical-align: baseline; }

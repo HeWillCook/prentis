@@ -1,12 +1,16 @@
-import { useId, useRef, type PointerEvent } from 'react'
+import { useId, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Canvas, Formula } from '../contracts'
 import { calculate } from '../teaching-tools'
+import { useAccessScale } from './accessScale'
+import { FigureLabel } from './FigureLabel'
+import { SKETCH_LABEL_FONT_SIZE, SKETCH_LABEL_LINE_HEIGHT } from './sketchLabel'
 import { Illustration } from './Illustration'
 import { MathText } from './MathText'
 import { placeSketchLabels, type LabelRequest, type SketchBox } from './sketchLayout'
 
 type SketchBlock = Extract<Canvas['blocks'][number], { kind: 'sketch' }>
 type Handle = { value: number; x: number; y: number }
+
 type Props = {
   block: SketchBlock
   value: number
@@ -28,11 +32,13 @@ type PreparedMark = {
   cx: number
   cy: number
   handle: boolean
+  motion: 'fixed' | 'horizontal' | 'vertical' | 'free'
   labelIdx?: number
 }
 
 export function Sketch({ block, value, identity, ask, control, change, highlighted }: Props) {
   const arrow = useId()
+  const scale = useAccessScale()
   const drag = useRef<{ start: DOMPoint; dx: number; dy: number; points: Handle[] } | undefined>(undefined)
   const count = Math.round((control.max - control.min) / control.step)
   const local = (event: PointerEvent<SVGGElement>) => {
@@ -64,6 +70,17 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
     const distance = (q: Handle) => Math.hypot(p.x - start.x + dx - q.x, p.y - start.y + dy - q.y)
     const best = points.reduce((a, b) => (distance(a) <= distance(b) ? a : b))
     if (best.value !== value) change?.(best.value)
+  }
+  function nudge(event: KeyboardEvent<SVGGElement>) {
+    if (!change || count > 256) return
+    const step = event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : event.key === 'ArrowRight' || event.key === 'ArrowUp' ? 1 : 0
+    if (!step) return
+    event.preventDefault()
+    event.stopPropagation()
+    const index = Math.round((value - control.min) / control.step)
+    const next = Math.min(count, Math.max(0, index + step))
+    const nextValue = next === count ? control.max : +(control.min + next * control.step).toFixed(10)
+    if (nextValue !== value) change(nextValue)
   }
 
   let movable = false
@@ -107,6 +124,9 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
     const handle =
       mark.kind !== 'text' && !!change && count <= 256 && [mark.x, mark.y].some((v) => Array.isArray(v) && v.includes('t'))
     if (handle) movable = true
+    const movesX = Array.isArray(mark.x) && mark.x.includes('t')
+    const movesY = Array.isArray(mark.y) && mark.y.includes('t')
+    const motion = movesX && movesY ? ('free' as const) : movesX ? ('horizontal' as const) : movesY ? ('vertical' as const) : ('fixed' as const)
 
     let labelIdx: number | undefined
     if (mark.label) {
@@ -158,18 +178,18 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
       labelIdx = labelRequests.length
       labelRequests.push({ ax, ay, pad, text: mark.label, isText: mark.kind === 'text' })
     }
-    return { index: i, mark, color, x, y, a, b, cx, cy, handle, labelIdx }
+    return { index: i, mark, color, x, y, a, b, cx, cy, handle, motion, labelIdx }
   })
 
   if (prepared.some((m) => m === null)) return <p role="status">The drawing is undefined here. Try another setting.</p>
   const valid = prepared as PreparedMark[]
-  const placedLabels = placeSketchLabels(labelRequests, obstacles)
+  const placedLabels = placeSketchLabels(labelRequests, obstacles, scale)
 
   const ariaLabel = positions.length > 0 ? block.label + ' — ' + positions.join('; ') : block.label
 
   return (
     <div className="drawing-sheet sketch">
-      <Illustration identity={identity} label={ariaLabel} viewBox="-8 -8 496 276" hideRedraw>
+      <Illustration identity={identity} label={ariaLabel} viewBox="-8 -8 496 276" hideRedraw interactive={movable}>
         <defs>
           {block.marks.map(
             (m, i) =>
@@ -181,20 +201,8 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
           )}
         </defs>
         <g data-wash="">
-          {valid.map(({ index: i, mark, color, x, y, a, b, cx, cy, handle }) => (
-            <g
-              key={i}
-              className={handle ? 'move-mark' : undefined}
-              onPointerDown={handle ? (e) => begin(e, mark, x, y) : undefined}
-              onPointerMove={handle ? move : undefined}
-              onLostPointerCapture={() => {
-                drag.current = undefined
-              }}
-              stroke={color}
-              fill={color}
-              strokeWidth="2.2"
-              strokeLinejoin="round"
-            >
+          {valid.map(({ index: i, mark, color, x, y, a, b, cx, cy }) => (
+            <g key={i} stroke={color} fill={color} strokeWidth="2.2" strokeLinejoin="round">
               {highlighted === i + 1 && (
                 <circle
                   data-pointed=""
@@ -206,7 +214,6 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                   fill="none"
                 />
               )}
-              {handle && <circle cx={x} cy={y} r="21" stroke="none" fillOpacity=".08" />}
               {mark.kind === 'dot' ? (
                 <circle cx={x} cy={y} r={a} fillOpacity=".75" />
               ) : mark.kind === 'ring' ? (
@@ -214,25 +221,35 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
               ) : mark.kind === 'box' ? (
                 <rect x={x} y={y} width={a} height={b} rx={4} fillOpacity=".2" />
               ) : mark.kind === 'quad' ? (
-                <>
-                  {handle && <path d={`M${x} ${y}Q${cx} ${cy} ${a} ${b}`} fill="none" strokeWidth="20" strokeOpacity="0" />}
-                  <path d={`M${x} ${y}Q${cx} ${cy} ${a} ${b}`} fill="none" />
-                </>
+                <path d={`M${x} ${y}Q${cx} ${cy} ${a} ${b}`} fill="none" />
               ) : mark.kind === 'text' ? null : (
-                <>
-                  {handle && <line x1={x} y1={y} x2={a} y2={b} strokeWidth="20" strokeOpacity="0" />}
-                  <line x1={x} y1={y} x2={a} y2={b} markerEnd={mark.kind === 'arrow' ? 'url(#' + arrow + i + ')' : undefined} />
-                </>
+                <line x1={x} y1={y} x2={a} y2={b} markerEnd={mark.kind === 'arrow' ? 'url(#' + arrow + i + ')' : undefined} />
               )}
             </g>
           ))}
         </g>
-        <g className="sketch-labels">
+        <g className="sketch-labels" pointerEvents="none">
           {valid.map(({ index: i, mark, color, labelIdx }) => {
             if (!mark.label || labelIdx === undefined) return null
             const pos = placedLabels[labelIdx]!
+            const labelFontSize = SKETCH_LABEL_FONT_SIZE * scale
+            const { plan } = pos
             return (
               <g key={i}>
+                {plan.truncated && (
+                  <rect
+                    className="sketch-label-tooltip"
+                    x={pos.box.l}
+                    y={pos.box.t}
+                    width={Math.max(0, pos.box.r - pos.box.l)}
+                    height={Math.max(0, pos.box.b - pos.box.t)}
+                    fill="transparent"
+                    stroke="none"
+                    pointerEvents="all"
+                  >
+                    <title>{mark.label}</title>
+                  </rect>
+                )}
                 {pos.leader && (
                   <line
                     x1={pos.leader.x1}
@@ -245,28 +262,126 @@ export function Sketch({ block, value, identity, ask, control, change, highlight
                     strokeDasharray="3 2"
                   />
                 )}
-                <text
-                  x={pos.x}
-                  y={pos.y}
-                  fill={color}
-                  stroke="var(--canvas)"
-                  paintOrder="stroke"
-                  strokeWidth="4.5"
-                  strokeLinejoin="round"
-                  textAnchor={pos.anchor}
-                  fontSize="12"
-                  fontWeight="550"
-                >
-                  {mark.label}
-                </text>
+                {plan.lines.map((line, lineIndex) => (
+                  <FigureLabel
+                    key={lineIndex}
+                    text={line}
+                    fitted={plan.fitted[lineIndex]}
+                    x={pos.x}
+                    y={pos.y + lineIndex * SKETCH_LABEL_LINE_HEIGHT * scale}
+                    fill={color}
+                    haloWidth={4.5}
+                    textAnchor={pos.anchor}
+                    fontSize={labelFontSize}
+                    maxWidth={pos.maxWidth}
+                    fontWeight={550}
+                  />
+                ))}
               </g>
             )
           })}
         </g>
+        <g className="sketch-handles">
+          {valid.map(({ index: i, mark, color, x, y, a, b, cx, cy, handle, motion }) =>
+            handle ? (
+              <g
+                key={i}
+                className="move-mark"
+                data-motion={motion}
+                tabIndex={0}
+                role="slider"
+                aria-label={(mark.label ?? 'Draggable part') + ' — drag, arrow keys, or use the slider'}
+                aria-valuemin={control.min}
+                aria-valuemax={control.max}
+                aria-valuenow={value}
+                aria-valuetext={(mark.label ?? 'Draggable part') + ' at ' + String(+value.toPrecision(4))}
+                onPointerDown={(e) => begin(e, mark, x, y)}
+                onPointerMove={move}
+                onKeyDown={nudge}
+                onLostPointerCapture={() => {
+                  drag.current = undefined
+                }}
+              >
+                <circle className="move-hit" cx={x} cy={y} r="21" fill="transparent" stroke="none" pointerEvents="all" />
+                <circle
+                  className="move-ring"
+                  cx={x}
+                  cy={y}
+                  r="13"
+                  fill="none"
+                  stroke={color}
+                  strokeWidth="1.8"
+                  strokeDasharray="3 3"
+                  pointerEvents="none"
+                />
+                <g className="move-grip" aria-hidden="true" pointerEvents="none">
+                  <circle cx={x} cy={y} r="9" fill="var(--canvas)" stroke={color} strokeWidth="1.6" />
+                  <path
+                    d={`M${x - 3} ${y}h0.01M${x + 3} ${y}h0.01M${x} ${y - 3}h0.01M${x} ${y + 3}h0.01`}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                </g>
+                {mark.kind === 'dot' && (
+                  <circle className="move-body" cx={x} cy={y} r={a} fill="transparent" stroke="none" pointerEvents="all" />
+                )}
+                {mark.kind === 'ring' && (
+                  <circle
+                    className="move-body"
+                    cx={x}
+                    cy={y}
+                    r={a}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth="20"
+                    pointerEvents="stroke"
+                  />
+                )}
+                {mark.kind === 'box' && (
+                  <rect
+                    className="move-body"
+                    x={x}
+                    y={y}
+                    width={a}
+                    height={b}
+                    rx={4}
+                    fill="transparent"
+                    stroke="none"
+                    pointerEvents="all"
+                  />
+                )}
+                {mark.kind === 'quad' && (
+                  <path
+                    className="move-body"
+                    d={`M${x} ${y}Q${cx} ${cy} ${a} ${b}`}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth="20"
+                    pointerEvents="stroke"
+                  />
+                )}
+                {(mark.kind === 'line' || mark.kind === 'arrow') && (
+                  <line
+                    className="move-body"
+                    x1={x}
+                    y1={y}
+                    x2={a}
+                    y2={b}
+                    stroke="transparent"
+                    strokeWidth="20"
+                    pointerEvents="stroke"
+                  />
+                )}
+              </g>
+            ) : null,
+          )}
+        </g>
       </Illustration>
       <small>
         <MathText>{block.label}</MathText>
-        {movable ? ' · Drag a moving part or use the slider' : ''}
+        {movable ? ' · Drag a moving part, use the slider, or press arrow keys' : ''}
       </small>
     </div>
   )

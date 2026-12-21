@@ -1,8 +1,18 @@
 import { useEffect, useState } from 'react'
 import { FolderOpen, RefreshCw } from 'lucide-react'
 import { applyFolderEdits } from '../app'
-import { importLimits, type FolderPort, type FolderReport, type Subject, type DiskFile } from '../contracts'
+import {
+  importLimits,
+  type FolderPort,
+  type FolderReport,
+  type Reference,
+  type StoredMaterial,
+  type StudioPort,
+  type Subject,
+  type DiskFile,
+} from '../contracts'
 import { Modal } from './StudySetup'
+import { MaterialsBody } from './Sources'
 
 type Props = {
   data: Subject
@@ -13,14 +23,24 @@ type Props = {
   apply: (data: Subject) => Promise<void>
   addFiles: (files: DiskFile[]) => Promise<void>
   close: () => void
+  port?: StudioPort
+  materials?: {
+    sources: StoredMaterial[]
+    refs: Reference[]
+    select: (refs: Reference[]) => void
+    save: (sources: StoredMaterial[]) => void
+    viewFile?: (file: StoredMaterial) => void
+  }
 }
-export function SubjectFolder({ data, folder, root, setRoot, flush, apply, addFiles, close }: Props) {
+export function SubjectFolder({ data, folder, root, setRoot, flush, apply, addFiles, close, port, materials }: Props) {
   const [report, show] = useState<FolderReport | null>(null)
   const [skip, exclude] = useState(new Set<string>())
   const [progress, update] = useState('')
   const [notice, notify] = useState('')
   const [errors, fail] = useState<string[]>([])
-  const busy = !!progress
+  const [materialsBusy, setMaterialsBusy] = useState(false)
+  const busy = !!progress || materialsBusy
+  const syncWarning = folder.warning?.(data.id)
   const files = report?.files ?? []
   const selected = files.filter((f) => !skip.has(f.path))
   const edits = report?.edits ?? []
@@ -109,6 +129,11 @@ export function SubjectFolder({ data, folder, root, setRoot, flush, apply, addFi
         if (!busy) close()
       }}
     >
+      {syncWarning && (
+        <p role="alert">
+          Check sync: {syncWarning}
+        </p>
+      )}
       {!root ? (
         <>
           <p>Choose a folder for {data.name}. Your course files can stay where they are.</p>
@@ -210,6 +235,27 @@ export function SubjectFolder({ data, folder, root, setRoot, flush, apply, addFi
             <li key={i}>{e}</li>
           ))}
         </ul>
+      )}
+      {port && materials && (
+        <section className="folder-section">
+          <strong>Course materials</strong>
+          <small>Add files to this subject, or remove ones you no longer need. Originals stay in Prentis/Uploads.</small>
+          <MaterialsBody
+            embedded
+            subjectId={data.id}
+            linked={!!root || data.sources.some((source) => source.disk)}
+            chooseFolder={async () => {}}
+            port={port}
+            sources={materials.sources}
+            refs={materials.refs}
+            addFiles={addFiles}
+            save={materials.save}
+            select={materials.select}
+            viewFile={materials.viewFile}
+            close={close}
+            onBusy={setMaterialsBusy}
+          />
+        </section>
       )}
       {root && (
         <>

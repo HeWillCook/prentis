@@ -20,10 +20,12 @@ type Props = {
   note?: string
   controls?: ReactNode
   hideRedraw?: boolean
+  /** Interactive children (sliders/buttons) need group semantics so they are not flattened. */
+  interactive?: boolean
 }
 
 // Only local components supply SVG. The host owns motion and never advances the activity.
-export function Illustration({ identity, label, viewBox, children, labels, note, controls, hideRedraw }: Props) {
+export function Illustration({ identity, label, viewBox, children, labels, note, controls, hideRedraw, interactive }: Props) {
   const id = useId()
   const svg = useRef<SVGSVGElement>(null)
   const seen = useContext(Seen)
@@ -51,11 +53,11 @@ export function Illustration({ identity, label, viewBox, children, labels, note,
       document.removeEventListener('keydown', stop, true)
     }
   }, [identity, seen, preview])
-  if(preview)return <svg viewBox={viewBox} role="img" aria-label={label}>{children}</svg>
+  if(preview)return <svg viewBox={viewBox} role={interactive ? 'group' : 'img'} aria-label={label}>{children}</svg>
 
   return <div className="illustration">
     <div className="plate">
-      <svg id={id} ref={svg} viewBox={viewBox} role="img" aria-label={label}>
+      <svg id={id} ref={svg} viewBox={viewBox} role={interactive ? 'group' : 'img'} aria-label={label}>
         {children}
       </svg>
       {labels}
@@ -79,7 +81,7 @@ export function Leader({ letter, x, y, line, selected }: {
     <g className="leader-key" transform={`translate(${x} ${y})`}>
       <rect x="-19" y="-19" width="38" height="38" rx="5" stroke="currentColor"
         fill={selected ? 'var(--action)' : 'var(--canvas)'} strokeWidth="2" />
-      <text textAnchor="middle" y="10" fontSize="28" fontWeight="bold"
+      <text textAnchor="middle" y="10" style={{ fontSize: 'calc(28px * var(--access-type, 1))' }} fontWeight="bold"
         fill={selected ? 'var(--on-action)' : 'currentColor'}>{letter}</text>
     </g>
   </g>

@@ -462,6 +462,31 @@ test('check mode includes only stuck and profile', () => {
   expect(brief).toEqual({ stuck: false, profile: [] })
 })
 
+test('the brief counts slips per task, never per record, and never the attempts behind them', () => {
+  const data: Subject = {
+    ...withMemory(),
+    evidence: [
+      { ...evidence, id: 'e1', slip: 'sign' },
+      // The same task checked again is the same task seen with that slip, not a second one.
+      { ...evidence, id: 'e2', at: 2, slip: 'sign' },
+      { ...evidence, id: 'e3', at: 3, task: 'fedcba9876543210', slip: 'sign' },
+      { ...evidence, id: 'e4', at: 4, task: 'fedcba9876543211', slip: 'unit' },
+    ],
+  }
+  const brief = JSON.parse(learnerBrief(data, undefined, 10, '2026-12-12', 'lesson'))
+  expect(brief.slips).toEqual([
+    { slip: 'sign', count: 2 },
+    { slip: 'unit', count: 1 },
+  ])
+  expect(JSON.stringify(brief)).not.toContain('"task"')
+})
+
+test('a slip is only stored on a mismatch, and old data with one dropped still loads', () => {
+  const mismatched = { ...evidence, id: 'e2', result: 'mismatch' as const, slip: 'sign' as const }
+  const old = subject.parse({ ...withMemory(), evidence: [mismatched, { ...evidence, slip: 'sign' }] })
+  expect(old.evidence?.map((record) => record.slip)).toEqual(['sign', undefined])
+})
+
 test('a note naming the topic, containing $x$ or 3.4641 is rejected', () => {
   const data = { ...onPath(), sources: [] }
   expect(acceptProfileText('Learns best from a worked example first', data)).toBe(true)

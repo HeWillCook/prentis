@@ -1,0 +1,133 @@
+.bank-module { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.bank-module-tools { display: flex; align-items: center; gap: 8px; }
+.bank-module-tools label {
+  display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0;
+  padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+}
+.bank-module-tools label:focus-within { border-color: var(--accent); }
+.bank-module-tools label > svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.bank-module-tools input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 8px 0; min-height: 38px; }
+.bank-module-tools > button { min-height: 36px; padding-inline: 12px; }
+.bank-module-status { margin: 0; font-size: .82rem; color: var(--muted); }
+.bank-module-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; padding-right: 2px; }
+.bank-module-entry {
+  border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px;
+  background: color-mix(in srgb, var(--canvas) 94%, var(--nav));
+  display: flex; flex-direction: column; gap: 6px;
+  transition: border-color .16s ease, background .16s ease, box-shadow .16s ease;
+}
+.bank-module-entry.is-active { border-color: var(--accent-line); }
+.bank-module-entry.is-flash {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--canvas));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  animation: bank-entry-flash 1.1s ease-out 1;
+}
+@keyframes bank-entry-flash {
+  0% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 32%, transparent); }
+  100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bank-module-entry { transition: none; }
+  .bank-module-entry.is-flash { animation: none; }
+}
+.bank-module-entry header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.bank-module-end { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; margin-left: auto; }
+.bank-module-actions { display: flex; align-items: center; gap: 2px; }
+.bank-module-action {
+  min-height: 30px; padding: 3px 8px; font-size: .78rem; font-weight: 550;
+  color: var(--muted); border: 1px solid transparent; border-radius: 6px;
+}
+.bank-module-action:hover { color: var(--ink); border-color: var(--line); background: var(--hover); }
+.bank-module-entry h3 { margin: 0; font-size: 1rem; font-weight: 600; min-width: 0; }
+.bank-module-toggle {
+  border: 0; background: transparent; padding: 0; text-align: left; font: inherit; color: var(--ink);
+  cursor: pointer; min-height: 32px; display: inline-flex; align-items: center; gap: 4px;
+  border-radius: 4px;
+}
+.bank-module-toggle:hover { color: var(--accent); }
+.bank-module-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bank-module-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bank-module .bank-status {
+  flex: none; font-size: .76rem; font-weight: 560; padding: 1px 8px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted);
+}
+.bank-module .bank-status[data-status=unverified] {
+  color: var(--ochre); border-color: color-mix(in srgb, var(--ochre) 45%, var(--line));
+}
+.bank-module mark {
+  background: var(--search-tint); color: inherit; border-radius: 3px; padding: 0 .12em;
+  box-shadow: inset 0 -2px 0 var(--accent);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+/* Snippet prose is muted, but a match inside it keeps the normal ink for contrast. */
+.bank-module-snippet mark { color: var(--ink); }
+@media (forced-colors: active) {
+  .bank-module mark {
+    background: Highlight; color: HighlightText; box-shadow: none;
+  }
+}
+.bank-module-pinned {
+  font-size: .72rem; font-weight: 650; letter-spacing: .02em; padding: 1px 8px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.bank-module-snippet { margin: 0; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+.bank-module-body { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 7px; }
+.bank-module-notice { margin: 0; font-size: .82rem; color: var(--ochre); }
+.bank-formula { margin: 2px 0 4px; }
+.bank-formula-symbols {
+  list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px; font-size: .86rem;
+}
+.bank-formula-symbol {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 10px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--term, var(--line)) 65%, var(--line));
+  background: color-mix(in srgb, var(--term, transparent) 6%, var(--canvas));
+  color: var(--ink);
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+}
+/* The hovered or arrowed formula term lights its matching legend card, and hovering the
+   card lights the term, without changing any box size or scroll layout. */
+.bank-formula-symbol.is-active,
+.bank-formula-symbol.active {
+  border-color: var(--term, var(--accent));
+  background: color-mix(in srgb, var(--term, transparent) 14%, var(--canvas));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--term, transparent) 24%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .bank-formula-symbol { transition: none; }
+}
+.bank-formula-symbol .symbol-term { font-weight: 620; }
+.bank-formula-symbol .symbol-meaning { overflow-wrap: anywhere; }
+.bank-formula-symbol .symbol-meaning small { display: block; color: var(--ink); font-size: .8rem; }
+.bank-formula-symbol.pigment-mint { --term: var(--mint); }
+.bank-formula-symbol.pigment-gold { --term: var(--ochre); }
+.bank-formula-symbol.pigment-clay { --term: var(--clay); }
+.bank-formula-symbol.pigment-violet { --term: var(--violet); }
+.bank-formula-symbol.pigment-ink { --term: var(--ink, var(--accent)); }
+.bank-formula-symbol.pigment-sky { --term: var(--sky); }
+.bank-formula-symbol .math-copy { color: inherit; }
+.bank-module-source { font-size: .76rem; color: var(--muted); }
+.bank-module-empty {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  padding: 22px 16px; border: 1px dashed var(--line); border-radius: 9px; color: var(--muted);
+}
+.bank-module-empty h2 { font-size: .98rem; color: var(--ink); margin: 0; }
+.bank-module-empty p { font-size: .88rem; max-width: 52ch; margin: 0; }
+.bank-module code, .bank-module pre { max-width: 100%; }
+.bank-module-suggested,
+.bank-module-working { display: flex; flex-direction: column; gap: 6px; }
+.bank-module-working { border-top: 1px solid var(--line); padding-top: 10px; }
+.bank-module-suggested h2,
+.bank-module-working h2 { margin: 0; font-size: .86rem; font-weight: 650; color: var(--muted); letter-spacing: .01em; }
+.bank-module-suggested-note { margin: 0; font-size: .8rem; color: var(--muted); }
+.bank-module-undo { border-style: dashed; }
+.bank-module-keep-undo { position: sticky; top: 0; z-index: 1; }
+/* One scroll area keeps later groups reachable below an expanded suggestion. */
+.bank-module { overflow-y: auto; }
+.bank-module > *, .bank-module-list > * { flex-shrink: 0; }
+.bank-module .bank-module-list { overflow: visible; }
+.bank-module-tools { flex-wrap: wrap; }

@@ -1,5 +1,5 @@
-import { helpKinds, isStuck, stepProgress } from '../learning'
-import type { EvidenceRecord, LearnerProfile, Subject } from '../contracts'
+import { dayNumber, effectiveEvidence, helpKinds, isStuck, stepProgress } from '../learning'
+import type { EvidenceRecord, KeyDispute, LearnerProfile, SlipClass, Subject } from '../contracts'
 import { guidance, mainThread } from './guidance'
 import { overviewOf, stepAt } from './memory'
 
@@ -7,17 +7,10 @@ const limit = 4000
 const encoder = new TextEncoder()
 const size = (text: string) => encoder.encode(text).length
 
-// Whole days from one YYYY-MM-DD date to another, without a clock.
+// Whole days from one YYYY-MM-DD date to another, without a clock. The civil-date
+// arithmetic lives with the review ladder, so both read a day the same way.
 export function daysBetween(from: string, to: string) {
   return dayNumber(to) - dayNumber(from)
-}
-function dayNumber(date: string) {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number]
-  const year = m <= 2 ? y - 1 : y
-  const era = Math.floor(year / 400)
-  const yoe = year - era * 400
-  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
-  return era * 146097 + yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy
 }
 
 function helpList(record: EvidenceRecord) {
@@ -26,6 +19,7 @@ function helpList(record: EvidenceRecord) {
     ...(help.hint ? ['hint ' + help.hint] : []),
     ...(help.walkthrough ? ['walkthrough'] : []),
     ...(help.visual ? ['visual'] : []),
+    ...(help.reference ? ['reference'] : []),
     ...(help.revealed ? ['saw answer'] : []),
   ]
 }
@@ -42,7 +36,8 @@ export function learnerBrief(
   today: string,
   mode: 'lesson' | 'check',
 ): string {
-  const evidence = data.evidence ?? []
+  // The teacher sees what the learner sees: disputed records stop counting here too.
+  const evidence = effectiveEvidence(data.evidence ?? [], data.keyDisputes)
   const at = stepAt(data)
   const stuck = !!at && isStuck(evidence, at)
   const notes = (profile?.notes ?? []).map((n) => n.text)
@@ -55,6 +50,9 @@ export function learnerBrief(
   const topicName = (id?: string) => steps.find((s) => s.id === id)?.topic
   const byId = new Map(evidence.map((r) => [r.id, r]))
   const board = at ? mainThread(data).entries[at.board] : undefined
+  // How many path steps rest on a retention claim. A count, not a list: the brief stays
+  // bounded, and each step's own level is already in `path`.
+  const retention = [...progress.values()].filter((topic) => topic.retained).length
   const before = evidence.filter((r) => r.day < today).at(-1)?.day
   const thatDay = before ? evidence.filter((r) => r.day === before) : []
   const recentBeats = mainThread(data)
@@ -63,6 +61,32 @@ export function learnerBrief(
   const recentArchetypes = recentBeats.map((b) => b.archetype)
   // The shape of each recent Beat, stage by stage, so the teacher can avoid repeating itself.
   const recentShapes = recentBeats.map((b) => b.stages.map((st) => st.blocks.map((bl) => bl.kind).join('+')).join(' | '))
+
+  // Open disputes are the learner's claims about a key they were marked wrong on. The
+  // teacher needs the claim to answer it, so a few recent ones are worth more than all.
+  // Records stay raw here: a disputed record is exactly how the step is found again.
+  const openDisputes = (data.keyDisputes ?? []).filter((d) => !d.resolution).sort((a, b) => b.at - a.at)
+  // Counts only, never a list of attempts: the teacher can see a repeated slip without
+  // carrying the ledger's rows in every request. One task with a slip counts once, however
+  // many times Check was pressed on the same wrong answer.
+  const slipTasks = new Map<SlipClass, Set<string>>()
+  for (const record of evidence) {
+    if (!record.slip) continue
+    const tasks = slipTasks.get(record.slip) ?? new Set<string>()
+    tasks.add(record.task)
+    slipTasks.set(record.slip, tasks)
+  }
+  const slipCounts = [...slipTasks].map(([slip, tasks]) => [slip, tasks.size] as const)
+  const disputeEntry = (dispute: KeyDispute) => {
+    const last = (data.evidence ?? []).findLast((r) => r.task === dispute.task)
+    const topic = last ? (topicName(last.topicId) ?? mainThread(data).entries[last.board]?.tool?.title) : undefined
+    return {
+      ...(topic ? { topic } : {}),
+      ...(last ? { step: last.step + 1 } : { task: dispute.task }),
+      day: dispute.day,
+      ...(dispute.note ? { note: dispute.note.slice(0, 120) } : {}),
+    }
+  }
 
   const brief = {
     today,
@@ -86,6 +110,13 @@ export function learnerBrief(
       ? { at: { ...(board.topicId ? { topicId: board.topicId } : {}), title: board.tool.title, step: at.step + 1 } }
       : {}),
     stuck,
+    ...(retention ? { retention } : {}),
+    ...(openDisputes.length
+      ? { disputes: openDisputes.slice(0, 3).map(disputeEntry), disputeCount: openDisputes.length }
+      : {}),
+    ...(slipCounts.length
+      ? { slips: slipCounts.map(([slip, count]) => ({ slip, count })).sort((a, b) => b.count - a.count) }
+      : {}),
     watchFor: (data.struggles ?? [])
       .filter((s) => s.status === 'active')
       .map((s) => {
@@ -106,6 +137,7 @@ export function learnerBrief(
       step: r.step + 1,
       result: r.result,
       help: helpList(r),
+      ...(r.conditions ? { conditions: r.conditions } : {}),
     })),
     ...(before
       ? {
@@ -121,22 +153,46 @@ export function learnerBrief(
     profile: notes,
   }
   return fit(brief, [
-    ['lastDay', 'all'],
+    // The shape of a Beat is the shallowest thing here, so it gives way first.
     ['recentShapes', 'all'],
     ['recentArchetypes', 'all'],
+    ['lastDay', 'all'],
     ['recent', 'list'],
+    ['profile', 'list'],
+    // A claim is the one thing the teacher cannot see anywhere else, so it shrinks to the
+    // newest one and a short note before the parked steps and watch-for notes give way.
+    ['disputes', 'claims'],
     ['comeBack', 'all'],
     ['watchFor', 'list'],
-    ['profile', 'list'],
+    // Bounded to seven classes, so counts ride along until the path itself gives way.
+    ['slips', 'all'],
+    // disputeCount always stays, even when no claim itself fits.
+    ['disputes', 'list'],
     ['path', 'all'],
   ])
 }
 
+type Claim = { note?: string }
+
+const isClaim = (value: unknown): value is Claim => typeof value === 'object' && value !== null
+
 // Drop optional parts in priority order until the brief fits. `at` and
 // `overview` are never dropped; both are bounded by their schemas.
-function fit(brief: Record<string, unknown>, order: [string, 'all' | 'list'][]) {
+function fit(brief: Record<string, unknown>, order: [string, 'all' | 'list' | 'claims'][]) {
   let text = JSON.stringify(brief)
   for (const [key, how] of order) {
+    if (how === 'claims') {
+      if (size(text) <= limit) continue
+      const value = Array.isArray(brief[key]) ? (brief[key] as unknown[]) : []
+      const newest = value[0]
+      if (value.length > 1 || (isClaim(newest) && (newest.note?.length ?? 0) > 60)) {
+        if (isClaim(newest)) brief[key] = [{ ...newest, ...(newest.note ? { note: newest.note.slice(0, 60) } : {}) }]
+        else brief[key] = [newest]
+        text = JSON.stringify(brief)
+      }
+      // Trimming a claim is as far as this step goes; a claim is only dropped later.
+      continue
+    }
     while (size(text) > limit && brief[key] !== undefined) {
       const value = brief[key]
       if (how === 'list' && Array.isArray(value) && value.length) brief[key] = value.slice(1)

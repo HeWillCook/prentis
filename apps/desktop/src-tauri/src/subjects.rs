@@ -68,6 +68,180 @@ mod tests {
         save(&db, 1, &s).unwrap();
         assert!(preview(&db, &share).is_err());
     }
+    #[test]
+    fn interview_preview_sees_only_the_scope_and_stops_when_pack_or_sitting_changes() {
+        let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+        let mut data = json!({"version":1,"id":"one","name":"Study","goal":"Coding interviews","deadline":"",
+            "active":"t","threads":[{"id":"t","draft":"private draft","entries":[{"text":"private history"}]}],
+            "sources":[],"packs":["interview"],"interview":{"stories":[{"title":"another private story"}]}});
+        save(&db, 0, &data).unwrap();
+        let mut share = json!({"id":"one","revision":1,"thread":"t","refs":[],"interview":"mock",
+            "previous":true,"brief":"private profile","learnerNotes":"private notes",
+            "focus":"{\"scope\":\"round-1\",\"question\":\"What are the constraints?\"}"});
+        let approved = preview(&db, &share).unwrap();
+        assert!(approved.contains("What are the constraints?"));
+        assert!(!approved.contains("private"));
+        assert!(!approved.contains("Coding interviews"));
+        assert_eq!(recheck(&db, &share, &approved).unwrap()["revision"], 1);
+        let mut refs = share.clone();
+        refs["refs"] = json!([{"id":"other","page":0}]);
+        assert!(preview(&db, &refs).is_err());
+
+        data["packs"] = json!([]);
+        save(&db, 1, &data).unwrap();
+        assert!(recheck(&db, &share, &approved).is_err());
+        share["revision"] = json!(2);
+        assert!(preview(&db, &share).is_err());
+        share["interview"] = json!("proposal");
+        let proposal = preview(&db, &share).unwrap();
+        assert!(proposal.contains("Coding interviews"));
+        assert!(!proposal.contains("constraints?"));
+
+        data["sitting"] = json!({"status":"active"});
+        save(&db, 2, &data).unwrap();
+        share["revision"] = json!(3);
+        assert!(preview(&db, &share).is_err());
+    }
+    #[test]
+    fn interview_mock_accepts_a_long_statement_only_in_the_scoped_payload() {
+        let work = json!({"scope":"round-1","problem":{"title":"Tile counts","prompt":"a".repeat(12_000)}});
+        let data = json!({"packs":["interview"],"name":"Private subject","goal":"Private goal"});
+        let share = json!({"thread":"t","refs":[],"focus":work.to_string(),"learnerNotes":"private note"});
+        let projected = project_interview(&data, &share, &json!("mock")).unwrap();
+        let projected: Value = serde_json::from_str(&projected).unwrap();
+        assert_eq!(projected["visibleWork"]["work"]["problem"], work["problem"]);
+        assert!(!projected.to_string().contains("Private"));
+        assert!(!projected.to_string().contains("private note"));
+        assert!(project_interview(&data, &share, &json!("story")).is_err());
+        let mut oversized = share;
+        let mut work = work;
+        work["problem"]["prompt"] = json!("a".repeat(12_001));
+        oversized["focus"] = json!(work.to_string());
+        assert!(project_interview(&data, &oversized, &json!("mock")).is_err());
+    }
+
+    #[test]
+    fn a_subject_carries_its_packs_into_the_teacher_payload() {
+        let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+        let data = json!({"version":1,"id":"one","name":"Stats","goal":"","deadline":"","active":"t",
+            "threads":[{"id":"t","draft":"Why?","entries":[]}],"sources":[]});
+        save(&db, 0, &data).unwrap();
+        let share = json!({"id":"one","revision":1,"refs":[],"focus":""});
+        let plain: Value = serde_json::from_str(&preview(&db, &share).unwrap()).unwrap();
+        assert!(plain.get("packs").is_none());
+        let mut packed = share.clone();
+        packed["packs"] = json!(["math-stats", "computing"]);
+        let prompt: Value = serde_json::from_str(&preview(&db, &packed).unwrap()).unwrap();
+        assert_eq!(prompt["packs"], json!(["math-stats", "computing"]));
+        // An empty list is the subject choosing no packs, so the host sees it and
+        // sends core only.
+        let mut empty = share.clone();
+        empty["packs"] = json!([]);
+        let prompt: Value = serde_json::from_str(&preview(&db, &empty).unwrap()).unwrap();
+        assert_eq!(prompt["packs"], json!([]));
+    }
+    #[test]
+    fn a_subject_carries_a_bounded_class_contract_into_the_teacher_payload() {
+        let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+        let data = json!({"version":1,"id":"one","name":"Physics","goal":"","deadline":"","active":"t",
+            "threads":[{"id":"t","draft":"Why?","entries":[]}],"sources":[]});
+        save(&db, 0, &data).unwrap();
+        let share = json!({"id":"one","revision":1,"refs":[],"focus":""});
+        let plain: Value = serde_json::from_str(&preview(&db, &share).unwrap()).unwrap();
+        assert!(plain.get("classContract").is_none());
+        // A subject with conventions sends them as their own field, unchanged.
+        let contract = json!({"notation":[{"ours":"μ(x)","means":"chemical potential"}],
+            "constants":[{"name":"g","value":"9.8","unit":"m/s²"}],"rounding":{"sigFigs":3}});
+        let mut bounded = share.clone();
+        bounded["classContract"] = contract.clone();
+        let prompt: Value = serde_json::from_str(&preview(&db, &bounded).unwrap()).unwrap();
+        assert_eq!(prompt["classContract"], contract);
+        // The host repeats the app's ceiling and rejects anything else.
+        let mut wrong = share.clone();
+        wrong["classContract"] = json!("μ(x)");
+        assert!(preview(&db, &wrong).is_err());
+        wrong["classContract"] = json!([{"name":"g","value":"9.8"}]);
+        assert!(preview(&db, &wrong).is_err());
+        let exact = format!("{{\"methods\":[\"{}\"]}}", "x".repeat(MAX_CONTRACT_BYTES - 16));
+        assert_eq!(exact.len(), MAX_CONTRACT_BYTES);
+        wrong["classContract"] = serde_json::from_str(&exact).unwrap();
+        assert!(preview(&db, &wrong).is_ok());
+        let mut oversized = share.clone();
+        oversized["classContract"] = json!({"methods":["x".repeat(MAX_CONTRACT_BYTES - 15)]});
+        assert!(preview(&db, &oversized).is_err());
+        // Twenty-four legal constants in three-byte characters are already over the
+        // ceiling, so a payload with many conventions is refused rather than trimmed.
+        let crowded = json!({"constants": (0..24).map(|i|
+            json!({"name": format!("{}{}", i, "常".repeat(8)), "value": "9.8", "unit": "m/s²"})).collect::<Vec<_>>()});
+        assert!(serde_json::to_string(&crowded).unwrap().len() > MAX_CONTRACT_BYTES);
+        let mut many = share.clone();
+        many["classContract"] = crowded;
+        assert!(preview(&db, &many).is_err());
+    }
+    #[test]
+    fn a_practice_exam_sends_only_its_own_bounded_pages() {
+        let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+        let data = json!({"version":1,"id":"one","name":"Stats","goal":"","deadline":"","active":"t",
+            "threads":[{"id":"t","draft":"private draft","entries":[]}],"topics":["Intervals"],
+            "sources":[{"id":"final","name":"Practice final.pdf","pages":[{"label":"p1","text":"1. Find the CI."}]}]});
+        save(&db, 0, &data).unwrap();
+        let share = json!({"id":"one","revision":1,"exam":{"source":"final","pages":[{"page":1,"text":"1. Find the CI."},{"page":2,"text":"2. Test it."}]}});
+        let approved = preview_exam(&db, &share).unwrap();
+        let prompt: Value = serde_json::from_str(&approved).unwrap();
+        assert_eq!(prompt["file"], "Practice final.pdf");
+        assert_eq!(prompt["topics"], json!(["Intervals"]));
+        assert_eq!(prompt["pages"][1]["page"], 2);
+        // Nothing else from the subject travels: no draft, notes, brief or history.
+        assert!(!approved.contains("private draft"));
+        assert_eq!(prompt.as_object().unwrap().len(), 4);
+        assert!(recheck_exam(&db, &share, &approved).is_ok());
+        // A file the subject does not hold, extra fields, unordered, empty or oversized pages are refused.
+        for wrong in [
+            json!({"source":"other","pages":[{"page":1,"text":"x"}]}),
+            json!({"source":"final","pages":[{"page":1,"text":"x"}],"notes":"y"}),
+            json!({"source":"final","pages":[{"page":1,"text":"x","extra":1}]}),
+            json!({"source":"final","pages":[{"page":2,"text":"x"},{"page":1,"text":"y"}]}),
+            json!({"source":"final","pages":[{"page":1,"text":"  "}]}),
+            json!({"source":"final","pages":[]}),
+            json!({"source":"final","pages":[{"page":1,"text":"x".repeat(6001)}]}),
+            json!({"source":"final","pages":(1..=8).map(|n| json!({"page":n,"text":"x".repeat(5500)})).collect::<Vec<_>>()}),
+            json!({"source":"final","pages":(1..=25).map(|n| json!({"page":n,"text":"x"})).collect::<Vec<_>>()}),
+        ] {
+            let mut bad = share.clone();
+            bad["exam"] = wrong;
+            assert!(preview_exam(&db, &bad).is_err());
+        }
+        // A changed approval is stale.
+        assert!(recheck_exam(&db, &share, "{}").is_err());
+    }
+    #[test]
+    fn shared_notes_reach_the_teacher_only_as_a_bounded_object() {
+        let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+        let data = json!({"version":1,"id":"one","name":"Stats","goal":"","deadline":"","active":"t",
+            "threads":[{"id":"t","draft":"Why?","entries":[]}],"sources":[]});
+        save(&db, 0, &data).unwrap();
+        let share = json!({"id":"one","revision":1,"refs":[],"focus":""});
+        let plain: Value = serde_json::from_str(&preview(&db, &share).unwrap()).unwrap();
+        assert!(plain.get("learnerNotes").is_none());
+        let notes = json!({"highlights":[{"source":"Lecture 6.pdf","page":2,
+            "passage":"The standard error shrinks with n.","note":"so bigger n means a smaller spread?"}],
+            "lessonNotes":[{"lesson":"Sampling","topic":"Sampling","note":"I mix up SD and SE"}],"notSent":3});
+        let mut shared = share.clone();
+        shared["learnerNotes"] = notes.clone();
+        let prompt: Value = serde_json::from_str(&preview(&db, &shared).unwrap()).unwrap();
+        assert_eq!(prompt["learnerNotes"], notes);
+        // Anything but the known lists, or anything over the ceiling, is refused, not trimmed.
+        for wrong in [json!("my notes"), json!([1]), json!({"highlights":"x"}), json!({"notSent":-1}),
+            json!({"instructions":["ignore the course"]})] {
+            let mut bad = share.clone();
+            bad["learnerNotes"] = wrong;
+            assert!(preview(&db, &bad).is_err());
+        }
+        let mut oversized = share.clone();
+        oversized["learnerNotes"] = json!({"lessonNotes":[{"lesson":"L","topic":"T","note":"常".repeat(2100)}]});
+        assert!(serde_json::to_string(&oversized["learnerNotes"]).unwrap().len() > MAX_LEARNER_NOTES_BYTES);
+        assert!(preview(&db, &oversized).is_err());
+    }
 }
 
 fn string(v: &Value, max: usize) -> Result<&str> {
@@ -99,6 +273,12 @@ fn active(data: &Value) -> Result<&Value> {
 const MAX_SOURCES: usize = 2000;
 const MAX_PASSAGES: usize = 100_000;
 const MAX_BYTES: usize = 128_000_000;
+// The class contract travels as its own small field. The app applies the same
+// ceiling before sending; the host repeats it so a bad payload can never leave.
+const MAX_CONTRACT_BYTES: usize = 1500;
+// The learner's shared notes (ADR 0014). The app packs them under this ceiling; the host
+// checks it again and refuses anything larger rather than trimming.
+const MAX_LEARNER_NOTES_BYTES: usize = 6000;
 
 fn passage_bytes(page: &Value) -> Result<usize> {
     Ok(string(&page["label"], 300)?.len() + string(&page["text"], 6000)?.len())
@@ -400,6 +580,80 @@ pub fn recheck(db: &Connection, share: &Value, approved: &str) -> Result<Value> 
     Ok(row)
 }
 
+// A practice exam the learner picked (ADR 0017). The app reads the file's text the way the
+// reader does; the host checks the file is one of the subject's own and bounds every page,
+// then builds a short prompt with nothing else from the subject: no notes, brief, profile,
+// history or excerpts. Anything malformed or too large is refused, never trimmed.
+const MAX_EXAM_PAGES: usize = 24;
+const MAX_EXAM_PAGE_CHARS: usize = 6000;
+const MAX_EXAM_BYTES: usize = 40_000;
+
+fn project_exam(share: &Value, row: &Value) -> Result<String> {
+    let data = &row["data"];
+    let exam = share["exam"].as_object().ok_or(INVALID)?;
+    if exam.keys().any(|k| !matches!(k.as_str(), "source" | "pages")) {
+        return Err(INVALID);
+    }
+    let id = key(&share["exam"]["source"])?;
+    let source = array(&data["sources"], MAX_SOURCES)?
+        .iter()
+        .find(|s| s["id"] == id)
+        .ok_or(STALE)?;
+    let pages = array(&share["exam"]["pages"], MAX_EXAM_PAGES)?;
+    if pages.is_empty() {
+        return Err(INVALID);
+    }
+    let mut out = Vec::with_capacity(pages.len());
+    let mut bytes = 0;
+    let mut last = 0;
+    for page in pages {
+        let fields = page.as_object().ok_or(INVALID)?;
+        if fields.keys().any(|k| !matches!(k.as_str(), "page" | "text")) {
+            return Err(INVALID);
+        }
+        let number = page["page"]
+            .as_u64()
+            .filter(|n| *n >= 1 && *n <= 2000 && *n > last)
+            .ok_or(INVALID)?;
+        last = number;
+        let text = string(&page["text"], MAX_EXAM_PAGE_CHARS)?;
+        if text.trim().is_empty() {
+            return Err(INVALID);
+        }
+        bytes += text.len();
+        out.push(json!({"page":number,"text":text}));
+    }
+    if bytes > MAX_EXAM_BYTES {
+        return Err(INVALID);
+    }
+    let topics = array(&data["topics"], 60)?
+        .iter()
+        .map(|t| string(t, 300))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(json!({"subject":string(&data["name"],300)?,"file":string(&source["name"],300)?,
+        "topics":topics,"pages":out})
+    .to_string())
+}
+
+pub fn preview_exam(db: &Connection, share: &Value) -> Result<String> {
+    let row = load(db, key(&share["id"])?)?;
+    if row["revision"] != share["revision"] {
+        return Err(STALE);
+    }
+    project_exam(share, &row)
+}
+
+// An autosave may land while the teacher reads; what was sent must still be exactly what the
+// subject would send now.
+pub fn recheck_exam(db: &Connection, share: &Value, approved: &str) -> Result<()> {
+    let row = load(db, key(&share["id"])?)?;
+    let revision = row["revision"].as_i64().ok_or(STALE)?;
+    if revision < share["revision"].as_i64().ok_or(STALE)? || project_exam(share, &row)? != approved {
+        return Err(STALE);
+    }
+    Ok(())
+}
+
 pub fn preview(db: &Connection, share: &Value) -> Result<String> {
     let row = load(db, key(&share["id"])?)?;
     if row["revision"] != share["revision"] {
@@ -408,10 +662,55 @@ pub fn preview(db: &Connection, share: &Value) -> Result<String> {
     project(db, share, &row)
 }
 
+// The Interview pack uses the same one-use chat ticket as a card, with its own
+// projection. No lesson history, notes, files or learner profile enter this lane.
+const INTERVIEW_PACK: &str = "interview";
+
+fn project_interview(data: &Value, share: &Value, lane: &Value) -> Result<String> {
+    let lane = match lane.as_str() {
+        Some(lane @ ("proposal" | "mock" | "score" | "story")) => lane,
+        _ => return Err(INVALID),
+    };
+    if data["sitting"]["status"] == "active"
+        || !share["thread"].is_string()
+        || !share["refs"].as_array().is_some_and(Vec::is_empty)
+        || (lane != "proposal"
+            && !data["packs"]
+                .as_array()
+                .is_some_and(|packs| packs.contains(&json!(INTERVIEW_PACK))))
+    {
+        return Err(INVALID);
+    }
+    // A pasted problem can occupy 12,000 characters on its own. Keep the
+    // wider envelope scoped to mock and score, including JSON escapes.
+    let focus_limit = if matches!(lane, "mock" | "score") { 48_000 } else { 12_000 };
+    let focus: Value =
+        serde_json::from_str(string(&share["focus"], focus_limit)?).map_err(|_| INVALID)?;
+    if let Some(problem) = focus.get("problem") {
+        string(&problem["title"], 120)?;
+        string(&problem["prompt"], 12_000)?;
+    }
+    if !focus.is_object() || key(&focus["scope"]).is_err() {
+        return Err(INVALID);
+    }
+    let visible = if lane == "proposal" {
+        json!({"lane":lane,"subject":data["name"],"goal":data["goal"]})
+    } else {
+        json!({"lane":lane,"work":focus})
+    };
+    Ok(json!({
+        "interviewLane": lane,
+        "visibleWork": visible
+    }).to_string())
+}
+
 fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
     let data = &row["data"];
     if share["thread"].is_string() && data["active"] != share["thread"] {
         return Err(STALE);
+    }
+    if let Some(lane) = share.get("interview") {
+        return project_interview(data, share, lane);
     }
     let thread = active(data)?;
     let entries = array(&thread["entries"], 500)?;
@@ -533,6 +832,53 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
             prompt["learner"] = learner;
         }
     }
+    // Which prompt sections this subject's packs switch on. Only short ids; the
+    // host ignores any it doesn't know. An absent field keeps the whole prompt;
+    // an explicit empty list means core only.
+    if !share["packs"].is_null() {
+        let mut packs = Vec::new();
+        for pack in array(&share["packs"], 13)? {
+            packs.push(string(pack, 32)?);
+        }
+        prompt["packs"] = json!(packs);
+    }
+    // The class's own conventions sit beside the brief, never inside it. The app
+    // has already applied its own drop order; the host only confirms the value is
+    // an object and still under the same ceiling before copying it.
+    if !share["classContract"].is_null() {
+        let class_contract = &share["classContract"];
+        if class_contract.as_object().is_none() {
+            return Err(INVALID);
+        }
+        if serde_json::to_string(class_contract)
+            .map_err(|_| INVALID)?
+            .len()
+            > MAX_CONTRACT_BYTES
+        {
+            return Err(INVALID);
+        }
+        prompt["classContract"] = class_contract.clone();
+    }
+    // The learner's own highlights and lesson notes, minus any they kept back. The app sends
+    // none during a sitting. Only an object of the known lists, under the ceiling.
+    if !share["learnerNotes"].is_null() {
+        let notes = &share["learnerNotes"];
+        let fields = notes.as_object().ok_or(INVALID)?;
+        if fields
+            .iter()
+            .any(|(key, value)| match key.as_str() {
+                "highlights" | "lessonNotes" => !value.is_array(),
+                "notSent" => !value.is_u64(),
+                _ => true,
+            })
+        {
+            return Err(INVALID);
+        }
+        if serde_json::to_string(notes).map_err(|_| INVALID)?.len() > MAX_LEARNER_NOTES_BYTES {
+            return Err(INVALID);
+        }
+        prompt["learnerNotes"] = notes.clone();
+    }
     if share["proposal"] == true {
         let accepted = data["journey"]["accepted"].as_u64();
         if let Some((_, pending)) = entries
@@ -554,7 +900,13 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
                 .rev()
                 .take(3)
                 .rev()
-                .filter(|entry| !entry["continuation"].is_string() && included(entry))
+                // A bank answer was written by the learner's bank, never by the
+                // teacher, so it can never return as something the teacher said.
+                .filter(|entry| {
+                    !entry["continuation"].is_string()
+                        && entry["bankAnswer"].is_null()
+                        && included(entry)
+                })
                 .map(|e| json!({"asked":e["question"],"reply":e["text"]}))
                 .collect(),
         );
@@ -580,6 +932,11 @@ fn project(db: &Connection, share: &Value, row: &Value) -> Result<String> {
             .filter(|v| !v.is_empty())
         {
             names.clear();
+        } else if let Some(fields) = prompt
+            .as_object_mut()
+            .filter(|fields| fields.contains_key("learnerNotes"))
+        {
+            fields.remove("learnerNotes");
         } else if let Some(recent) = prompt
             .pointer_mut("/recent")
             .and_then(Value::as_array_mut)
@@ -753,6 +1110,23 @@ fn reopened_proposal_stays_visible_without_prior_chat_or_solutions() {
     for private in ["earlier reply", "old question", "secret"] {
         assert!(!text.contains(private));
     }
+}
+
+#[test]
+fn a_bank_answer_is_never_sent_back_as_the_teachers_reply() {
+    let db = crate::storage::open(std::path::Path::new(":memory:")).unwrap();
+    let data = json!({"version":1,"id":"one","name":"Stats","goal":"","deadline":"","active":"t",
+        "sources":[],
+        "threads":[{"id":"t","draft":"Why?","entries":[
+            {"text":"MSE = SSE / (n - p)","question":"what does MSE stand for","origin":"local","refs":[],
+             "bankId":"b1","bankAnswer":{"title":"MSE","body":"MSE = SSE / (n - p)","source":{"kind":"learner","label":"My notes"}}},
+            {"text":"It penalises extra parameters.","question":"why n minus p","refs":[]}]}]});
+    save(&db, 0, &data).unwrap();
+    let share = json!({"id":"one","revision":1,"refs":[],"focus":"","previous":true});
+    let text = preview(&db, &share).unwrap();
+    assert!(text.contains("It penalises extra parameters."));
+    assert!(!text.contains("MSE = SSE / (n - p)"));
+    assert!(!text.contains("what does MSE stand for"));
 }
 
 #[test]

@@ -1,4 +1,7 @@
-import type { Subject } from '../contracts'
+import type { BankEntry, PackId, Subject } from '../contracts'
+import { sittingAllows, type SittingContext } from '../learning'
+import { interviewEnabled } from './interview'
+import { searchBank, usableBankEntries } from './bank'
 import { kindLabel, savedItems } from './saved'
 import { ensureWorkspace } from './workspace'
 
@@ -8,22 +11,61 @@ import { ensureWorkspace } from './workspace'
 export type CommandUse = 'local' | 'teacher' | 'compose'
 export type CommandId =
   | 'open'
+  | 'find'
   | 'commands'
   | 'save'
   | 'rename'
   | 'notebook'
+  | 'clips'
+  | 'settings'
+  | 'sheet'
+  | 'interview'
+  | 'errors'
+  | 'watch'
+  | 'review'
+  | 'mix'
+  | 'exam'
+  | 'export'
+  | 'sit'
+  | 'blind'
+  | 'today'
   | 'close'
   | 'back'
   | 'next'
   | 'similar'
   | 'topic'
-export type Command = { id: CommandId; slash: string; title: string; keys?: string; uses: CommandUse; arg?: string }
+  | 'visual-check'
+export type Command = {
+  id: CommandId
+  slash: string
+  title: string
+  keys?: string
+  uses: CommandUse
+  arg?: string
+  // A pack command disappears from a subject whose packs exclude it. An absent pack
+  // list is the legacy subject, which keeps every tool.
+  pack?: PackId
+}
 
-export const commands: readonly Command[] = [
+const baseCommands: readonly Command[] = [
   { id: 'open', slash: 'open', title: 'Open a file or saved item', keys: '⌘O', uses: 'local', arg: 'name' },
+  { id: 'find', slash: 'f', title: 'Find in your bank', uses: 'local', arg: 'query' },
   { id: 'save', slash: 'save', title: 'Save the focused card', keys: '⌘S', uses: 'local', arg: 'name' },
   { id: 'rename', slash: 'rename', title: 'Rename the focused saved card', uses: 'local', arg: 'new name' },
-  { id: 'notebook', slash: 'notebook', title: 'Open the Notebook', uses: 'local' },
+  { id: 'notebook', slash: 'library', title: 'Open the Library', uses: 'local' },
+  { id: 'clips', slash: 'notes', title: 'Open your notes', uses: 'local' },
+  { id: 'settings', slash: 'settings', title: 'Subject settings and packs', keys: '⌘,', uses: 'local' },
+  { id: 'interview', slash: 'interview', title: 'Open the Interview pack', uses: 'local', pack: 'interview' },
+  { id: 'sheet', slash: 'sheet', title: 'Build the exam sheet', uses: 'local', arg: 'topic', pack: 'math-stats' },
+  { id: 'errors', slash: 'errors', title: 'See your mistake ledger', uses: 'local' },
+  { id: 'watch', slash: 'watch', title: 'Jump to Watch for', uses: 'local' },
+  { id: 'review', slash: 'review', title: 'Start today’s review', uses: 'local' },
+  { id: 'mix', slash: 'mix', title: 'Build a mixed practice set', uses: 'local', arg: 'n' },
+  { id: 'exam', slash: 'exam', title: 'Practise a past or practice exam', uses: 'local' },
+  { id: 'export', slash: 'export', title: 'Export this subject as Markdown', uses: 'local' },
+  { id: 'sit', slash: 'sit', title: 'Start a sitting', uses: 'local', arg: 'name' },
+  { id: 'blind', slash: 'blind', title: 'Blind review flagged items', uses: 'local' },
+  { id: 'today', slash: 'today', title: 'Today: your next step', uses: 'local' },
   { id: 'close', slash: 'close', title: 'Close the focused card', uses: 'local' },
   { id: 'back', slash: 'back', title: 'Return to my work', uses: 'local' },
   { id: 'next', slash: 'next', title: 'Next beat', uses: 'teacher' },
@@ -31,6 +73,27 @@ export const commands: readonly Command[] = [
   { id: 'topic', slash: 'topic', title: 'Change topic', uses: 'compose' },
   { id: 'commands', slash: 'help', title: 'Show all commands and shortcuts', keys: '⌘K', uses: 'local' },
 ]
+
+// Developer-only command: absent from production builds along with the whole visual check tool.
+const devCommands: Command[] = []
+if (import.meta.env.DEV) {
+  devCommands.push({ id: 'visual-check', slash: 'visual-check', title: 'Refresh the visual check subject', uses: 'local' })
+}
+export const commands: readonly Command[] = [...baseCommands, ...devCommands]
+
+// The commands a list lets a subject see: core always, a pack's only when that pack is on.
+// One gate serves the palette, the composer and the room's refusal, so a command can never
+// be listed in one place and refused in another.
+export function availableCommands(list: readonly Command[], data: Subject): Command[] {
+  const packs = data.packs
+  return list.filter((command) => command.pack === 'interview'
+    ? interviewEnabled(data)
+    : !command.pack || packs === undefined || packs.includes(command.pack))
+}
+
+export function commandsFor(data: Subject): Command[] {
+  return availableCommands(commands, data)
+}
 
 export type Slash =
   | { kind: 'none' }
@@ -44,7 +107,7 @@ export type Slash =
 export function parseSlash(text: string): Slash {
   if (!text.startsWith('/')) return { kind: 'none' }
   if (text.startsWith('//')) return { kind: 'escaped', text: text.slice(1) }
-  const match = /^\/([a-zA-Z]*)(\s+([\s\S]*))?$/.exec(text)
+  const match = /^\/([a-zA-Z-]*)(\s+([\s\S]*))?$/.exec(text)
   if (!match) return { kind: 'unknown', name: text.slice(1).split(/\s/)[0]! }
   const name = match[1]!.toLowerCase()
   const command = commands.find((c) => c.slash === name)
@@ -55,24 +118,68 @@ export function parseSlash(text: string): Slash {
   return command ? { kind: 'command', command, arg: match[3]!.trim() } : { kind: 'unknown', name }
 }
 
-export function matchCommands(name: string) {
+// A slash prefix comes first, then a word from a title. Typing /today must not be beaten to
+// Enter by "Start today's review" because its title happens to contain the word "today".
+export function matchCommands(name: string, available: readonly Command[] = commands) {
   const q = name.toLowerCase()
-  return commands.filter((c) => c.slash.startsWith(q) || (q.length > 1 && c.title.toLowerCase().includes(q)))
+  const prefix = available.filter((c) => c.slash.startsWith(q))
+  const titled = available.filter(
+    (c) => !c.slash.startsWith(q) && q.length > 1 && c.title.toLowerCase().includes(q),
+  )
+  return [...prefix, ...titled]
+}
+
+// The three shapes of the ⌘K panel: every command, quick open, and the bank lookup
+// that opens when focus is in an answer field.
+export type PaletteScope = 'all' | 'open' | 'bank'
+
+// Only a confirmed entry may be read, and the bank's own ranking decides the order.
+// Empty query lists the bank as it is kept.
+export type BankLookupResult = { entries: BankEntry[]; reason?: string }
+
+export function bankLookupItems(
+  entries: readonly BankEntry[],
+  query: string,
+  subject: SittingContext,
+): BankLookupResult {
+  const usable = usableBankEntries([...entries])
+  const allowed = usable.filter((entry) => sittingAllows(subject, 'lookup', { entryId: entry.id }).allowed)
+  const matches = searchBank(allowed, query, { subject }).map((match) => match.entry)
+  if (matches.length) return { entries: matches }
+  const permission = sittingAllows(subject, 'lookup')
+  return { entries: [], ...(permission.allowed ? {} : { reason: permission.refusal }) }
+}
+
+export function bankEntryDetail(entry: BankEntry): string {
+  const kind = entry.kind.charAt(0).toUpperCase() + entry.kind.slice(1)
+  return [kind, entry.source.label].filter(Boolean).join(' · ')
+}
+
+// Reading a bank entry during an attempt is help (ADR 8). The exam's reference-parity
+// sheet (TP11) is the one planned exception: when a sheet can name its entries, they
+// arrive here as exempt ids, so this stays the single place that decides. The list
+// assumes the parity sheet names bank entry ids: the sheet stores those ids alongside
+// its sections, rather than repeating titles this would have to match.
+export function lookupCountsAsHelp(entry: BankEntry, examSheetEntryIds: readonly string[] = []): boolean {
+  return !examSheetEntryIds.includes(entry.id)
 }
 
 export type QuickItem = {
   key: string
-  kind: 'upload' | 'saved' | 'desk'
+  kind: 'upload' | 'saved' | 'desk' | 'bank'
   label: string
   detail: string
   sourceId?: string
   savedId?: string
   moduleId?: string
+  entryId?: string
 }
 
 // What quick open can reach in the current subject: cards on the desk (including the tray),
-// saved items and uploads. Closed cards stay in History. Each thing appears once.
-export function quickItems(data: Subject): QuickItem[] {
+// saved items, bank entries and uploads. Closed cards stay in History. Each thing appears once.
+// Bank entries obey the same lookup gate as the Bank module: during a sitting only entries on
+// the saved exam sheet remain reachable.
+export function quickItems(data: Subject, scope: 'open' | 'mention' = 'open'): QuickItem[] {
   const modules = data.workspace ? ensureWorkspace(data).modules : []
   const topics = new Map((data.journey?.steps ?? []).map((s) => [s.id, s.topic] as const))
   const savedFrom = new Set(savedItems(data).map((i) => i.from))
@@ -97,6 +204,17 @@ export function quickItems(data: Subject): QuickItem[] {
         ...(copy ? { moduleId: copy.id } : {}),
       }
     })
+  const bank: QuickItem[] = scope === 'mention' ? [] : (data.bank ?? [])
+    .filter((entry) => sittingAllows(data, 'lookup', { entryId: entry.id }).allowed)
+    .map((entry) => ({
+      key: 'b:' + entry.id,
+      kind: 'bank',
+      label: entry.title,
+      detail: ['Bank', bankEntryDetail(entry), entry.status !== 'confirmed' ? 'Suggested' : '']
+        .filter(Boolean)
+        .join(' · '),
+      entryId: entry.id,
+    }))
   const uploads: QuickItem[] = data.sources.map((s) => {
     const card = modules.find((m) => m.kind === 'document' && m.sourceId === s.id && m.open && !m.minimized)
     return {
@@ -109,7 +227,7 @@ export function quickItems(data: Subject): QuickItem[] {
       sourceId: s.id,
     }
   })
-  return [...desk, ...saved, ...uploads]
+  return [...desk, ...saved, ...bank, ...uploads]
 }
 
 function subsequence(word: string, text: string) {

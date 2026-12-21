@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prentis feature sift</title>
+<meta name="claude:search" content="An interactive triage list of nearly 300 proposed study-app features, each with keep and cut checkboxes, filters by subject area, effort, cost and evidence, and a running tally of what was kept. A second tab lays out a workflow redesign for a local-first study app, with a before-and-after week. Works like a backlog grooming board or feature prioritization sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:var(--background,light-dark(#ffffff,#07110e));
+--ink:var(--foreground,light-dark(#0e1e1a,#e4eee9));
+--mut:var(--muted-foreground,light-dark(#4d605a,#9db1aa));
+--line:var(--border,light-dark(#d5dfda,#21332d));
+--box:light-dark(#f4f8f6,#0e1b17);
+--brand:light-dark(#00463c,#86dbbb);
+--brandink:light-dark(#ffffff,#04241d);
+--lime:light-dark(#e6f5c8,#1b2a10);
+--limeink:light-dark(#2d4a06,#cfe9a3);
+--coral:light-dark(#c8402f,#ff8a78);
+--coralbg:light-dark(#ffe9e5,#3a1712);
+--r:var(--radius,10px)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:.9em;background:var(--box);padding:0 .25em;border-radius:4px}
+a{color:var(--brand)}
+main{max-width:1240px;margin:0 auto;padding:12px 16px 32px}
+h1,h2,h3,h4,h5{font-family:"Inter Tight",Inter,sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(30px,4.4vw,46px);letter-spacing:-.01em}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;padding-bottom:14px;border-bottom:2px solid var(--brand)}
+.top p{margin:6px 0 0;color:var(--mut);max-width:68ch}
+nav.tabs{display:flex;gap:6px}
+nav.tabs a{padding:10px 16px;border-radius:999px;text-decoration:none;font-weight:600;color:var(--ink);border:1px solid var(--line);min-height:44px;display:inline-flex;align-items:center}
+nav.tabs a[aria-current=page]{background:var(--brand);color:var(--brandink);border-color:var(--brand)}
+.tally{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}
+.tile{background:var(--box);border-radius:var(--r);padding:12px 14px}
+.tile b{display:block;font:700 30px/1 "Inter Tight",sans-serif}
+.tile span{color:var(--mut);font-size:14px}
+.tile.keep{background:var(--lime);color:var(--limeink)}.tile.keep span{color:inherit}
+.tile.cut b{color:var(--coral)}
+.bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line);margin-top:8px}
+.bar i{display:block;height:100%}
+.ctl{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:8px}
+@media(max-width:760px){.ctl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ctl input[type=search]{grid-column:1/-1}}
+input[type=search],select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:44px;width:100%}
+.toggles{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chipbtn{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:8px 12px;min-height:40px;cursor:pointer}
+.chipbtn[aria-pressed=true]{background:var(--brand);color:var(--brandink);border-color:var(--brand)}
+button.act{font:600 14px Inter,sans-serif;border:1px solid var(--brand);background:transparent;color:var(--brand);border-radius:8px;padding:9px 12px;min-height:44px;cursor:pointer}
+button.act.solid{background:var(--brand);color:var(--brandink)}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 4px}
+.hint{color:var(--mut);font-size:13px;margin:4px 0 10px}
+kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px}
+.list{max-height:1150px;overflow:auto;border:1px solid var(--line);border-radius:var(--r)}
+.grp{position:sticky;top:0;z-index:1;background:var(--box);padding:8px 14px;font:700 15px "Inter Tight",sans-serif;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.grp span{font:500 13px Inter,sans-serif;color:var(--mut)}
+article{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:10px 14px;border-bottom:1px solid var(--line)}
+article:focus{background:var(--box)}
+article.k{box-shadow:inset 4px 0 var(--brand)}
+article.c{box-shadow:inset 4px 0 var(--coral)}article.c .ttl{text-decoration:line-through;text-decoration-color:var(--coral);color:var(--mut)}
+.pick{display:flex;flex-direction:column;gap:2px;padding-top:2px}
+.pick label{display:flex;align-items:center;gap:6px;font-size:13px;min-height:28px;cursor:pointer;white-space:nowrap}
+.pick input{width:18px;height:18px;accent-color:var(--brand)}
+.pick label.cutl input{accent-color:var(--coral)}
+.head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
+.id{font:600 12px ui-monospace,monospace;color:var(--mut)}
+.ttl{font-weight:600}
+.star{color:var(--brand);font-weight:700}
+.what{margin:2px 0 0;font-size:15px;color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.chip{font-size:12px;border-radius:999px;padding:2px 8px;background:var(--box);color:var(--mut);border:1px solid var(--line)}
+.chip.w,.chip.dep{background:var(--coralbg);color:var(--coral);border-color:transparent}
+.chip.mine{background:var(--lime);color:var(--limeink);border-color:transparent}
+details{margin-top:6px;font-size:14px}
+details summary{cursor:pointer;color:var(--brand);font-weight:600;min-height:28px}
+details dl{display:grid;grid-template-columns:7em minmax(0,1fr);gap:4px 10px;margin:6px 0}
+details dt{color:var(--mut)}details dd{margin:0}
+.empty{padding:24px;color:var(--mut)}
+.restore{margin-top:8px}
+.restore textarea{min-height:90px}
+#status{font-size:14px;color:var(--brand);min-height:20px}
+/* workflow */
+.wf{max-width:820px}
+.wf h2{font-size:clamp(26px,3vw,34px);margin:34px 0 10px}
+.wf h3{font-size:22px;margin:26px 0 8px}
+.wf h4{font-size:18px;margin:20px 0 6px}
+.wf p,.wf li{max-width:70ch}
+.wf blockquote{margin:14px 0;padding:10px 16px;border-left:3px solid var(--brand);background:color-mix(in srgb,currentColor 5%,transparent);border-radius:6px;max-width:74ch}
+.wf table{border-collapse:collapse;font-size:14px;width:100%;margin:10px 0}
+.wf th,.wf td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+.wf th{background:var(--box);font-weight:600}
+.wfhero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin:18px 0}
+@media(max-width:760px){.wfhero{grid-template-columns:minmax(0,1fr)}}
+.panel{border-radius:var(--r);padding:14px 16px}
+.panel.before{background:var(--box)}
+.panel.after{background:var(--brand);color:var(--brandink)}
+.panel h3{font-size:19px;margin:0 0 8px}
+.panel ol{margin:0;padding-left:1.2em}.panel li{margin:3px 0;font-size:15px}
+.panel.after a{color:inherit}
+.turns{margin:6px 0 18px}
+.trow{display:grid;grid-template-columns:3em minmax(0,1fr);gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.tb{display:flex;flex-direction:column;gap:2px}
+.tb i{display:block;height:9px;border-radius:3px}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--mut);margin-bottom:6px}
+.legend i{display:inline-block;width:12px;height:9px;border-radius:2px;margin-right:5px}
+.toc{display:flex;gap:8px;overflow-x:auto;padding:8px 0;margin:6px 0;border-bottom:1px solid var(--line)}
+.toc a{flex:none;font-size:14px;padding:6px 10px;border-radius:999px;background:var(--box);text-decoration:none;color:var(--ink)}
+@media(min-width:900px){.toc{position:sticky;top:0;background:var(--bg);z-index:2}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+[hidden]{display:none!important}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main>
+<header class="top">
+  <div>
+    <h1>Which of these should Prentis build?</h1>
+    <p id="sub">Features from ten research areas. Tick Keep or Cut. Ticking Cut on a shared building block flags the features that depend on it.</p>
+  </div>
+  <nav class="tabs" aria-label="Views"><a href="#sift" id="t-sift">Sift</a><a href="#workflow" id="t-wf">Workflow redesign</a></nav>
+</header>
+
+<section id="v-sift">
+  <div class="tally" id="tally"></div>
+  <div class="ctl">
+    <input type="search" id="q" placeholder="Search features, e.g. formula, sitting, units" aria-label="Search features">
+    <select id="fa" aria-label="Area"></select>
+    <select id="fe" aria-label="Effort"><option value="">Any effort</option><option value="S">S · days</option><option value="M">M · 1–2 weeks</option><option value="L">L · multi-week</option></select>
+    <select id="fc" aria-label="Cost"><option value="">Any cost</option><option value="local">Local · no model</option><option value="fast">Fast chat</option><option value="teacher">Teacher turn</option><option value="mixed">Mixed</option></select>
+  </div>
+  <div class="toggles" role="group" aria-label="Filters">
+    <button class="chipbtn" aria-pressed="false" data-t="star">★ Recommended</button>
+    <button class="chipbtn" aria-pressed="false" data-t="undecided">Undecided only</button>
+    <button class="chipbtn" aria-pressed="false" data-t="kept">Kept only</button>
+    <button class="chipbtn" aria-pressed="false" data-t="warn">⚠ Rule flags</button>
+    <button class="chipbtn" aria-pressed="false" data-t="checked">Checkable locally</button>
+    <button class="chipbtn" aria-pressed="false" data-t="mine">Claude's additions</button>
+  </div>
+  <div class="acts">
+    <button class="act solid" id="copyDec">Copy decisions</button>
+    <button class="act" id="copyKept">Copy kept list (Markdown)</button>
+    <button class="act" id="keepStars">Keep all ★ shown</button>
+    <button class="act" id="clear">Clear decisions</button>
+    <span id="status" role="status" aria-live="polite"></span>
+  </div>
+  <details class="restore"><summary>Restore decisions from a copy</summary>
+    <p class="hint">Paste text copied with "Copy decisions". Decisions live in this browser only. Copy them somewhere safe if they matter.</p>
+    <textarea id="paste" aria-label="Paste decisions"></textarea>
+    <div class="acts"><button class="act" id="doRestore">Restore</button></div>
+  </details>
+  <p class="hint">Keys: <kbd>J</kbd>/<kbd>K</kbd> or arrows move · <kbd>Y</kbd> keep · <kbd>N</kbd> cut · <kbd>U</kbd> clear · <kbd>Enter</kbd> details · <kbd>/</kbd> search</p>
+  <div class="list" id="list" aria-label="Features"></div>
+  <p class="hint" id="copyFallbackHint" hidden>Copying is blocked here. Select the text below and copy it yourself.</p>
+  <textarea id="copyFallback" hidden aria-label="Copied text"></textarea>
+</section>
+
+<section id="v-wf" hidden>
+  <div class="wfhero">
+    <div class="panel before">
+      <h3>Today: one loop, the teacher at its centre</h3>
+      <ol><li>Open a subject</li><li>Ask</li><li>Wait 15–90 s for a teacher turn</li><li>Work the Beat locally</li><li>Evidence on checks</li><li>The Beat closes into History</li><li>Come back: nothing is due</li></ol>
+    </div>
+    <div class="panel after">
+      <h3>Proposed: seven loops the learner drives</h3>
+      <ol><li><b>Arrive:</b> Today names one next step</li><li><b>Learn:</b> a Beat that leaves bank entries and items behind</li><li><b>Look up:</b> the bank answers in 0 ms</li><li><b>Return:</b> a review queue with fresh numbers</li><li><b>Rehearse:</b> mixed sets and timed sittings</li><li><b>Read and write:</b> annotations, drafts, coaches</li><li><b>Set up:</b> syllabus, equation sheet, class contract</li></ol>
+    </div>
+  </div>
+  <h3>Teacher turns in an illustrative ODE week</h3>
+  <div class="legend"><span><i style="background:var(--mut)"></i>Today (~24)</span><span><i style="background:var(--brand)"></i>Proposed (~7)</span></div>
+  <div class="turns" id="turns"></div>
+  <nav class="toc" aria-label="Workflow sections" id="toc"></nav>
+  <div class="wf" id="wf">
+<!--__SPEC__-->
+  </div>
+</section>
+</main>
+<script>
+{
+const ITEMS = /*__DATA__*/[];
+const AREAS = {X:'Primitives',CO:'Product & demand',MA:'Math & stats',PH:'Physics, chem, eng',LS:'Life sci & medicine',CS:'Computing',HU:'Humanities & writing',LA:'Languages',SO:'Social, econ, law',TP:'Test prep',LX:'Learning sci & access'};
+const ORDER = ['X','CO','MA','PH','LS','CS','HU','LA','SO','TP','LX'];
+const COST = {local:'Local',fast:'Fast chat',teacher:'Teacher',mixed:'Mixed'};
+const KEY = 'prentis-sift-v1';
+const byId = Object.fromEntries(ITEMS.map(i=>[i.id,i]));
+const dependents = {};
+for (const i of ITEMS) for (const d of i.deps) (dependents[d] ||= []).push(i.id);
+
+let dec = {};
+try { dec = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { dec = {}; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(dec)); } catch (e) {} };
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = s => esc(s)
+  .replace(/`([^`]+)`/g,'<code>$1</code>')
+  .replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')
+  .replace(/(^|[^\w*])\*([^*\n]+)\*(?![\w*])/g,'$1<i>$2</i>')
+  .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g,(m,a,u)=>'<a href="'+u+'" target="_blank" rel="noopener">'+a+'</a>');
+
+const f = {q:'', area:'', eff:'', cost:'', star:false, undecided:false, kept:false, warn:false, checked:false, mine:false};
+const fa = document.getElementById('fa');
+fa.innerHTML = '<option value="">All areas</option>' + ORDER.map(a=>'<option value="'+a+'">'+esc(AREAS[a])+' ('+ITEMS.filter(i=>i.area===a).length+')</option>').join('');
+
+function problems(i) {
+  const out = [];
+  if (dec[i.id] === 'keep') for (const d of i.deps) if (dec[d] === 'cut') out.push('needs '+d+' (cut)');
+  if (dec[i.id] === 'cut') { const n = (dependents[i.id]||[]).filter(x=>dec[x]==='keep').length; if (n) out.push(n+' kept feature'+(n>1?'s depend':' depends')+' on this'); }
+  return out;
+}
+
+function visible(i) {
+  if (f.area && i.area !== f.area) return false;
+  if (f.eff && i.effortBucket !== f.eff) return false;
+  if (f.cost && i.cost !== f.cost) return false;
+  if (f.star && !i.star) return false;
+  if (f.undecided && dec[i.id]) return false;
+  if (f.kept && dec[i.id] !== 'keep') return false;
+  if (f.warn && !i.warn) return false;
+  if (f.checked && i.check !== '✓') return false;
+  if (f.mine && !i.mine) return false;
+  if (f.q) { const h = (i.id+' '+i.title+' '+i.what+' '+i.shape).toLowerCase(); if (!f.q.split(/\s+/).every(w=>h.includes(w))) return false; }
+  return true;
+}
+
+function row(i) {
+  const d = dec[i.id] || '';
+  const p = problems(i);
+  const chips = [
+    '<span class="chip">Effort '+esc(i.effort)+'</span>',
+    '<span class="chip">'+esc(COST[i.cost])+'</span>',
+    '<span class="chip" title="Locally checkable">Check '+esc(i.check)+'</span>',
+    i.warn ? '<span class="chip w">⚠ rule flag</span>' : '',
+    i.mine ? '<span class="chip mine">Claude\'s addition</span>' : '',
+    ...p.map(x=>'<span class="chip dep">'+esc(x)+'</span>')
+  ].join('');
+  const deps = i.deps.length ? i.deps.map(x=>esc(x)+' '+esc(byId[x].title)).join(' · ') : '—';
+  const rel = (i.related||[]).length ? '<dt>Related</dt><dd>'+i.related.map(x=>esc(x)+' '+esc(byId[x].title)).join(' · ')+'</dd>' : '';
+  const dn = (dependents[i.id]||[]);
+  const detail = i.detail ? '<dt>More</dt><dd>'+i.detail.split('\n').map(l=>/^\s+- /.test(l)?'&nbsp;&nbsp;◦ '+fmt(l.replace(/^\s+- /,'')):'• '+fmt(l.replace(/^- /,''))).join('<br>')+'</dd>' : '';
+  return '<article tabindex="0" data-id="'+esc(i.id)+'" class="'+(d==='keep'?'k':d==='cut'?'c':'')+'" aria-label="'+esc(i.id+' '+i.title)+'">'
+    +'<div class="pick"><label><input type="checkbox" data-a="keep" '+(d==='keep'?'checked':'')+'> Keep</label><label class="cutl"><input type="checkbox" data-a="cut" '+(d==='cut'?'checked':'')+'> Cut</label></div>'
+    +'<div><div class="head"><span class="id">'+esc(i.id)+'</span>'+(i.star?'<span class="star" title="Recommended">★</span>':'')+'<span class="ttl">'+fmt(i.title)+'</span></div>'
+    +'<p class="what">'+fmt(i.what)+'</p><div class="chips">'+chips+'</div>'
+    +'<details><summary>Details</summary><dl><dt>Shape</dt><dd>'+fmt(i.shape)+'</dd><dt>Evidence</dt><dd>'+(i.evidence?fmt(i.evidence):'—')+'</dd><dt>Needs</dt><dd>'+deps+'</dd>'+rel
+    +(dn.length?'<dt>Used by</dt><dd>'+dn.length+' features: '+dn.map(esc).join(', ')+'</dd>':'')+detail+'</dl></details></div></article>';
+}
+
+const list = document.getElementById('list');
+function render(fallbackIndex) {
+  const focusId = document.activeElement?.closest?.('article')?.dataset.id;
+  const shown = ITEMS.filter(visible);
+  let h = '';
+  for (const a of ORDER) {
+    const g = shown.filter(i=>i.area===a);
+    if (!g.length) continue;
+    const k = ITEMS.filter(i=>i.area===a && dec[i.id]==='keep').length;
+    h += '<div class="grp">'+esc(AREAS[a])+'<span>'+g.length+' shown · '+k+' kept</span></div>' + g.map(row).join('');
+  }
+  list.innerHTML = h || '<p class="empty">No features match these filters.</p>';
+  const again = focusId && list.querySelector('article[data-id="'+CSS.escape(focusId)+'"]');
+  if (again) again.focus({preventScroll:true});
+  else if (fallbackIndex != null) { const rows = list.querySelectorAll('article'); const n = rows[Math.min(fallbackIndex, rows.length-1)]; n?.focus({preventScroll:true}); n?.scrollIntoView({block:'nearest'}); }
+  tally(shown.length);
+}
+
+function tally(nShown) {
+  const kept = ITEMS.filter(i=>dec[i.id]==='keep'), cut = ITEMS.filter(i=>dec[i.id]==='cut');
+  const eff = {S:0,M:0,L:0}; kept.forEach(i=>eff[i.effortBucket]++);
+  const local = kept.filter(i=>i.cost==='local').length;
+  const warns = ITEMS.filter(i=>problems(i).length).length;
+  const n = kept.length || 1;
+  document.getElementById('tally').innerHTML =
+    '<div class="tile keep"><b>'+kept.length+'</b><span>kept</span></div>'
+    +'<div class="tile cut"><b>'+cut.length+'</b><span>cut</span></div>'
+    +'<div class="tile"><b>'+(ITEMS.length-kept.length-cut.length)+'</b><span>undecided of '+ITEMS.length+' · '+nShown+' shown</span></div>'
+    +'<div class="tile"><b>'+eff.S+' / '+eff.M+' / '+eff.L+'</b><span>kept S / M / L</span><div class="bar" aria-hidden="true"><i style="width:'+(eff.S/n*100)+'%;background:var(--limeink)"></i><i style="width:'+(eff.M/n*100)+'%;background:var(--brand)"></i><i style="width:'+(eff.L/n*100)+'%;background:var(--coral)"></i></div></div>'
+    +'<div class="tile"><b>'+(kept.length?Math.round(local/kept.length*100):0)+'%</b><span>of kept run with no model</span></div>'
+    +'<div class="tile'+(warns?' cut':'')+'"><b>'+warns+'</b><span>dependency conflicts</span></div>';
+}
+
+function decide(id, a) {
+  if (!id) return;
+  const idx = [...list.querySelectorAll('article')].findIndex(r=>r.dataset.id===id);
+  if (!a || dec[id] === a) delete dec[id]; else dec[id] = a;
+  save(); render(idx < 0 ? null : idx);
+}
+
+list.addEventListener('change', e => {
+  const cb = e.target.closest('input[data-a]'); if (!cb) return;
+  const id = cb.closest('article').dataset.id;
+  if (cb.checked) dec[id] = cb.dataset.a; else delete dec[id];
+  save(); render();
+});
+
+document.getElementById('q').addEventListener('input', e => { f.q = e.target.value.trim().toLowerCase(); render(); });
+fa.addEventListener('change', e => { f.area = e.target.value; render(); });
+document.getElementById('fe').addEventListener('change', e => { f.eff = e.target.value; render(); });
+document.getElementById('fc').addEventListener('change', e => { f.cost = e.target.value; render(); });
+for (const b of document.querySelectorAll('.chipbtn')) b.addEventListener('click', () => {
+  const t = b.dataset.t; f[t] = !f[t]; b.setAttribute('aria-pressed', f[t]);
+  if (t==='kept' && f.kept && f.undecided) { f.undecided=false; document.querySelector('[data-t=undecided]').setAttribute('aria-pressed','false'); }
+  if (t==='undecided' && f.undecided && f.kept) { f.kept=false; document.querySelector('[data-t=kept]').setAttribute('aria-pressed','false'); }
+  render();
+});
+
+const status = document.getElementById('status');
+function say(t) { status.textContent = t; setTimeout(()=>{ if (status.textContent===t) status.textContent=''; }, 4000); }
+async function copy(text, label) {
+  const fb = document.getElementById('copyFallback'), hint = document.getElementById('copyFallbackHint');
+  try { await navigator.clipboard.writeText(text); fb.hidden = true; hint.hidden = true; say(label+' copied'); }
+  catch (e) { fb.hidden = false; hint.hidden = false; fb.value = text; fb.style.minHeight = '140px'; fb.focus(); fb.select(); say('Copy blocked: select the text below'); }
+}
+document.getElementById('copyDec').addEventListener('click', () => {
+  const ids = a => ITEMS.filter(i=>dec[i.id]===a).map(i=>i.id).join(', ');
+  copy('Prentis feature sift\nKEEP: '+ids('keep')+'\nCUT: '+ids('cut')+'\n', 'Decisions');
+});
+document.getElementById('copyKept').addEventListener('click', () => {
+  let t = '# Kept features\n';
+  for (const a of ORDER) {
+    const g = ITEMS.filter(i=>i.area===a && dec[i.id]==='keep'); if (!g.length) continue;
+    t += '\n## '+AREAS[a]+'\n' + g.map(i=>'- **'+i.id+'** '+i.title+' (effort '+i.effort+', '+COST[i.cost]+')'+(problems(i).length?' ⚠ '+problems(i).join('; '):'')).join('\n') + '\n';
+  }
+  copy(t, 'Kept list');
+});
+document.getElementById('keepStars').addEventListener('click', () => {
+  let n = 0; for (const i of ITEMS.filter(visible)) if (i.star && !dec[i.id]) { dec[i.id]='keep'; n++; }
+  save(); render(); say(n+' recommended features kept');
+});
+document.getElementById('clear').addEventListener('click', e => {
+  const b = e.currentTarget;
+  if (b.dataset.armed) { dec = {}; save(); render(); b.textContent='Clear decisions'; delete b.dataset.armed; say('Decisions cleared'); return; }
+  b.dataset.armed = '1'; b.textContent = 'Press again to clear all';
+  setTimeout(()=>{ if (b.dataset.armed) { delete b.dataset.armed; b.textContent='Clear decisions'; } }, 4000);
+});
+document.getElementById('doRestore').addEventListener('click', () => {
+  const t = document.getElementById('paste').value;
+  const grab = k => ((t.match(new RegExp('^'+k+':(.*)$','mi'))||[])[1]||'').split(',').map(s=>s.trim()).filter(s=>byId[s]);
+  const keep = grab('KEEP'), cut = grab('CUT');
+  if (!keep.length && !cut.length) { say('No KEEP or CUT lines found'); return; }
+  dec = {}; keep.forEach(id=>dec[id]='keep'); cut.forEach(id=>dec[id]='cut'); save(); render();
+  say('Restored '+keep.length+' kept, '+cut.length+' cut');
+});
+
+document.addEventListener('keydown', e => {
+  if (document.getElementById('v-sift').hidden) return;
+  const tag = e.target.tagName;
+  if (tag === 'INPUT' && e.target.type === 'search' || tag === 'TEXTAREA' || tag === 'SELECT') { if (e.key==='Escape') e.target.blur(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === '/') { e.preventDefault(); document.getElementById('q').focus(); return; }
+  const rows = [...list.querySelectorAll('article')];
+  const cur = e.target.closest?.('article');
+  const at = cur ? rows.indexOf(cur) : -1;
+  const move = d => { const n = rows[Math.max(0, Math.min(rows.length-1, at + d))]; n?.focus(); n?.scrollIntoView({block:'nearest'}); };
+  const k = e.key.toLowerCase();
+  if (k==='j' || e.key==='ArrowDown') { if (tag==='INPUT') return; e.preventDefault(); move(at<0?0:1); }
+  else if (k==='k' || e.key==='ArrowUp') { if (tag==='INPUT') return; e.preventDefault(); move(-1); }
+  else if (!cur) return;
+  else if (k==='y') { decide(cur.dataset.id,'keep'); }
+  else if (k==='n') { decide(cur.dataset.id,'cut'); }
+  else if (k==='u') { decide(cur.dataset.id,''); }
+  else if (e.key==='Enter' && e.target===cur) { e.preventDefault(); const d = cur.querySelector('details'); d.open = !d.open; }
+});
+
+// workflow extras
+const before=[4,3,4,4,3,3,3], after=[2,1,1,2,1,0,0], days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+document.getElementById('turns').innerHTML = days.map((d,i)=>'<div class="trow"><span>'+d+'</span><div class="tb" role="img" aria-label="'+d+': '+before[i]+' teacher turns today, '+after[i]+' proposed"><i style="width:'+(before[i]/4*100)+'%;background:var(--mut)"></i><i style="width:'+Math.max(after[i]/4*100,1)+'%;background:var(--brand)"></i></div></div>').join('');
+document.getElementById('toc').innerHTML = [...document.querySelectorAll('#wf h3')].map(h=>'<a href="#'+h.id+'">'+esc(h.textContent)+'</a>').join('');
+
+function route() {
+  const h = location.hash.slice(1);
+  const wf = h === 'workflow' || h.startsWith('w-');
+  document.getElementById('v-sift').hidden = wf;
+  document.getElementById('v-wf').hidden = !wf;
+  document.getElementById('t-sift').toggleAttribute('aria-current', !wf); if (!wf) document.getElementById('t-sift').setAttribute('aria-current','page');
+  document.getElementById('t-wf').toggleAttribute('aria-current', wf); if (wf) document.getElementById('t-wf').setAttribute('aria-current','page');
+  if (h.startsWith('w-')) document.getElementById(h)?.scrollIntoView();
+}
+addEventListener('hashchange', route);
+document.getElementById('sub').textContent = ITEMS.length+' features from ten research areas. Tick Keep or Cut. Ticking Cut on a shared building block (X1–X16) flags the features that depend on it.';
+render(); route();
+}
+</script>
+</body>
+</html>

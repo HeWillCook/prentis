@@ -2,12 +2,23 @@ import { z } from 'zod'
 import { canvas, answerCheck } from './canvas'
 import { beat, beatBlock, beatWork } from './beat'
 import { id } from './activity'
+import { bankEntry, bankSource } from './bank'
+import { packId, type PackId } from './packs'
+import { interviewData } from './interview'
+import { classContract, examDay, type TeacherClassContract } from './classContract'
+import { discriminationRecord, maxDiscrimination } from './items'
+import { sittingRun } from './sitting'
+import { examQuestion, maxExamQuestions } from './exam'
+import { readerClip, writingDraft, writingLimits, type TeacherNotes } from './writing'
 import {
   evidenceRecord,
+  keyDispute,
   overview,
   parked,
   pendingHelp,
+  reviewQueue,
   struggle,
+  slipDismissal,
   type LearnerProfile,
   type OverviewPatch,
   type ParkRequest,
@@ -193,19 +204,38 @@ const journey = z
   .refine(
     (p) => p.steps.some((s) => s.id === p.next) && new Set(p.steps.map((s) => s.id)).size === p.steps.length,
   )
+// Append only: the first id labels entries saved before a model was recorded (ADR 15).
 export const teacherModels = [
   'gemini-4-neon-medium',
   'gemini-4-carbon-medium',
   'gemini-4-hydrogen-medium',
+  'claude-haiku-5-5',
+  'claude-sonnet-5-5',
+  'claude-opus-5-5',
+  'gpt-6-luna',
+  'gpt-6.2-sol',
+  'gpt-6.3-astra',
 ] as const
 export type TeacherModel = (typeof teacherModels)[number]
 export const modelNames: Record<TeacherModel, string> = {
   'gemini-4-neon-medium': 'Gemini 4 Neon',
   'gemini-4-carbon-medium': 'Gemini 4 Carbon',
   'gemini-4-hydrogen-medium': 'Gemini 4 Hydrogen',
+  'claude-haiku-5-5': 'Claude Haiku 5.5',
+  'claude-sonnet-5-5': 'Claude Sonnet 5.5',
+  'claude-opus-5-5': 'Claude Opus 5.5',
+  'gpt-6-luna': 'GPT-6 Luna',
+  'gpt-6.2-sol': 'GPT-6.2 Sol',
+  'gpt-6.3-astra': 'GPT-6.3 Astra',
 }
 export function providerName(model: TeacherModel) {
-  return model.startsWith('gemini-') ? 'Google' : 'Your provider'
+  return model.startsWith('gemini-')
+    ? 'Google'
+    : model.startsWith('claude-')
+      ? 'Anthropic'
+      : model.startsWith('gpt-')
+        ? 'OpenAI'
+        : 'Your provider'
 }
 export const recall = z.strictObject({
   key: z.string().regex(/^(?:activity-\d+-\d+|source-[A-Za-z0-9_-]{1,64})$/),
@@ -414,7 +444,13 @@ export const workspaceModule = z.discriminatedUnion('kind', [
       companionWork: work.optional(),
     })
     .refine((m) => !m.companion || !m.companionWork || workMatchesTool(m.companion, m.companionWork)),
-  z.strictObject({ ...moduleBase, kind: z.literal('reference'), sections: z.array(referenceSection).min(1).max(24) }),
+  z.strictObject({
+    ...moduleBase,
+    kind: z.literal('reference'),
+    sections: z.array(referenceSection).min(1).max(24),
+    // The one desk module that lists the subject's bank entries. Absent on ordinary sheets.
+    bankModule: z.literal(true).optional(),
+  }),
   z.strictObject({
     ...moduleBase,
     kind: z.literal('document'),
@@ -446,14 +482,28 @@ export const savedArtifact = z.discriminatedUnion('kind', [
 ])
 export type SavedArtifact = z.infer<typeof savedArtifact>
 export const savedLimit = 150
+// Learner-sized desk proportions. `main` is the primary column's share of the width between
+// the left and right columns; `sides` are relative shares for stacked side cards in order.
+// Bounded, and dropped when out of bounds: a cosmetic size must never keep a subject from opening.
+export const deskSideLimit = 8
+export const deskSplit = z.strictObject({
+  main: z.number().min(0).max(1).optional(),
+  sides: z.array(z.number().min(0).max(1)).max(deskSideLimit).optional(),
+})
+export type DeskSplit = z.infer<typeof deskSplit>
 export const workspace = z
   .strictObject({
     modules: z.array(workspaceModule).max(80),
     // Older subjects stored a split-tree layout. Nothing reads it now and the next write drops it,
     // so accept any stored value rather than refuse to open the subject.
     layout: z.unknown().optional(),
+    // Chosen divider proportions, reused when cards open, close or arrive. Absent on older subjects.
+    split: deskSplit.optional().catch(undefined),
     focused: id.optional(),
     status: z.string().max(1000).optional(),
+    // Set once the one-time legacy pin-card migration has run, so it never re-evaluates
+    // and tucks a card a learner added later. Absent on older or fresh subjects.
+    bankFold: z.literal(1).optional(),
   })
   .refine((w) => new Set(w.modules.map((m) => m.id)).size === w.modules.length)
 export type Workspace = z.infer<typeof workspace>
@@ -507,6 +557,8 @@ const entry = z
     requestedMethod:z.literal(true).optional(),
     followUp:z.enum(['retry','continue']).optional(),
     annotation:z.string().max(4000).optional(),
+    // The learner kept this lesson note back from the teacher (ADR 0014).
+    annotationPrivate:z.literal(true).optional(),
     // App-owned provenance, separate from teacher output and visible work.
     checkIn:z.literal(true).optional(),
     boardAt:z.int().min(0).max(499).optional(),
@@ -519,6 +571,17 @@ const entry = z
     help: savedHelp.optional(),
     visualUnavailable: z.literal(true).optional(),
     sentWork: z.string().max(500).optional(),
+    // A lookup the bank answered here, never a teacher turn. `bankId` finds the live
+    // entry for a later render; the snapshot keeps the words the learner saw once that
+    // entry is edited away or removed. Its presence marks the entry as a bank answer.
+    bankId: id.optional(),
+    bankAnswer: z
+      .strictObject({
+        title: z.string().trim().min(1).max(120),
+        body: z.string().trim().min(1).max(4000),
+        source: bankSource,
+      })
+      .optional(),
     text: z.string().max(16000),
     tool: activity.optional(),
     work,
@@ -565,6 +628,41 @@ const thread = z
       (t.activeHelp === undefined || t.entries[t.activeHelp]?.help?.at === t.current) &&
       t.entries.every((e, i) => !e.help || (e.help.at < i && !!t.entries[e.help.at]?.tool)),
   )
+// How this subject's desk looks and moves. Every field is optional and absent means today's
+// behaviour, so a subject saved before accessibility existed parses unchanged.
+export const access = z
+  .strictObject({
+    textSize: z.enum(['standard', 'large', 'larger']).optional(),
+    spacing: z.enum(['standard', 'roomy']).optional(),
+    measure: z.enum(['standard', 'narrow']).optional(),
+    lineFocus: z.boolean().optional(),
+    motion: z.enum(['system', 'reduced']).optional(),
+    // False hides clocks, timers and time estimates; true and absent both show them.
+    clock: z.boolean().optional(),
+  })
+  .optional()
+export type Access = NonNullable<z.infer<typeof access>>
+
+// Dev-only visual check notes. Absent on every normal subject; optional so saved
+// subjects written before the review harness existed still parse unchanged.
+export const visualCheckStatus = z.enum(['looks-right', 'needs-work', 'broken', 'cant-test'])
+export type VisualCheckStatus = z.infer<typeof visualCheckStatus>
+export const visualCheckNote = z.strictObject({
+  status: visualCheckStatus.optional(),
+  text: z.string().max(4000),
+  at: z.int().nonnegative(),
+  // Indexes of checklist steps ticked in the first visual check; read so older notes still parse.
+  checked: z.array(z.int().nonnegative().max(31)).max(32).optional(),
+  // The check revision this status was given on. A higher revision asks for a retest.
+  rev: z.int().nonnegative().max(9999).optional(),
+})
+export type VisualCheckNote = z.infer<typeof visualCheckNote>
+export const visualCheckReview = z.strictObject({
+  version: z.string().trim().min(1).max(80),
+  notes: z.record(id, visualCheckNote),
+  doneAt: z.int().nonnegative().optional(),
+})
+export type VisualCheckReview = z.infer<typeof visualCheckReview>
 export const subject = z
   .strictObject({
     version: z.literal(1),
@@ -579,23 +677,125 @@ export const subject = z
     journey: journey.optional(),
     calibrating: z.boolean().optional(),
     evidence: z.array(evidenceRecord).max(4000).optional(),
+    keyDisputes: z.array(keyDispute).max(200).optional(),
     pendingHelp: pendingHelp.optional(),
     overview: overview.optional(),
     struggles: z.array(struggle).max(40).optional(),
+    slipDismissals: z.array(slipDismissal).max(7).optional(),
     parked: z.array(parked).max(30).optional(),
     workspace: workspace.optional(),
     saved: z.array(savedArtifact).max(savedLimit).optional(),
+    // The bank has its own cap, separate from saved items (ADR 12, conflict 6).
+    bank: z.array(bankEntry).max(2000).optional(),
+    // The learner's picked exam sheet, in their order. Absent until they save one.
+    sheet: z
+      .strictObject({
+        entryIds: z.array(id).max(120),
+        updatedAt: z.int().nonnegative(),
+      })
+      .optional(),
+    // The review queue's own state: deferrals only. Absent on subjects saved before it.
+    review: reviewQueue.optional(),
+    // Turning packs on narrows the teacher's prompt vocabulary to what the subject needs.
+    packs: z.array(packId).max(packId.options.length).optional(),
+    interview: interviewData.optional(),
+    // The class's own conventions. Absent on subjects saved before there was a contract.
+    contract: classContract.optional(),
+    // The sitting in progress, or the last one's kept work and post-sitting stages.
+    // Absent on subjects saved before sittings existed. Stored sitting validation is strict;
+    // the load-side helper below quarantines a future or corrupt sitting instead of deleting it.
+    sitting: sittingRun.optional(),
+    // Which methods or items the learner confused in mixed sets. Never evidence. Stored log
+    // validation is strict; the load-side helper salvages valid records individually.
+    discrimination: z.array(discriminationRecord).max(maxDiscrimination).optional(),
+    // Look and motion choices for this subject only. Absent keeps today's desk exactly.
+    access,
+    // Developer review notes for the dev-only visual check subject. Absent on normal subjects.
+    visualCheck: visualCheckReview.optional(),
+    // A draft from the removed writing desk (ADR 0014). Kept so older saves parse; never shown
+    // or sent to the teacher.
+    writing: writingDraft.optional(),
+    // Saved reader highlights, cards and quotes. Absent on subjects saved before they existed.
+    clips: z.array(readerClip).max(writingLimits.clips).optional(),
+    // Questions from the learner's practice exams, each with a suggested or kept key
+    // (ADR 0017). Absent on subjects saved before practice exams existed.
+    examQuestions: z.array(examQuestion).max(maxExamQuestions).optional(),
   })
   .refine(
     (s) =>
       s.threads.some((t) => t.id === s.active) &&
       new Set((s.saved ?? []).map((i) => i.id)).size === (s.saved ?? []).length &&
+      new Set((s.bank ?? []).map((e) => e.id)).size === (s.bank ?? []).length &&
+      new Set((s.clips ?? []).map((c) => c.id)).size === (s.clips ?? []).length &&
+      new Set((s.examQuestions ?? []).map((q) => q.id)).size === (s.examQuestions ?? []).length &&
+      new Set(s.sheet?.entryIds ?? []).size === (s.sheet?.entryIds ?? []).length &&
+      new Set((s.review?.deferred ?? []).map((d) => d.item)).size === (s.review?.deferred ?? []).length &&
+      new Set((s.packs ?? [])).size === (s.packs ?? []).length &&
+      new Set((s.keyDisputes ?? []).map((d) => d.id)).size === (s.keyDisputes ?? []).length &&
+      new Set((s.slipDismissals ?? []).map((d) => d.slip)).size === (s.slipDismissals ?? []).length &&
       new Set(s.threads.map((t) => t.id)).size === s.threads.length &&
       new Set(s.sources.map((t) => t.id)).size === s.sources.length,
   )
 export type Subject = z.infer<typeof subject>
 export type StudyThread = Subject['threads'][number]
-export type Install = 'local' | 'managed'
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+export type ParsedSubjectForLoad = {
+  data: Subject
+  quarantined?: { sitting?: unknown }
+}
+
+/**
+ * Load a stored subject without silently deleting the parts a newer version may still own.
+ * A clean subject takes the strict parse directly. Otherwise only three known recoveries
+ * apply: salvage valid discrimination records (newest 500), omit only an impossible exam
+ * date while keeping the rest of the class contract, and quarantine a sitting that fails
+ * validation so the caller can carry it forward on unrelated saves. Everything else stays
+ * strict and still throws.
+ */
+export function parseSubjectForLoad(raw: unknown): ParsedSubjectForLoad {
+  const direct = subject.safeParse(raw)
+  if (direct.success) return { data: direct.data, quarantined: undefined }
+  if (!isPlainRecord(raw)) return { data: subject.parse(raw), quarantined: undefined }
+  const sanitized: Record<string, unknown> = { ...raw }
+
+  if (Array.isArray(raw.discrimination)) {
+    sanitized.discrimination = raw.discrimination
+      .flatMap((entry) => {
+        const parsed = discriminationRecord.safeParse(entry)
+        return parsed.success ? [parsed.data] : []
+      })
+      .slice(-maxDiscrimination)
+  } else if (raw.discrimination !== undefined) {
+    sanitized.discrimination = []
+  }
+
+  if (
+    isPlainRecord(raw.contract) &&
+    isPlainRecord(raw.contract.exam) &&
+    !examDay.safeParse(raw.contract.exam.date).success
+  ) {
+    const { date: _date, ...exam } = raw.contract.exam
+    const { exam: _exam, ...contract } = raw.contract
+    sanitized.contract = Object.keys(exam).length ? { ...contract, exam } : contract
+  }
+
+  let quarantined: { sitting?: unknown } | undefined
+  if (raw.sitting !== undefined && !sittingRun.safeParse(raw.sitting).success) {
+    delete sanitized.sitting
+    quarantined = { sitting: raw.sitting }
+  }
+
+  return { data: subject.parse(sanitized), quarantined }
+}
+// Which signed CLI the host starts: Antigravity's own install or the managed copy, or the
+// learner's Claude Code or Codex (ADR 15).
+export type Install = 'local' | 'managed' | 'claude' | 'codex'
 export type Connection = 'missing' | 'incompatible' | 'signedOut' | 'quota' | 'ready'
 export type Share = {
   check?: string
@@ -612,7 +812,23 @@ export type Share = {
   proposal: boolean
   since?: number
   folder?: boolean
+  // Absent keeps the whole prompt; [] selects core only.
+  packs?: PackId[]
+  // The class conventions travel as their own bounded field, outside the brief.
+  classContract?: TeacherClassContract
+  // The learner's notes, bounded by the app and checked again by the host (ADR 0014).
+  learnerNotes?: TeacherNotes
   brief?: string
+  interview?: 'proposal' | 'mock' | 'score' | 'story'
+}
+// One practice-exam read (ADR 0017): the subject, the chosen file and its page text, and
+// nothing else. The host checks the file is the subject's own and bounds every page.
+export type ExamShare = {
+  id: string
+  revision: number
+  install: Install
+  model: TeacherModel
+  exam: { source: string; pages: { page: number; text: string }[] }
 }
 export interface StudioPort {
   folder?: FolderPort
@@ -630,6 +846,12 @@ export interface StudioPort {
   previewChat?(share: Share): Promise<string>
   chat?(share: Share, approved: string, onText?: (soFar: string) => void): Promise<string>
   cancelChat?(): Promise<void>
+  // The teacher reads one practice exam and suggests its questions; the reply is checked again.
+  previewExam?(share: ExamShare): Promise<string>
+  readExam?(share: ExamShare, approved: string): Promise<string>
+  // Asks for a folder, then writes the export's fixed files into one subfolder there. Resolves
+  // to the folder written, or null when the learner cancels the picker.
+  exportSubject?(folder: string, files: { name: string; text: string }[]): Promise<string | null>
   loadProfile?(): Promise<LearnerProfile>
   saveProfile?(profile: LearnerProfile): Promise<void>
 }

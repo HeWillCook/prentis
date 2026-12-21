@@ -1,12 +1,13 @@
 import { z } from 'zod'
 import { id } from './activity'
+import { slipClass } from './memory'
 import { answerCheck, canvasBlock, scalar, sliderControl, symbolicTrap } from './canvas'
 
 const shortLabel = z.string().trim().min(1).max(160)
 const title = z.string().trim().min(1).max(300)
 const prose = z.string().trim().min(1).max(2000)
 const mathExpr = z.string().trim().min(1).max(400)
-const pigment = z.enum(['mint', 'gold', 'clay', 'violet', 'ink'])
+const pigment = z.enum(['mint', 'gold', 'clay', 'violet', 'ink', 'sky'])
 
 export const beatArchetype = z.enum(['intuition', 'fluency', 'diagnosis', 'repair', 'synthesis'])
 export type BeatArchetype = z.infer<typeof beatArchetype>
@@ -293,6 +294,7 @@ export const beatWork = z.strictObject({
         unrecognized: z.int().min(0).max(50).optional(),
         lastKind: z.string().max(32).optional(),
         lastMessage: z.string().max(400).optional(),
+        slip: slipClass.optional(),
       }),
     )
     .optional(),
@@ -303,9 +305,12 @@ export const beatWork = z.strictObject({
   classifications: z.record(z.string().max(64), z.record(z.string().max(64), z.string().max(160))).optional(),
   predictions: z.record(z.string().max(64), z.string().max(160)).optional(),
   spotted: z.record(z.string().max(64), z.int().min(1).max(8)).optional(),
-  variantIndex: z.record(z.string().max(64), z.int().min(0).max(4)).optional(),
+  variantIndex: z.record(z.string().max(64), z.int().min(0).max(6)).optional(),
   // How far through each guided explanation the learner is, and the tap they chose at a step.
   explained: z.record(z.string().max(64), z.int().min(0).max(8)).optional(),
   taps: z.record(z.string().max(64), z.string().max(160)).optional(),
+  // When the learner last changed this work, in ms since the epoch. Absent on older work,
+  // which reads as the oldest Beat when Today picks one to continue.
+  touchedAt: z.int().min(0).optional(),
 })
 export type BeatWork = z.infer<typeof beatWork>

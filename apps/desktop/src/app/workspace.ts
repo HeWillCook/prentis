@@ -1,11 +1,13 @@
 import {
   activity,
   blankWork,
+  deskSideLimit,
   workMatchesTool,
   type Activity,
   type AnchorTarget,
   type BeatBlock,
   type BeatWork,
+  type DeskSplit,
   type DocumentRef,
   type ModuleFrame,
   type ModuleIntro,
@@ -22,6 +24,7 @@ import {
   type WorkspaceModule,
 } from '../contracts'
 import { shareFocus } from '../agent'
+import { sittingAllows } from '../learning'
 import { beatBlockKey, focusChecks } from './beat'
 import { activeExplanation, targets } from './explanation'
 
@@ -44,7 +47,21 @@ const PAD_BOTTOM = 0.105
 const GAP_X = 0.018
 const GAP_Y = 0.022
 
-const round4 = (n: number) => Math.round(n * 10000) / 10000
+export const round4 = (n: number) => Math.round(n * 10000) / 10000
+
+// Learner-sized splits stay within bounds that keep both columns usable at the smallest
+// free-mode desk (900 px), and stacked side cards keep at least a readable share of height.
+export const DESK = {
+  d: 0.61, // default main share
+  p: 0.5, // default for two plain cards
+  lo: 0.35,
+  hi: 0.65,
+  s: 0.22, // minimum side-card share
+  st: 0.02, // keyboard step
+  w: round4(1 - PAD_X * 2 - GAP_X),
+  h: round4(1 - PAD_TOP - PAD_BOTTOM),
+  gy: GAP_Y,
+}
 
 function isWideKind(mod: WorkspaceModule): boolean {
   if (mod.kind === 'document') return true
@@ -80,10 +97,71 @@ function mainCard(visible: WorkspaceModule[]): WorkspaceModule | undefined {
   return [...visible].reverse().find(isPrimaryBeat) ?? (visible.length >= 3 ? visible[0] : undefined)
 }
 
-// The desk lays itself out; learners never drag, resize or snap. A lone card sits in the centre.
-// Otherwise the main card takes about 60% on the left and the rest stack on the right in the
-// order they arrived. Only open, unminimized cards get a frame.
-export function autoFitFrames(modules: WorkspaceModule[]): WorkspaceModule[] {
+export const clampDeskMain = (share: number) => round4(Math.min(DESK.hi, Math.max(DESK.lo, share)))
+
+export const sideShareFloor = (count: number) => (count ? Math.min(DESK.s, 1 / count) : 0)
+
+function sideShares(count: number, stored?: number[]): number[] {
+  if (!count) return []
+  const floor = sideShareFloor(count)
+  const raw = Array.from({ length: count }, (_, i) => {
+    const value = stored?.[i]
+    return value !== undefined && Number.isFinite(value) && value >= 0 ? value : 1
+  })
+  if (!raw.some((value) => value > 0)) raw.fill(1)
+  if (floor * count >= 1) return raw.map(() => floor)
+  // Water-filling projection: pin shares under the floor, redistribute the rest proportionally.
+  const pinned = raw.map(() => false)
+  let shares = raw
+  for (let pass = 0; pass < count; pass++) {
+    const mass = 1 - floor * pinned.filter(Boolean).length
+    const total = raw.reduce((sum, value, i) => (pinned[i] ? sum : sum + value), 0)
+    let changed = false
+    shares = raw.map((value, i) => {
+      if (pinned[i]) return floor
+      const share = (mass * value) / total
+      if (share < floor - 1e-12) {
+        pinned[i] = true
+        changed = true
+      }
+      return share
+    })
+    if (!changed) break
+  }
+  const rounded = shares.map((share) => Math.max(floor, round4(share)))
+  // Rounding can leave the stack a hair short of full: the largest share takes the difference.
+  const largest = rounded.indexOf(Math.max(...rounded))
+  rounded[largest] = round4(rounded[largest]! + 1 - rounded.reduce((sum, share) => sum + share, 0))
+  return rounded
+}
+
+// The two-column desk arrangement: the primary (Beat) card on the left and side cards stacked
+// on the right. Proportions fall back to ~60/38 (halves for two plain cards) until the learner
+// moves a divider. A lone card has no columns.
+export function deskLayout(modules: WorkspaceModule[], split?: DeskSplit) {
+  const visible = visibleOf(modules)
+  if (visible.length < 2) return
+  const main = mainCard(visible)
+  const left = main ?? visible[0]!
+  const ids = visible.filter((m) => m.id !== left.id).map((m) => m.id)
+  const def = main ? DESK.d : DESK.p
+  const share = clampDeskMain(split?.main ?? def)
+  const shares = sideShares(ids.length, split?.sides)
+  return {
+    left: left.id,
+    ids,
+    main: share,
+    shares,
+    split: { main: share, sides: shares } as DeskSplit,
+    def,
+  }
+}
+
+// The desk lays itself out; learners never drag, snap or freely resize cards, though they can
+// resize the column and side-card dividers (proportions arrive via `split`). A lone card sits
+// in the centre. Otherwise the primary card sits on the left and the rest stack on the right
+// in the order they arrived. Only open, unminimized cards get a frame.
+export function autoFitFrames(modules: WorkspaceModule[], split?: DeskSplit): WorkspaceModule[] {
   const visible = visibleOf(modules)
   const n = visible.length
   if (n === 0) return modules
@@ -91,24 +169,24 @@ export function autoFitFrames(modules: WorkspaceModule[]): WorkspaceModule[] {
   const usableW = 1 - PAD_X * 2
   const usableH = round4(1 - PAD_TOP - PAD_BOTTOM)
   const frames = new Map<string, ModuleFrame>()
-  const main = mainCard(visible)
   if (n === 1) {
     const only = visible[0]!
     const w = only.kind === 'activity' && only.tool.kind === 'beat' ? 0.76 : isWideKind(only) ? 0.72 : 0.62
     const h = only.kind === 'activity' && only.tool.kind === 'beat' ? 0.83 : isWideKind(only) ? 0.82 : 0.8
     frames.set(only.id, { x: round4((1 - w) / 2), y: w === 0.62 ? 0.03 : 0.025, w, h })
-  } else if (!main) {
-    const halfW = round4((usableW - GAP_X) / 2)
-    frames.set(visible[0]!.id, { x: PAD_X, y: PAD_TOP, w: halfW, h: usableH })
-    frames.set(visible[1]!.id, { x: round4(PAD_X + halfW + GAP_X), y: PAD_TOP, w: halfW, h: usableH })
   } else {
-    const sides = visible.filter((m) => m.id !== main.id)
-    const mainW = round4((usableW - GAP_X) * 0.61)
+    const layout = deskLayout(modules, split)!
+    const mainW = round4((usableW - GAP_X) * layout.main)
     const sideW = round4(usableW - GAP_X - mainW)
     const sideX = round4(PAD_X + mainW + GAP_X)
-    const sideH = round4((usableH - GAP_Y * (sides.length - 1)) / sides.length)
-    frames.set(main.id, { x: PAD_X, y: PAD_TOP, w: mainW, h: usableH })
-    sides.forEach((m, i) => frames.set(m.id, { x: sideX, y: round4(PAD_TOP + i * (sideH + GAP_Y)), w: sideW, h: sideH }))
+    frames.set(layout.left, { x: PAD_X, y: PAD_TOP, w: mainW, h: usableH })
+    const sideSpace = usableH - GAP_Y * (layout.ids.length - 1)
+    let y = PAD_TOP
+    layout.ids.forEach((id, i) => {
+      const h = round4(sideSpace * layout.shares[i]!)
+      frames.set(id, { x: sideX, y: round4(y), w: sideW, h })
+      y += h + GAP_Y
+    })
   }
 
   return modules.map((m) => {
@@ -153,7 +231,7 @@ function initialCompanionWork(tool: Activity, wt: Walkthrough, seed?: Work): Wor
 // Lazily derive a tiled workspace from an existing subject that has no workspace yet.
 export function ensureWorkspace(data: Subject): Workspace {
   if (data.workspace) {
-    const modules = autoFitFrames(data.workspace.modules)
+    const modules = autoFitFrames(data.workspace.modules, data.workspace.split)
     return modules === data.workspace.modules ? data.workspace : { ...data.workspace, modules }
   }
   const thread = activeThread(data)
@@ -277,8 +355,9 @@ export function ensureWorkspace(data: Subject): Workspace {
 export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspace): Subject {
   const current = ensureWorkspace(data)
   const next = update(current)
-  // Every change re-lays out the desk, so closing or minimizing never leaves a gap.
-  const modules = autoFitFrames(next.modules)
+  // Every change re-lays out the desk with the learner's chosen proportions, so opening,
+  // closing or minimizing a card never snaps the split back to defaults.
+  const modules = autoFitFrames(next.modules, next.split)
   const focused =
     next.focused && modules.some((m) => m.id === next.focused && m.open && !m.minimized)
       ? next.focused
@@ -287,10 +366,25 @@ export function withWorkspace(data: Subject, update: (ws: Workspace) => Workspac
     ...data,
     workspace: {
       modules,
+      ...(next.split ? { split: next.split } : {}),
       ...(focused ? { focused } : {}),
       ...(next.status ? { status: next.status.slice(0, 1000) } : {}),
+      ...(next.bankFold ? { bankFold: next.bankFold } : {}),
     },
   }
+}
+
+// A legacy desk can hold more side cards than the stored split allows; keep the first ones.
+const storable = (split: DeskSplit): DeskSplit =>
+  split.sides ? { ...split, sides: split.sides.slice(0, deskSideLimit) } : split
+
+// Saves the learner's divider proportions, clamped to usable bounds and normalized for the
+// cards currently on the desk.
+export function setDeskSplit(data: Subject, split: DeskSplit): Subject {
+  return withWorkspace(data, (ws) => ({
+    ...ws,
+    split: storable(deskLayout(ws.modules, split)?.split ?? { main: clampDeskMain(split.main ?? DESK.d) }),
+  }))
 }
 
 export function hasLearnerState(m: WorkspaceModule) {
@@ -379,8 +473,16 @@ export function dismissModuleIntro(data: Subject, moduleId: string): Subject {
   }))
 }
 
-export function revealModuleIntroSpoiler(data: Subject, moduleId: string): Subject {
-  return withWorkspace(data, (ws) => ({
+function gatedReveal(
+  data: Subject,
+  update: (ws: Workspace) => Workspace,
+): { data: Subject; reason?: string } {
+  const permission = sittingAllows(data, 'reveal')
+  return permission.allowed ? { data: withWorkspace(data, update) } : { data, reason: permission.refusal }
+}
+
+export function revealModuleIntroSpoiler(data: Subject, moduleId: string) {
+  return gatedReveal(data, (ws) => ({
     ...ws,
     modules: ws.modules.map((m) =>
       m.id === moduleId && m.intro?.spoiler
@@ -440,8 +542,45 @@ export function setWorkspaceStatus(data: Subject, status: string | undefined): S
   return withWorkspace(data, (ws) => ({ ...ws, status }))
 }
 
+// A Beat work change that pastes a help state in (hint, walkthrough, reveal, variant) is a
+// help write. The desk itself is never locked; only these writes are gated during a sitting.
+function beatWorkAddsHelp(before: Work, after: Work): boolean {
+  if (!before.shown && after.shown) return true
+  const a = before.beat ?? { stage: 0 }
+  const b = after.beat ?? { stage: 0 }
+  const help = ['hints', 'walkthroughOpen', 'walkthroughSeen', 'milestoneRevealed', 'variantIndex'] as const
+  if (help.some((field) => JSON.stringify(a[field] ?? null) !== JSON.stringify(b[field] ?? null))) return true
+  return Object.entries(b.completed ?? {}).some(
+    ([key, status]) => a.completed?.[key] !== status && (status === 'revealed' || status === 'assisted'),
+  )
+}
+
+// Steps and cards keep a revealed answer on the current work or, once the learner moves on,
+// on that step's saved response. A write reveals an answer when it adds a newly shown step.
+function revealedSteps(work: Work): Set<number> {
+  const revealed = new Set<number>()
+  if (work.shown) revealed.add(work.index)
+  for (const [step, response] of Object.entries(work.responses ?? {})) {
+    if (response.shown) revealed.add(Number(step))
+  }
+  return revealed
+}
+
+function nonBeatWorkAddsReveal(before: Work, after: Work): boolean {
+  const was = revealedSteps(before)
+  return [...revealedSteps(after)].some((step) => !was.has(step))
+}
+
 // Per-module state updates: strictly isolated to the addressed moduleId.
 export function updateModuleWork(data: Subject, moduleId: string, work: Work): Subject {
+  const current = ensureWorkspace(data).modules.find((m) => m.id === moduleId)
+  if (current?.kind === 'activity' && !sittingAllows(data, 'evidence').allowed) {
+    const addsHelp =
+      current.tool.kind === 'beat'
+        ? beatWorkAddsHelp(current.work, work)
+        : nonBeatWorkAddsReveal(current.work, work)
+    if (addsHelp) return data
+  }
   return withWorkspace(data, (ws) => ({
     ...ws,
     modules: ws.modules.map((m) => (m.id === moduleId && m.kind === 'activity' ? { ...m, work } : m)),
@@ -449,6 +588,7 @@ export function updateModuleWork(data: Subject, moduleId: string, work: Work): S
 }
 
 export function updateModulePart(data: Subject, moduleId: string, part: number): Subject {
+  if (!sittingAllows(data, 'walkthrough').allowed) return data
   return withWorkspace(data, (ws) => ({
     ...ws,
     modules: ws.modules.map((m) => {
@@ -470,6 +610,7 @@ export function updateModulePart(data: Subject, moduleId: string, part: number):
 }
 
 export function updateModuleCompanionWork(data: Subject, moduleId: string, nextWork: Work): Subject {
+  if (!sittingAllows(data, 'walkthrough').allowed) return data
   return withWorkspace(data, (ws) => ({
     ...ws,
     modules: ws.modules.map((m) =>
@@ -519,8 +660,8 @@ export function dismissModuleNote(data: Subject, moduleId: string, noteId: strin
   }))
 }
 
-export function revealModuleNoteSpoiler(data: Subject, moduleId: string, noteId: string): Subject {
-  return withWorkspace(data, (ws) => ({
+export function revealModuleNoteSpoiler(data: Subject, moduleId: string, noteId: string) {
+  return gatedReveal(data, (ws) => ({
     ...ws,
     modules: ws.modules.map((m) =>
       m.id === moduleId
@@ -577,7 +718,9 @@ function editBeatBlocks(
 export function applyModuleUpdate(
   data: Subject,
   patch: ModuleUpdate,
-): { data: Subject; updated: boolean; undo?: (live: Subject) => Subject } {
+): { data: Subject; updated: boolean; undo?: (live: Subject) => Subject; reason?: string } {
+  const permission = sittingAllows(data, 'teacher-check')
+  if (!permission.allowed) return { data, updated: false, reason: permission.refusal }
   const ws = ensureWorkspace(data)
   const before = ws.modules.find((m) => m.id === patch.moduleId)
   if (!before) return { data, updated: false }
@@ -626,7 +769,7 @@ export function applyModuleUpdate(
     if (page !== before.page || title !== before.title) next = { ...before, title, page }
   }
 
-  if (next === before) return { data, updated: false }
+  if (next === before || JSON.stringify(next) === JSON.stringify(before)) return { data, updated: false }
   const after = next
   // An activity that is also a thread entry keeps the entry's tool and work in step with the tile.
   const syncEntry = (d: Subject, from: WorkspaceModule, to: WorkspaceModule): Subject => {
@@ -746,10 +889,13 @@ export function openDocumentSource(
   now = 1,
 ): { data: Subject; moduleId: string } {
   const ws = ensureWorkspace(data)
+  // One bound for both paths: a source chip or a saved view can ask for any page, and the
+  // card must never sit past the reader's own cap.
+  const bounded = Math.max(1, Math.min(2000, Math.round(page)))
   const existing = ws.modules.find((m) => m.kind === 'document' && m.sourceId === source.id)
   if (existing && existing.kind === 'document') {
     let next = openModule(data, existing.id)
-    if (page !== existing.page) next = updateModuleDocument(next, existing.id, { page })
+    if (bounded !== existing.page) next = updateModuleDocument(next, existing.id, { page: bounded })
     return { data: next, moduleId: existing.id }
   }
   const moduleId = `doc-${source.id}`
@@ -763,7 +909,7 @@ export function openDocumentSource(
     refs: [],
     sourceIds: [source.id],
     sourceId: source.id,
-    page: Math.max(1, Math.min(2000, Math.round(page))),
+    page: bounded,
     zoom: 1,
     notes: [],
   }
@@ -838,46 +984,112 @@ export function createActivityModule(
   }
 }
 
+export const BANK_MODULE_TITLE = 'Bank'
+export const BANK_MODULE_ID = 'bank'
+
+export function isBankModule(mod: WorkspaceModule): mod is Extract<WorkspaceModule, { kind: 'reference' }> & { bankModule: true } {
+  return mod.kind === 'reference' && mod.bankModule === true
+}
+
+function bankModuleId(modules: WorkspaceModule[]): string {
+  const used = new Set(modules.map((m) => m.id))
+  if (!used.has(BANK_MODULE_ID)) return BANK_MODULE_ID
+  let n = 1
+  while (used.has(`${BANK_MODULE_ID}-${n}`)) n++
+  return `${BANK_MODULE_ID}-${n}`
+}
+
+// Add to bank shows its entry in the subject's one Bank module. Existing modules open,
+// restore from the shelf and come to the front; otherwise one is created.
+// Carries a source module's provenance onto the one Bank module, whether that module is
+// being created or was already on the desk. Identity is preserved when nothing changes.
+function sourceMetadata(source: WorkspaceModule | undefined) {
+  if (!source) return undefined
+  const refs = [...new Map(source.refs.map((r) => [JSON.stringify(r), r])).values()].slice(0, 8)
+  const sourceIds = source.sourceIds?.slice(0, 2000)
+  if (!refs.length && !source.library && !sourceIds?.length && !source.topicId) return undefined
+  return {
+    refs,
+    ...(source.library ? { library: true } : {}),
+    ...(sourceIds?.length ? { sourceIds } : {}),
+    ...(source.topicId ? { topicId: source.topicId } : {}),
+  }
+}
+
+export function ensureBankModule(
+  data: Subject,
+  now: number,
+  source?: WorkspaceModule,
+  open = true,
+): { data: Subject; moduleId: string } {
+  const ws = ensureWorkspace(data)
+  const existing = ws.modules.find(isBankModule)
+  const meta = sourceMetadata(source)
+  if (existing) {
+    let next = data
+    if (open && (!existing.open || existing.minimized)) next = openModule(next, existing.id)
+    else if (open && ensureWorkspace(next).focused !== existing.id) next = focusModule(next, existing.id)
+    if (meta) {
+      const live = ensureWorkspace(next).modules.find((m) => m.id === existing.id && m.kind === 'reference')
+      if (live && live.kind === 'reference') {
+        const uniqueRefs = [...new Map([...live.refs, ...meta.refs].map((r) => [JSON.stringify(r), r])).values()].slice(0, 8)
+        const uniqueSources = [...new Set([...(live.sourceIds ?? []), ...(meta.sourceIds ?? [])])].slice(0, 2000)
+        const refsChanged = JSON.stringify(uniqueRefs) !== JSON.stringify(live.refs)
+        const sourcesChanged = JSON.stringify(uniqueSources) !== JSON.stringify(live.sourceIds ?? [])
+        const addsLibrary = !!meta.library && !live.library
+        const addsTopic = !!meta.topicId && !live.topicId
+        if (refsChanged || sourcesChanged || addsLibrary || addsTopic) {
+          next = withWorkspace(next, (w) => ({
+            ...w,
+            modules: w.modules.map((m) => {
+              if (m.id !== existing.id || m.kind !== 'reference') return m
+              return {
+                ...m,
+                ...(meta.library ? { library: true } : {}),
+                ...(uniqueSources.length ? { sourceIds: uniqueSources } : {}),
+                ...(uniqueRefs.length ? { refs: uniqueRefs } : {}),
+                ...(!m.topicId && meta.topicId ? { topicId: meta.topicId } : {}),
+              }
+            }),
+          }))
+        }
+      }
+    }
+    return { data: next, moduleId: existing.id }
+  }
+  const id = bankModuleId(ws.modules)
+  const base: WorkspaceModule = {
+    id,
+    kind: 'reference',
+    open,
+    title: BANK_MODULE_TITLE,
+    ...(meta?.topicId ? { topicId: meta.topicId } : {}),
+    createdAt: now,
+    origin: 'local',
+    refs: meta?.refs ?? [],
+    sections: [{ id: 's1', body: 'Formulas, tables, definitions and rules you keep with Add to bank.' }],
+    notes: [],
+    bankModule: true,
+    ...(meta?.library ? { library: true } : {}),
+    ...(meta?.sourceIds?.length ? { sourceIds: meta.sourceIds } : {}),
+  }
+  return { data: addModule(data, base), moduleId: id }
+}
+
+// Compatibility shim for the Add to bank call sites that used to stack a new reference card
+// per block. `pinBlockAsReference` no longer creates a pin-* reference card; it only ensures
+// and opens the subject's one Bank module (carrying the source module's provenance) and
+// ignores the old title/sections arguments. New code should call ensureBankModule directly.
 export function pinBlockAsReference(
   data: Subject,
   sourceModuleId: string,
-  title: string,
-  sections: ReferenceSection[],
+  _title: string,
+  _sections: ReferenceSection[],
   now: number,
-  topicId?: string,
+  _topicId?: string,
 ): { data: Subject; moduleId: string } {
-  const id = `pin-${now}`
-  const safeTitle = title.trim().slice(0, 280) || 'Pinned reference'
-  const safeSections: ReferenceSection[] = []
-  let budget = 15000
-  for (let i = 0; i < Math.min(sections.length, 24); i++) {
-    const s = sections[i]!
-    const body = s.body.trim().slice(0, Math.min(3900, Math.max(1, budget)))
-    if (!body) continue
-    const sec: ReferenceSection = {
-      id: s.id ?? `s${i + 1}`,
-      ...(s.heading?.trim() ? { heading: s.heading.trim().slice(0, 280) } : {}),
-      body,
-    }
-    const cost = JSON.stringify(sec).length
-    if (cost > budget && safeSections.length > 0) break
-    safeSections.push(sec)
-    budget -= cost
-    if (budget <= 100) break
-  }
   const sourceMod = ensureWorkspace(data).modules.find((m) => m.id === sourceModuleId)
-  const baseMod = createReferenceModule(
-    id,
-    { title: safeTitle, sections: safeSections.length ? safeSections : [{ id: 's1', body: safeTitle }] },
-    now,
-    sourceMod?.refs ?? [],
-    'local',
-    topicId,
-  )
-  const mod: WorkspaceModule = sourceMod?.library
-    ? { ...baseMod, library: true, ...(sourceMod.sourceIds?.length ? { sourceIds: sourceMod.sourceIds } : {}) }
-    : baseMod
-  return { data: addModule(data, mod), moduleId: id }
+  return ensureBankModule(data, now, sourceMod)
 }
 
 export function keepDetourOnDesk(data: Subject, moduleId: string): Subject {

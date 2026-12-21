@@ -107,6 +107,23 @@
 .md-table [role=columnheader]{font-weight:650}
 .md-table [role=columnheader],.md-table [role=cell]{display:table-cell;padding:5px 10px;border:1px solid var(--line)}
 .math-copy code{white-space:pre-wrap;overflow-wrap:anywhere;letter-spacing:0;font-family:var(--mono)}
+.markdown-body{display:block;white-space:normal;overflow-wrap:anywhere}
+.markdown-body>:first-child{margin-top:0}
+.markdown-body>:last-child{margin-bottom:0}
+.markdown-body .md-paragraph{margin:0 0 .55em}
+.markdown-body .md-heading{font-weight:650;font-size:1.05em;margin:.75em 0 .35em}
+.markdown-body .md-list{margin:.25em 0 .55em;padding-left:1.3em;display:block}
+.markdown-body ol.md-list{list-style:decimal}
+.markdown-body ul.md-list{list-style:disc}
+.markdown-body li{margin:.15em 0}
+.markdown-body li>p{margin:0 0 .3em}
+.markdown-body .md-blockquote{margin:.4em 0;padding:.1em 0 .1em 12px;border-left:3px solid var(--line)}
+.markdown-body .md-code{margin:.4em 0;padding:8px 10px;border-radius:6px;background:var(--nav);overflow:auto}
+.markdown-body .md-table-scroll{overflow-x:auto;margin:.45em 0}
+.markdown-body table{border-collapse:collapse;width:100%;font-size:.94em}
+.markdown-body th,.markdown-body td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+.markdown-body th{font-weight:650;background:color-mix(in srgb,var(--nav) 55%,transparent)}
+.markdown-body mark{background:color-mix(in srgb,var(--ochre) 32%,transparent);color:inherit;border-radius:2px;padding:0 1px}
 .math-preview{padding:10px;color:var(--mint);font-size:1.12rem;overflow:auto;background:var(--nav)}
 .math-keys,.parts,.cue-list{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-block:8px}
 .math-keys button,.symbol-list button,.parts button,.cue-list button{min-width:36px;padding:6px 10px;border:1px solid var(--line);background:var(--key-face);border-radius:6px;color:var(--accent);font-size:.92rem}
@@ -119,11 +136,6 @@
 .study-modal:has(.notebook){width:min(640px,95vw);max-width:95vw;height:100dvh;max-height:100dvh;margin:0 0 0 auto;border-radius:14px 0 0 14px;padding:0}
 .study-modal:has(.notebook)>.study-line:first-child{position:sticky;top:0;z-index:2;padding:14px 24px;background:var(--nav);border-bottom:1px solid var(--line);margin:0}
 .notebook{padding:14px clamp(18px,3.2vw,34px) 28px}
-.book-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
-.book-search{display:flex;align-items:center;gap:10px;color:var(--muted);flex:1 1 200px}
-.book-filter{display:flex;gap:4px}
-.book-filter button{font-size:.82rem;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--nav);color:var(--muted)}
-.book-filter button[aria-pressed=true]{color:var(--ink);border-color:var(--mint);background:color-mix(in srgb,var(--mint) 16%,var(--nav));font-weight:600}
 .book-topic{margin-top:18px}
 .book-topic>h3{font-size:.84rem;text-transform:uppercase;letter-spacing:.08em;color:var(--mint);margin:0 0 6px;padding-bottom:6px;border-bottom:1px solid color-mix(in srgb,var(--mint) 35%,var(--line))}
 .reference{margin:0;border-bottom:1px solid var(--line);padding:18px 0;line-height:1.55}
@@ -171,7 +183,6 @@
  & nav .thread-link{min-height:37px}
  & .board-tools{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
  & .board-tools button{font-size:.86rem;color:var(--accent);min-height:28px}
- & .board-tools .previous-board .math-copy{max-width:22vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  & .nav-title{margin:0}
  & .board-tools .practice-mode{width:auto;color:var(--accent);font-size:.88rem;padding:3px 9px;background:var(--nav)}
  & .guidance-line .teacher-name svg,& .ask-star{color:var(--ochre);flex:none}
@@ -210,7 +221,6 @@
  & .canvas-block.teacher-point{position:relative}
  & .pointer-star{position:absolute;left:-20px;top:-12px;color:var(--ochre);width:24px;height:24px}
  @media(max-width:1080px){
-  & .study-top .model-setup span,& .study-top .folder-setup span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   & .study-top strong{max-width:24vw}
   & .brandbar>strong{font-size:1.15rem;padding-inline:9px}
   & .appearance{margin-right:6px}
@@ -237,8 +247,7 @@
 .snapshot .drawing-sheet small,.snapshot .drawing-sheet details,.snapshot .canvas-values{display:none}
 .snapshot .canvas-block.value .canvas-values{display:flex}
 .snapshot .math-graph text{fill:var(--ink)}
-.move-mark{cursor:grab;touch-action:none}
-.move-mark:active{cursor:grabbing}
+.snapshot .math-graph text.halo-text{fill:var(--ink)}
 .canvas-guide .observation{display:flex;gap:9px;align-items:start;color:var(--ochre);font-size:1.07rem;line-height:1.5}
 .observation svg{flex:none;margin-top:4px}
 .study-board .canvas-block.teacher-point:has([data-pointed]){background:none;outline:none}
@@ -277,9 +286,7 @@
  }
  & .note-board .walkthrough{border-width:0 0 0 3px;border-radius:5px;box-shadow:none;background:var(--nav)}
  & .note-board>.guidance-line:first-child{margin-top:0}
- & .board-figure .drawing-sheet{background:none}
- & .board-figure .plate>svg text{stroke:var(--sheet);paint-order:stroke;stroke-width:3px}
- & .board-figure .sketch .plate>svg text{stroke-width:5px}
+ & .board-figure{--label-halo:var(--sheet)} & .board-figure .drawing-sheet{background:none}
  & .curve-compare-key{display:flex;flex-wrap:wrap;gap:8px 18px;margin-bottom:8px;font-size:.92rem;color:var(--ink)}
  & .curve-compare-key>span{display:inline-flex;align-items:center;gap:7px}
  & .curve-compare-key>span>i{display:inline-block;width:20px;height:0;border-top:3px solid var(--mint)}
@@ -432,8 +439,10 @@
 .zoom-reset{min-height:26px;padding:2px 6px;border:0;box-shadow:none;background:transparent;font:500 .78rem var(--mono)}
 .file-viewer-body{flex:1;overflow:auto;padding:18px;display:flex;flex-direction:column;align-items:center}
 .viewer-loading{display:inline-flex;align-items:center;gap:8px;color:var(--muted);margin:40px auto}
-.viewer-pdf-stage{display:flex;flex-direction:column;align-items:center;gap:14px;width:100%}
-.viewer-pdf-stage canvas{max-width:100%;height:auto;border-radius:4px;background:#fff;box-shadow:0 4px 20px rgba(0,0,0,.28);border:1px solid var(--line)}
+.viewer-pdf-stage{display:flex;flex-direction:column;align-items:stretch;gap:14px;width:100%}
+.viewer-pdf-stage canvas{display:block;flex:none;max-width:none;margin:0 auto;border:0;border-radius:4px;background:#fff;box-shadow:0 4px 20px rgba(0,0,0,.28)}
+.viewer-pdf-stage>.viewer-loading,.viewer-pdf-stage>[role=alert]{margin:40px auto}
+.viewer-pdf-stage .viewer-page-text{align-self:center}
 .viewer-page-text{width:min(820px,100%);border:1px solid var(--line);border-radius:6px;padding:8px 12px;background:var(--canvas);font-size:.86rem}
 .viewer-page-text summary{cursor:pointer;color:var(--muted);font-weight:500}
 .viewer-page-text p{margin:8px 0 0;line-height:1.55;white-space:pre-wrap}
@@ -516,6 +525,24 @@
 .teacher-bubble .teacher-name{display:block;font-size:.76rem;font-weight:600;color:var(--ochre);margin:0 0 4px;letter-spacing:.01em}
 .teacher-bubble p:last-child{margin-bottom:0}
 .teacher-bubble .suggestion+.suggestion{margin-left:6px}
+/* A lookup the bank answered: local, and visibly not a teacher turn. */
+.bank-answer{
+  border:1px dashed color-mix(in srgb,var(--ochre) 50%,var(--line));
+  border-radius:12px;
+  padding:11px 14px;
+  background:color-mix(in srgb,var(--ochre) 6%,transparent);
+}
+.bank-answer .bank-answer-from{display:block;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ochre);margin:0 0 4px}
+.bank-answer .bank-answer-title{font-size:1rem;font-weight:600;margin:0 0 2px}
+.bank-answer .bank-answer-stale{display:block;font-size:.78rem;opacity:.75;margin:0 0 6px}
+.bank-answer .bank-answer-body{margin:0 0 6px}
+.bank-answer .bank-answer-symbols{display:grid;gap:2px;margin:0 0 6px;font-size:.86rem}
+.bank-answer .bank-answer-symbols div{display:flex;gap:8px}
+.bank-answer .bank-answer-symbols dt{font-weight:600;min-width:38px;margin:0}
+.bank-answer .bank-answer-symbols dd{margin:0;opacity:.85}
+.bank-answer .bank-answer-when{font-size:.86rem;margin:0 0 6px}
+.bank-answer .bank-answer-note{font-size:.8rem;opacity:.8;margin:0 0 8px}
+.bank-answer .suggestion{margin:0}
 .teacher-bubble.teacher-status{
   display:flex;align-items:center;gap:12px;width:fit-content;min-width:160px;
   border-left:1px solid color-mix(in srgb,var(--ochre) 45%,var(--line));
@@ -549,7 +576,6 @@
   border-color:var(--accent);
   box-shadow:0 12px 32px rgba(0,0,0,.32),0 0 0 2px color-mix(in srgb,var(--accent) 26%,transparent);
 }
-:root[data-theme] .book-search:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 22%,transparent)}
 :root[data-theme] .viewer-page-jump:focus-within{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:4px}
 :root[data-theme] .guide-panes.planning .study-log{
   flex:0 1 auto;overflow:visible;padding:0 0 18px;
@@ -598,8 +624,9 @@
 
 /* ==========================================================================
    Floating Drafting Room Multi-Module Workspace
-   (fixed-viewport cards laid out by the app, no manual move, resize or snap,
-    roaming teacher sprite, bottom-right minimize tray, floating composer)
+   (fixed-viewport cards laid out by the app, learner-sized column and stack
+    dividers with persisted proportions, no free move or snap,
+    roaming teacher sprite, floating composer)
    ========================================================================== */
 :root[data-theme] .guide-workspace .whiteboard.desk-shell{
   display:block;flex:1 1 0;min-width:0;min-height:0;overflow:hidden;
@@ -616,7 +643,7 @@
 }
 .desk-empty-wrap{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
 .desk-maximized-wrap{
-  position:absolute;inset:12px 14px 78px;z-index:4;display:flex;
+  position:absolute;inset:12px 14px 5.2rem;z-index:4;display:flex;
 }
 .desk-stack-list{
   display:flex;flex-direction:column;gap:14px;padding:14px 14px 132px;
@@ -628,6 +655,70 @@
 .desk-window{
   position:absolute;overflow:visible;
   transition:left .42s cubic-bezier(.22,1,.36,1),top .42s cubic-bezier(.22,1,.36,1),width .42s cubic-bezier(.22,1,.36,1),height .42s cubic-bezier(.22,1,.36,1);
+}
+.desk-stage.rz .desk-window{transition:none}
+/* A stage-size change (window resize, bar appears/disappears) moves cards without sliding. */
+.desk-stage[data-size-change] .desk-window{transition:none}
+.desk-stage.rz .desk-divider{opacity:.35}
+.desk-stage.rz .desk-divider:focus{opacity:1}
+/* The captured handle travels with the live resize delta instead of staying where the drag
+   began. While dragging it keeps its lit bar and drops the glow transition, so the bar sits
+   exactly where the pointer is. */
+.desk-stage.rz .desk-divider[data-dragging]{opacity:1}
+.desk-stage.rz-x .desk-divider.col[data-dragging]{transform:translateX(calc(-50% + var(--dz, 0px)))}
+.desk-stage.rz-y .desk-divider.row[data-dragging]{transform:translateY(calc(-50% + var(--dz, 0px)))}
+.desk-stage.rz .desk-divider[data-dragging]::after{
+  background:var(--accent);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 26%,transparent);
+  transition:none;
+}
+.desk-stage.rz{user-select:none}
+.desk-stage.rz-x .desk-window[data-dc="left"]{width:calc(var(--bw) + var(--dz,0px))!important}
+.desk-stage.rz-x .desk-window[data-dc="right"]{left:calc(var(--bx) + var(--dz,0px))!important;width:calc(var(--bw) - var(--dz,0px))!important}
+.desk-stage.rz-y .desk-window[data-dr="up"]{height:calc(var(--bh) + var(--dz,0px))!important}
+.desk-stage.rz-y .desk-window[data-dr="down"]{top:calc(var(--by) + var(--dz,0px))!important;height:calc(var(--bh) - var(--dz,0px))!important}
+.desk-divider{
+  position:absolute;z-index:15;touch-action:none;user-select:none;
+  display:flex;align-items:center;justify-content:center;
+  border:0;border-radius:999px;background:transparent;padding:0;
+  cursor:col-resize;
+}
+.desk-divider::after{
+  content:"";display:block;border-radius:999px;
+  background:color-mix(in srgb,var(--line) 78%,transparent);
+  transition:background .14s ease,box-shadow .14s ease;
+}
+.desk-divider.col{width:16px;transform:translateX(-50%)}
+.desk-divider.col::after{width:2px;height:100%}
+.desk-divider.row{height:16px;transform:translateY(-50%);cursor:row-resize}
+.desk-divider.row::after{width:100%;height:2px}
+.desk-divider:hover::after,.desk-divider:focus-visible::after{
+  background:var(--accent);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 26%,transparent);
+}
+.desk-divider:focus-visible{
+  outline:3px solid var(--focus);outline-offset:2px;
+  background:color-mix(in srgb,var(--accent) 10%,transparent);
+}
+/* Windows High Contrast / forced colours: keep both dividers visible as system lines and
+   mark the hovered, focused or dragged handle with Highlight. */
+@media (forced-colors: active) {
+  .desk-divider::after {
+    background: ButtonText;
+    box-shadow: none;
+  }
+  .desk-divider:hover::after,
+  .desk-divider:focus-visible::after,
+  .desk-stage.rz .desk-divider::after {
+    background: Highlight;
+    box-shadow: none;
+  }
+  .desk-divider:focus-visible,
+  .desk-stage.rz .desk-divider:focus {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+    background: transparent;
+  }
 }
 
 /* Module kind color accents — vibrant yet legible on Blueprint & Paper */
@@ -648,7 +739,7 @@
 .module-tile.kind-activity{--mod-accent:var(--accent)}
 .module-tile.kind-reference{--mod-accent:var(--mint)}
 .module-tile.kind-walkthrough{--mod-accent:var(--violet)}
-.module-tile.kind-document{--mod-accent:var(--clay)}
+.module-tile.kind-document{--mod-accent:var(--document-accent)}
 .module-tile.focused{
   border-color:color-mix(in srgb,var(--mod-accent) 58%,var(--line));
   box-shadow:
@@ -711,11 +802,6 @@
 }
 .tile-ctrl svg{width:14px;height:14px;stroke-width:2}
 .tile-ctrl:hover{transform:translateY(-1px)}
-.tile-ctrl.ctrl-ask:hover,.tile-ctrl.ctrl-ask.active{
-  color:var(--mod-accent);
-  background:color-mix(in srgb,var(--mod-accent) 16%,var(--canvas));
-  border-color:color-mix(in srgb,var(--mod-accent) 45%,var(--line));
-}
 .tile-ctrl.ctrl-tuck{
   color:color-mix(in srgb,var(--ochre) 88%,var(--muted));
   background:color-mix(in srgb,var(--ochre) 10%,transparent);
@@ -870,7 +956,6 @@
 .roaming-status-copy p{margin:0}
 .roaming-alert{margin:0;color:var(--clay);font-weight:500}
 .roaming-status-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.workspace-status-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 
 /* Reference / formula sheet module with rich emerald-teal color accents */
 .reference-view{display:flex;flex-direction:column;gap:12px}
@@ -895,7 +980,9 @@
 .reference-section-body table{width:100%;border-collapse:collapse;margin:6px 0}
 .reference-section-body th,.reference-section-body td{
   padding:6px 8px;border-bottom:1px solid color-mix(in srgb,var(--mint) 22%,var(--line));text-align:left;
+  border-left:0;border-right:0;border-top:0;
 }
+.reference-section-body th{background:transparent}
 .subtle-ask{width:24px;height:24px;padding:0;opacity:.65}
 .subtle-ask:hover{opacity:1;color:var(--mint)}
 
@@ -926,3 +1013,26 @@
 @media (prefers-reduced-motion: reduce){
   .desk-window,:root[data-theme] .guide-workspace .whiteboard .desk-stage.free .teacher-presence{transition:none}
 }
+
+/* With the slim Today bar above open cards, the desk is a column: the bar takes its own
+   height and the stage keeps the rest, so the bar never covers the cards. */
+:root[data-theme] .guide-workspace .whiteboard.desk-shell.has-today-bar{display:flex;flex-direction:column}
+:root[data-theme] .guide-workspace .whiteboard.desk-shell.has-today-bar .desk-stage{flex:1 1 0;min-height:0;height:auto}
+
+/* The teacher's inline bank suggestions, shown on the reply that proposed them. */
+.bank-suggestion-offer {
+  margin-top: 8px; padding: 7px 10px; display: flex; flex-direction: column; gap: 3px;
+  border: 1px solid var(--accent-line); border-radius: 8px; background: var(--surface);
+  font-size: .85rem; text-align: left;
+}
+.bank-suggestion-offer-head { margin: 0; font-weight: 600; color: var(--ink); }
+.bank-suggestion-offer ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.bank-suggestion-offer li { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 4px; margin: 0; }
+.bank-suggestion-offer button {
+  min-height: 26px; padding: 1px 6px; font-size: .82rem; color: var(--accent);
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.bank-suggestion-offer .bank-suggestion-title {
+  color: var(--ink); font-weight: 560; padding-inline: 2px; text-align: left;
+}
+.bank-suggestion-offer .bank-suggestion-more { align-self: flex-start; }

@@ -167,6 +167,8 @@ mod tests {
             Scope::new(&share, &prompt, json!("folder")).unwrap()
         };
         let dummy = || Harness {
+            kind: Kind::Antigravity,
+            config: None,
             home: PathBuf::from("/"),
             bin: PathBuf::from("/bin/echo"),
             staged: None,
@@ -188,6 +190,8 @@ mod tests {
         fs::write(&bin, b"v1").unwrap();
         let mut sessions = Sessions::default();
         let h = Harness {
+            kind: Kind::Antigravity,
+            config: None,
             home: PathBuf::from("/"),
             bin: bin.canonicalize().unwrap(),
             staged: None,
@@ -203,6 +207,8 @@ mod tests {
         assert!(sessions.cached_harness(dir.path(), "managed").is_none());
         // Explicit invalidation also forces a full check.
         let h2 = Harness {
+            kind: Kind::Antigravity,
+            config: None,
             home: PathBuf::from("/"),
             bin: bin.canonicalize().unwrap(),
             staged: None,

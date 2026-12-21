@@ -1,16 +1,33 @@
 import { folderColor } from './folderColor'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, FolderOpen, Plus, Settings2 } from 'lucide-react'
-import { newSubject } from '../app'
-import { teacherModels, modelNames, type StudioPort, type StudyStore, type Subject } from '../contracts'
-import { Modal, Setup } from './StudySetup'
+import { harnessInstall, newSubject, switchTo } from '../app'
+import { harnessInfo, modelNames, type StudioPort, type StudyStore, type Subject } from '../contracts'
+import { Modal } from './StudySetup'
+import { Setup } from './TeacherSetup'
+import { useTeacherChoice } from './useTeacherChoice'
 import { StudyRoom } from './StudyRoom'
-import { ProfileView } from './ProfileView'
+import { SurfaceBoundary } from './SurfaceBoundary'
 import { usePreference } from './usePreference'
 import { DraftingPrint } from './DraftingPrint'
 import { DrawingSession } from './Illustration'
 import './studio.css'
 import './studio-drafting.css'
+
+// Editing the profile is a deliberate click; its form is fetched then, never with the desk.
+const ProfileView = lazy(() => import('./ProfileView').then((module) => ({ default: module.ProfileView })))
+
+// The dev-only visual check subject is kept out of onboarding decisions and listed last.
+// Loaded through a guarded dynamic import so production carries none of the harness.
+async function loadVisualCheckSubjectId(): Promise<string | undefined> {
+  if (!import.meta.env.DEV) return undefined
+  try {
+    const module = await import('./VisualCheck')
+    return module.VISUAL_CHECK_SUBJECT_ID
+  } catch {
+    return undefined
+  }
+}
 
 function Create({
   create,
@@ -87,11 +104,13 @@ export function Studio({
   examples: ReactNode
 }) {
   const [install, choose] = usePreference('installation', ['local', 'managed'])
-  const [model, changeModel] = usePreference('teacherModel', teacherModels)
+  const teacher = useTeacherChoice()
+  const model = teacher.lanes.lesson
   const [onboarding, finish] = usePreference('teacherSetup', ['new', 'connected', 'local'])
   const [setup, show] = useState(false)
   const [profile, showProfile] = useState(false)
   const [list, setList] = useState<{ id: string; name: string }[]>([])
+  const [devId, setDevId] = useState<string>()
   const [current, open] = useState<{ data: Subject; revision: number }>()
   const [working, setWorking] = useState<typeof current>()
   const [notice, notify] = useState<{ id: string; status: string }>()
@@ -120,8 +139,11 @@ export function Studio({
     const id = ++request.current
     fail('')
     try {
-      const rows = await port.list()
-      if (id === request.current) setList(rows)
+      const [rows, dev] = await Promise.all([port.list(), loadVisualCheckSubjectId()])
+      if (id === request.current) {
+        setList(rows)
+        setDevId(dev)
+      }
     } catch {
       fail('Couldn’t load saved subjects.')
     }
@@ -151,6 +173,10 @@ export function Studio({
       loading(false)
     }
   }
+  const subjects = devId ? list.filter((row) => row.id !== devId) : list
+  const devRow = devId ? list.find((row) => row.id === devId) : undefined
+  const rows = devRow ? [...subjects, devRow] : subjects
+  const hasSubjects = subjects.length > 0
   return (
     <DrawingSession>
       {closeFailed && store && (
@@ -182,8 +208,14 @@ export function Studio({
                 } else setWorking((before) => (before === room ? undefined : before))
               }}
               notify={(status) => notify({ id: room.data.id, status })}
-              install={install}
+              install={harnessInstall(teacher.choice.harness, install)}
               model={model}
+              teacher={{
+                choice: teacher.choice,
+                lanes: teacher.lanes,
+                connected: teacher.connected,
+                switchTo: (harness) => teacher.change(switchTo(teacher.choice, harness)),
+              }}
               setup={() => show(true)}
               home={() => {
                 open(undefined)
@@ -194,13 +226,13 @@ export function Studio({
       )}
       {!current && (
         <main className="studio-home">
-          <div className={list.length ? 'shelf' : 'start-sheet'}>
-            {!list.length && (
+          <div className={hasSubjects ? 'shelf' : 'start-sheet'}>
+            {!hasSubjects && (
               <div className="folder-print">
                 <DraftingPrint />
               </div>
             )}
-            {!list.length && onboarding === 'new' ? (
+            {!hasSubjects && onboarding === 'new' ? (
               <>
                 <h1>Meet your teacher</h1>
                 <p>
@@ -221,9 +253,9 @@ export function Studio({
               </>
             ) : (
               <>
-                <h1>{list.length ? 'Your subjects' : 'What are you learning?'}</h1>
+                <h1>{hasSubjects ? 'Your subjects' : 'What are you learning?'}</h1>
                 <p>
-                  {list.length
+                  {hasSubjects
                     ? 'Pick up where you left off.'
                     : 'Give your subject a name. You and your teacher can work out the rest together.'}
                 </p>
@@ -234,7 +266,7 @@ export function Studio({
                   </p>
                 )}
                 <div className="subject-folders">
-                  {list.map((row) => (
+                  {rows.map((row) => (
                     <button
                       key={row.id}
                       aria-label={row.name}
@@ -246,7 +278,10 @@ export function Studio({
                       <span className="key">
                         <FolderOpen />
                       </span>
-                      <span className="folder-name">{row.name}</span>
+                      <span className="folder-name">
+                        {row.name}
+                        {row.id === devId && <small className="dev-tag">Dev</small>}
+                      </span>
                       {notice?.id === row.id ? (
                         <small role="status">{notice.status}</small>
                       ) : working?.data.id === row.id ? (
@@ -266,12 +301,12 @@ export function Studio({
                     </button>
                   )}
                   <button disabled={busy || !!working} onClick={() => show(true)}>
-                    <Settings2 /> Teacher · {modelNames[model]}
+                    <Settings2 /> Teacher · {harnessInfo[teacher.choice.harness].name} · {modelNames[model]}
                   </button>
                 </div>
               </>
             )}
-            {error && !list.length && onboarding === 'new' && (
+            {error && !hasSubjects && onboarding === 'new' && (
               <p role="alert">
                 {error} <button onClick={refresh}>Retry</button>
               </p>
@@ -305,11 +340,14 @@ export function Studio({
           port={port}
           install={install}
           choose={choose}
-          model={model}
-          changeModel={changeModel}
+          choice={teacher.choice}
+          changeChoice={teacher.change}
+          connectedTeachers={teacher.connected}
+          markConnected={teacher.markConnected}
           offline={() => finish('local')}
           connected={() => finish('connected')}
           close={() => show(false)}
+          contract={current?.data.contract}
           openProfile={
             port.loadProfile
               ? () => {
@@ -320,7 +358,13 @@ export function Studio({
           }
         />
       )}
-      {profile && <ProfileView port={port} close={() => showProfile(false)} />}
+      {profile && (
+        <SurfaceBoundary close={() => showProfile(false)}>
+          <Suspense fallback={null}>
+            <ProfileView port={port} close={() => showProfile(false)} />
+          </Suspense>
+        </SurfaceBoundary>
+      )}
     </DrawingSession>
   )
 }

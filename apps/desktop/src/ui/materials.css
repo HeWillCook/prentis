@@ -61,8 +61,11 @@
 .manual-review p { margin-bottom: 16px; }
 .artifact-detail .flip, .ask-local { display: flex; margin-top: 16px; }
 .ask-local { color: var(--accent); padding-left: 4px; }
-.pdf-reader canvas { width: 100%; height: auto; }
+.pdf-reader-stage { width: 100%; overflow-x: auto; }
+.pdf-reader canvas { display: block; max-width: none; margin: 0 auto; border-radius: 4px; background: #fff; box-shadow: 0 2px 12px var(--shadow); }
 .pdf-reader .playback { justify-content: space-between; }
+.pdf-reader-zoom { display: flex; justify-content: center; align-items: center; gap: 6px; margin: 8px 0 12px; }
+.pdf-reader-zoom button { min-width: 36px; }
 .local-chat { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 18px; }
 .local-chat .teacher-name button { margin-left: auto; }
 .local-log { overflow: auto; max-height: 33vh; font-size: .96rem; margin-block: 10px 18px; overflow-wrap: anywhere; }

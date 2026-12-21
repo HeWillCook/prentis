@@ -14,11 +14,24 @@ function reference(thread: StudyThread,index:number){
  return {source,tool,work:{...blankWork,...position}}
 }
 
-export function notebookPages(data:Subject){
- const topicNames=new Map<string,string>([
+function topicNameMap(data:Subject){
+ return new Map<string,string>([
   ...(data.journey?.steps.map(s=>[s.id,s.topic] as const)??[]),
   ...(data.journey?.archived.map(s=>[s.id,s.name] as const)??[]),
  ])
+}
+
+/** The topic of the lesson in front of the learner, as a name, or undefined if it has none. */
+export function currentLessonTopic(data:Subject):string|undefined{
+ const thread=data.threads.find(t=>t.id===data.active)
+ const id=thread?.entries[thread.current]?.topicId
+ if(!id)return undefined
+ const name=topicNameMap(data).get(id)??(data.topics.includes(id)?id:undefined)
+ return name?.trim()||undefined
+}
+
+export function notebookPages(data:Subject){
+ const topicNames=topicNameMap(data)
  return data.threads.flatMap((thread,ti)=>thread.entries.flatMap((item,index)=>{
   if(item.continuation||(!item.walkthrough&&!item.insight && (item.checkIn || (!item.tool&&!item.help&&item.boardAt===undefined))))return []
   const model=reference(thread,index)
@@ -30,7 +43,7 @@ export function notebookPages(data:Subject){
     tool?.kind==='diagram'?tool.nodes.join(' → '):
     tool?.kind==='steps'||tool?.kind==='cards'?(tool.kind==='steps'?tool.steps:tool.cards)[item.work.index]?.ask??item.text:
     tool?.kind==='quiz'?tool.choices?.join(' · ')??'Practice question':item.text)
-  const topic=(item.topicId&&topicNames.get(item.topicId))??(thread.name!==data.name?thread.name:'General')
+  const topic=(item.topicId&&(topicNames.get(item.topicId)??(data.topics.includes(item.topicId)?item.topicId:undefined)))||(thread.name!==data.name?thread.name:'General')
   const curated=!!(item.insight||item.walkthrough||item.annotation?.trim()||item.tool?.kind==='canvas'||item.tool?.kind==='beat'||item.help?.action.kind==='demonstrate')
   return [{ti,index,title,body,topic,curated,annotation:item.annotation,available:!!model,tool:model?.tool,work:model?.work}]
  }))

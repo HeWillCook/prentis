@@ -86,7 +86,7 @@ export const sliderControl = z.strictObject({
 const coordinate = z.union([number,scalar])
 const mark = {
   x: coordinate, y: coordinate, label: label.optional(),
-  color: z.enum(['mint','gold','clay','violet','ink']).optional(),
+  color: z.enum(['mint','gold','clay','violet','ink','sky']).optional(),
 }
 const line = { ...mark, toX:coordinate, toY:coordinate }
 const sketch = z.strictObject({
@@ -102,8 +102,58 @@ const sketch = z.strictObject({
   ])).min(1).max(48),
 })
 const stop=z.strictObject({at:number,cue:label,target:z.int().positive().max(7).optional(),mark:z.int().positive().max(48).optional(),notice:z.string().trim().min(1).max(240).optional()})
+// Parametrized statistics figure: the teacher supplies numbers and formulas in t; the app
+// draws axes, normal curves, shaded normal areas, critical lines, intervals and readouts.
+const pigment = z.enum(['mint','gold','clay','violet','ink','sky'])
+const statsCurve = z.strictObject({
+  label, mean: coordinate, sd: coordinate, color: pigment.optional(),
+}).refine((c) => typeof c.sd !== 'number' || c.sd > 0)
+const statsLine = z.strictObject({ label, at: coordinate, color: pigment.optional() })
+const statsShade = z.strictObject({
+  curve: z.int().min(0).max(2), from: coordinate.nullable(), to: coordinate.nullable(), label, color: pigment.optional(),
+}).refine((s) => typeof s.from !== 'number' || typeof s.to !== 'number' || s.from < s.to)
+const statsInterval = z.strictObject({
+  label, center: coordinate, half: coordinate, color: pigment.optional(),
+}).refine((i) => typeof i.half !== 'number' || i.half >= 0)
+// `shades` indices are distinct and must name shades on one curve; the app sums the union
+// of their intervals, and a list spanning different curves has no single area (renders "—").
+const statsReadout = z.strictObject({
+  label,
+  of: z.union([
+    z.strictObject({ shade: z.int().min(0).max(3) }),
+    z.strictObject({
+      shades: z.array(z.int().min(0).max(3)).min(1).max(4).refine((list) => new Set(list).size === list.length),
+    }),
+    z.strictObject({ complement: z.int().min(0).max(3) }),
+    z.strictObject({ formula: scalar }),
+  ]),
+  format: z.enum(['percent','number']).optional(),
+  color: pigment.optional(),
+})
+const stats = z.strictObject({
+  kind: z.literal('stats'),
+  label,
+  x: z.strictObject({ label: label.optional(), min: number, max: number }).refine((b) => b.min < b.max).optional(),
+  curves: z.array(statsCurve).max(3).optional(),
+  lines: z.array(statsLine).max(4).optional(),
+  shade: z.array(statsShade).max(4).optional(),
+  intervals: z.array(statsInterval).max(4).optional(),
+  readouts: z.array(statsReadout).max(4).optional(),
+}).refine((b) => {
+  const curves = b.curves ?? []
+  const shades = b.shade ?? []
+  if (!(curves.length || b.lines?.length || shades.length || b.intervals?.length)) return false
+  if (!shades.every((s) => s.curve < curves.length)) return false
+  return (b.readouts ?? []).every((r) => {
+    if ('shade' in r.of) return r.of.shade < shades.length
+    if ('complement' in r.of) return r.of.complement < shades.length
+    if ('shades' in r.of) return r.of.shades.every((i) => i < shades.length)
+    return true
+  })
+})
 export const canvasBlock = z.discriminatedUnion('kind', [
   sketch,
+  stats,
   z.strictObject({ kind: z.literal('note'), text }),
   z.strictObject({ kind: z.literal('value'), label, formula: scalar }),
   z.strictObject({ kind: z.literal('pulse'), area: z.number().positive().max(100) }),
@@ -161,7 +211,7 @@ export const canvas = z
          return s.at>=c.min && s.at<=c.max && aligned((s.at-c.min)/c.step) && (!s.target||!!block)&&
          (!s.mark||block?.kind==='sketch'&&s.mark<=block.marks.length)
        }))) &&
-      blocks.some((b) => b.kind === 'sketch' || b.kind === 'pulse' || b.kind === 'curve' || b.kind === 'bars' || b.kind === 'field') &&
+      blocks.some((b) => b.kind === 'sketch' || b.kind === 'pulse' || b.kind === 'curve' || b.kind === 'bars' || b.kind === 'field' || b.kind === 'stats') &&
       blocks.every((b) =>
         b.kind === 'pulse'
           ? c.min > 0 && c.max / c.min <= 100

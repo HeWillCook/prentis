@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CloudUpload, Sparkles, ChevronRight, FileText, Files, Network, NotepadText, Search, SquareStack, Waypoints, X } from 'lucide-react'
 import { coursePath, exampleOrder, findArtifacts, kinds, libraryEntries, studyExamples, type Entry, type Kind } from '../app'
 import { artifactSchema, type Draft, type ActivityId } from '../contracts'
@@ -6,8 +6,10 @@ import { dateLabel, type Creation, type LibraryActions } from './courseNavigatio
 import { DiagramFigure } from './ArtifactFigures'
 import { Replay } from './Replay'
 import { TeacherHelp } from './TeacherHelp'
-import { importPdf, PdfReader } from './PdfReader'
+import { SurfaceBoundary } from './SurfaceBoundary'
 import './materials.css'
+
+const loadPdfReader = () => import('./PdfReader').then((module) => ({ default: module.PdfReader }))
 
 const icons = { simulation: Waypoints, note: NotepadText, flashcard: SquareStack, diagram: Network, pdf: FileText }
 
@@ -54,6 +56,7 @@ export function ArtifactComposer({ request, save, close }: Pick<LibraryActions, 
       let pdf: string | undefined
       if (uploading && file) {
         if (/\.pdf$/i.test(file.name)) {
+          const { importPdf } = await import('./PdfReader')
           pdf = await importPdf(file)
           data = { ...base, kind: 'pdf', title }
         } else if (/\.(md|txt)$/i.test(file.name) && file.size <= 64000) {
@@ -147,6 +150,8 @@ export function ArtifactRows({ items, open, library }: {
 
 export function ArtifactDetail({ entry, close, save, store }: Pick<LibraryActions, 'save' | 'store'> & { entry: Entry; close(): void }) {
   const [revealed, setRevealed] = useState(false)
+  const [pdfAttempt, retryPdf] = useState(0)
+  const PdfReader = useMemo(() => lazy(loadPdfReader), [pdfAttempt])
   const { artifact, name } = entry
   if ('order' in artifact) return <Replay source={{ ...artifact, name }} save={save} close={close} />
   return <section className="artifact-detail" onKeyDown={event => { if (event.key === 'Escape') close() }}>
@@ -154,7 +159,13 @@ export function ArtifactDetail({ entry, close, save, store }: Pick<LibraryAction
       <button autoFocus className="icon" aria-label="Close artifact" onClick={close}><X /></button>
     </div>
     <small>{entry.topic.title} · {kinds[entry.kind]}</small>
-    {artifact.kind === 'pdf' ? <PdfReader store={store} id={artifact.id} />
+    {artifact.kind === 'pdf' ? (
+      <SurfaceBoundary retry={() => retryPdf((attempt) => attempt + 1)} close={close}>
+        <Suspense fallback={<p className="viewer-loading" role="status">Opening PDF…</p>}>
+          <PdfReader store={store} id={artifact.id} />
+        </Suspense>
+      </SurfaceBoundary>
+    )
       : artifact.kind === 'diagram' ? <DiagramFigure id={artifact.id} title={name} body={artifact.body} />
       : <>
         {(artifact.kind === 'note' || revealed) && <p className="note-body">{artifact.body}</p>}

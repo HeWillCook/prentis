@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import {
+  deskLayout,
   addModule,
   addModuleNote,
   applyModuleUpdate,
@@ -10,6 +11,7 @@ import {
   createWalkthroughModule,
   deleteModule,
   dismissModuleNote,
+  ensureBankModule,
   ensureWorkspace,
   localEntry,
   minimizeModule,
@@ -19,11 +21,12 @@ import {
   resolveDocumentSource,
   restoreModule,
   revealModuleNoteSpoiler,
+  setDeskSplit,
   updateModuleDocument,
   updateModulePart,
   updateModuleWork,
 } from '../src/app'
-import { activity, blankWork, subject, type Subject } from '../src/contracts'
+import { activity, blankWork, deskSplit, subject, type Subject } from '../src/contracts'
 
 const openIds = (d: Subject) => d.workspace!.modules.filter((m) => m.open && !m.minimized).map((m) => m.id)
 
@@ -120,7 +123,7 @@ test('anchored notes and in-place module updates stay scoped to their module wit
   expect(data.workspace!.modules.find((m) => m.id === 'ref-1')!.notes).toHaveLength(1)
 
   // Reveal spoiler and dismiss note on ref-1
-  data = revealModuleNoteSpoiler(data, 'ref-1', 'n1')
+  data = revealModuleNoteSpoiler(data, 'ref-1', 'n1').data
   expect(data.workspace!.modules.find((m) => m.id === 'ref-1')!.notes[0]!.text).toBe('Original full answer with 42.')
   data = dismissModuleNote(data, 'ref-1', 'n1')
   expect(data.workspace!.modules.find((m) => m.id === 'ref-1')!.notes[0]!.dismissed).toBe(true)
@@ -154,6 +157,14 @@ test('document resolution strictly accepts only registered subject sources', () 
   const mod = zoomed.workspace!.modules.find((m) => m.id === moduleId)
   expect(mod?.kind === 'document' && mod.page === 3 && mod.zoom === 1.25).toBe(true)
   expect(subject.safeParse(zoomed).success).toBe(true)
+
+  // A page request is bounded whether the card is new or already on the desk.
+  const reopened = openDocumentSource(zoomed, data.sources[0]!, 9999, 60)
+  const reopenedMod = reopened.data.workspace!.modules.find((m) => m.id === reopened.moduleId)
+  expect(reopenedMod?.kind === 'document' && reopenedMod.page === 2000).toBe(true)
+  const first = openDocumentSource(data, data.sources[0]!, 0, 70)
+  const firstMod = first.data.workspace!.modules.find((m) => m.id === first.moduleId)
+  expect(firstMod?.kind === 'document' && firstMod.page === 1).toBe(true)
 })
 
 test('legacy subjects lazily migrate their active board into a valid tiled workspace', () => {
@@ -267,6 +278,23 @@ test('minimizing a module tucks it away with its state intact, and restoring put
   expect(subject.safeParse(data).success).toBe(true)
 })
 
+test('ensuring the Bank module returns the same object when nothing changed', () => {
+  const source = createReferenceModule(
+    'src',
+    laplaceSheet,
+    30,
+    [{ id: 'r1', page: 0, label: 'Ch 1' }],
+    'local',
+    'topic-1',
+  )
+  const created = ensureBankModule(newSubject('s', 'Stats'), 10, source)
+  const settled = ensureBankModule(created.data, 20, source)
+  const again = ensureBankModule(settled.data, 30)
+  expect(again.data).toBe(settled.data)
+  expect(settled.data).toBe(created.data)
+  expect(again.moduleId).toBe(created.moduleId)
+})
+
 test('spawning multiple modules auto-fits them into non-overlapping frames across the viewport', () => {
   const overlap = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
     Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
@@ -350,4 +378,148 @@ test('a fourth help card closes the oldest one into History instead of shrinking
   data = openModule(data, 'r1')
   expect(openIds(data).sort()).toEqual(['beat', 'r1', 'r3', 'r4'])
   expect(data.workspace!.modules.find((m) => m.id === 'r2')!.open).toBe(false)
+})
+
+test('old subjects without a split field parse and use the default ~60/38 columns', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  expect(data.workspace!.split).toBeUndefined()
+  expect(subject.safeParse(data).success).toBe(true)
+  expect(frameOf(data, 'beat').w).toBe(0.5771)
+  expect(frameOf(data, 'r1').w).toBe(0.3689)
+})
+
+test('saved desk proportions persist, survive new cards and are clamped to usable bounds', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  data = setDeskSplit(data, { main: 0.52, sides: [1] })
+  expect(data.workspace!.split!.main).toBe(0.52)
+  expect(frameOf(data, 'beat').w).toBe(0.4919)
+  expect(frameOf(data, 'r1').w).toBe(0.4541)
+
+  // A new side card or a Sidecar Detour arrival keeps the learner's split instead of snapping to 60/38.
+  data = addModule(data, createReferenceModule('r2', { ...laplaceSheet, title: 'Two' }, 3))
+  expect(data.workspace!.split!.main).toBe(0.52)
+  expect(frameOf(data, 'beat').w).toBe(0.4919)
+  data = addModule(
+    data,
+    createWalkthroughModule('detour', { title: 'Detour', steps: [{ how: 'Do A', why: 'Because A' }] }, 4, [], 'agent', undefined, undefined, {
+      role: 'detour',
+      originModuleId: 'beat',
+    }),
+  )
+  expect(frameOf(data, 'beat').w).toBe(0.4919)
+
+  // Closing and reopening a card reuses the stored proportions too.
+  data = closeModule(data, 'detour')
+  data = openModule(data, 'detour')
+  expect(frameOf(data, 'beat').w).toBe(0.4919)
+
+  // Upper and lower bounds clamp rather than letting a column disappear.
+  const high = setDeskSplit(data, { main: 0.99 })
+  expect(high.workspace!.split!.main).toBe(0.65)
+  expect(frameOf(high, 'beat').w).toBe(0.6149)
+  const low = setDeskSplit(data, { main: 0.01 })
+  expect(low.workspace!.split!.main).toBe(0.35)
+  expect(frameOf(low, 'beat').w).toBe(0.3311)
+  expect(subject.safeParse(high).success).toBe(true)
+  expect(subject.safeParse(low).success).toBe(true)
+})
+
+test('an unusable stored split is dropped, and the subject still opens', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  const ws = ensureWorkspace(data)
+  const withSplit = (split: unknown) => ({ ...data, workspace: { ...ws, split } })
+
+  const split = (value: unknown) => {
+    const opened = subject.safeParse(withSplit(value))
+    expect(opened.success).toBe(true)
+    return opened.data!.workspace!.split
+  }
+  for (const bad of [
+    { main: 1.2 },
+    { main: 2, sides: [0, -1, 1e9] },
+    { main: Number.POSITIVE_INFINITY },
+    { main: Number.NaN },
+    { main: 0.5, sides: Array.from({ length: 9 }, () => 0.1) },
+    { main: 0.5, extra: 1 },
+    'wide',
+  ])
+    expect(split(bad)).toBeUndefined()
+  expect(split({ main: 0, sides: [0, 1] })).toEqual({ main: 0, sides: [0, 1] })
+  expect(split({ main: 1, sides: Array.from({ length: 8 }, () => 0.125) })).toBeDefined()
+})
+
+test('a split never stores more side shares than it can hold', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r0', laplaceSheet, 2))
+  const ws = ensureWorkspace(data)
+  const card = ws.modules.find((m) => m.id === 'r0')!
+  const crowded = {
+    ...data,
+    workspace: {
+      ...ws,
+      modules: [
+        ...ws.modules.map((m) => ({ ...m, open: true, minimized: false })),
+        ...Array.from({ length: 10 }, (_, i) => ({ ...card, id: `extra${i}`, open: true, minimized: false })),
+      ],
+    },
+  }
+  expect(deskLayout(crowded.workspace.modules)!.ids).toHaveLength(11)
+  const resized = setDeskSplit(crowded, { main: 0.5 })
+  expect(resized.workspace!.split!.main).toBe(0.5)
+  expect(resized.workspace!.split!.sides!.length).toBeLessThanOrEqual(8)
+  expect(deskSplit.parse(resized.workspace!.split)).toEqual(resized.workspace!.split)
+})
+
+test('side shares always fill the stack: a stored zero means the minimum, and all zeros mean equal', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  data = addModule(data, createReferenceModule('r2', { ...laplaceSheet, title: 'Two' }, 3))
+  const modules = ensureWorkspace(data).modules
+  const shares = (sides?: number[]) => deskLayout(modules, { sides })!.shares
+  expect(shares([0, 1])).toEqual([0.22, 0.78])
+  expect(shares([0, 0])).toEqual([0.5, 0.5])
+  data = addModule(data, createReferenceModule('r3', { ...laplaceSheet, title: 'Three' }, 4))
+  const three = deskLayout(ensureWorkspace(data).modules)!.shares
+  expect(three.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 9)
+})
+
+test('extreme stored side proportions rebalance so no share falls below the minimum', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  data = addModule(data, createReferenceModule('r2', { ...laplaceSheet, title: 'Two' }, 3))
+  data = addModule(data, createReferenceModule('r3', { ...laplaceSheet, title: 'Three' }, 4))
+  for (const sides of [
+    [0.98, 0.01, 0.01],
+    [100, 0.0001, 1],
+    [0, -1, 1e9],
+  ]) {
+    const next = setDeskSplit(data, { main: 0.6, sides })
+    const shares = next.workspace!.split!.sides!
+    expect(shares).toHaveLength(3)
+    expect(shares.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 3)
+    for (const share of shares) expect(share).toBeGreaterThanOrEqual(0.22 - 1e-9)
+  }
+})
+
+test('stacked side proportions persist and each side card keeps a usable minimum height', () => {
+  let data = addModule(newSubject('s', 'Diff Eq'), createActivityModule('beat', beatTool, 1, [], 'agent', undefined, 0, { role: 'primary' }))
+  data = addModule(data, createReferenceModule('r1', laplaceSheet, 2))
+  data = addModule(data, createReferenceModule('r2', { ...laplaceSheet, title: 'Two' }, 3))
+  data = addModule(data, createReferenceModule('r3', { ...laplaceSheet, title: 'Three' }, 4))
+  data = setDeskSplit(data, { main: 0.6, sides: [0.5, 0.3, 0.2] })
+  const shares = data.workspace!.split!.sides!
+  expect(shares.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 3)
+  expect(shares[2]).toBeGreaterThanOrEqual(0.22)
+  const frames = ['r1', 'r2', 'r3'].map((id) => frameOf(data, id))
+  expect(frames.every((frame) => frame.h >= 0.18)).toBe(true)
+  expect(frames[0]!.y + frames[0]!.h).toBeLessThan(frames[1]!.y)
+  expect(frames[1]!.y + frames[1]!.h).toBeLessThan(frames[2]!.y)
+
+  // Adding a fourth side closes the oldest card into History but keeps the stored split.
+  data = addModule(data, createReferenceModule('r4', { ...laplaceSheet, title: 'Four' }, 5))
+  expect(data.workspace!.split!.main).toBe(0.6)
+  expect(data.workspace!.split!.sides![0]).toBeCloseTo(shares[0]!, 4)
 })

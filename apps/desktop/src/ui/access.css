@@ -1,0 +1,167 @@
+/* This subject's accessibility choices, read from the study room root. An absent attribute
+   leaves the room exactly as it was, so every rule here is opt-in. */
+
+/* Text size is one factor on the document root, set by the study room from the saved
+   choice. theme.css turns it into the root font size, so every rem size — explanations,
+   Beats, the bank, chat, the notebook and figure labels — grows together. */
+
+/* Roomy spacing changes the rhythm of prose, not its typeface. */
+.study-room[data-spacing='roomy']
+  :is(.study-log article, .beat-explain-say, .beat-block)
+  :is(p, .md-paragraph:not(p *)) {
+  line-height: 1.85;
+  letter-spacing: 0.012em;
+  word-spacing: 0.06em;
+}
+
+/* Narrow measure keeps explanations and Beat text to a comfortable reading line. */
+.study-room[data-measure='narrow']
+  :is(.study-log article, .beat-explain-say, .beat-block)
+  :is(p, .md-paragraph:not(p *)) {
+  max-width: 60ch;
+}
+/* The cards' own reading lines — Today's why-now and offer, Practice's prompt and "Applies
+   when" — keep the same measure. Buttons and answer fields are never wrapped by this rule. */
+.study-room[data-measure='narrow'] :is(.today-reason, .today-offer p, .practice-note, .bank-note) {
+  max-width: 60ch;
+}
+
+/* Line focus paints the hovered line with the strongest ink through the CSS custom
+   highlight API, dimming the rest of that block to the muted text token. Blocks with no
+   active line are not dimmed; the reading-focus hook puts blocks in the Tab order, shows a
+   keyboard-focused block whole in full-strength text, follows the pointer line, and leaves
+   questions, feedback and controls fully visible. Older webviews without CSS.highlights
+   keep the tinted band and dimmed inactive blocks, marked by data-reading-focus='band'.
+   Text colour changes without a transition; the fallback's opacity fades only where reduced
+   motion allows it. */
+.study-room[data-line-focus='on'] [data-reading-block][data-reading-dim] {
+  color: var(--muted);
+}
+.study-room[data-line-focus='on'] [data-reading-block][data-reading-dim] * {
+  color: inherit;
+}
+::highlight(reading-line) {
+  color: var(--ink);
+}
+.study-room[data-line-focus='on'] [data-reading-block]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+/* Tab focus lights the block it lands on and quiets the rest of the room, so the focused
+   block is unmistakable. The hook sets data-reading-keyboard only for keyboard focus; a
+   pointer move clears it and the line highlight follows the pointer again. A block holding
+   focus (or a control inside it) keeps full ink, and the focused block gets a soft tint. */
+.study-room[data-line-focus='on'][data-reading-keyboard]
+  [data-reading-block]:not(:focus):not(:focus-within) {
+  color: var(--muted);
+}
+.study-room[data-line-focus='on'][data-reading-keyboard]
+  [data-reading-block]:not(:focus):not(:focus-within) * {
+  color: inherit;
+}
+.study-room[data-line-focus='on'][data-reading-keyboard] [data-reading-block]:focus-within {
+  background: color-mix(in srgb, var(--focus) 12%, transparent);
+  border-radius: 4px;
+}
+.study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block] {
+  opacity: 0.45;
+  transition: opacity 0.15s ease;
+  border-radius: 3px;
+}
+.study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block][data-reading-current],
+.study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block]:focus-visible {
+  opacity: 1;
+}
+.reading-line-band {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--mint) 20%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--mint) 34%, transparent);
+  transition: none !important;
+}
+/* Windows High Contrast / forced colours: never dim, but give the active line a visible
+   system-colour cue in both the highlight and band paths. */
+@media (forced-colors: active) {
+  .study-room[data-line-focus='on'] [data-reading-block][data-reading-dim],
+  .study-room[data-line-focus='on'] [data-reading-block][data-reading-dim] * {
+    color: inherit;
+  }
+  /* Keyboard dimming is a colour mix, which forced colours drops; keep every block at
+     system ink and let the focus ring carry the cue instead. */
+  .study-room[data-line-focus='on'][data-reading-keyboard] [data-reading-block],
+  .study-room[data-line-focus='on'][data-reading-keyboard] [data-reading-block] * {
+    color: inherit;
+  }
+  .study-room[data-line-focus='on'][data-reading-keyboard] [data-reading-block]:focus-within {
+    background: transparent;
+  }
+  ::highlight(reading-line) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+  .study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block],
+  .study-room[data-line-focus='on'][data-reading-focus='band'] [data-reading-block][data-reading-current] {
+    opacity: 1;
+  }
+  /* The band is a fixed overlay above the text; an opaque system fill would hide the
+     active line, so forced colours keep it transparent and ring the line instead. */
+  .reading-line-band {
+    background: transparent;
+    box-shadow: none;
+    outline: 2px solid Highlight;
+  }
+}
+
+/* Reduced motion stills the room. It follows the learner's explicit choice, or the Mac
+   setting while motion is left on "Follow the system". */
+.study-room[data-motion='reduced'],
+.study-room[data-motion='reduced'] *,
+.study-room[data-motion='reduced'] *::before,
+.study-room[data-motion='reduced'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .study-room,
+  .study-room *,
+  .study-room *::before,
+  .study-room *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clock off hides every time estimate and timer that carries the shared hook, in this
+   room now and in future cards (Today, Practice) that use it. The separator before a time
+   sits inside the hook, so hiding it never leaves a dangling dot. */
+.study-room[data-clock='off'] [data-time] {
+  display: none !important;
+}
+
+/* The live sample in Settings. It reads the same attributes as the room so the choice is
+   visible before it is saved. */
+.access-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--surface);
+  --preview-type: 1;
+  font-size: calc(15px * var(--preview-type));
+  line-height: 1.55;
+}
+.access-preview p { margin: 0; max-width: none; }
+.access-preview[data-text-size='large'] { --preview-type: 1.08; }
+.access-preview[data-text-size='larger'] { --preview-type: 1.16; }
+.access-preview[data-spacing='roomy'] p {
+  line-height: 1.85;
+  letter-spacing: 0.012em;
+  word-spacing: 0.06em;
+}
+.access-preview[data-measure='narrow'] p { max-width: 60ch; }

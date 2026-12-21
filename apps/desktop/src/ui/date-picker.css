@@ -1,0 +1,15 @@
+.date-picker{position:relative}
+.date-picker-row{display:flex;align-items:end;gap:4px}
+.date-picker-row label{flex:1;min-width:0}
+.date-picker-row button{min-height:30px;padding:2px 7px}
+.date-picker-pop{position:absolute;z-index:20;top:calc(100% + 4px);left:0;width:min(292px,calc(100vw - 56px));padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);box-shadow:0 8px 22px var(--shadow);display:grid;gap:6px}
+.date-picker-pop>div{display:grid;gap:3px}
+.date-picker-head{grid-template-columns:30px 1fr 30px}
+.date-picker-grid{grid-template-columns:repeat(7,1fr)}
+.date-picker-zoom{grid-template-columns:repeat(3,1fr);gap:4px}
+.date-picker-grid [role=row]{display:contents}
+.date-picker-grid span{text-align:center;color:var(--muted)}
+.date-picker-pop button{min-height:30px;padding:2px;font-size:.78rem}
+.date-picker .other{opacity:.5}
+.date-picker .today{border-color:var(--muted)}
+.date-picker .picked{background:var(--accent);color:var(--on-action)}

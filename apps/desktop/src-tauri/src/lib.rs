@@ -1,4 +1,5 @@
 mod antigravity;
+mod export;
 mod folders;
 pub mod storage;
 mod subjects;
@@ -80,6 +81,7 @@ enum Operation {
     WriteSubject(i64, Value),
     Browse(Value),
     Preview(Value),
+    PreviewExam(Value),
     Folder(String, String, Option<PathBuf>),
     Create(PathBuf, Value),
     Open(PathBuf, String),
@@ -147,6 +149,7 @@ async fn database(window: WebviewWindow, operation: Operation) -> Result<Value, 
             }
             Operation::Browse(request) => subjects::browse(&db, &request),
             Operation::Preview(share) => subjects::preview(&db, &share).map(Value::String),
+            Operation::PreviewExam(share) => subjects::preview_exam(&db, &share).map(Value::String),
             Operation::Save(revision, draft, pdfs) => {
                 storage::save_with_pdfs(&mut db, revision, &draft, &pdfs)
                     .map(Value::from)
@@ -241,6 +244,45 @@ async fn subject_folder(
     }
     database(window, Operation::Folder(id, action, path)).await
 }
+/// Writes a subject's Markdown export into a folder the learner picks now. Nothing is written
+/// without that choice, and never in the background.
+#[tauri::command]
+async fn export_subject(window: WebviewWindow, folder: String, files: Value) -> Result<Value, &'static str> {
+    authorize(&window)?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let owner = window.clone();
+    window.run_on_main_thread(move || {
+        let Ok(ptr)=owner.ns_window() else {return};
+        // SAFETY: Tauri owns this NSWindow. Borrow it only on the main thread
+        // for the synchronous call that attaches the native sheet.
+        let Some(parent)=(unsafe{ptr.cast::<objc2_app_kit::NSWindow>().as_ref()}) else{return};
+        let panel=objc2_app_kit::NSOpenPanel::openPanel(objc2::MainThreadMarker::new().unwrap());
+        panel.setCanChooseDirectories(true);
+        panel.setCanChooseFiles(false);
+        panel.setCanCreateDirectories(true);
+        panel.setPrompt(Some(&objc2_foundation::NSString::from_str("Export here")));
+        panel.setMessage(Some(&objc2_foundation::NSString::from_str("Choose where to put the Markdown export. Prentis writes one folder there.")));
+        let result=panel.clone();
+        let handler=block2::RcBlock::new(move|response:isize|{
+            let path=if response==1 {result.URL().and_then(|url|url.to_file_path())} else {None};
+            let _=tx.send(path);
+        });
+        panel.beginSheetModalForWindow_completionHandler(parent,&handler);
+    }).map_err(|_|"Picker unavailable")?;
+    let Some(dir) = tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+    else {
+        return Ok(Value::Null);
+    };
+    let target = tauri::async_runtime::spawn_blocking(move || export::write_export(&dir, &folder, &files))
+        .await
+        .map_err(|_| "Export stopped")??;
+    Ok(Value::String(target.to_string_lossy().into_owned()))
+}
+
 fn stage_chunk(
     staged: &mut Option<std::fs::File>,
     offset: u64,
@@ -367,6 +409,9 @@ async fn save_subject(
 #[tauri::command]
 async fn preview_lesson(window: WebviewWindow, share: Value) -> Result<Value, &'static str> {
     authorize(&window)?;
+    if share.get("interview").is_some() {
+        return Err("Use the Interview pack’s chat lane.");
+    }
     let approved = database(window.clone(), Operation::Preview(share.clone())).await?;
     let session = window.state::<Session>();
     session.filing.lock().unwrap().take();
@@ -396,6 +441,8 @@ struct Session {
     // A module chat runs beside a lesson turn, with its own ticket, slot and process.
     chat_pending: Mutex<Option<Arc<AtomicBool>>>,
     chat_preview: Mutex<Option<(Value, Value)>>,
+    // A practice exam read (ADR 0017) holds its own approval and uses the lesson slot.
+    exam_preview: Mutex<Option<(Value, Value)>>,
 }
 impl Session {
     fn cancel_lesson(&self) {
@@ -404,6 +451,7 @@ impl Session {
         }
         self.filing.lock().unwrap().take();
         self.preview.lock().unwrap().take();
+        self.exam_preview.lock().unwrap().take();
     }
     fn cancel(&self) {
         self.cancel_lesson();
@@ -432,6 +480,23 @@ fn cancel_lesson(window: WebviewWindow) -> Result<(), &'static str> {
     Ok(())
 }
 
+// The pool is unlocked while the sign-in is checked: the check can take seconds, and it
+// relocks the pool to remember the result. A guard held across it waits on itself forever.
+fn verified_harness(
+    pool: &Mutex<antigravity::Sessions>,
+    dir: &Path,
+    install: &str,
+    check: impl FnOnce() -> Result<antigravity::Harness, &'static str>,
+) -> Result<antigravity::Harness, &'static str> {
+    let cached = pool.lock().unwrap().cached_harness(dir, install);
+    if let Some(cached) = cached {
+        return Ok(cached);
+    }
+    let checked = check()?;
+    pool.lock().unwrap().remember_verified(install, &checked);
+    Ok(checked)
+}
+
 async fn with_harness(
     window: WebviewWindow,
     job: impl FnOnce(&Path, &AtomicBool) -> Result<String, &'static str> + Send + 'static,
@@ -456,7 +521,7 @@ async fn with_harness(
         job(&dir, &cancel)
     })
     .await;
-    result.map_err(|_| "Antigravity stopped")?
+    result.map_err(|_| "The teacher stopped")?
 }
 
 // Leaves the pending slot only once the job and everything it owned are gone.
@@ -509,28 +574,14 @@ async fn teach_lesson(
 
     let session_window = window.clone();
     with_harness(window, move |dir, cancel| {
-        let _ = progress.send("Connecting to Antigravity".into());
+        let _ = progress.send("Connecting to your teacher".into());
         let begun = std::time::Instant::now();
         let session = session_window.state::<Session>();
         let install = share["install"].as_str().ok_or("Missing harness")?;
         let harness_dir = dir.join("harness");
-        let fresh = match session
-            .conversations
-            .lock()
-            .unwrap()
-            .cached_harness(&harness_dir, install)
-        {
-            Some(cached) => cached,
-            None => {
-                let checked = antigravity::ready(&harness_dir, install, cancel)?;
-                session
-                    .conversations
-                    .lock()
-                    .unwrap()
-                    .remember_verified(install, &checked);
-                checked
-            }
-        };
+        let fresh = verified_harness(&session.conversations, &harness_dir, install, || {
+            antigravity::ready(&harness_dir, install, cancel)
+        })?;
         let db = storage::open(&study_file(dir).map_err(|_| "Unavailable")?)
             .map_err(|_| "Could not open study data")?;
         let row = subjects::recheck(&db, &share, &approved)?;
@@ -583,7 +634,9 @@ async fn teach_lesson(
             Ok(reply) => reply,
             Err(err) => {
                 session.conversations.lock().unwrap().invalidate_verified();
-                return Err(err);
+                return Err(antigravity::explain(err, cancel, || {
+                    antigravity::ready(&harness_dir, install, cancel)
+                }));
             }
         };
         let checked = subjects::recheck(&db, &share, &approved)?;
@@ -636,6 +689,58 @@ async fn teach_lesson(
             } else {
                 pool.keep(scope, harness);
             }
+        }
+        Ok(reply)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn preview_exam(window: WebviewWindow, share: Value) -> Result<Value, &'static str> {
+    authorize(&window)?;
+    let approved = database(window.clone(), Operation::PreviewExam(share.clone())).await?;
+    *window.state::<Session>().exam_preview.lock().unwrap() = Some((share, approved.clone()));
+    Ok(approved)
+}
+
+/// The teacher reads one practice exam and suggests its questions and keys. It never touches
+/// the desk or study data: the renderer checks the reply and keeps every key a suggestion.
+#[tauri::command]
+async fn read_exam(window: WebviewWindow, share: Value, approved: String) -> Result<String, &'static str> {
+    authorize(&window)?;
+    let ticket = window.state::<Session>().exam_preview.lock().unwrap().take();
+    if ticket
+        .as_ref()
+        .is_none_or(|(scope, payload)| scope != &share || payload != &approved)
+    {
+        return Err("Review the question again before sending.");
+    }
+    let session_window = window.clone();
+    with_harness(window, move |dir, cancel| {
+        let session = session_window.state::<Session>();
+        let install = share["install"].as_str().ok_or("Missing harness")?;
+        let harness_dir = dir.join("harness");
+        let mut harness = verified_harness(&session.conversations, &harness_dir, install, || {
+            antigravity::ready(&harness_dir, install, cancel)
+        })?;
+        let db = storage::open(&study_file(dir).map_err(|_| "Unavailable")?)
+            .map_err(|_| "Could not open study data")?;
+        subjects::recheck_exam(&db, &share, &approved)?;
+        let reply = match harness.exam_with(
+            &approved,
+            share["model"].as_str().ok_or("Select a model")?,
+            cancel,
+        ) {
+            Ok(reply) => reply,
+            Err(err) => {
+                session.conversations.lock().unwrap().invalidate_verified();
+                return Err(antigravity::explain(err, cancel, || {
+                    antigravity::ready(&harness_dir, install, cancel)
+                }));
+            }
+        };
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Stopped.");
         }
         Ok(reply)
     })
@@ -705,27 +810,18 @@ async fn teach_chat(
         let session = owner.state::<Session>();
         let install = share["install"].as_str().ok_or("Missing harness")?;
         let harness_dir = dir.join("harness");
-        let fresh = match session
-            .conversations
-            .lock()
-            .unwrap()
-            .cached_harness(&harness_dir, install)
-        {
-            Some(cached) => cached,
-            None => {
-                let checked = antigravity::ready(&harness_dir, install, &cancel)?;
-                session
-                    .conversations
-                    .lock()
-                    .unwrap()
-                    .remember_verified(install, &checked);
-                checked
-            }
-        };
+        let fresh = verified_harness(&session.conversations, &harness_dir, install, || {
+            antigravity::ready(&harness_dir, install, &cancel)
+        })?;
         let db = storage::open(&study_file(&dir).map_err(|_| "Unavailable")?)
             .map_err(|_| "Could not open study data")?;
         subjects::recheck(&db, &share, &approved)?;
-        let scope = antigravity::Scope::new(&share, &prompt, Value::Null)?;
+        let lane = if share["interview"].is_string() {
+            serde_json::json!([share["interview"], prompt["visibleWork"]["work"]["scope"]])
+        } else {
+            Value::Null
+        };
+        let scope = antigravity::Scope::new(&share, &prompt, lane)?;
         let mut harness = session.conversations.lock().unwrap().take_chat(&scope, fresh);
         if cfg!(debug_assertions) {
             eprintln!("[teacher-timing] chat: {} ms before the model starts", begun.elapsed().as_millis());
@@ -743,7 +839,9 @@ async fn teach_chat(
             Ok(reply) => reply,
             Err(err) => {
                 session.conversations.lock().unwrap().invalidate_verified();
-                return Err(err);
+                return Err(antigravity::explain(err, &cancel, || {
+                    antigravity::ready(&harness_dir, install, &cancel)
+                }));
             }
         };
         if cfg!(debug_assertions) {
@@ -756,7 +854,7 @@ async fn teach_chat(
         Ok(reply)
     })
     .await;
-    result.map_err(|_| "Antigravity stopped")?
+    result.map_err(|_| "The teacher stopped")?
 }
 
 // A stop that lands after the last check must still discard the plan it raced.
@@ -808,6 +906,9 @@ pub fn run() {
             cancel_lesson,
             preview_chat,
             teach_chat,
+            preview_exam,
+            read_exam,
+            export_subject,
             cancel_chat,
             load_study,
             load_pdf,
@@ -883,6 +984,20 @@ mod tests {
         std::fs::create_dir(&app).unwrap();
         crate::storage::open(&new_file).unwrap();
         assert_eq!(super::study_file(&app).unwrap(), new_file);
+    }
+
+    #[test]
+    fn the_sign_in_check_runs_with_the_conversation_pool_unlocked() {
+        let pool = std::sync::Mutex::new(crate::antigravity::Sessions::default());
+        let dir = tempfile::tempdir().unwrap();
+        let mut checked = false;
+        let result = super::verified_harness(&pool, dir.path(), "bundled", || {
+            checked = true;
+            assert!(pool.try_lock().is_ok(), "the pool is still locked during the sign-in check");
+            Err("Not signed in")
+        });
+        assert!(checked);
+        assert_eq!(result.err(), Some("Not signed in"));
     }
 
     fn ticket() -> super::FilingTicket {

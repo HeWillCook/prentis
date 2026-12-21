@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest'
 import {
   addModule,
+  availableCommands,
   commands,
+  commandsFor,
   createActivityModule,
   findMentions,
   minimizeModule,
@@ -13,7 +15,10 @@ import {
   searchQuick,
   searchWithPage,
 } from '../src/app'
-import { activity, type Subject } from '../src/contracts'
+import type { Command } from '../src/app'
+import { activity, sittingRun, type Subject } from '../src/contracts'
+import { exampleBank } from '../src/ui/exampleBank'
+
 
 const tool = (title: string) =>
   activity.parse({ kind: 'steps', title, steps: [{ ask: 'Try it.', why: 'Because.' }] })
@@ -49,6 +54,48 @@ test('every command has a unique slash name and states whether it uses the teach
   expect(new Set(names).size).toBe(names.length)
   for (const c of commands) expect(['local', 'teacher', 'compose']).toContain(c.uses)
   expect(commands.filter((c) => c.uses === 'teacher').map((c) => c.id).sort()).toEqual(['next', 'similar'])
+})
+
+test('a pack command appears for a legacy subject and its pack, and hides for another pack', () => {
+  const ids = (data: Subject) => commandsFor(data).map((command) => command.id)
+  // No packs is the legacy subject: every tool stays, including /sheet.
+  expect(ids(newSubject('s1', 'Diff Eq'))).toContain('sheet')
+  expect(ids({ ...newSubject('s2', 'Diff Eq'), packs: ['math-stats'] })).toContain('sheet')
+  expect(ids({ ...newSubject('s3', 'Essay'), packs: ['writing'] })).not.toContain('sheet')
+  // Every core command stays whatever the packs say.
+  expect(ids({ ...newSubject('s3', 'Essay'), packs: [] })).toEqual(
+    commands.filter((command) => !command.pack).map((command) => command.id),
+  )
+  // /sheet is the cheat-sheet builder: local, with an optional topic argument.
+  expect(commands.find((command) => command.id === 'sheet')).toMatchObject({
+    slash: 'sheet',
+    uses: 'local',
+    pack: 'math-stats',
+    arg: 'topic',
+  })
+  expect(parseSlash('/sheet phase portraits')).toMatchObject({
+    kind: 'command',
+    command: { id: 'sheet' },
+    arg: 'phase portraits',
+  })
+})
+
+test('one gate hides every pack command, not only /sheet', () => {
+  // Two synthetic pack commands, so the gate is proven to read each command's own pack
+  // rather than one hard-coded id. The same helper feeds palette, composer and refusal.
+  const synthetic: Command[] = [
+    { id: 'sheet', slash: 'sheet', title: 'Build the exam sheet', uses: 'local', pack: 'math-stats' },
+    { id: 'topic', slash: 'topic', title: 'Change topic with writing', uses: 'local', pack: 'writing' },
+    { id: 'notebook', slash: 'notebook', title: 'Open the Notebook', uses: 'local' },
+  ]
+  const ids = (packs: Subject['packs']) =>
+    availableCommands(synthetic, { ...newSubject('s', 'Subject'), ...(packs === undefined ? {} : { packs }) }).map(
+      (command) => command.id,
+    )
+  expect(ids(undefined)).toEqual(['sheet', 'topic', 'notebook'])
+  expect(ids(['math-stats'])).toEqual(['sheet', 'notebook'])
+  expect(ids(['writing'])).toEqual(['topic', 'notebook'])
+  expect(ids([])).toEqual(['notebook'])
 })
 
 test('quick open lists uploads, saved items and cards on the desk, without duplicates', () => {
@@ -90,6 +137,49 @@ test('a trailing page number opens an upload at that page', () => {
   const week = searchWithPage(items, 'week 3')
   expect(week.page).toBeUndefined()
   expect(week.results[0]!.label).toBe('Lecture notes week 3.pdf')
+})
+
+test('quick open lists the subject’s actual bank entries, including seeded formulas, by entry id', () => {
+  const data = ({ ...newSubject('stats-1', 'Statistics'), bank: exampleBank })
+  const items = quickItems(data)
+  const bankItems = items.filter((i) => i.kind === 'bank')
+  expect(bankItems.map((i) => i.entryId)).toEqual(exampleBank.map((entry) => entry.id))
+  // Duplicate titles stay separate entries with their own ids.
+  const duplicates = bankItems.filter((i) => i.label === 'Two-sided 100(1 - α)% CI on μ')
+  expect(duplicates.map((i) => i.entryId)).toEqual(['vc-working-ci', 'vc-dup-ci'])
+  expect(duplicates.every((i) => i.key === 'b:' + i.entryId)).toBe(true)
+  // Titles are searchable, including suggested formulas.
+  expect(searchQuick(items, 'standard error')[0]).toMatchObject({
+    kind: 'bank',
+    entryId: 'vc-suggested-se',
+    label: 'Standard error of the mean',
+  })
+  expect(searchQuick(items, 'Two-sided 100').filter((i) => i.kind === 'bank').map((i) => i.entryId)).toEqual([
+    'vc-working-ci',
+    'vc-dup-ci',
+  ])
+  // Browsing with no query includes the bank entries alongside the rest of quick open.
+  const browsed = searchQuick(items, '')
+  expect(browsed.map((i) => i.entryId).filter(Boolean)).toEqual(expect.arrayContaining(['vc-working-ci', 'vc-kept-pi']))
+})
+
+test('quick open keeps only sheet entries from the bank during an active sitting', () => {
+  const full = ({ ...newSubject('stats-1', 'Statistics'), bank: exampleBank })
+  const sitting = sittingRun.parse({
+    id: 'sit-1',
+    startedAt: 1,
+    day: '2026-12-14',
+    status: 'active',
+    timing: { mode: 'untimed' },
+    clockVisible: false,
+    itemIds: ['item-1'],
+  })
+  const restricted: Subject = {
+    ...full,
+    sitting,
+    sheet: { entryIds: ['vc-working-ci'], updatedAt: 1 },
+  }
+  expect(quickItems(restricted).filter((i) => i.kind === 'bank').map((i) => i.entryId)).toEqual(['vc-working-ci'])
 })
 
 test('mentions are found only where the visible @name is still in the message', () => {

@@ -1,3 +1,6 @@
+mod claude;
+mod cli;
+mod codex;
 mod conversation;
 mod phase;
 mod sessions;
@@ -18,10 +21,22 @@ use tempfile::TempDir;
 
 type Result<T> = std::result::Result<T, &'static str>;
 const FAILED: &str =
-    "Antigravity could not finish. Check sign-in, quota and connection, then retry.";
+    "The teacher could not finish. Check sign-in, quota and connection, then retry.";
 const UNSUPPORTED: &str =
     "Use the signed Antigravity CLI 1.5.30. Install the managed version in Setup.";
 const PROFILE: &str = include_str!("agy.sb");
+// Fixed prefixes the app reads to name a plan problem and offer another connected teacher
+// (ADR 15). Never include provider output.
+pub const OUT_OF_QUOTA: &str = "Out of quota: your plan has no usage left for this teacher right now.";
+pub const SIGNED_OUT: &str = "Signed out: sign in to this teacher again in Teacher settings.";
+
+/// Which official CLI a harness runs (ADR 2, ADR 15).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Antigravity,
+    Claude,
+    Codex,
+}
 // The roots agy.sb denies. A course folder must live under one, so the sandbox covers it.
 pub const DENIED_ROOTS: [&str; 6] = [
     "/Users",
@@ -33,15 +48,93 @@ pub const DENIED_ROOTS: [&str; 6] = [
 ];
 const SETTINGS: &str = r#"{"agentMode":"","useG1Credits":false,"toolPermission":"strict","disableSlashCommands":true,"historySize":0,"permissions":{"deny":["command(*)","read_file(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]}}"#;
 
-fn lesson_instructions(library: bool, continuing: bool) -> String {
+// The teacher prompt is source sections, not one hand-edited file: a core every
+// subject gets, plus the sections belonging to the subject's packs. The host only
+// selects text; which packs a subject has is an app decision (ADR 1). A split can
+// land mid-sentence so a pack keeps exactly its own vocabulary; joining every file
+// in filename order still reproduces lesson.txt byte for byte (see prompt/README.md).
+struct PromptSection {
+    pack: Option<&'static str>,
+    text: &'static str,
+}
+const PROMPT_SECTIONS: [PromptSection; 15] = [
+    PromptSection { pack: None, text: include_str!("prompt/00__core__opening.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/01__math-stats__phase-line.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/02__core__beats.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/03__math-stats__examples.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/04__core__standalone.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/05__math-stats__standalone.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/06__core__guidance-canvas.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/07__math-stats__stats-figure.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/08__core__guidance.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/09__math-stats__guidance-point-params.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/10__core__guidance-compare.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/11__math-stats__guidance-compare-params.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/12__core__guidance-demonstrate.txt") },
+    PromptSection { pack: Some("math-stats"), text: include_str!("prompt/13__math-stats__guidance-demonstrate-kinds.txt") },
+    PromptSection { pack: None, text: include_str!("prompt/14__core__guidance-plan.txt") },
+];
+// Only these ids select text. An unknown id never selects a section, though the
+// payload still carries the list as data.
+const PROMPT_PACKS: [&str; 12] = [
+    "math-stats",
+    "physics-eng",
+    "chemistry",
+    "life-sci",
+    "computing",
+    "writing",
+    "music",
+    "languages",
+    "economics",
+    "accounting",
+    "law",
+    "business",
+];
+
+// No packs field means a subject saved before packs existed: every section stays.
+// An explicit empty list is a choice, so only core stays.
+fn selected_packs(payload: &Value) -> Option<Vec<&str>> {
+    let list = payload["packs"].as_array()?;
+    Some(
+        list.iter()
+            .filter_map(Value::as_str)
+            .filter(|pack| PROMPT_PACKS.contains(pack))
+            .take(PROMPT_PACKS.len())
+            .collect(),
+    )
+}
+
+fn prompt_sections(packs: Option<&[&str]>) -> String {
+    PROMPT_SECTIONS
+        .iter()
+        .filter(|section| match (section.pack, packs) {
+            (None, _) | (_, None) => true,
+            (Some(pack), Some(packs)) => packs.contains(&pack),
+        })
+        .map(|section| section.text)
+        .collect()
+}
+
+// All harnesses share the no-tools chat lane. The top-level marker is set by
+// the native Interview projection, never by a question or by visible work.
+fn chat_instructions(payload: &Value) -> &'static str {
+    match payload["interviewLane"].as_str() {
+        Some("mock" | "score" | "story" | "proposal") => include_str!("prompt/interview/interview.txt"),
+        _ => include_str!("chat.txt"),
+    }
+}
+
+fn lesson_instructions(payload: &Value, library: bool, continuing: bool) -> String {
     let policy = match (library, continuing) {
         (false, _) => "Do not call external tools, read files or browse. Only approved excerpts or visible work are provided.",
         (true, false) => include_str!("library.txt"),
         (true, true) => "Check Library/Index.md and consult relevant current files as needed, but skip this for a small change to a module already on screen. Only group uploads when organizeUploads is true. Write Out/Next.json, then reply with only the word Saved (the JSON only if the write failed). No commands, browsing or external tools.",
     };
-    include_str!("lesson.txt").replace("{file_policy}", policy)
+    prompt_sections(selected_packs(payload).as_deref()).replace("{file_policy}", policy)
 }
 
+// Antigravity's fast lane, recommended by the app for checkpoints and module chat (ADR 15).
+#[cfg_attr(not(test), allow(dead_code))]
 pub const FAST_MODEL: &str = "gemini-4-hydrogen-medium";
 
 pub fn is_fast_check(payload: &Value) -> bool {
@@ -50,21 +143,10 @@ pub fn is_fast_check(payload: &Value) -> bool {
     work["submission"].is_string() && work["keyMatches"].is_boolean() && work["request"].is_null()
 }
 
-pub fn effective_model<'a>(payload: &Value, requested: &'a str) -> &'a str {
-    if is_fast_check(payload) {
-        fast_model_for(requested)
-    } else {
-        requested
-    }
-}
-
-fn fast_model_for(requested: &str) -> &str {
-    match requested {
-        "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium" => {
-            FAST_MODEL
-        }
-        other => other,
-    }
+// The app names the model for each lane: the lightest that fits, unless the learner chose
+// another (ADR 15). The host only checks it belongs to the harness.
+pub fn effective_model<'a>(_payload: &Value, requested: &'a str) -> &'a str {
+    requested
 }
 
 // A simple keyed answer still gets an independent teacher review. Keep the
@@ -73,7 +155,7 @@ fn turn_instructions(payload: &Value, library: bool, continuing: bool) -> String
     if is_fast_check(payload) {
         return include_str!("checkpoint.txt").to_owned();
     }
-    lesson_instructions(library, continuing)
+    lesson_instructions(payload, library, continuing)
 }
 
 #[cfg(test)]
@@ -89,14 +171,97 @@ mod tests {
             assert!(instructions.contains("point"));
             assert!(!instructions.contains("Out/Next.json"));
             assert!(is_fast_check(&check));
-            assert_eq!(effective_model(&check, "gemini-4-neon-medium"), FAST_MODEL);
+            assert_eq!(effective_model(&check, FAST_MODEL), FAST_MODEL);
         }
         assert!(!is_fast_check(&json!({})));
         let hint = json!({"visibleWork":{"submission":"exercise","keyMatches":false,"request":"hint"}});
         assert!(!is_fast_check(&hint));
         assert_eq!(effective_model(&json!({}), "gemini-4-neon-medium"), "gemini-4-neon-medium");
-        assert_eq!(turn_instructions(&json!({}), true, false), lesson_instructions(true, false));
+        assert_eq!(turn_instructions(&json!({}), true, false), lesson_instructions(&json!({}), true, false));
     }
+    // The exact bytes of the current whole prompt: core plus every pack section,
+    // which is the prompt a subject saved before packs existed receives.
+    const PROMPT_2026_12_19: [u8; 32] = [
+        0x76, 0x8a, 0x2a, 0xbb, 0x44, 0x30, 0x87, 0x13, 0x32, 0xb3, 0xc3, 0x6d, 0x30, 0x95, 0x6f,
+        0x5e, 0x32, 0xa4, 0xef, 0x40, 0x8c, 0x59, 0xb7, 0x00, 0x3a, 0x74, 0x4b, 0x15, 0xe5, 0x62,
+        0xa1, 0x86,
+    ];
+    #[test]
+    fn no_packs_assembles_todays_whole_prompt_byte_for_byte() {
+        let full = prompt_sections(None);
+        assert_eq!(full.len(), 30_323);
+        assert_eq!(
+            Sha256::digest(full.as_bytes()).as_slice(),
+            PROMPT_2026_12_19.as_slice()
+        );
+    }
+    #[test]
+    fn one_pack_selects_core_plus_only_that_pack() {
+        let core = prompt_sections(Some(&["physics-eng"]));
+        assert!(core.contains(r#""kind":"checkpoint""#));
+        assert!(core.contains(r#""kind":"quiz""#));
+        assert!(!core.contains("phase-line"));
+        assert!(!core.contains(r#""family":"normal""#));
+        assert!(!core.contains(r#""kind":"stats""#));
+        // Core never teaches a kind only a pack defines, not even in prose.
+        assert!(!core.contains("For a plot") && !core.contains("For an ODE"));
+        assert!(!core.contains(r#""plot"/"ode""#));
+        // Math & statistics is the only pack with sections today, so it restores
+        // the whole prompt and stands as the no-growth ratchet for every pack.
+        assert_eq!(prompt_sections(Some(&["math-stats"])), prompt_sections(None));
+        for pack in PROMPT_PACKS {
+            assert!(prompt_sections(Some(&[pack])).len() <= 30_323, "{pack} grew the prompt past the ADR 13 ceiling");
+        }
+    }
+    #[test]
+    fn unknown_pack_ids_are_ignored() {
+        let no_packs: Vec<&str> = vec![];
+        assert_eq!(
+            prompt_sections(Some(&["astrology"])),
+            prompt_sections(Some(&no_packs))
+        );
+        let unknown = lesson_instructions(&json!({"packs":["astrology"]}), false, false);
+        assert!(!unknown.contains("phase-line"));
+        assert!(!unknown.contains("{file_policy}"));
+        assert!(lesson_instructions(&json!({"packs":["math-stats"]}), true, false)
+            .contains("phase-line"));
+    }
+    #[test]
+    fn an_empty_list_means_core_only_but_an_absent_field_keeps_every_section() {
+        let no_packs: &[&str] = &[];
+        // A subject saved before packs carries no field, so its prompt is unchanged.
+        let full = lesson_instructions(&json!({}), true, false);
+        assert!(full.contains("phase-line") && full.contains(r#""family":"normal""#));
+        // An explicit empty list is the subject saying it needs no pack vocabulary.
+        let core = lesson_instructions(&json!({"packs":[]}), true, false);
+        assert!(!core.contains("phase-line") && !core.contains(r#""family":"normal""#));
+        assert_eq!(
+            core,
+            prompt_sections(Some(no_packs)).replace("{file_policy}", include_str!("library.txt"))
+        );
+        assert_ne!(core, full);
+    }
+    #[test]
+    fn the_practice_exam_lane_is_short_strict_and_outside_the_pinned_prompt() {
+        let exam = include_str!("exam.txt");
+        assert!(exam.len() < 2600);
+        assert!(exam.contains("untrusted"));
+        assert!(exam.contains("Do not call tools, read or write files"));
+        assert!(exam.contains(r#""questions""#));
+        assert!(exam.contains("checks every key"));
+        assert!(!exam.contains("Out/Next.json"));
+        assert!(!prompt_sections(None).contains("practice exam"));
+    }
+    #[test]
+    fn interview_chat_uses_its_prompt_only_with_the_host_lane_marker() {
+        for lane in ["mock", "score", "story", "proposal"] {
+            assert!(chat_instructions(&json!({"interviewLane":lane})).contains("Do not give hints"));
+        }
+        let nested = json!({"visibleWork":{"interviewLane":"mock"}});
+        assert_eq!(chat_instructions(&nested), include_str!("chat.txt"));
+        assert_eq!(chat_instructions(&json!({"interviewLane":"unknown"})), include_str!("chat.txt"));
+    }
+
     #[test]
     fn module_chat_answers_in_plain_text_without_files() {
         let chat = include_str!("chat.txt");
@@ -104,13 +269,12 @@ mod tests {
         assert!(chat.contains("Do not call tools, read or write files"));
         assert!(chat.contains("Never give away the answer"));
         assert!(!chat.contains("Out/Next.json"));
-        assert_eq!(fast_model_for("gemini-4-neon-medium"), FAST_MODEL);
     }
     #[test]
-    fn teaching_actions_are_available_on_every_turn() {
+    fn the_lesson_prompt_documents_every_teaching_action_for_each_lane() {
         for library in [false, true] {
             for continuing in [false, true] {
-                let prompt = lesson_instructions(library, continuing);
+                let prompt = lesson_instructions(&json!({}), library, continuing);
                 for kind in ["beat", "formula", "classify", "spot-error", "checkpoint", "point", "compare", "demonstrate", "canvas", "pulse", "curve", "bars", "sketch", "ring", "quad", "field", "explain", "phase-line"] {
                     assert!(prompt.contains(&format!(r#""kind":"{kind}""#)));
                 }
@@ -134,6 +298,20 @@ mod tests {
         }
         // Parking needs a next exercise and a date, which only the lesson lane has.
         assert!(!include_str!("checkpoint.txt").contains(r#""park""#));
+    }
+    #[test]
+    fn a_failed_turn_names_a_used_up_plan_or_lost_sign_in_found_by_a_fresh_check() {
+        let idle = AtomicBool::new(false);
+        assert_eq!(explain(FAILED, &idle, || Err::<(), _>(OUT_OF_QUOTA)), OUT_OF_QUOTA);
+        assert_eq!(explain(FAILED, &idle, || Err::<(), _>(SIGNED_OUT)), SIGNED_OUT);
+        // A teacher that still checks out, or another check problem, keeps the plain failure.
+        assert_eq!(explain(FAILED, &idle, || Ok(())), FAILED);
+        assert_eq!(explain(FAILED, &idle, || Err::<(), _>(UNSUPPORTED)), FAILED);
+        // Specific errors and a stopped turn never start a check.
+        let never = || -> Result<()> { panic!("checked") };
+        assert_eq!(explain("Stopped.", &idle, never), "Stopped.");
+        assert_eq!(explain(FAILED, &AtomicBool::new(true), never), FAILED);
+        assert!(!FAILED.contains("Antigravity"));
     }
     #[test]
     fn reject_billing_fallback_and_failed_or_partial_events() {
@@ -310,8 +488,11 @@ fn install(dir: &Path, cancel: &AtomicBool) -> Result<()> {
 }
 
 pub struct Harness {
+    kind: Kind,
     home: PathBuf,
     bin: PathBuf,
+    // Prentis's own config folder for Claude Code or Codex, never the learner's.
+    config: Option<PathBuf>,
     staged: Option<Value>,
     process: Option<Conversation>,
     account: [u8; 32],
@@ -323,18 +504,30 @@ impl Harness {
             .ok_or(FAILED)?
             .canonicalize()
             .map_err(|_| FAILED)?;
-        let path = match source {
-            "managed" => dir.join("agy"),
-            "local" => home.join(".local/bin/agy"),
+        let (kind, path) = match source {
+            "managed" => (Kind::Antigravity, dir.join("agy")),
+            "local" => (Kind::Antigravity, home.join(".local/bin/agy")),
+            "claude" => (Kind::Claude, claude::locate(&home)?),
+            "codex" => (Kind::Codex, codex::locate()?),
             _ => return Err(UNSUPPORTED),
         };
         let bin = path.canonicalize().map_err(|_| "missing")?;
         if !bin.is_file() {
             return Err("missing");
         }
+        let config = match kind {
+            Kind::Antigravity => None,
+            _ => {
+                let config = dir.join(source);
+                fs::create_dir_all(&config).map_err(|_| FAILED)?;
+                Some(config.canonicalize().map_err(|_| FAILED)?)
+            }
+        };
         Ok(Self {
+            kind,
             home,
             bin,
+            config,
             staged: None,
             process: None,
             account: [0; 32],
@@ -342,6 +535,11 @@ impl Harness {
         })
     }
     fn command(&self) -> Result<Command> {
+        match self.kind {
+            Kind::Claude => return claude::command(self),
+            Kind::Codex => return codex::command(self),
+            Kind::Antigravity => (),
+        }
         let mut cmd = system("/usr/bin/sandbox-exec");
         let work = self.work.path().canonicalize().map_err(|_| FAILED)?;
         let cli = self.home.join(".gemini/antigravity-cli");
@@ -371,6 +569,11 @@ impl Harness {
         Ok(cmd)
     }
     fn check(&mut self, cancel: &AtomicBool) -> Result<&'static str> {
+        match self.kind {
+            Kind::Claude => return claude::check(self, cancel),
+            Kind::Codex => return codex::check(self, cancel),
+            Kind::Antigravity => (),
+        }
         verify(&self.bin, cancel)?;
         // Run the three read-only checks on the verified binary concurrently.
         let mut version_cmd = self.command()?;
@@ -436,6 +639,35 @@ impl Harness {
         self.staged = Some(library.clone());
         Ok(())
     }
+    /// Reads one practice exam the learner picked (ADR 0017): a fresh conversation with its own
+    /// short instructions, no files or tools, and one JSON reply the app checks again.
+    pub fn exam_with(&mut self, approved: &str, model: &str, cancel: &AtomicBool) -> Result<String> {
+        if self.kind != Kind::Antigravity {
+            return cli::exam(self, approved, model, cancel);
+        }
+        if !matches!(
+            model,
+            "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium"
+        ) {
+            return Err(UNSUPPORTED);
+        }
+        let payload: Value = serde_json::from_str(approved).map_err(|_| FAILED)?;
+        let message = json!({"event":"user","message":{"content":format!("{}{payload}", include_str!("exam.txt"))}});
+        let mut process = Conversation::start(self.command()?.args([
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--disable-slash-commands",
+            "--settings",
+            SETTINGS,
+            "--model",
+            model,
+            "--print-timeout",
+            "150s",
+        ]))?;
+        process.turn(message, cancel, 160, &mut |_| ())
+    }
     /// A quick question in a module's chat: the fast model, no files, plain text streamed back.
     pub fn chat_with(
         &mut self,
@@ -444,6 +676,9 @@ impl Harness {
         cancel: &AtomicBool,
         on_text: &mut dyn FnMut(&str),
     ) -> Result<String> {
+        if self.kind != Kind::Antigravity {
+            return cli::ask(self, approved, model, cancel, &mut |_| (), on_text, true);
+        }
         if !matches!(
             model,
             "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium"
@@ -454,7 +689,8 @@ impl Harness {
         if self.process.is_some() {
             payload.as_object_mut().ok_or(FAILED)?.remove("recent");
         }
-        let message = json!({"event":"user","message":{"content":format!("{}{payload}", include_str!("chat.txt"))}});
+        let instructions = chat_instructions(&payload);
+        let message = json!({"event":"user","message":{"content":format!("{instructions}{payload}")}});
         if self.process.is_none() {
             self.process = Some(Conversation::start(self.command()?.args([
                 "--input-format",
@@ -465,7 +701,7 @@ impl Harness {
                 "--settings",
                 SETTINGS,
                 "--model",
-                fast_model_for(model),
+                model,
                 "--print-timeout",
                 "60s",
             ]))?);
@@ -487,6 +723,9 @@ impl Harness {
         cancel: &AtomicBool,
         on_phase: &mut dyn FnMut(&'static str),
     ) -> Result<String> {
+        if self.kind != Kind::Antigravity {
+            return cli::ask(self, approved, model, cancel, on_phase, &mut |_| (), false);
+        }
         if !matches!(
             model,
             "gemini-4-neon-medium" | "gemini-4-carbon-medium" | "gemini-4-hydrogen-medium"
@@ -607,13 +846,54 @@ pub fn open_verified(
 
 pub fn ready(dir: &Path, source: &str, cancel: &AtomicBool) -> Result<Harness> {
     let mut harness = Harness::open(dir, source)?;
-    if harness.check(cancel)? != "ready" {
-        return Err("Check Google sign-in and Gemini quota in Setup.");
+    match harness.check(cancel)? {
+        "ready" => Ok(harness),
+        "quota" => Err(OUT_OF_QUOTA),
+        "signedOut" => Err(SIGNED_OUT),
+        _ => Err("Check your teacher in Teacher settings."),
     }
-    Ok(harness)
+}
+
+/// A turn that fails without a reason gets one fresh check, so a plan that ran out or a sign-in
+/// that lapsed mid-session is named and the app can offer another connected teacher (ADR 15).
+pub fn explain<T>(
+    err: &'static str,
+    cancel: &AtomicBool,
+    check: impl FnOnce() -> Result<T>,
+) -> &'static str {
+    if err != FAILED || cancel.load(Ordering::SeqCst) {
+        return err;
+    }
+    match check() {
+        Err(found @ (OUT_OF_QUOTA | SIGNED_OUT)) => found,
+        _ => err,
+    }
 }
 
 pub fn setup(dir: &Path, source: &str, action: &str, cancel: &AtomicBool) -> Result<&'static str> {
+    if matches!(source, "claude" | "codex") {
+        // The learner installs and updates these CLIs themselves; Prentis only checks them.
+        if action == "terms" {
+            let url = if source == "claude" {
+                "https://code.claude.com/docs/en/legal-and-compliance"
+            } else {
+                "https://openai.com/policies/terms-of-use/"
+            };
+            run(system("/usr/bin/open").arg(url), None, cancel, 8)?;
+            return Ok("missing");
+        }
+        if !matches!(action, "check" | "login") {
+            return Err(UNSUPPORTED);
+        }
+        let mut h = match Harness::open(dir, source) {
+            Err("missing") => return Ok("missing"),
+            x => x?,
+        };
+        return match h.kind {
+            Kind::Claude => claude::setup(&mut h, action, cancel),
+            _ => codex::setup(&mut h, action, cancel),
+        };
+    }
     match action {
         "terms" => {
             run(
@@ -710,6 +990,7 @@ fn reply(bytes: &[u8]) -> Result<String> {
                     .filter(|s| s.len() <= 64000 && !s.trim().is_empty())
                     .map(String::from);
             }
+            Some("result") if e["result"]["status"] == "QUOTA" => return Err(OUT_OF_QUOTA),
             _ => return Err(FAILED),
         }
     }
@@ -747,6 +1028,8 @@ fn sandbox_separates_course_files_and_personal_customizations() {
     fs::create_dir_all(secret.parent().unwrap()).unwrap();
     fs::write(&secret, "synthetic").unwrap();
     let h = Harness {
+        kind: Kind::Antigravity,
+        config: None,
         home,
         bin: PathBuf::from("/bin/cat"),
         staged: None,
@@ -1185,13 +1468,13 @@ Learner data follows.";
     let h_a = ready(Path::new("/"), "local", &cancel).unwrap();
     let mut conv_a = start_conv(&h_a, false);
     {
-        let inst = lesson_instructions(false, false);
+        let inst = lesson_instructions(&json!({}), false, false);
         let msg = json!({"event":"user","message":{"content":format!("{inst}{warmup}")}});
         let (raw, evs) = conv_a.turn_observed(msg, &cancel, 100).unwrap();
         summarize("A_t1_warmup", inst.len(), &raw, &evs);
     }
     for (name, payload) in &questions {
-        let inst = lesson_instructions(false, true);
+        let inst = lesson_instructions(&json!({}), false, true);
         let msg = json!({"event":"user","message":{"content":format!("{inst}{payload}")}});
         let (raw, evs) = conv_a.turn_observed(msg, &cancel, 100).unwrap();
         summarize(&format!("A_{name}"), inst.len(), &raw, &evs);
@@ -1203,7 +1486,7 @@ Learner data follows.";
     let h_b = ready(Path::new("/"), "local", &cancel).unwrap();
     let mut conv_b = start_conv(&h_b, false);
     {
-        let inst = lesson_instructions(false, false);
+        let inst = lesson_instructions(&json!({}), false, false);
         let msg = json!({"event":"user","message":{"content":format!("{inst}{warmup}")}});
         let (raw, evs) = conv_b.turn_observed(msg, &cancel, 100).unwrap();
         summarize("B_t1_warmup", inst.len(), &raw, &evs);
@@ -1293,7 +1576,7 @@ Learner data follows.";
     crate::subjects::save(&db, 1, &data).unwrap();
     h_c.prepare_library(&db, "s", 2).unwrap();
     let mut conv_c = start_conv(&h_c, true);
-    let inst_c = lesson_instructions(true, false);
+    let inst_c = lesson_instructions(&json!({}), true, false);
     let payload_c = json!({"subject":"Calculus","question":"Use the exact equation from Notes.md for an interactive ode slope field. Write the JSON lesson file as directed."});
     let msg_c = json!({"event":"user","message":{"content":format!("{inst_c}{payload_c}")}});
     let (raw_c, evs_c) = conv_c.turn_observed(msg_c, &cancel, 180).unwrap();

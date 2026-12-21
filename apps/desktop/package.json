@@ -5,7 +5,7 @@
   "scripts": {
     "web": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build:web": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "test": "vitest run --exclude tests/performance.test.ts && vitest run tests/performance.test.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

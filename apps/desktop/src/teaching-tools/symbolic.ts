@@ -52,7 +52,9 @@ type FnName =
   | 'ln'
   | 'log'
 
-const MAX_LEN = 400
+// The longest expression parseMath reads. Callers that ask it about a longer string must
+// not read the refusal as "this is malformed".
+export const maxMathInput = 400
 const MAX_TOKENS = 160
 const MAX_DEPTH = 24
 
@@ -141,7 +143,7 @@ function readBracketGroup(src: string, openIdx: number): { content: string; end:
 }
 
 function expandLatex(input: string, depth = 0): string | undefined {
-  if (depth > 8 || input.length > MAX_LEN * 2) return undefined
+  if (depth > 8 || input.length > maxMathInput * 2) return undefined
   let s = input
     .trim()
     .replace(/^\$\$|\$\$$/g, '')
@@ -312,7 +314,7 @@ function classifyIdent(raw: string): Token[] | undefined {
 }
 
 function tokenize(src: string): Token[] | undefined {
-  if (!src || src.length > MAX_LEN * 2) return undefined
+  if (!src || src.length > maxMathInput * 2) return undefined
   const raw: Token[] = []
   let i = 0
   while (i < src.length) {
@@ -403,7 +405,7 @@ function tokenize(src: string): Token[] | undefined {
 }
 
 export function parseMath(input: string): Ast | undefined {
-  if (!input || input.length > MAX_LEN) return undefined
+  if (!input || input.length > maxMathInput) return undefined
   const expanded = expandLatex(input)
   if (!expanded) return undefined
   const tokens = tokenize(expanded)
@@ -869,7 +871,7 @@ function hasSumInsideProduct(node: Ast): boolean {
   return false
 }
 
-function splitTopLevel(input: string, sep: string): string[] {
+export function splitTopLevel(input: string, sep: string): string[] {
   const parts: string[] = []
   let depth = 0
   let cur = ''

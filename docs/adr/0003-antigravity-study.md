@@ -4,7 +4,7 @@ status: accepted
 
 # Start live study with Antigravity
 
-[ADR 4](0004-subject-folders.md) updates file access and storage for linked subjects.
+[ADR 4](0004-subject-folders.md) updates file access and storage for linked subjects. [ADR 15](0015-claude-code-codex-and-model-choice.md) (proposed) adds Claude Code and Codex beside Antigravity and moves the per-feature model choice into the app.
 
 On December 12 the learner selected Google Antigravity CLI for personal math study. This changes the provider order in [ADR 2](0002-local-provider-harnesses.md). Codex and Claude Code remain disconnected.
 

@@ -11,10 +11,46 @@ const LIMIT: usize = 4_000_000;
 pub(super) struct Conversation {
     child: Child,
     events: Receiver<Vec<u8>>,
+    input: Input,
+}
+
+/// How a user event reaches the CLI. Antigravity and Claude Code keep stdin open between
+/// turns; `codex exec` reads one prompt to end of input and answers once (ADR 15).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Input {
+    Antigravity,
+    Claude,
+    Codex,
+}
+impl Input {
+    fn encode(self, message: &Value) -> (Vec<u8>, bool) {
+        let content = &message["message"]["content"];
+        match self {
+            Input::Antigravity => (format!("{message}\n").into_bytes(), false),
+            Input::Claude => (
+                format!("{}\n", json!({"type":"user","message":{"role":"user","content":content}})).into_bytes(),
+                false,
+            ),
+            Input::Codex => (content.as_str().unwrap_or_default().as_bytes().to_vec(), true),
+        }
+    }
+}
+
+/// Turns another CLI's events into the Antigravity events the turn loop reads, so phases,
+/// timing and `reply` stay one implementation. Anything unexpected becomes a failed result.
+pub(super) trait Translate: Send {
+    fn push(&mut self, event: Value) -> Vec<Value>;
+}
+pub(super) fn failed(status: &str) -> Value {
+    json!({"event":"result","result":{"status":status}})
 }
 
 impl Conversation {
     pub fn start(command: &mut Command) -> Result<Self> {
+        Self::start_as(command, Input::Antigravity, None)
+    }
+
+    pub fn start_as(command: &mut Command, input: Input, mut translate: Option<Box<dyn Translate>>) -> Result<Self> {
         let mut child = command
             .process_group(0)
             .stdin(Stdio::piped())
@@ -32,14 +68,24 @@ impl Conversation {
                 .read_until(b'\n', &mut line)
             {
                 Ok(n) if n <= LIMIT && line.last() == Some(&b'\n') => {
-                    if send.send(line).is_err() {
+                    let lines = match translate.as_mut() {
+                        None => vec![line],
+                        Some(t) => match serde_json::from_slice::<Value>(&line) {
+                            Ok(event) => t.push(event),
+                            Err(_) => vec![failed("ERROR")],
+                        }
+                        .into_iter()
+                        .map(|event| format!("{event}\n").into_bytes())
+                        .collect(),
+                    };
+                    if lines.into_iter().any(|line| send.send(line).is_err()) {
                         break;
                     }
                 }
                 _ => break,
             }
         });
-        Ok(Self { child, events })
+        Ok(Self { child, events, input })
     }
 
     #[cfg(test)]
@@ -79,8 +125,10 @@ impl Conversation {
         // independent of pipe capacity and recover stdin for the next turn.
         let mut pipe = self.child.stdin.take().ok_or(FAILED)?;
         let (tx, rx) = mpsc::channel();
+        let (input, close) = self.input.encode(&message);
         std::thread::spawn(move || {
-            if writeln!(pipe, "{message}").is_ok() {
+            // A one-shot CLI starts only once its input ends, so its pipe is dropped here.
+            if pipe.write_all(&input).is_ok() && !close {
                 let _ = tx.send(pipe);
             }
         });
@@ -109,10 +157,12 @@ impl Conversation {
                 on_phase(phase.label());
             }
             if event["event"] == "result" {
-                self.child.stdin = Some(
-                    rx.recv_timeout(Duration::from_secs(1))
-                        .map_err(|_| FAILED)?,
-                );
+                if !close {
+                    self.child.stdin = Some(
+                        rx.recv_timeout(Duration::from_secs(1))
+                            .map_err(|_| FAILED)?,
+                    );
+                }
                 if cancel.load(Ordering::SeqCst) {
                     break;
                 }
@@ -207,6 +257,43 @@ mod tests {
         assert_eq!(phases, ["Checking"; 3]);
         cancel.store(true, Ordering::SeqCst);
         assert!(cli.turn(json!(4), &cancel, 2, &mut |_| ()).is_err());
+    }
+
+    struct Echo;
+    impl Translate for Echo {
+        fn push(&mut self, event: Value) -> Vec<Value> {
+            vec![json!({"event":"result","result":{"status":"SUCCESS","response":event["said"]}})]
+        }
+    }
+    #[test]
+    fn a_one_shot_cli_gets_only_the_text_and_answers_after_its_input_ends() {
+        // `cat` returns only at end of input, so this hangs unless the pipe is closed.
+        let mut cli = Conversation::start_as(
+            Command::new("/bin/sh").args(["-c", r#"text=$(cat); printf '{"said":"%s"}\n' "$text""#]),
+            Input::Codex,
+            Some(Box::new(Echo)),
+        )
+        .unwrap();
+        let message = json!({"event":"user","message":{"content":"hello"}});
+        assert_eq!(cli.turn(message, &AtomicBool::default(), 5, &mut |_| ()).unwrap(), "hello");
+    }
+
+    #[test]
+    fn claude_gets_a_user_message_and_malformed_output_fails() {
+        let (bytes, close) = Input::Claude.encode(&json!({"event":"user","message":{"content":"hi"}}));
+        assert!(!close);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            json!({"type":"user","message":{"role":"user","content":"hi"}})
+        );
+        let mut cli = Conversation::start_as(
+            Command::new("/bin/sh").args(["-c", "read line; echo not-json; sleep 5"]),
+            Input::Claude,
+            Some(Box::new(Echo)),
+        )
+        .unwrap();
+        let message = json!({"event":"user","message":{"content":"hi"}});
+        assert!(cli.turn(message, &AtomicBool::default(), 3, &mut |_| ()).is_err());
     }
 }
 

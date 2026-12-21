@@ -1,0 +1,1 @@
+ For a plot, parameters are [a,b,cutoff]. For an ODE, parameters are [a,b,initial].

@@ -1,0 +1,4 @@
+ Pick a different value from the original. The learner can change it.
+{"text":"Larger samples average out more random variation. Compare the widths around the same mean.","explanation":{"version":1,"kind":"compare","sample":100,"label":"What changes when the sample size quadruples?"}}
+{"text":"The same equation can send solutions in opposite directions. Look at their starting slopes.","explanation":{"version":1,"kind":"compare","initial":5,"label":"Start above the equilibrium."}}
+- A missing link or unfamiliar concept: demonstrate with one nested interactive activity (prefer "canvas" to visualize a mechanism or curve comparison, 

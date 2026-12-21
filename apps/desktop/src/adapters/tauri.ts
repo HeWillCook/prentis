@@ -27,12 +27,22 @@ export const studyStore: StudyStore = {
   finishClose: () => invoke('finish_study'),
 }
 
-import { diskFile, folderReport, learnerProfile, subject, reference, locatedPassage, type StudioPort } from '../contracts'
-function projectRow(row: { data: unknown; revision: number } | null) {
-  return row && { data: subject.parse(row.data), revision: row.revision }
-}
+import { diskFile, folderReport, learnerProfile, parseSubjectForLoad, subject, reference, locatedPassage, type StudioPort } from '../contracts'
 const unavailable = new Map<string, number>()
 const folderWarnings = new Map<string, string>()
+// A sitting that failed strict validation stays here until the learner writes a new valid one,
+// so an unrelated autosave never silently deletes a corrupt or future-version sitting on disk.
+const quarantinedSittings = new Map<string, unknown>()
+function rememberQuarantinedSitting(id: string, sitting: unknown) {
+  if (sitting !== undefined) quarantinedSittings.set(id, sitting)
+  else quarantinedSittings.delete(id)
+}
+function projectRow(row: { data: unknown; revision: number } | null) {
+  if (!row) return null
+  const loaded = parseSubjectForLoad(row.data)
+  rememberQuarantinedSitting(loaded.data.id, loaded.quarantined?.sitting)
+  return { data: loaded.data, revision: row.revision }
+}
 // A cancelled native turn must release its ticket and child before a replacement starts.
 let inFlight: Promise<string> | undefined
 let stopping = Promise.resolve()
@@ -54,7 +64,7 @@ export const studioPort: StudioPort = {
     async open() {
       const candidate = await invoke('subject_folder', { id: '', action: 'open' })
       if (candidate === null) return null
-      subject.parse(candidate)
+      parseSubjectForLoad(candidate)
       return projectRow(await invoke('subject_folder', { id: '', action: 'adopt' }))
     },
     async organize(id, revision, groups) {
@@ -63,7 +73,7 @@ export const studioPort: StudioPort = {
         revision,
         groups,
       })
-      return { data: subject.parse(row.data), revision: row.revision }
+      return projectRow(row)!
     },
     status: (id) => invoke('subject_folder', { id, action: 'status' }),
     async manage(id, action) {
@@ -103,14 +113,21 @@ export const studioPort: StudioPort = {
   },
   async load(id) {
     const row = await invoke<{ data: unknown; revision: number }>('load_subject', { id })
-    return { data: subject.parse(row.data), revision: row.revision }
+    const loaded = parseSubjectForLoad(row.data)
+    rememberQuarantinedSitting(id, loaded.quarantined?.sitting)
+    return { data: loaded.data, revision: row.revision }
   },
   async save(data, revision) {
     const snapshot = subject.parse(data)
+    const keepQuarantinedSitting = snapshot.sitting === undefined && quarantinedSittings.has(data.id)
+    const payload = keepQuarantinedSitting
+      ? { ...snapshot, sitting: quarantinedSittings.get(data.id) }
+      : snapshot
     const saved = await invoke<{ revision: number; warning: string | null }>('save_subject', {
-      data: snapshot,
+      data: payload,
       revision,
     })
+    if (snapshot.sitting !== undefined) quarantinedSittings.delete(data.id)
     if (saved.warning) folderWarnings.set(data.id, saved.warning)
     else folderWarnings.delete(data.id)
     return saved.revision
@@ -138,6 +155,9 @@ export const studioPort: StudioPort = {
     return track(invoke<string>('teach_lesson', { share, approved, progress }))
   },
   previewChat: (share) => invoke<string>('preview_chat', { share }),
+  previewExam: (share) => track(invoke<string>('preview_exam', { share })),
+  readExam: (share, approved) => track(invoke<string>('read_exam', { share, approved })),
+  exportSubject: (folder, files) => invoke<string | null>('export_subject', { folder, files }),
   cancelChat: () => invoke<void>('cancel_chat'),
   chat(share, approved, onText) {
     const text = new Channel<string>()

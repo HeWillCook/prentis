@@ -3,12 +3,21 @@ import type { EvidenceRecord } from '../contracts'
 // Personal-subject progress derived only from app-owned evidence. Questions,
 // pauses and dismissals never appear here, so they can never lower anything.
 export type StepLevel = 'not checked' | 'with help' | 'reviewed' | 'independent'
-export type TopicProgress = { level: StepLevel; retention: boolean; attempts: number; last?: EvidenceRecord }
+export type TopicProgress = {
+  level: StepLevel
+  // Two successes on different tasks, a day or more apart: the older recall claim.
+  retention: boolean
+  // The latest relevant success was recorded retention: clean, on a fresh variant, a week
+  // after the last one. It is still independence; the label is what changes.
+  retained: boolean
+  attempts: number
+  last?: EvidenceRecord
+}
 
 const retentionDelay = 86_400_000
 
 export function helpKinds(help: EvidenceRecord['help']) {
-  return Number(help.hint > 0) + Number(help.walkthrough) + Number(help.visual)
+  return Number(help.hint > 0) + Number(help.walkthrough) + Number(help.visual) + Number(!!help.reference)
 }
 function unaided(help: EvidenceRecord['help']) {
   return !helpKinds(help) && !help.revealed
@@ -21,7 +30,12 @@ export function stepProgress(records: EvidenceRecord[], now: number) {
   const ordered = records.filter((r) => r.at <= now).sort((a, b) => a.at - b.at)
   for (const record of ordered) {
     const key = record.topicId ?? ''
-    const topic = topics.get(key) ?? { level: 'not checked' as StepLevel, retention: false, attempts: 0 }
+    const topic = topics.get(key) ?? {
+      level: 'not checked' as StepLevel,
+      retention: false,
+      retained: false,
+      attempts: 0,
+    }
     topics.set(key, topic)
     topic.attempts++
     topic.last = record
@@ -33,6 +47,8 @@ export function stepProgress(records: EvidenceRecord[], now: number) {
       topic.retention ||= earlier.some(
         (prior) => prior.task !== record.task && prior.day !== record.day && record.at - prior.at >= retentionDelay,
       )
+      // The newest clean success decides the label: a recorded retention, or an ordinary one.
+      topic.retained = record.retention === true
       independent.set(key, [...earlier, record])
       topic.level = 'independent'
     } else if (topic.level !== 'independent') {
@@ -53,6 +69,7 @@ export function isStuck(records: EvidenceRecord[], at: { thread: string; board: 
     if (help.hint > 0) kinds.add('hint')
     if (help.walkthrough) kinds.add('walkthrough')
     if (help.visual) kinds.add('visual')
+    if (help.reference) kinds.add('reference')
   }
   return kinds.size >= 2
 }

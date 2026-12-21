@@ -19,7 +19,7 @@ export function TeacherStatusBubble({ stage, since }: { stage: string; since?: n
   return (
     <div className="teacher-bubble teacher-status">
       <span role="status">{stage}…</span>
-      {seconds >= showElapsedAfter && <span aria-hidden="true">{seconds} s</span>}
+      {seconds >= showElapsedAfter && <span data-time="" aria-hidden="true">{seconds} s</span>}
     </div>
   )
 }

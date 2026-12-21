@@ -1,4 +1,5 @@
 import { chatLimit, type ChatMessage, type Subject, type WorkspaceModule } from '../contracts'
+import { sittingAllows } from '../learning'
 import { ensureWorkspace, withWorkspace } from './workspace'
 import { savedFor } from './saved'
 
@@ -18,9 +19,15 @@ export function chatAbout(prefix: string): string | undefined {
 }
 
 /** Appends a message, keeping the newest `chatLimit`, and mirrors the chat onto the module's saved item. */
-export function addChatMessage(data: Subject, moduleId: string, message: ChatMessage): Subject {
+export function addChatMessage(
+  data: Subject,
+  moduleId: string,
+  message: ChatMessage,
+): { data: Subject; reason?: string } {
+  const permission = sittingAllows(data, 'chat')
+  if (!permission.allowed) return { data, reason: permission.refusal }
   const mod = ensureWorkspace(data).modules.find((m) => m.id === moduleId)
-  if (!mod) return data
+  if (!mod) return { data }
   const chat = [...(mod.chat ?? []), message].slice(-chatLimit)
   let next = withWorkspace(data, (ws) => ({
     ...ws,
@@ -28,7 +35,7 @@ export function addChatMessage(data: Subject, moduleId: string, message: ChatMes
   }))
   const saved = savedFor(next, { ...mod, chat })
   if (saved) next = { ...next, saved: (next.saved ?? []).map((i) => (i.id === saved.id ? { ...i, chat } : i)) }
-  return next
+  return { data: next }
 }
 
 /** What the chat model sees besides the question: the module, the pointed part and recent messages. */
@@ -42,9 +49,15 @@ export function chatFocus(moduleFocus: object, mod: WorkspaceModule, about?: str
 }
 
 /** Show anyway: the learner chose to see a held-back answer in the chat. Mirrors onto the saved item. */
-export function revealChatSpoiler(data: Subject, moduleId: string, index: number): Subject {
+export function revealChatSpoiler(
+  data: Subject,
+  moduleId: string,
+  index: number,
+): { data: Subject; reason?: string } {
+  const permission = sittingAllows(data, 'reveal')
+  if (!permission.allowed) return { data, reason: permission.refusal }
   const mod = ensureWorkspace(data).modules.find((m) => m.id === moduleId)
-  if (!mod?.chat?.[index]?.spoiler) return data
+  if (!mod?.chat?.[index]?.spoiler) return { data }
   const chat = mod.chat.map((c, i) =>
     i === index ? { from: c.from, text: c.spoiler!, ...(c.about ? { about: c.about } : {}), at: c.at } : c,
   )
@@ -54,5 +67,5 @@ export function revealChatSpoiler(data: Subject, moduleId: string, index: number
   }))
   const saved = savedFor(next, { ...mod, chat })
   if (saved) next = { ...next, saved: (next.saved ?? []).map((i) => (i.id === saved.id ? { ...i, chat } : i)) }
-  return next
+  return { data: next }
 }

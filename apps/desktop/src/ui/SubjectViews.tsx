@@ -1,94 +1,34 @@
-import { useEffect, useRef, useState } from 'react'
-import {
-  Activity,
-  ArrowLeft,
-  ArrowRight,
-  BookOpen,
-  Check,
-  ChevronRight,
-  Files,
-  GraduationCap,
-  List,
-  ListTree,
-  Map,
-  PanelLeft,
-  Pause,
-  Play,
-  Route,
-  Upload,
-} from 'lucide-react'
-import { guidance, mainThread, overviewOf, pathLevels, subjectHistory, type PathLevel, type SavedItem } from '../app'
-import { Overview } from './Overview'
-import { useMaterialSearch } from './useMaterialSearch'
-import {
-  type StoredMaterial,
-  type StudioPort,
-  blankWork,
-  type Proposal,
-  type Reference,
-  type Subject,
-  type Work,
-} from '../contracts'
-import { ActivityBadge, FileBadge, folderLabel, formatFileSize } from './FileBadge'
-import { FileViewer } from './FileViewer'
-import { PracticeMode } from './Practice'
+import { useState } from 'react'
+import { ArrowRight, FileText, GraduationCap, Route } from 'lucide-react'
+import { blankWork, type Proposal, type Work } from '../contracts'
+import type { SavedItem, SittingContext } from '../app'
 import { MathBench, MathText } from './MathBench'
-import { PathConnector } from './PathConnector'
-import { DraftingPrint } from './DraftingPrint'
+import { PracticeMode } from './Practice'
 import { Modal } from './StudySetup'
-import { usePreference } from './usePreference'
-
-const levelNames: Record<PathLevel, string> = {
-  'not checked': 'Not checked',
-  'with help': 'With help',
-  reviewed: 'Reviewed by teacher',
-  independent: 'Independent',
-  parked: 'Parked',
-}
 
 const pages = [
-  ['Progress', Route],
   ['Learn', GraduationCap],
-  ['Topics', ListTree],
-  ['Artifacts', Files],
+  ['Progress', Route],
+  ['Library', FileText],
 ] as const
 export type Page = (typeof pages)[number][0]
 
-export function SubjectNav({
-  data,
+// The subject's three destinations sit together in the one top bar, next to its name.
+export function SubjectTabs({
   page,
   go,
-  children,
   disabled,
 }: {
-  data: Subject
   page: Page
   go: (page: Page) => void
-  children?: React.ReactNode
   disabled: boolean
 }) {
-  const [mode, resize] = usePreference('subjectNav', ['expanded', 'collapsed'])
-  const collapsed = mode === 'collapsed'
   return (
-    <nav aria-label="Subject" className={collapsed ? 'folded' : ''}>
-      <div className="nav-title">
-        <button
-          className="icon"
-          aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
-          aria-expanded={!collapsed}
-          onClick={() => resize(collapsed ? 'expanded' : 'collapsed')}
-        >
-          <PanelLeft />
-        </button>
-        <span>Subject</span>
-      </div>
-      <div className="subject" title={data.name}>
-        <BookOpen />
-        <span>{data.name}</span>
-      </div>
+    <nav aria-label="Subject" className="subject-tabs">
       {pages.map(([name, Icon]) => (
         <button
           key={name}
+          type="button"
           disabled={disabled}
           onClick={() => go(name)}
           title={name}
@@ -100,7 +40,6 @@ export function SubjectNav({
           <span>{name}</span>
         </button>
       ))}
-      {children}
     </nav>
   )
 }
@@ -125,7 +64,7 @@ export function ProposalView({
       <ol>
         {plan.steps.map((s, i) => (
           <li key={i} className={i + 1 === plan.next ? 'suggested' : ''}>
-            <MathText>{s.topic}</MathText> <small>{s.minutes} min</small>
+            <MathText>{s.topic}</MathText> <small data-time>{s.minutes} min</small>
           </li>
         ))}
       </ol>
@@ -147,394 +86,18 @@ export function ProposalView({
   )
 }
 
-type Props = {
-  port: StudioPort
-  data: Subject
-  page: Page
-  topic?: string
-  pick: (id?: string) => void
-  go: (p: Page) => void
-  ask: (text: string) => void
-  open: (item: SavedItem) => void
-  calibrate: () => void
-  edit: (patch: Partial<Subject>) => void
-  openParked: (parkId: string) => void
-  showProfile?: () => void
-  materials: (r: Reference | null) => void
-  start: () => void
-  viewingFile?: StoredMaterial
-  onViewFile?: (file?: StoredMaterial) => void
-  onOpenDocument?: (file: StoredMaterial) => void
-}
-export function SubjectViews({
-  port,
-  data,
-  page,
-  topic,
-  pick,
-  go,
-  ask,
-  open,
-  materials,
-  start,
-  calibrate,
-  edit,
-  openParked,
-  showProfile,
-  viewingFile,
-  onViewFile,
-  onOpenDocument,
-}: Props) {
-  const [view, setView] = usePreference('pathView', ['map', 'list'])
-  const [section, setSection] = useState<'Created in Prentis' | 'Uploads'>('Created in Prentis')
-  const [search, query] = useState('')
-  const [localFile, setLocalFile] = useState<StoredMaterial>()
-  const activeFile = viewingFile ?? localFile
-  const setActiveFile = (f?: StoredMaterial) => {
-    setLocalFile(f)
-    onViewFile?.(f)
-  }
-  const { steps, next, pending } = guidance(data)
-  const levels = pathLevels(data, Date.now())
-  const currentKey = useRef<HTMLLIElement>(null)
-  useEffect(() => {
-    const key = currentKey.current
-    const map = key?.parentElement
-    if (key && map && view === 'map')
-      map.scrollLeft = key.offsetLeft - (map.clientWidth - key.offsetWidth) / 2
-  }, [view, page, topic, next?.id])
-  const topics = subjectHistory(data)
-  const detail = topics.find((t) => t.id === topic)
-  const items = (detail ? [detail] : topics).flatMap((t) => t.items)
-  const plan = mainThread(data).entries[pending]?.plan
-  const matches = (s: string) => s.toLowerCase().includes(search.trim().toLowerCase())
-  const created = items.filter(
-    (i) => i.entry.tool && matches(i.entry.tool.title + ' ' + i.topic + ' ' + i.entry.tool.kind),
-  )
-  const result = useMaterialSearch(port, data.id, data.sources, section === 'Uploads' ? search : '')
-  const files = result.files.filter(
-    (f) => !detail || items.some((i) => i.entry.refs.some((r) => r.id === f.id)),
-  )
-  const sectionList = (
-    <section className="guide-library">
-      <div className="path-title">
-        <div className="tabs">
-          {(['Created in Prentis', 'Uploads'] as const).map((name) => (
-            <button key={name} aria-pressed={section === name} onClick={() => setSection(name)}>
-              {name}
-            </button>
-          ))}
-        </div>
-        <button onClick={() => materials(null)}>
-          <Upload /> Add files
-        </button>
-      </div>
-      <input
-        type="search"
-        placeholder="Search materials"
-        aria-label="Search artifacts"
-        maxLength={300}
-        value={search}
-        onChange={(e) => query(e.target.value)}
-      />
-      {result.status && <small role="status">{result.status}</small>}
-      {section === 'Uploads' ? (
-        files.length ? (
-          <div className="artifact-compact-list">
-            {files.map((f) => (
-              <button
-                key={f.id}
-                className="artifact-row compact"
-                title={f.disk ? f.name + ' · ' + f.disk.path : f.name}
-                onClick={() => {
-                  if (f.disk && port.folder?.readFile) {
-                    setActiveFile(f)
-                  } else {
-                    materials({ id: f.id, page: result.hits?.get(f.id) ?? 0 })
-                  }
-                }}
-              >
-                <FileBadge name={f.name} compact />
-                <span className="artifact-row-text">
-                  <span className="artifact-row-name">{f.name}</span>
-                  <small>
-                    {f.disk ? formatFileSize(f.disk.size) + ' · ' + folderLabel(f.disk.path) : 'Saved text'}
-                  </small>
-                </span>
-                <ChevronRight />
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p>{search ? 'No matching files.' : 'No uploads here yet.'}</p>
-        )
-      ) : created.length ? (
-        <div className="artifact-compact-list">
-          {created
-            .toSorted(
-              (a, b) =>
-                Number(b.threadId === data.active) - Number(a.threadId === data.active) || b.index - a.index,
-            )
-            .map((item) => (
-              <button className="artifact-row compact" key={item.key} onClick={() => open(item)}>
-                <ActivityBadge kind={item.entry.tool!.kind} />
-                <span className="artifact-row-text">
-                  <span className="artifact-row-name">
-                    <MathText>{item.entry.tool!.title}</MathText>
-                  </span>
-                  <small>
-                    <MathText>{item.topic}</MathText> ·{' '}
-                    {item.entry.origin === 'agent'
-                      ? 'Teacher'
-                      : item.entry.origin === 'folder'
-                        ? 'Subject folder'
-                        : 'Prentis'}{' '}
-                    · {item.entry.tool!.kind}
-                  </small>
-                </span>
-                <ChevronRight />
-              </button>
-            ))}
-        </div>
-      ) : (
-        <p>{search ? 'No matching activities.' : 'Activities your teacher makes will appear here.'}</p>
-      )}
-    </section>
-  )
-  if (activeFile && (page === 'Artifacts' || detail)) {
-    return (
-      <section className="study-view course-view viewer-view" key={page + ':file:' + activeFile.id}>
-        <FileViewer
-          subjectId={data.id}
-          port={port}
-          file={activeFile}
-          backLabel={detail ? detail.name : 'Artifacts'}
-          close={() => setActiveFile(undefined)}
-          ask={(q) => {
-            setActiveFile(undefined)
-            ask(q)
-          }}
-        />
-        {onOpenDocument && (
-          <div style={{ padding: '8px 16px' }}>
-            <button
-              className="primary"
-              onClick={() => {
-                onOpenDocument(activeFile)
-                setActiveFile(undefined)
-                go('Learn')
-              }}
-            >
-              Open on workspace
-            </button>
-          </div>
-        )}
-      </section>
-    )
-  }
-  return (
-    <section className="study-view course-view" key={page + topic}>
-      <div className="course-body">
-        {detail ? (
-          <>
-            <button className="back-link" onClick={() => pick()}>
-              <ArrowLeft /> {page}
-            </button>
-            <div className="course-intro">
-              <h1>
-                <MathText>{detail.name}</MathText>
-              </h1>
-              <p>
-                <MathText>{steps.find((s) => s.id === detail.id)?.task ?? ''}</MathText>
-              </p>
-            </div>
-            {sectionList}
-            <section className="topic-section">
-              <h2>History</h2>
-              {!items.length && <p>No work here yet.</p>}
-              {items.map((item) => (
-                <details className="history-record" key={item.key}>
-                  <summary>
-                    <MathText>{item.entry.question || item.entry.tool?.title || 'Introduction'}</MathText>
-                  </summary>
-                  <p>
-                    <MathText>{item.entry.text}</MathText>
-                  </p>
-                  {item.draft && <p>Unsent draft · {item.draft}</p>}
-                  {Object.entries(item.entry.work.responses ?? {}).map(([step, response]) =>
-                    Number(step) !== item.entry.work.index && response.input ? (
-                      <p key={step}>
-                        Step {Number(step) + 1} · {response.input}
-                      </p>
-                    ) : null,
-                  )}
-                  {item.entry.work.input && <p>Your reasoning · {item.entry.work.input}</p>}
-                  {item.entry.tool && <button onClick={() => open(item)}>Review activity</button>}
-                </details>
-              ))}
-            </section>
-          </>
-        ) : page === 'Topics' ? (
-          <>
-            <div className="course-intro">
-              <h1>Topics</h1>
-              <p>Review a topic without leaving your place in Learn.</p>
-            </div>
-            {!steps.length && !items.some((i) => i.entry.tool || i.entry.question) && (
-              <p>Topics will appear as you plan and practice.</p>
-            )}
-            <ol className="topic-index">
-              {topics
-                .filter(
-                  (t) =>
-                    !t.id.startsWith('thread-') ||
-                    t.items.some((i) => i.entry.tool || i.entry.question || i.draft),
-                )
-                .toSorted((a, b) => a.name.localeCompare(b.name))
-                .map((t) => (
-                  <li key={t.id}>
-                    <button className="topic-link" onClick={() => pick(t.id)}>
-                      <span className="topic-name">
-                        <MathText>{t.name}</MathText>
-                      </span>
-                      <small>
-                        {t.items.length === 1
-                          ? '1 entry'
-                          : t.items.length
-                            ? t.items.length + ' entries'
-                            : 'Not started'}
-                      </small>
-                      <ChevronRight />
-                    </button>
-                  </li>
-                ))}
-            </ol>
-          </>
-        ) : page === 'Artifacts' ? (
-          <>
-            <div className="course-intro">
-              <h1>Artifacts</h1>
-              <p>{data.name}</p>
-            </div>
-            {sectionList}
-          </>
-        ) : (
-          <>
-            <div className="course-intro">
-              <DraftingPrint />
-              <h1>{data.name}</h1>
-              {(data.goal || !overviewOf(data)) && (
-                <p>
-                  <MathText>{data.goal || 'Set a goal with your teacher.'}</MathText>
-                </p>
-              )}
-            </div>
-            {plan ? (
-              <ProposalView
-                plan={plan}
-                start={start}
-                disabled={false}
-                revise={() => ask('I’d like to change ')}
-              />
-            ) : (
-              <Overview data={data} edit={edit} go={go} openParked={openParked} showProfile={showProfile} />
-            )}
-            {!!steps.length && !data.calibrating && (
-              <>
-                <div className="path-title">
-                  <h2>Learning path</h2>
-                  <div className="tabs">
-                    {(['map', 'list'] as const).map((v) => (
-                      <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>
-                        {v === 'map' ? (
-                          <>
-                            <Map /> Map
-                          </>
-                        ) : (
-                          <>
-                            <List /> List
-                          </>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <ol className={'course-path path-' + view}>
-                  {steps.map((s, index) => {
-                    const current = next === s
-                    const topicEntries = topics.find((t) => t.id === s.id)?.items ?? []
-                    const old = topicEntries.findLast((i) => i.entry.tool)
-                    const level = levels.get(s.id) ?? 'not checked'
-                    const practiced = level !== 'not checked'
-                    return (
-                      <li key={s.id} ref={current ? currentKey : null} data-current={current} data-practiced={practiced}>
-                        {view === 'map' && index < steps.length - 1 && <PathConnector />}
-                        {current && <span className="up-next">Up next</span>}
-                        <button
-                          aria-label={'Learn: ' + s.topic}
-                          className={'key path-key' + (current ? ' hot' : practiced ? ' past' : '')}
-                          onClick={() =>
-                            current
-                              ? go('Learn')
-                              : old
-                                ? open(old)
-                                : ask(
-                                    'Can we work on ' +
-                                      s.task +
-                                      ' next? Adjust our path and give me a first activity.',
-                                  )
-                          }
-                        >
-                          {current ? <Play /> : level === 'parked' ? <Pause /> : level === 'independent' ? <Check /> : <BookOpen />}
-                        </button>
-                        <button className="path-topic" onClick={() => pick(s.id)}>
-                          <span className="topic-name">
-                            <MathText>{s.topic}</MathText>
-                            <ChevronRight />
-                          </span>
-                          <span className="topic-status">
-                            {current ? 'Up next · ' + levelNames[level] + ' · ' + s.minutes + ' min' : levelNames[level]}
-                          </span>
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ol>
-                {data.journey ? (
-                  <button
-                    className="suggestion"
-                    onClick={() => ask('Let’s revisit our plan. I want to change ')}
-                  >
-                    Revisit the plan
-                  </button>
-                ) : (
-                  <button
-                    className="suggestion"
-                    disabled={mainThread(data).entries.length >= 500}
-                    onClick={calibrate}
-                  >
-                    Plan with my teacher
-                  </button>
-                )}
-              </>
-            )}
-          </>
-        )}
-      </div>
-    </section>
-  )
-}
-
 export function ReviewItem({
   subjectId,
   item,
   close,
   reuse,
+  subject,
 }: {
   subjectId: string
   item: SavedItem
   close: () => void
   reuse?: () => void
+  subject?: SittingContext
 }) {
   const [work, change] = useState<Work>(blankWork)
   return (
@@ -543,6 +106,7 @@ export function ReviewItem({
       <PracticeMode />
       <MathBench
         review
+        subject={subject}
         identity={'review:' + subjectId + ':' + item.key}
         tool={item.entry.tool!}
         work={work}

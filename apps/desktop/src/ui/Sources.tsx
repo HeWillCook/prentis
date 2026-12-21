@@ -137,7 +137,7 @@ function LegacyPassages({
   )
 }
 
-export function Sources({
+export function MaterialsBody({
   subjectId,
   linked,
   chooseFolder,
@@ -150,7 +150,9 @@ export function Sources({
   close,
   viewFile,
   initial,
-}: Props) {
+  embedded = false,
+  onBusy,
+}: Props & { embedded?: boolean; onBusy?: (busy: boolean) => void }) {
   const [filter, search] = useState('')
   const [progress, report] = useState('')
   const [notice, setNotice] = useState('')
@@ -160,11 +162,22 @@ export function Sources({
     initial?.id ?? (sources.length === 1 && !sources[0]?.disk ? sources[0]?.id : undefined),
   )
   const controller = useRef<AbortController | undefined>(undefined)
+  const mounted = useRef(true)
   const activeFile = useRef<HTMLLIElement>(null)
   useEffect(() => {
     if (opened && opened === initial?.id) activeFile.current?.scrollIntoView?.({ block: 'start' })
   }, [opened, initial?.id])
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      controller.current?.abort()
+    }
+  }, [])
   const busy = !!progress
+  useEffect(() => {
+    onBusy?.(busy)
+  }, [busy, onBusy])
   const { files, status } = useMaterialSearch(port, subjectId, sources, filter)
   async function add(files: File[]) {
     if (!files.length || controller.current) return
@@ -188,37 +201,36 @@ export function Sources({
         if (files.length > 1) report('Uploading ' + (index + 1) + ' of ' + files.length + ' files…')
         try {
           if (!port.folder || !linked) throw Error()
-          copied.push(await copyOriginal(port.folder, subjectId, file, task.signal, () => {}))
+          const copiedFile = await copyOriginal(port.folder, subjectId, file, task.signal, () => {})
+          if (task.signal.aborted || !mounted.current) break
+          copied.push(copiedFile)
         } catch {
-          if (task.signal.aborted) break
+          if (task.signal.aborted || !mounted.current) break
           failed.push(file.name + ' — Couldn’t copy. Check the file type, folder and available space.')
         }
       }
+      if (!mounted.current) return
       if (copied.length) {
         try {
           await addFiles(copied)
         } catch {
-          failed.push('Copies are in Uploads. Refresh Subject folder to add them.')
+          failed.push('Copies are in Uploads. Open the files button at the bottom of the chat and refresh to add them.')
         }
       }
+      if (!mounted.current) return
       setNotice(
         (task.signal.aborted ? 'Stopped. ' : '') + copied.length + ' of ' + files.length + ' saved in Uploads.',
       )
       setErrors(failed)
     } finally {
       controller.current = undefined
-      report('')
+      if (mounted.current) report('')
     }
   }
   return (
-    <Modal
-      title="Course materials"
-      className="sources-modal"
-      close={() => {
-        if (!busy) close()
-      }}
-    >
+    <>
       {!linked ? (
+        embedded ? null : (
         <section className="folder-section">
           <strong>Choose a home for your materials</strong>
           <p>
@@ -235,7 +247,7 @@ export function Sources({
                 await chooseFolder()
               } catch (e) {
                 setErrors([
-                  typeof e === 'string' ? e : 'Couldn’t link the folder. Check Subject folder and try again.',
+                  typeof e === 'string' ? e : 'Couldn’t link the folder. Open the files button at the bottom of the chat and try again.',
                 ])
               } finally {
                 report('')
@@ -245,6 +257,7 @@ export function Sources({
             Choose folder
           </button>
         </section>
+        )
       ) : (
         <>
           <p>
@@ -294,7 +307,7 @@ export function Sources({
           ))}
         </ul>
       )}
-      {notice && !busy && !errors.length && (
+      {notice && !busy && !errors.length && !embedded && (
         <button className="primary" onClick={close}>
           Done
         </button>
@@ -322,9 +335,11 @@ export function Sources({
           <button onClick={() => select([])} disabled={!refs.length}>
             Clear selection
           </button>
-          <button className="primary" disabled={busy} onClick={close}>
-            Done · {refs.length} selected
-          </button>
+          {!embedded && (
+            <button className="primary" disabled={busy} onClick={close}>
+              Done · {refs.length} selected
+            </button>
+          )}
         </div>
       )}
       {!!files.length && (
@@ -422,6 +437,21 @@ export function Sources({
           })}
         </ul>
       )}
+    </>
+  )
+}
+
+export function Sources(props: Props) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <Modal
+      title="Course materials"
+      className="sources-modal"
+      close={() => {
+        if (!busy) props.close()
+      }}
+    >
+      <MaterialsBody {...props} onBusy={setBusy} />
     </Modal>
   )
 }

@@ -5,7 +5,7 @@ import { changeMain, finishLesson, lessonContext, localEntry, mainThread, newSub
 import { activity, subject, type StudioPort, type Subject } from '../src/contracts'
 import { Shell } from '../src/ui/Shell'
 import { MathText } from '../src/ui/MathText'
-import lessonPrompt from '../src-tauri/src/lesson.txt?raw'
+import { fullPrompt as lessonPrompt } from './prompt'
 
 const drawing = {
  kind:'canvas',version:1,title:'Where does the shadow end?',
@@ -60,13 +60,14 @@ test('use a teacher-built drawing and return from an earlier notebook page with 
  await user.type(field,'1/2')
  expect(document.querySelector('.math-entry .mfrac')).toBeTruthy()
  await user.type(screen.getByLabelText('Ask the teacher'),'keep this draft')
- await click('Notebook')
- const book=screen.getByRole('dialog',{name:'Notebook'})
- expect(book).not.toHaveTextContent('keep this draft')
- await user.click(within(book).getAllByRole('button',{name:/Continue here/})[0]!)
+ await click('Library')
+ await click('History')
+ await screen.findByRole('heading',{name:'Library'},{timeout:3000})
+ expect(screen.queryByText('keep this draft')).toBeNull()
+ await user.click((await screen.findAllByRole('button',{name:/Continue here/}))[0]!)
  expect(screen.getByLabelText('Ask the teacher')).toHaveValue('')
  await user.type(screen.getByLabelText('Ask the teacher'),'Explain shadows{Enter}')
- await screen.findByRole('img',{name:/Moving shadow/})
+ await screen.findByRole('group',{name:/Moving shadow/})
  await click(/Compare the tip/)
  expect(screen.getByLabelText('Hour')).toHaveValue('3')
  expect(screen.getByText('The tip is farther to the right.')).toBeVisible()
@@ -178,7 +179,7 @@ test('canvas supports overlaid comparison curves, powers/logs, and curved/ring/t
  await user.click(await screen.findByRole('button',{name:'ODE'}))
  expect(screen.getByText(/Linear approximation x/)).toBeVisible()
  expect(screen.getByRole('img',{name:/Neighborhood around the critical point/})).toBeVisible()
- expect(screen.getByText('Local region')).toBeVisible()
+ expect(screen.getAllByText('Local region').find((node) => node.getAttribute('aria-hidden') !== 'true')).toBeVisible()
 })
 
 test('a conceptual question can open a standalone walkthrough, let the learner ask about any part, and share that exact part',async()=>{
@@ -290,13 +291,13 @@ test('2D vector field block renders trajectories and sketch nudges colliding lab
  render(<Shell mode="local" studio={port}/>)
  await user.click(await screen.findByRole('button',{name:'ODE'}))
  expect(screen.getByRole('img',{name:/Jacobian phase portrait/})).toBeVisible()
- const texts=[...document.querySelectorAll('.sketch svg text')]
+ const texts=[...document.querySelectorAll('.sketch svg text:not([aria-hidden="true"])')]
  expect(texts.length).toBe(2)
  const ys=texts.map(t=>Number(t.getAttribute('y')))
  expect(Math.abs(ys[0]!-ys[1]!)).toBeGreaterThanOrEqual(16)
 })
 
-test('notebook keeps only what the learner saved or annotated, with everything else in History',async()=>{
+test('a lesson note goes to Notes, Saved keeps only ⌘S cards, and everything else stays in History',async()=>{
  const user=userEvent.setup()
  const plainQuiz=activity.parse({kind:'quiz',title:'Quick drill',choices:['A','B'],answer:'A',why:'Because A.'})
  let data=changeMain(newSubject('one','ODE'),{
@@ -311,19 +312,24 @@ test('notebook keeps only what the learner saved or annotated, with everything e
   findMaterials:async()=>[],readMaterial:async()=>[],preview:async s=>s.focus,teach:async()=>'{}',setup:async()=>'ready',cancel:async()=>{}}
  render(<Shell mode="local" studio={port}/>)
  await user.click(await screen.findByRole('button',{name:'ODE'}))
- await user.click(screen.getByRole('button',{name:'Notebook'}))
- const book=screen.getByRole('dialog',{name:'Notebook'})
- // Nothing is saved yet, so History opens: every explanation and activity stays recoverable, grouped by topic.
- expect(within(book).getByRole('button',{name:'History'})).toHaveAttribute('aria-pressed','true')
- expect(within(book).getByRole('heading',{name:'Dirac delta'})).toBeVisible()
- expect(within(book).getByText('Impulse as area')).toBeVisible()
- expect(within(book).getByText('Quick drill')).toBeVisible()
- // Writing a note is an explicit act, so the page joins Saved.
- await user.click(within(book).getAllByRole('button',{name:/Add a note/})[0]!)
- await user.type(within(book).getByLabelText('Personal note'),'Area under the force')
- await user.click(within(book).getByRole('button',{name:/^Saved/}))
- expect(within(book).getByText('Impulse as area')).toBeVisible()
- expect(within(book).queryByText('Quick drill')).toBeNull()
+ await user.click(screen.getByRole('button',{name:'Library'}))
+ await user.click(await screen.findByRole('button',{name:'History'},{timeout:3000}))
+ // Nothing is saved yet, so History lists everything grouped by topic.
+ expect(screen.getByRole('button',{name:'History'})).toHaveAttribute('aria-pressed','true')
+ expect(screen.getByRole('heading',{name:'Dirac delta'})).toBeVisible()
+ expect(screen.getByText('Impulse as area')).toBeVisible()
+ expect(screen.getByText('Quick drill')).toBeVisible()
+ expect(screen.getByText('Everything you closed, removed or changed. Undo works until you close this subject.')).toBeVisible()
+ // Writing a note is an explicit act, so the page's note joins Notes; Saved stays for ⌘S cards.
+ await user.click(screen.getAllByRole('button',{name:/Add a note/})[0]!)
+ await user.type(screen.getByLabelText('Note'),'Area under the force')
+ await user.click(screen.getByRole('button',{name:'Notes'}))
+ const notes=screen.getByRole('region',{name:'Notes'})
+ expect(within(notes).getByText('Area under the force')).toBeVisible()
+ expect(within(notes).getByRole('button',{name:/Open lesson Impulse as area/})).toBeVisible()
+ expect(within(notes).queryByText('Quick drill')).toBeNull()
+ await user.click(screen.getByRole('button',{name:'Saved'}))
+ expect(screen.queryByText('Area under the force')).toBeNull()
 })
 
 test('a nested canvas demonstration on a text exercise promotes beside the walkthrough and syncs with its steps',async()=>{
@@ -443,9 +449,9 @@ test('finishing a conceptual walkthrough closes the card without prompting for p
  // Switch to quiz entry (final step), answer correctly in Independent/Guided without clicking Show step
  data=changeMain(data,{current:1,draft:''})
  await user.click(screen.getByRole('button',{name:'Progress'}))
- expect(screen.getByText('Up next')).toBeVisible()
+ expect(await screen.findByText('Up next', undefined, { timeout: 3000 })).toBeVisible()
  // Path status comes from checked evidence, not from an activity merely existing.
- expect(screen.getByText('Up next · Not checked · 5 min')).toBeVisible()
+ expect(screen.getByText('Up next · Not checked')).toHaveTextContent('Up next · Not checked · 5 min')
  expect(screen.getByText('Not checked')).toBeVisible()
 })
 
@@ -626,12 +632,12 @@ test('replies with layout save cleanly, teacher bubble expands past chats, compo
  // Teacher reply with layout:'split' must persist cleanly without breaking subject.parse
  await user.type(screen.getByLabelText('Ask the teacher'),'First question{Enter}')
  expect(await screen.findByText('Second explanation here.')).toBeVisible()
- await waitFor(()=>expect(screen.getByText('Saved locally')).toBeVisible())
- // Full conversation transcript remains accessible behind History
- await user.click(screen.getByRole('button',{name:'Hide workbench'}))
+ await waitFor(()=>expect(screen.queryByText('Saved locally')).toBeNull())
+ // Full conversation transcript remains accessible behind the chat log toggle
+ await user.click(screen.getByRole('button',{name:'Chat log'}))
  expect(screen.getByText('First question')).toBeVisible()
  expect(screen.getByText('Second explanation here.')).toBeVisible()
- await user.click(screen.getByRole('button',{name:'Show workbench'}))
+ await user.click(screen.getByRole('button',{name:'Chat log'}))
  // Even if saving fails later, clicking Subjects offers Leave without saving instead of trapping the user
  failSave=true
  await user.type(screen.getByLabelText('Ask the teacher'),'unsaved draft')
@@ -641,7 +647,7 @@ test('replies with layout save cleanly, teacher bubble expands past chats, compo
  expect(await screen.findByRole('button',{name:'Diff Eq'})).toBeVisible()
 })
 
-test('Artifacts Uploads renders compact extension badges and opens files in the native in-app viewer',async()=>{
+test('Library Files renders compact extension badges and opens files in the native in-app viewer',async()=>{
  const user=userEvent.setup()
  const mdText='# Impulse Notes\nArea equals $1$.'
  const encoded=btoa(mdText)
@@ -668,8 +674,8 @@ test('Artifacts Uploads renders compact extension badges and opens files in the 
  }
  render(<Shell mode="local" studio={port}/>)
  await user.click(await screen.findByRole('button',{name:'Stats'}))
- await user.click(screen.getByRole('button',{name:'Artifacts'}))
- await user.click(screen.getByRole('button',{name:'Uploads'}))
+ await user.click(screen.getByRole('button',{name:'Library'}))
+ await user.click(await screen.findByRole('button',{name:'Files'},{timeout:3000}))
  expect(screen.getByText('MD')).toBeVisible()
  expect(screen.getByText('PDF')).toBeVisible()
  await user.click(screen.getByRole('button',{name:/Lecture_1\.md/}))
@@ -693,7 +699,7 @@ function onPathSubject():Subject{
   next:'sampling',reason:'Start with sampling.',accepted:0,archived:[]}}
 }
 async function openHistory(){
- const toggle=screen.queryByRole('button',{name:'Hide workbench'})
+ const toggle=screen.queryByRole('button',{name:'Chat log'})
  if(toggle)await userEvent.setup().click(toggle)
 }
 
@@ -815,7 +821,9 @@ test('a profile reply saves through the port; a rejected note shows no chip; a f
  expect(saveProfile).toHaveBeenCalledOnce()
  teach.mockResolvedValueOnce(JSON.stringify({text:'Short sessions it is.',profile:{add:[{text:'Prefers short sessions',kind:'said'}]}}))
  await ask('I like short sessions')
- expect(await screen.findByText('Couldn’t save to your profile')).toBeVisible()
+ // The live announcement repeats the failure; the chip in History is the saved one.
+ const failure=await screen.findAllByText('Couldn’t save to your profile')
+ expect(failure.some((node)=>!!node.closest('.saved-chip'))).toBe(true)
  expect(screen.getByText('Short sessions it is.')).toBeVisible()
 })
 
@@ -832,4 +840,39 @@ test('a profile patch applies to the stored profile, keeping notes saved since t
  await openHistory()
  expect(await screen.findByText('Saved to your profile')).toBeVisible()
  expect(stored.notes.map(n=>n.text)).toEqual(['Prefers diagrams first','Likes short sessions'])
+})
+
+test('a stale profile Undo announces the refusal and keeps its chip and History row',async()=>{
+ let stored={version:1 as const,notes:[] as {id:string;text:string;kind:'said'|'observed';updated:number}[]}
+ const loadProfile=vi.fn(async()=>structuredClone(stored))
+ const saveProfile=vi.fn(async(p:typeof stored)=>{stored=p})
+ const {user,teach,click,ask}=room(onPathSubject(),{loadProfile,saveProfile})
+ await click('Stats')
+ await waitFor(()=>expect(loadProfile).toHaveBeenCalled())
+ teach.mockResolvedValueOnce(JSON.stringify({text:'Noted.',profile:{add:[{text:'Likes short sessions',kind:'said'}]}}))
+ await ask('Short sessions please')
+ await openHistory()
+ expect(await screen.findByText('Saved to your profile')).toBeVisible()
+ await waitFor(()=>expect(stored.notes.map(n=>n.text)).toEqual(['Likes short sessions']))
+ await click('Progress')
+ await click('Your profile')
+ const dialog=await screen.findByRole('dialog',{name:'Your profile'})
+ await within(dialog).findByDisplayValue('Likes short sessions')
+ await user.click(within(dialog).getByRole('button',{name:'Remove'}))
+ await waitFor(()=>expect(stored.notes).toEqual([]))
+ await user.click(within(dialog).getByRole('button',{name:'Close'}))
+ await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Your profile'})).toBeNull())
+ await click('Library')
+ await click('History')
+ expect(await screen.findByRole('heading',{name:'History'},{timeout:3000})).toBeVisible()
+ const row=(await screen.findByText('Saved to your profile')).closest('.module-history-row') as HTMLElement
+ await user.click(within(row).getByRole('button',{name:'Undo'}))
+ expect(await screen.findByText('This changed again since. Undo the newer change first.')).toBeVisible()
+ expect(screen.getByText('Saved to your profile').closest('.module-history-row')).toBeTruthy()
+ expect(saveProfile).toHaveBeenCalledTimes(2)
+ await click('Learn')
+ if(screen.queryByRole('button',{name:'Chat log'})?.getAttribute('aria-pressed')==='false')
+  await user.click(screen.getByRole('button',{name:'Chat log'}))
+ expect(await screen.findByText('Saved to your profile')).toBeVisible()
+ expect(screen.getByText('Saved to your profile').closest('.saved-chip')).toBeTruthy()
 })

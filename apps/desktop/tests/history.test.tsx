@@ -1,7 +1,8 @@
 import { expect, test, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Shell, Thread } from '../src/ui'
+import { Shell } from '../src/ui'
+import { Thread } from '../src/ui/Thread'
 import { demoTeacher } from '../src/adapters'
 import type { Draft, StudyStore } from '../src/contracts'
 

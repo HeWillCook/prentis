@@ -211,7 +211,11 @@ describe('composable beats, symbolic checking, and workspace roles', () => {
     // Pin a formula reference card onto the desk — it should survive Beat turnover
     const pinned = pinBlockAsReference(data, 'beat-1', 'Damped spring-mass', [{ id: 's1', body: "$$m y'' + c y' + k y = 0$$" }], 15)
     data = pinned.data
-    expect(data.workspace!.modules.find((m) => m.id === pinned.moduleId)?.open).toBe(true)
+    const bank = data.workspace!.modules.find((m) => m.id === pinned.moduleId)!
+    expect(bank.open).toBe(true)
+    expect(bank.title).toBe('Bank')
+    expect(bank.kind === 'reference' && bank.bankModule).toBe(true)
+    expect(data.workspace!.modules.some((m) => m.id.startsWith('pin-'))).toBe(false)
 
     // Close the pinned reference temporarily to verify pure Primary + Sidecar Detour 61/39 split
     data = closeModule(data, pinned.moduleId)
@@ -318,10 +322,13 @@ describe('composable beats, symbolic checking, and workspace roles', () => {
       }).success,
     ).toBe(false)
 
-    // Oversized pinBlockAsReference clamps cleanly so subject.parse still passes
+    // The compatibility shim ignores the old title/sections and only ensures the one Bank module.
     const base = newSubject('s', 'Diff Eq')
     const pinned = pinBlockAsReference(base, 'beat-1', 'T'.repeat(350), [{ id: 's1', body: 'B'.repeat(6000) }], 10)
     expect(subject.safeParse(pinned.data).success).toBe(true)
+    const shimModule = pinned.data.workspace!.modules.find((m) => m.id === pinned.moduleId)!
+    expect(shimModule.title).toBe('Bank')
+    expect(shimModule.kind === 'reference' && shimModule.bankModule).toBe(true)
 
     // Spoilers hold LaTeX compact form + variant/milestone answers
     const parsed = activity.parse(sampleDiffEqBeat)
@@ -411,6 +418,8 @@ describe('composable beats, symbolic checking, and workspace roles', () => {
     data = addModule(data, libBeat)
     const pinned = pinBlockAsReference(data, 'beat-lib', 'Pinned', [{ id: 's1', body: 'Formula' }], 20)
     const pinnedMod = pinned.data.workspace!.modules.find((m) => m.id === pinned.moduleId)!
+    expect(pinnedMod.title).toBe('Bank')
+    expect(pinnedMod.kind === 'reference' && pinnedMod.bankModule).toBe(true)
     expect(pinnedMod.library).toBe(true)
     expect(pinnedMod.sourceIds).toEqual(['src-1'])
     expect(pinnedMod.refs).toEqual([sampleRef])

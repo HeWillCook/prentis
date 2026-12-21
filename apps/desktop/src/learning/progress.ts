@@ -43,3 +43,7 @@ export function deriveProgress(records: Evidence[], now: number) {
   return { level, support, transfer, retention, freshCheck, latest, recallAfter }
 }
 export type Progress = ReturnType<typeof deriveProgress>
+
+// What the evidence says about a path step, in the words the learner sees. Derived here so
+// the ranking (Today) and the surviving path view share one vocabulary rather than two.
+export type PathLevel = 'not checked' | 'with help' | 'reviewed' | 'independent' | 'parked' | 'retained'

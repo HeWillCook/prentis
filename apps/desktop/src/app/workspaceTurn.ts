@@ -1,6 +1,10 @@
 import { workMatchesTool, type AnchorTarget, type ModuleNote, type Share, type Subject, type TeacherReply } from '../contracts'
+import { sittingAllows } from '../learning'
+import { touchBeatWork } from './beat'
 import { changeMain, mainThread } from './guidance'
 import type { Clock, SavedChange } from './memory'
+import { guardedUndo } from './change'
+import { settleCorrectedKeys } from './memory'
 import { addChatMessage } from './moduleChat'
 import {
   addModule,
@@ -27,6 +31,7 @@ export type WorkspaceTurnResult = {
   updatedModuleId?: string
   anchored?: { moduleId: string; noteId: string; target?: AnchorTarget; mark?: number }
   saved: SavedChange[]
+  reason?: string
 }
 
 export function applyWorkspaceTurn(
@@ -38,6 +43,8 @@ export function applyWorkspaceTurn(
   question?: string,
   parkId?: string,
 ): WorkspaceTurnResult {
+  const permission = sittingAllows(data, 'teacher-check')
+  if (!permission.allowed) return { data, spawned: [], saved: [], reason: permission.refusal }
   const thread = mainThread(data)
   const landed = thread.entries.length - 1
   const entry = thread.entries[landed]
@@ -53,16 +60,34 @@ export function applyWorkspaceTurn(
   // 1. In-place module modification (preserves tile slot and unrelated state, with Undo).
   // The teacher may change any tile the learner asks about, from the chat or from inside a tile.
   if (reply.updateModule) {
-    const res = applyModuleUpdate(next, reply.updateModule)
+    const patch = reply.updateModule
+    const beforeModule = ensureWorkspace(next).modules.find((m) => m.id === patch.moduleId)
+    const res = applyModuleUpdate(next, patch)
     if (res.updated) {
       next = res.data
-      updatedModuleId = reply.updateModule.moduleId
-      const mod = ensureWorkspace(next).modules.find((m) => m.id === updatedModuleId)
-      saved.push({
-        kind: 'module',
-        label: 'Updated ' + (mod?.title ?? 'module'),
-        undo: res.undo,
-      })
+      updatedModuleId = patch.moduleId
+      const updatedModule = ensureWorkspace(next).modules.find((m) => m.id === updatedModuleId)
+      const beforeTool = beforeModule?.kind === 'activity' ? beforeModule.tool : undefined
+      const afterTool = updatedModule?.kind === 'activity' ? updatedModule.tool : undefined
+      // Only a changed key settles a claim as corrected. The update has already cleared the
+      // replaced block's work, so the learner can answer again under the new key. Both live in
+      // this one saved change, and its Undo puts the key and the claim back together.
+      const corrected =
+        beforeTool?.kind === 'beat' && afterTool?.kind === 'beat' && beforeModule?.kind === 'activity'
+          ? settleCorrectedKeys(next, { tool: beforeTool, work: beforeModule.work }, { tool: afterTool }, clock)
+          : undefined
+      if (corrected) next = corrected.data
+      const title = updatedModule?.title ?? 'module'
+      const undo = res.undo
+      if (undo) {
+        const changeUndo = corrected ? (live: Subject) => corrected.undo(undo(live)) : undo
+        const guarded = guardedUndo('module:' + patch.moduleId, updatedModule, changeUndo)
+        saved.push({
+          kind: 'module',
+          label: corrected ? 'Key corrected in ' + title : 'Updated ' + title,
+          ...guarded,
+        })
+      }
     }
   }
 
@@ -248,7 +273,10 @@ export function applyWorkspaceTurn(
           if (isUnkeyed) {
             const nextWork = {
               ...mod.work,
-              beat: { ...bw, completed: { ...(bw.completed ?? {}), [bKey]: 'assisted' as const } },
+              beat: touchBeatWork(
+                { ...bw, completed: { ...(bw.completed ?? {}), [bKey]: 'assisted' as const } },
+                clock.now,
+              ),
             }
             next = updateModuleWork(next, mod.id, nextWork)
             if (mod.entryIndex !== undefined && mod.role !== 'detour' && mod.role !== 'saved-detour') {
@@ -307,7 +335,7 @@ export function applyWorkspaceTurn(
       } else {
         const cleanText = reply.text.trim()
         if (question && anchorModule.chat?.at(-1)?.text !== question) {
-          next = addChatMessage(next, anchorModuleId, { from: 'learner', text: question.slice(0, 8000), at: clock.now })
+          next = addChatMessage(next, anchorModuleId, { from: 'learner', text: question.slice(0, 8000), at: clock.now }).data
         }
         if (cleanText) {
           next = addChatMessage(next, anchorModuleId, {
@@ -315,7 +343,7 @@ export function applyWorkspaceTurn(
             text: cleanText.slice(0, 8000),
             ...(reply.spoiler ? { spoiler: reply.spoiler.slice(0, 8000) } : {}),
             at: clock.now,
-          })
+          }).data
         }
       }
       anchored = { moduleId: anchorModuleId, noteId, ...(target !== undefined ? { target } : {}), ...(mark !== undefined ? { mark } : {}) }
@@ -341,7 +369,7 @@ export function applyWorkspaceTurn(
       text: trimmedReply.slice(0, 8000),
       ...(reply.spoiler ? { spoiler: reply.spoiler.slice(0, 8000) } : {}),
       at: clock.now,
-    })
+    }).data
   }
   if (!targetModuleId) {
     // Global composer reply updates only the compact workspace status line, never another module's state.

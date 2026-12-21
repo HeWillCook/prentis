@@ -25,6 +25,12 @@
 .next-move p, .topic-exercise p, .empty-artifacts, .trail-tip { color: var(--muted); font-size: .9rem; }
 .next-move button { margin-left: auto; margin-bottom: var(--drop); }
 .next-move button, .topic-exercise button { flex-shrink: 0; }
+/* The due line: one local count and a rough estimate, never a streak. */
+.review-due { margin: 14px 0 0; }
+.review-due button { font-size: .92rem; }
+/* Today's one line on Progress: the same lead the card would show, never the card itself. */
+.today-line { margin: 14px 0 0; font-size: .92rem; }
+.today-line button { font-size: .92rem; }
 .path-title { margin: 20px 0 12px; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
 .path-title:first-child { margin-top: 0; }
 .path-title h2 { font-size: 1.18rem; }
@@ -41,34 +47,6 @@
 .path-topic .topic-name svg { width: 14px; height: 14px; color: var(--muted); }
 .path-topic .topic-status { font-size: .82rem; font-weight: 460; }
 [data-current=true] .path-topic .topic-name { font-weight: 660; }
-.path-map {
-  display: flex; justify-content: safe center; overflow-x: auto;
-  scroll-snap-type: x proximity;
-}
-.path-map li {
-  flex: 1 0 172px; max-width: 280px; display: grid; scroll-snap-align: center;
-  grid-template-rows: 22px 88px auto; justify-items: center;
-}
-.path-map li:not(:last-child)::before {
-  content: ''; position: absolute; left: 50%; top: 66px; width: 100%; height: 4px;
-  background: var(--line); box-shadow: inset 0 1px 1px #0001, 0 1px 1px #fff1;
-}
-.path-map li[data-practiced=true]::before { background: var(--action); opacity: .8; }
-.path-map .path-key { grid-row: 2; width: 51px; height: 48px; border-radius: 11px; position: relative; }
-.path-map .path-key.hot { width: 61px; height: 57px; border-radius: 13px; }
-.path-map .path-key.hot svg { width: 25px; height: 25px; }
-.path-map .path-topic { grid-row: 3; flex-direction: column; gap: 4px; padding: 6px; }
-.path-list li { display: flex; gap: 12px; padding: 7px 15px; border-bottom: 1px solid var(--line); }
-.path-list li[data-current=true] { background: var(--tint); border-color: transparent; border-radius: 9px; }
-.path-list .path-key { padding: 4px; width: 34px; min-height: 31px; --depth: calc(var(--drop) * .65); }
-.path-list .path-key svg { width: 17px; height: 17px; }
-.path-list .path-topic { flex: 1; justify-content: space-between; flex-wrap: wrap; }
-.path-list .up-next { order: 1; width: 5em; text-align: right; }
-.path-list li[data-current=false]::after { content: ''; width: 5em; font-size: .85rem; }
-@container (max-width: 505px) {
-  .path-list .path-topic { flex-direction: column; align-items: start; padding-inline: 3px; gap: 2px; }
-  .path-list li[data-current=false]::after { display: none; }
-}
 button.topic-link {
   display: grid; grid-template-columns: 1fr auto auto; align-items: center; text-align: left;
   gap: 6px 18px; padding: 18px 16px 18px 20px; width: 100%; border: 1px solid var(--line);
@@ -147,7 +125,40 @@ button.topic-link {
 .subject-overview .overview-notes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .subject-overview .overview-notes li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .subject-overview .overview-notes small { color: var(--muted); }
+.subject-overview .overview-notes .overview-claim { align-items: start; }
+.subject-overview .overview-notes .dispute-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.subject-overview .overview-notes .dispute-actions button { margin-left: 0; }
 .subject-overview > .suggestion { justify-self: start; margin-left: 0; }
 .profile-notes { list-style: none; padding: 0; display: grid; gap: 10px; }
 .profile-notes li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; }
 .profile-notes small { grid-column: 1; color: var(--muted); }
+
+/* The Library: one search box over files, saved items, History and Bank entries. */
+.subject-library .library-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--canvas);
+}
+.subject-library .library-search svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.subject-library .library-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent); }
+.subject-library .library-search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 4px 0; font-size: 1rem; outline: none; }
+.subject-library .library-nav { margin-bottom: 18px; }
+.subject-library .library-nav .tabs { flex-wrap: wrap; display: inline-flex; gap: 6px; }
+.subject-library .library-nav .tabs button { min-height: 38px; padding: 7px 14px; font-size: .95rem; }
+.subject-library .library-section { margin: 0 0 26px; }
+.subject-library .library-section + .library-section { border-top: 1px solid var(--line); padding-top: 22px; }
+.subject-library .library-note { margin: -6px 0 12px; font-size: .9rem; color: var(--muted); }
+.subject-library .library-empty { padding: 18px 4px; color: var(--muted); font-size: .94rem; }
+.subject-library .library-section .artifact-compact-list { margin-top: 8px; }
+.subject-library .library-section .path-title { margin: 0 0 10px; }
+.subject-library .library-section .path-title h2 { font-size: 1.08rem; }
+.subject-library .library-bank-manage-actions { margin-top: 14px; }
+.subject-library .library-changes { margin-bottom: 14px; }
+.subject-library .library-section .modules-history { margin-top: 8px; }
+.subject-library .library-bank-detail{padding:0 11px 10px;display:grid;gap:6px;font-size:.9rem;border-bottom:1px solid var(--line)}
+.subject-library .library-bank-detail p{margin:0}

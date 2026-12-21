@@ -311,6 +311,17 @@ fn ignore(name: &str) -> bool {
         "prentis" | "manywise" | "node_modules" | "target" | "vendor" | "applications"
     ) || name.ends_with(".app")
 }
+// iCloud Drive and other sync tools rewrite modification times by a few nanoseconds
+// without changing a byte. A file is the same when its path, inode, size and
+// modification second match; the nanoseconds never decide.
+fn coarse(stamp: &Value) -> Option<&str> {
+    stamp.as_str()?.rsplit_once('-').map(|(head, _)| head)
+}
+fn same_file(recorded: &Value, now: &Value) -> bool {
+    recorded["path"] == now["path"]
+        && recorded["size"] == now["size"]
+        && coarse(&recorded["stamp"]).is_some_and(|stamp| Some(stamp) == coarse(&now["stamp"]))
+}
 fn describe(file: &File, path: &str) -> Result<Value> {
     let m = file.metadata().map_err(|_| IO)?;
     Ok(
@@ -366,7 +377,7 @@ fn source(folder: &Folder, path: &str) -> Result<File> {
 fn checked_file(folder: &Folder, disk: &Value) -> Result<File> {
     let path = disk["path"].as_str().ok_or(UNSAFE)?;
     let file = source(folder, path)?;
-    if describe(&file, path)? != *disk {
+    if !same_file(disk, &describe(&file, path)?) {
         return Err(CHANGED);
     }
     Ok(file)
@@ -504,7 +515,7 @@ pub fn organize(db: &Connection, id: &str, revision: i64, groups: &Value) -> Res
             let disk = &mut row["data"]["sources"][i]["disk"];
             let original = disk["path"].as_str().ok_or(IO)?;
             let file = regular(&uploads, &name)?.ok_or(CHANGED)?;
-            if describe(&file, original)? != *disk {
+            if !same_file(disk, &describe(&file, original)?) {
                 return Err(CHANGED);
             }
             let dest = available_name(&dir, &name)?;
@@ -1136,6 +1147,33 @@ fn raw_study_survives_a_new_database_without_extraction() {
 }
 
 #[cfg(test)]
+#[test]
+fn a_synced_file_with_drifted_nanoseconds_stays_available() {
+    let db = crate::storage::open(Path::new(":memory:")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut data = json!({"version":1,"id":"s","name":"Stats","goal":"","deadline":"","active":"t","topics":[],"threads":[{"id":"t","entries":[{"text":"Hello"}],"draft":""}],"sources":[]});
+    subjects::save(&db, 0, &data).unwrap();
+    link(&db, "s", dir.path()).unwrap();
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"slides").unwrap();
+    file.rewind().unwrap();
+    let disk = copy_upload(&db, "s", "Slides.md", file).unwrap();
+    let path = disk["path"].as_str().unwrap().to_owned();
+    data["sources"] = json!([{"id":"lec","name":"Slides.md","disk":disk}]);
+    subjects::save(&db, 1, &data).unwrap();
+    let on_disk = std::fs::File::options().write(true).open(dir.path().join(&path)).unwrap();
+    let modified = on_disk.metadata().unwrap().modified().unwrap();
+    let second = modified.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let base = std::time::UNIX_EPOCH + std::time::Duration::from_secs(second);
+    // The same second, other nanoseconds: what a sync service leaves behind.
+    let drifted = if modified == base + std::time::Duration::from_nanos(120) { 7 } else { 120 };
+    on_disk.set_modified(base + std::time::Duration::from_nanos(drifted)).unwrap();
+    assert!(read_file(&db, "s", &path).is_ok());
+    // Another second is a real change, and the file must be reviewed again.
+    on_disk.set_modified(base + std::time::Duration::from_secs(5)).unwrap();
+    assert!(read_file(&db, "s", &path).is_err());
+}
+
 #[test]
 fn read_file_serves_only_registered_subject_files_and_rejects_traversal() {
     use base64::{engine::general_purpose::STANDARD, Engine};

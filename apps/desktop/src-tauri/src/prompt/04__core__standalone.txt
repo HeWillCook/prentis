@@ -1,0 +1,2 @@
+Standalone formats remain valid for compact Sidecar Detours ("explanation.kind":"demonstrate"):
+{"kind":"steps","title":"problem with givens","steps":[{"ask":"one question before revealing","why":"worked step with reasoning"}]} (1 to 15 steps, show every important intermediate calculation)

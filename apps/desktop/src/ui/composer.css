@@ -1,0 +1,101 @@
+/* Suggestions above the message box for / commands, /f bank matches and @mentions. */
+.composer-suggest {
+  /* The composer shell lets clicks fall through to the desk; the list must take them. */
+  pointer-events: auto;
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 4px;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--canvas);
+  box-shadow: 0 4px 12px var(--shadow);
+  max-height: min(220px, 34dvh);
+  overflow-x: hidden;
+  overflow-y: auto;
+  font-size: 0.86rem;
+}
+.composer-suggest li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.composer-suggest li.active {
+  background: color-mix(in srgb, var(--mint) 16%, var(--nav));
+}
+.composer-suggest li[aria-disabled='true'] {
+  opacity: 0.72;
+  cursor: default;
+}
+.composer-suggest .slash {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.composer-suggest .suggest-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-suggest li > small {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.3;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.composer-suggest li > kbd {
+  flex: none;
+  margin-inline-start: auto;
+  font: 0.72rem var(--mono);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 1px 5px;
+  color: var(--muted);
+  background: var(--nav);
+}
+.composer-suggest-count {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.composer-command-note {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+@media (max-width: 520px) {
+  .composer-suggest li {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .composer-suggest li > small {
+    flex-basis: 100%;
+    max-width: 100%;
+    margin-inline-start: 0;
+    text-align: left;
+  }
+}
+/* While suggestions are open they sit above the teacher's bubble instead of under it. */
+:root[data-theme] .guide-workspace .whiteboard .study-chat:has(.composer-suggest) {
+  z-index: 22;
+}

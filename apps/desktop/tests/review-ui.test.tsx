@@ -5,7 +5,7 @@ import type { LearnerProfile, StudioPort, TraceEvent } from '../src/contracts'
 import { EventOrder } from '../src/ui/EventOrder'
 import { animateFigure } from '../src/ui/figureMotion'
 import { formatMath } from '../src/ui/MathEntry'
-import { Notebook } from '../src/ui/Notebook'
+import { SubjectLibrary } from '../src/ui/SubjectLibrary'
 import { ProfileView } from '../src/ui/ProfileView'
 
 test('formatMath leaves prose and identifiers alone but still formats math', () => {
@@ -98,11 +98,31 @@ test('a profile note with $ or a backslash is reverted with an explanation', asy
   expect(saveProfile).not.toHaveBeenCalled()
 })
 
-test('deleting a workspace module from the notebook needs a second click', async () => {
+test('deleting a workspace module from Library History needs a second click', async () => {
   const base = newSubject('s', 'Course')
   const { data } = openDocumentSource(base, { id: 'x', name: 'Book.pdf' } as never)
   const remove = vi.fn()
-  render(<Notebook data={data} close={vi.fn()} open={vi.fn()} write={vi.fn()} busy={false} onOpenModule={vi.fn()} onDeleteModule={remove} />)
+  render(
+    <SubjectLibrary
+      port={{ findMaterials: async () => [], readMaterial: async () => [] } as never}
+      data={data}
+      busy={false}
+      section="history"
+      onSection={vi.fn()}
+      changes={[]}
+      onUndoChange={vi.fn()}
+      onRevealBankEntry={vi.fn()}
+      onOpenSaved={vi.fn()}
+      onRenameSaved={vi.fn()}
+      onRemoveSaved={vi.fn()}
+      onOpenModule={vi.fn()}
+      onDeleteModule={remove}
+      onSaveModule={vi.fn()}
+      onOpenPage={vi.fn()}
+      onReviewPage={vi.fn()}
+      onWriteAnnotation={vi.fn()}
+    />,
+  )
   fireEvent.click(screen.getByLabelText('Delete Book.pdf'))
   expect(remove).not.toHaveBeenCalled()
   fireEvent.click(screen.getByText(/Confirm delete/))

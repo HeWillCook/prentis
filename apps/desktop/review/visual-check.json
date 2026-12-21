@@ -1,0 +1,463 @@
+{
+  "version": "bench-7",
+  "title": "Visual check",
+  "intro": "One check at a time. Read Try it, do it in the live example or the real thing, then rate it with 1 Works, 2 Needs work, 3 Broken or 4 Can’t test. Works moves you on. The other ratings put your cursor in the note. Use ← and → to step between checks.",
+  "seedExampleBank": true,
+  "checks": [
+    {
+      "id": "exam-read",
+      "rev": 1,
+      "area": "Practice exam",
+      "tag": "new",
+      "title": "Your teacher turns a practice exam into questions",
+      "why": "You prepared for the ISYE final around its practice exam. Now Prentis can read one: the teacher reads only the file you pick and suggests each question with a key, which stays hidden until you mark it.",
+      "when": "When you add a past paper or practice exam to a course.",
+      "steps": [
+        "Keep **Sample practice final.pdf** chosen and press **Read this exam**",
+        "Wait for the simulated teacher, then read the status line",
+        "Open **Questions** under the exam"
+      ],
+      "expect": [
+        "While it reads, the line says which pages it is reading and **Stop** is offered",
+        "It says it added 4 questions and passes on the teacher's note about the formula sheet",
+        "Each question shows its number and text, which table it needs, and that its key is hidden until you mark it",
+        "No key is visible anywhere in the list"
+      ],
+      "example": {
+        "kind": "sitting",
+        "mode": "exam-read"
+      },
+      "targets": [
+        "Read this exam",
+        "Sample practice final.pdf",
+        "reads only the file you choose"
+      ]
+    },
+    {
+      "id": "exam-practise",
+      "rev": 1,
+      "area": "Practice exam",
+      "tag": "new",
+      "title": "Try a question first, then check its key when you mark it",
+      "why": "A key the teacher guessed is never trusted on its own. You see it only after you answer, and you keep or fix it before anything is marked.",
+      "when": "Working through a practice exam on your own.",
+      "steps": [
+        "Press **Read this exam** and wait, then press **Practise**",
+        "Answer 1a with `0.159` and press **Mark**, then **The key is right**",
+        "Answer 1b with `(x-mu)/sigma`, mark it, keep the key",
+        "Answer 2 with `4.5`, mark it, keep the key",
+        "Answer 3 in words, mark it, choose **Fix the key**, change it and save, then mark it yourself"
+      ],
+      "expect": [
+        "Before you mark, the key is never on screen; 1a and 2 say which table they need",
+        "After **Mark** the suggested key appears with **The key is right** and **Fix the key**, and nothing is marked yet",
+        "1a and 1b say Right (0.159 is close enough to 0.1587); 2 says Not this time",
+        "3 asks you to compare and mark it yourself, with **I had it** and **I didn't**",
+        "The end line counts what was done, right, marked by you and keys checked, and says nothing changes your mastery"
+      ],
+      "example": {
+        "kind": "sitting",
+        "mode": "exam-read"
+      },
+      "targets": [
+        "Read this exam"
+      ]
+    },
+    {
+      "id": "exam-mark",
+      "rev": 1,
+      "area": "Practice exam",
+      "tag": "new",
+      "title": "After sitting a practice exam, mark each answer against its key",
+      "why": "Sit it like the real thing, keys hidden, then mark it the way you would with a solutions sheet. The marks count in that sitting's score only, never as topic evidence.",
+      "when": "Right after you submit a sitting of a practice exam.",
+      "steps": [
+        "Read **Mark your exam answers** at the top of the review",
+        "For questions 1 and 2 press **The key is right**",
+        "For question 3 (4.5) press **The key is right**",
+        "For question 4 press **Fix the key**, edit it and save, then mark it yourself"
+      ],
+      "expect": [
+        "Each card shows the question, your answer and the suggested key",
+        "Keeping a key marks the answer at once and the card leaves the list",
+        "Question 3 is marked as a miss and then appears under miss tags",
+        "Written answers ask you to mark them yourself; when the list is empty the section disappears"
+      ],
+      "example": {
+        "kind": "sitting",
+        "mode": "exam-mark"
+      },
+      "targets": [
+        "Mark your exam answers",
+        "Suggested key"
+      ]
+    },
+    {
+      "id": "exam-real",
+      "rev": 1,
+      "area": "Practice exam",
+      "tag": "new",
+      "title": "In a real course, read one of your practice exams",
+      "why": "Only a real file and a real teacher show whether the questions and keys come out right. This needs a teacher connection, so rate 4 Can't test until Claude Code or Codex is connected.",
+      "when": "Once a teacher is connected.",
+      "steps": [
+        "Open Math 2552 and type **/exam**",
+        "Choose **parctice final.pdf** and press **Read this exam**",
+        "Practise two or three questions, checking each key"
+      ],
+      "expect": [
+        "The questions match the paper, with sub-parts split out and given values included",
+        "Keys are the final answers; any wrong one is easy to fix",
+        "Nothing from your other files, notes or lessons is sent"
+      ],
+      "open": {
+        "command": "exam",
+        "label": "Open your real Practice exams"
+      }
+    },
+    {
+      "id": "teacher-uses-notes",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "In a real course, the teacher picks up a gap from your note",
+      "why": "Carried over from bench-4, where you had no teacher usage left. Retest once Claude Code or Codex is connected.",
+      "when": "Any lesson where you have written a note.",
+      "steps": [
+        "Open a real course and a file in it",
+        "Highlight a line and add a note that is slightly wrong, such as mixing up two terms",
+        "Ask the teacher: “Is anything in my notes off?”",
+        "Optional: untick that note, ask again, then tick it again or remove it"
+      ],
+      "expect": [
+        "The teacher refers to your note and straightens out the mix-up",
+        "After you untick it, the teacher no longer knows that note",
+        "If you'd rather not try it on a real course, rate 4 Can’t test"
+      ],
+      "open": {
+        "command": "clips",
+        "label": "Open your real Notes"
+      }
+    },
+    {
+      "id": "export-lab",
+      "rev": 1,
+      "area": "Export",
+      "tag": "new",
+      "title": "See what a subject export contains before writing anything",
+      "why": "Your bank, notes, plan and misses should live in your own notes folder too, as plain Markdown with LaTeX. Nothing is written until you press export and choose a folder.",
+      "when": "Before an exam, or whenever you want your work outside Prentis.",
+      "steps": [
+        "Read the line about where the export goes",
+        "Click each file name to preview it",
+        "Press **Choose a folder and export** and wait",
+        "Tick **Simulate cancelling the folder picker** and press it again"
+      ],
+      "expect": [
+        "It names the one folder it will create, **Statistics (Prentis)**, and says nothing else is written",
+        "README, Bank, Notes, Plan and Misses are listed; only files with something in them appear, and the README says 2 suggested bank entries were left out",
+        "The bank file shows formulas in `$$ … $$` blocks grouped by topic, and the plan marks the next step",
+        "Exporting says how many files went where; cancelling says nothing was written"
+      ],
+      "example": {
+        "kind": "saving",
+        "mode": "export"
+      },
+      "targets": [
+        "Choose a folder and export",
+        "Statistics (Prentis)",
+        "Bank.md"
+      ]
+    },
+    {
+      "id": "export-real",
+      "rev": 1,
+      "area": "Export",
+      "tag": "new",
+      "title": "Export one of your real subjects into a folder you choose",
+      "why": "Only the real app shows the macOS folder picker and real files on disk.",
+      "when": "Any time; this needs no teacher connection.",
+      "steps": [
+        "Open ISYE 3770 and type **/export**",
+        "Press **Choose a folder and export**, pick a test folder (for example a new folder on the Desktop) and press **Export here**",
+        "Open the folder it reports in Finder and open the files in a Markdown editor (Obsidian, VS Code or Typora)"
+      ],
+      "expect": [
+        "The picker opens over the window with **Export here**; Cancel writes nothing",
+        "Exactly one new folder, **ISYE 3770 (Prentis)** or similar, appears inside the folder you picked, with only the listed .md files",
+        "Only README and Plan: your 3 bank entries saved from Beats were never kept, and the README says so; **← next** sits on the same step the app's path shows",
+        "Exporting again into the same place updates those files and leaves anything else in the folder alone"
+      ],
+      "open": {
+        "command": "export",
+        "label": "Open your real export"
+      }
+    },
+    {
+      "id": "exam-other-teacher",
+      "rev": 1,
+      "area": "Practice exam",
+      "tag": "new",
+      "title": "Read a practice exam with Claude Code or Codex as your teacher",
+      "why": "Practice exams first worked only with Antigravity. Now the teacher you picked reads them, using your lesson model on that plan.",
+      "when": "When Antigravity is out of usage, or you teach with Claude Code or Codex.",
+      "steps": [
+        "Connect Claude Code or Codex in **Teacher · …** and choose it",
+        "Open a real course and type **/exam**",
+        "Pick a practice exam and press **Read this exam**"
+      ],
+      "expect": [
+        "It reads the exam with no error about the model",
+        "Questions appear with their keys hidden, as with Antigravity",
+        "**Stop** ends the read, and a lesson turn waits until the read is done"
+      ],
+      "open": {
+        "command": "exam",
+        "label": "Open your real Practice exams"
+      }
+    },
+    {
+      "id": "teacher-picker",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Choose your teacher app; each feature gets a recommended model",
+      "why": "You pick the app you pay for (Antigravity, Claude Code or Codex). Prentis then picks the lightest model on that plan that can do each job, so quick checks don't use up your lesson quota.",
+      "when": "The first time you connect, or when you want to teach with a different plan.",
+      "steps": [
+        "On the home screen press **Teacher · …**",
+        "Tab to the selected app card, then press → twice and ← back",
+        "Read the model list for each app",
+        "Narrow the window to its minimum width"
+      ],
+      "expect": [
+        "Antigravity: **Gemini 4 Neon** for Lessons, **Gemini 4 Hydrogen** for Checkpoints",
+        "Claude Code: **Claude Sonnet 5.5** and **Claude Haiku 5.5**",
+        "Codex: **GPT-6.2 Sol** and **GPT-6 Luna**, and **Folder lessons · Not available** with the reason",
+        "The cards stack on a narrow window with no sideways scrolling"
+      ]
+    },
+    {
+      "id": "teacher-change-models",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Change a feature's model in one place, and go back",
+      "why": "The simple path needs no decisions, but you can still give lessons a stronger model when a topic is hard.",
+      "when": "When a lesson feels too shallow, or you want to save quota.",
+      "steps": [
+        "Open Teacher setup and choose Claude Code",
+        "Open **Change models**",
+        "Set Lessons to Claude Opus 5.5",
+        "Press **Use the recommendations**"
+      ],
+      "expect": [
+        "The heading changes to **Your models**, and only Lessons says **Your choice**",
+        "After **Use the recommendations** every feature says **Recommended** again",
+        "A model you picked in the old Setup is still your lesson model"
+      ]
+    },
+    {
+      "id": "teacher-connect-cli",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Connect Claude Code or Codex with a separate Prentis sign-in",
+      "why": "You can study on whichever plan has usage left. Prentis keeps its own sign-in for each app, so your CLAUDE.md, AGENTS.md, memory, hooks and past sessions never reach a lesson.",
+      "when": "Once per app, before its first lesson.",
+      "steps": [
+        "Choose Claude Code and press **Check connection**",
+        "Press **Sign in with Anthropic** and finish in the browser",
+        "Choose Codex, check, and press **Sign in with ChatGPT**",
+        "Send one real question with each app",
+        "Note how long the first answer took"
+      ],
+      "expect": [
+        "Before sign-in the status says Prentis keeps its own sign-in",
+        "After it: **Connected · signed in with your Claude plan** (or ChatGPT), and the card says Connected",
+        "The answer arrives as usual. This is the first live run of either app from Prentis, so note anything odd"
+      ]
+    },
+    {
+      "id": "teacher-out-of-quota",
+      "rev": 1,
+      "area": "Teacher",
+      "tag": "new",
+      "title": "Out of usage: the turn says so and offers a plan you already connected",
+      "why": "Running out of Antigravity usage no longer stops a session cold. Prentis never switches by itself, because another app is another subscription.",
+      "when": "When a plan hits its limit mid-session.",
+      "steps": [
+        "Connect a second app in Teacher setup",
+        "Send a question while the first plan is out of usage",
+        "Press **Switch to …**",
+        "Press Send yourself"
+      ],
+      "expect": [
+        "The message names the app, says this question wasn't answered, and says your desk still works",
+        "Your question is still in the box",
+        "The offer names the other app, your plan and its recommended model",
+        "Pressing it sends nothing and shows **Now using …**; your next Send goes to the new app",
+        "In a module chat the offer appears under the chat, your question stays in the chat, and it names the chat model",
+        "With no other app connected there is no switch button"
+      ]
+    },
+    {
+      "id": "interview-pack-confirm",
+      "rev": 1,
+      "area": "Settings",
+      "tag": "new",
+      "title": "The teacher can suggest Interview and you decide when to turn it on",
+      "why": "The pack should appear only after the learner saves it.",
+      "when": "Setting up a synthetic subject for technical interviews.",
+      "steps": [
+        "Open Settings and choose **Ask teacher about the Interview pack** with a fixture set to suggest it",
+        "Choose **Select Interview**, then close Settings before saving",
+        "Open Settings again, enable Interview, and choose **Save packs**",
+        "Open **Interview** from the subject bar. Close it, turn Interview off, then turn it back on"
+      ],
+      "expect": [
+        "The suggestion waits for the learner to select and save",
+        "The Interview button and command appear only when enabled",
+        "Saved Interview work returns when the pack is enabled again"
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "settings"
+      },
+      "targets": [
+        "Open synthetic Settings"
+      ],
+      "open": {
+        "command": "settings",
+        "label": "Open Settings"
+      }
+    },
+    {
+      "id": "interview-mock-guard",
+      "rev": 2,
+      "area": "Mock interview",
+      "tag": "changed",
+      "title": "Clarify the prompt, keep your code, and trace the score",
+      "why": "A useful mock lets the candidate talk through decisions without receiving a solution.",
+      "when": "Taking a timed mock with a synthetic prompt and a teacher fixture.",
+      "steps": [
+        "Open the synthetic Interview example, start a round, finish Introduction and type the fixture’s sample answer, return 0.",
+        "Ask about constraints. Ask for two follow-ups to exercise the fixture’s approach and code leaks.",
+        "Close and reopen Interview, resume the round and continue to Scoring",
+        "Ask for a score with a fixture that marks the tests No",
+        "Repeat in a narrow window with the clock hidden through Accessibility"
+      ],
+      "expect": [
+        "The clarification uses the interviewer’s wording. Both leaks display only a neutral nudge.",
+        "The code and its plain-text formatting survive closing and reopening",
+        "The score has four verdicts with excerpts and the first gap names the next retry",
+        "Every relevant control remains reachable by keyboard"
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "mock"
+      },
+      "targets": [
+        "Open synthetic Interview"
+      ],
+      "open": {
+        "command": "interview",
+        "label": "Open Interview after enabling the pack"
+      }
+    },
+    {
+      "id": "interview-story-coverage",
+      "rev": 1,
+      "area": "Story Bank",
+      "tag": "new",
+      "title": "Save a story, inspect coverage, and rehearse one follow-up",
+      "why": "Practice should surface which principles still lack a concrete story.",
+      "when": "Preparing STAR and GenAI examples with synthetic content.",
+      "steps": [
+        "Open the synthetic example, choose **Story Bank**, then choose **Principles and targets**.",
+        "Set two sample principles and a target of one STAR and one GenAI example",
+        "Add a GenAI story with evidence and tag it with one principle",
+        "Find the story by its title and ask for a follow-up with a teacher fixture",
+        "Close and reopen the example. Find the saved story again."
+      ],
+      "expect": [
+        "Coverage names the other principle and the GenAI count reads 1 of 1",
+        "The drill shares the selected story and asks a neutral question",
+        "The saved story remains available after closing the pack."
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "story"
+      },
+      "targets": [
+        "Open synthetic Story Bank"
+      ],
+      "open": {
+        "command": "interview",
+        "label": "Open Interview after enabling the pack"
+      }
+    },
+    {
+      "id": "interview-retry-today",
+      "rev": 1,
+      "area": "Review",
+      "tag": "new",
+      "title": "A hinted solve comes back through Today",
+      "why": "A practice gap should stay visible until the retry succeeds without help.",
+      "when": "Returning on a later day after a hinted coding attempt.",
+      "steps": [
+        "Open the synthetic Review example. It starts with a hinted LeetCode attempt from two days ago.",
+        "In a real subject with an older attempt, also check that Today offers the same item.",
+        "Choose **Open retry**, then copy the problem link",
+        "Log a solved unaided attempt for the same URL and reopen Review"
+      ],
+      "expect": [
+        "Today counts the unresolved attempt and the Review card names the retry",
+        "Opening the retry fills the original problem title and URL",
+        "The successful retry removes that queue item and both attempts remain in the log"
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "review"
+      },
+      "targets": [
+        "Open synthetic Review"
+      ],
+      "open": {
+        "command": "review",
+        "label": "Open Review in the synthetic subject"
+      }
+    },
+    {
+      "id": "interview-pasted-problem",
+      "rev": 1,
+      "area": "Mock interview",
+      "tag": "new",
+      "title": "Start with a pasted problem and keep a hint request on the round",
+      "why": "The learner can bring a new problem and keep the assistance status on resume.",
+      "when": "Starting a new 60-minute round with a synthetic problem.",
+      "steps": [
+        "In the synthetic Interview example, choose **Paste a problem** and enter a title and a short numbered-tile problem.",
+        "Start the round, finish Introduction, then read the full statement under Live coding.",
+        "Type “Could you give me a hint?” into **Ask the interviewer** and send it.",
+        "Close Interview and reopen the active round."
+      ],
+      "expect": [
+        "The form explains when the problem is sent and the original statement appears in Live coding.",
+        "The app shows a neutral nudge and With help. Asking for clarification alone leaves the flag clear.",
+        "The same statement and With help label return when the round resumes."
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "mock"
+      },
+      "targets": [
+        "Open synthetic Interview"
+      ],
+      "open": {
+        "command": "interview",
+        "label": "Open Interview after enabling the pack"
+      }
+    }
+  ]
+}

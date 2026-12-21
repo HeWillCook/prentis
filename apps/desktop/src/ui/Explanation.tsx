@@ -1,10 +1,12 @@
 import { Lightbulb, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, X } from 'lucide-react'
 import type { SavedHelp, Work } from '../contracts'
 import { useCheckpoint } from './Practice'
-import { comparisonCheckpoint } from '../app'
+import { comparisonCheckpoint, type SittingContext } from '../app'
 import { Illustration } from './Illustration'
+import { HaloText } from './HaloText'
 import { comparison } from '../teaching-tools'
 import { MathBench, MathText, NumberField } from './MathBench'
+import { anotherWay } from './anotherWay'
 
 type Edit = (patch: Partial<Work>) => void
 const fmt = (n: number) => +n.toPrecision(7)
@@ -63,12 +65,12 @@ function Comparison({
           <path d={`M${left} 22V157H460 M${(left + 460) / 2} 22V157`} stroke="var(--guide)" fill="none" />
           {!normal && (
             <>
-              <text x="74" y="25" textAnchor="end">
+              <HaloText x={74} y={25} textAnchor="end" fill="var(--muted)">
                 {+high.toPrecision(3)}
-              </text>
-              <text x="74" y="156" textAnchor="end">
+              </HaloText>
+              <HaloText x={74} y={156} textAnchor="end" fill="var(--muted)">
                 {+low.toPrecision(3)}
-              </text>
+              </HaloText>
             </>
           )}
           {series.map(({ points }, i) => (
@@ -83,18 +85,19 @@ function Comparison({
             </g>
           ))}
           {[min, (min + max) / 2, max].map((v, i) => (
-            <text
+            <HaloText
               key={i}
               x={left + (i * (460 - left)) / 2}
               y={177}
               textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}
+              fill="var(--muted)"
             >
               {fmt(v)}
-            </text>
+            </HaloText>
           ))}
-          <text x="250" y="199" textAnchor="middle">
+          <HaloText x={250} y={199} textAnchor="middle" fill="var(--muted)">
             {normal ? 'Sample mean' : 'Time'}
-          </text>
+          </HaloText>
         </Illustration>
       </div>
       <input
@@ -126,9 +129,6 @@ function Comparison({
   )
 }
 
-export const anotherWay =
-  'Try another way. Please use a different example or representation to explain what I just asked.'
-
 function DiscussComparison({ help, review }: { help: SavedHelp; review: boolean }) {
   return useCheckpoint(comparisonCheckpoint(help, review), help, false, true).controls
 }
@@ -148,8 +148,10 @@ export function ExplanationView({
   hideStops,
   expanded,
   toggleExpand,
+  subject,
 }: {
   review?: boolean
+  subject?: SittingContext
   identity: string
   help: SavedHelp
   work: Work
@@ -210,6 +212,7 @@ export function ExplanationView({
       {action.kind === 'demonstrate' && (
         <MathBench
           review={review}
+          subject={subject}
           identity={identity}
           tool={action.tool}
           ask={ask}
