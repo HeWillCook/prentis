@@ -47,11 +47,20 @@ export type LeetCodeAttempt = z.infer<typeof leetCodeAttempt>
 
 export const problemId = z.enum(['bulk-pickup', 'shortest-burst', 'alarm-windows', 'shared-station'])
 export type InterviewProblemId = z.infer<typeof problemId>
+export const maxInterviewStatement = 12_000
+const pastedInterviewProblem = z.strictObject({
+  title: entryTitle,
+  prompt: z.string().trim().min(1).max(maxInterviewStatement)
+    .refine((text) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text)),
+})
+export const interviewProblem = z.union([problemId, pastedInterviewProblem])
+export type InterviewProblem = z.infer<typeof interviewProblem>
 export const roundPhase = z.enum(['intro', 'coding', 'behavioral', 'questions', 'scoring', 'finished'])
 export type RoundPhase = z.infer<typeof roundPhase>
 export const roundWork = z.strictObject({
   intro: z.string().max(1000),
   code: z.string().max(4000),
+  approach: z.string().max(1000).optional(),
   tests: z.string().max(1000),
   costs: z.string().max(600),
   behavioral: z.string().max(2200),
@@ -63,7 +72,7 @@ export type RoundScore = z.infer<typeof roundScore>
 export const roundLimit = 60
 export const interviewRound = roundWork.extend({
   id,
-  problem: problemId,
+  problem: interviewProblem,
   stage: roundPhase,
   stageAt: z.int().nonnegative(),
   startedAt: z.int().nonnegative(),
@@ -71,6 +80,7 @@ export const interviewRound = roundWork.extend({
   retryOf: id.optional(),
   abandoned: z.boolean().optional(),
   assisted: z.boolean().optional(),
+  hintRequested: z.literal(true).optional(),
   scored: z.strictObject({ items: roundScore, at: z.int().nonnegative(), day: z.iso.date() }).optional(),
 })
 export type InterviewRound = z.infer<typeof interviewRound>

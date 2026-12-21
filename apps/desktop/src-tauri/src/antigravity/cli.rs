@@ -122,7 +122,7 @@ pub(super) fn ask(
         crate::folders::clear_output(&work)?;
     }
     let instructions = if chat {
-        include_str!("../chat.txt").to_owned()
+        chat_instructions(&payload).to_owned()
     } else {
         turn_instructions(&payload, library, h.process.is_some())
     };

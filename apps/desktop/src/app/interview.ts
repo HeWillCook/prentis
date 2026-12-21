@@ -1,14 +1,14 @@
 import {
   attemptLimit, interviewRound, interviewSettings, interviewStory, leetCodeAttempt, problemId,
   roundLimit, roundWork, storyLimit,
-  type InterviewData, type InterviewRound, type InterviewStory, type LeetCodeAttempt,
+  type InterviewData, type InterviewProblem, type InterviewRound, type InterviewStory, type LeetCodeAttempt,
   type RoundPhase, type RoundScore, type RoundWork, type Subject,
 } from '../contracts'
-import { addDays, activeSitting, type ReviewCandidate } from '../learning'
-import { interviewRubric, interviewStages, interviewTiming } from '../learning'
-import { interviewProblems } from './interviewProblems'
-
-export { interviewReply } from './interviewProblems'
+import {
+  addDays, activeSitting, asksForInterviewHint, interviewRubric, interviewStages, interviewTiming,
+  type ReviewCandidate,
+} from '../learning'
+import { behavioralPrompts, mockProblem } from './interviewProblems'
 
 export const amazonPrinciples = [
   'Customer Obsession', 'Ownership', 'Invent and Simplify', 'Are Right, A Lot', 'Learn and Be Curious',
@@ -78,18 +78,21 @@ export function logAttempt(
 
 export const interviewPhase = (round: InterviewRound, now: number) => interviewTiming(round, now).phase
 
-export function startRound(data: Subject, id: string, now: number, retryOf?: string): Subject | undefined {
+export function startRound(
+  data: Subject, id: string, now: number, { retryOf, problem }: { retryOf?: string; problem?: InterviewProblem } = {},
+): Subject | undefined {
   if (!canEdit(data)) return undefined
   const interview = interviewDataFor(data)
   if (interview.rounds.some((round) => interviewPhase(round, now) !== 'finished' && interviewPhase(round, now) !== 'scoring')) return undefined
   if (interview.rounds.length >= roundLimit || interview.rounds.some((round) => round.id === id)) return undefined
   const retry = retryOf ? interview.rounds.find((round) => round.id === retryOf) : undefined
   if (retryOf && !interviewRetries(data).some(({ source, entry }) => source === 'mock' && entry === retryOf)) return undefined
-  const freshCount = interview.rounds.filter((round) => !round.retryOf).length
+  const fresh = interview.rounds.filter((round) => !round.retryOf)
+  const builtInCount = fresh.filter((round) => typeof round.problem === 'string').length
   const parsed = interviewRound.safeParse({
     id, startedAt: now, stageAt: now, stage: 'intro',
-    problem: retry?.problem ?? problemId.options[freshCount % problemId.options.length],
-    behavioralPrompt: retry?.behavioralPrompt ?? freshCount % 4,
+    problem: retry?.problem ?? problem ?? problemId.options[builtInCount % problemId.options.length],
+    behavioralPrompt: retry?.behavioralPrompt ?? fresh.length % behavioralPrompts.length,
     intro: '', code: '', tests: '', costs: '', behavioral: '', questions: '', ...(retryOf ? { retryOf } : {}),
   })
   if (!parsed.success) return undefined
@@ -108,7 +111,7 @@ function updateRound(data: Subject, id: string, change: (round: InterviewRound) 
 }
 
 export function editRound(data: Subject, id: string, field: keyof RoundWork, text: string, now: number) {
-  const fields = { intro: 'intro', code: 'coding', tests: 'coding', costs: 'coding', behavioral: 'behavioral', questions: 'questions' }
+  const fields = { approach: 'coding', intro: 'intro', code: 'coding', tests: 'coding', costs: 'coding', behavioral: 'behavioral', questions: 'questions' }
   return updateRound(data, id, (round) => {
     if (interviewPhase(round, now) !== fields[field] || !roundWork.shape[field].safeParse(text).success) return undefined
     return { ...round, [field]: text }
@@ -120,6 +123,14 @@ export function markRoundAssisted(data: Subject, id: string, assisted: boolean, 
     const phase = interviewPhase(round, now)
     return round.scored || round.abandoned || phase === 'intro' ? undefined : { ...round, assisted }
   })
+}
+
+export function recordInterviewQuestion(data: Subject, id: string, question: string, now: number) {
+  if (!canEdit(data)) return undefined
+  const round = data.interview?.rounds.find((candidate) => candidate.id === id)
+  if (!round || interviewPhase(round, now) !== 'coding') return undefined
+  if (round.hintRequested || !asksForInterviewHint(question)) return data
+  return updateRound(data, id, (current) => ({ ...current, hintRequested: true }))
 }
 
 export function advanceRound(data: Subject, id: string, phase: RoundPhase, now: number) {
@@ -151,7 +162,7 @@ export function interviewScore(raw: string, round: InterviewRound): RoundScore |
     }
     const yes = matched[1] === 'yes'
     if ((yes && !quote.trim()) || quote.length > 300 || (quote && !round[rule.field].includes(quote))) return undefined
-    results.push({ yes: index === 0 && round.assisted ? false : yes, quote })
+    results.push({ yes: index === 0 && (round.assisted || round.hintRequested) ? false : yes, quote })
   }
   return results
 }
@@ -197,7 +208,7 @@ export function interviewRetries(data: Subject): Retry[] {
     const gap = firstInterviewGap(scored!.items)
     if (gap < 0) mocks.delete(root)
     else mocks.set(root, {
-      source: 'mock', entry: root, title: interviewProblems[problem].title,
+      source: 'mock', entry: root, title: mockProblem(problem).title,
       next: interviewRubric[gap]!.retry, day: first?.day ?? scored!.day, at: first?.at ?? scored!.at,
     })
   }
@@ -213,4 +224,4 @@ export function interviewReviewCandidates(data: Subject): ReviewCandidate[] {
   }))
 }
 
-export { interviewRubric, interviewStages, interviewTiming } from '../learning'
+export { asksForInterviewHint, guardInterviewReply, interviewNudge, interviewRubric, interviewStages, interviewTiming } from '../learning'

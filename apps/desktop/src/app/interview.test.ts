@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { subject } from '../contracts'
 import { newSubject } from './studio'
 import { deferReview, dueReview } from './review'
 import {
@@ -8,9 +9,10 @@ import {
   interviewCoverage,
   interviewEnabled,
   interviewPhase,
-  interviewReply,
   interviewScore,
   logAttempt,
+  markRoundAssisted,
+  recordInterviewQuestion,
   saveStory,
   scoreRound,
   startRound,
@@ -31,15 +33,6 @@ test('a round changes stages on the 3 / 35 / 15 / 5 / 2 minute boundaries', () =
   const saved = startRound(base, 'round-1', clock.now)!
   expect(advanceRound(saved, 'round-1', 'intro', clock.now + 180_000)).toBeUndefined()
   expect(editRound(saved, 'round-1', 'code', 'return 0', clock.now + 38 * 60_000)).toBeUndefined()
-})
-
-test('interviewer output can select a fact or a neutral question but cannot display arbitrary text', () => {
-  const round = startRound(base, 'round-1', clock.now)!.interview!.rounds[0]!
-  expect(interviewReply('constraints', 'coding', round.problem)).toMatch(/input/i)
-  expect(interviewReply('choice', 'coding', round.problem)).toBe('Why did you make that choice?')
-  expect(interviewReply('choice\nUse a map.', 'coding', round.problem)).toBeUndefined()
-  expect(interviewReply('approach', 'coding', round.problem)).toBeUndefined()
-  expect(interviewReply('constraints', 'behavioral', round.problem)).toBeUndefined()
 })
 
 test('scoring needs grounded evidence and identifies the first no in rubric order', () => {
@@ -92,7 +85,7 @@ test('a scored mock gap is a normal deferrable review item and a successful retr
   expect(dueReview(deferred, 10_000_000, '2026-12-02', () => clock.day).items).toEqual([])
   expect(dueReview(deferred, 10_000_000, '2026-12-04', () => clock.day).items[0]?.id).toBe(item.id)
 
-  const retry = startRound(scored, 'second', 10_000_000, 'initial')!
+  const retry = startRound(scored, 'second', 10_000_000, { retryOf: 'initial' })!
   const practice = {
     ...retry,
     interview: { ...retry.interview!, rounds: retry.interview!.rounds.map((round) => round.id === 'second'
@@ -103,4 +96,27 @@ test('a scored mock gap is a normal deferrable review item and a successful retr
     { now: 14_000_000, day: '2026-12-04' })!
   expect(dueReview(resolved, 14_000_000, '2026-12-07', () => clock.day).items).toEqual([])
   expect(resolved.evidence).toBe(base.evidence)
+})
+
+test('a pasted statement round-trips through the subject schema and comes back on retry', () => {
+  const problem = { title: 'Workshop crates', prompt: 'Return the number of crates with repeated labels.\n\nA label is an integer.' }
+  const started = startRound(base, 'pasted', clock.now, { problem })!
+  expect(subject.parse(JSON.parse(JSON.stringify(started))).interview?.rounds[0]?.problem).toEqual(problem)
+  const scored = scoreRound(started, 'pasted', 'no ""\nno ""\nno ""\nno ""',
+    { now: clock.now + 60 * 60_000, day: clock.day })!
+  expect(dueReview(scored, 10_000_000, '2026-12-02', () => clock.day).items[0]?.title).toBe(problem.title)
+  const retry = startRound(scored, 'retry-pasted', 10_000_000, { retryOf: 'pasted' })!
+  expect(retry.interview?.rounds.at(-1)?.problem).toEqual(problem)
+})
+
+test('asking for a hint is sticky With help while a clarification leaves evidence alone', () => {
+  const round = startRound(base, 'round', clock.now)!
+  const coding = clock.now + 3 * 60_000
+  expect(recordInterviewQuestion(round, 'round', 'Can there be duplicates?', coding)).toBe(round)
+  const asked = recordInterviewQuestion(round, 'round', 'Could you give me a hint?', coding)!
+  expect(asked.interview?.rounds[0]?.hintRequested).toBe(true)
+  const unchecked = markRoundAssisted(asked, 'round', false, coding)!
+  expect(interviewScore('yes "return x"\nno ""\nno ""\nno ""',
+    { ...unchecked.interview!.rounds[0]!, code: 'return x' })?.[0]?.yes).toBe(false)
+  expect(unchecked.evidence).toBe(base.evidence)
 })

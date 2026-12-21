@@ -92,6 +92,7 @@ const sittingGated = [
   'editRound',
   'logAttempt',
   'markRoundAssisted',
+  'recordInterviewQuestion',
   'saveInterviewSettings',
   'saveStory',
   'scoreRound',
@@ -153,11 +154,13 @@ const sittingGated = [
 
 const notHelp = [
   'exportFolderName',
+  'asksForInterviewHint',
   'firstInterviewGap',
   'interviewCoverage',
   'interviewEnabled',
   'interviewPhase',
   'interviewTiming',
+  'mockProblem',
   'abandon',
   'acceptPlan',
   'acceptProfileText',
@@ -416,8 +419,7 @@ const notHelp = [
 // takeover tests cover them rather than each function carrying its own gate.
 const blockedByTakeover = [
   'interviewDataFor',
-  'interviewOptions',
-  'interviewReply',
+  'guardInterviewReply',
   'interviewRetries',
   'storyOptions',
   'storyReply',
@@ -534,6 +536,7 @@ const refusedCases: Record<(typeof sittingGated)[number], (f: ReturnType<typeof 
   advanceRound: ({ live }) => !app.advanceRound(interviewDuringSitting(live), 'round', 'intro', now),
   editRound: ({ live }) => !app.editRound(interviewDuringSitting(live), 'round', 'intro', 'Sample', now),
   markRoundAssisted: ({ live }) => !app.markRoundAssisted(interviewDuringSitting(live), 'round', true, now + 180_000),
+  recordInterviewQuestion: ({ live }) => !app.recordInterviewQuestion(interviewDuringSitting(live), 'round', 'Hint?', now + 180_000),
   logAttempt: ({ live }) => !app.logAttempt(interviewDuringSitting(live), {
     id: 'attempt', title: 'Sample', url: 'https://leetcode.com/problems/sample/', help: 'hinted',
     solved: true, minutes: 10, bug: 'Off by one', retry: 'Check the first element',

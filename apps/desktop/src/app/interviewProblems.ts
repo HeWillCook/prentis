@@ -1,4 +1,4 @@
-import type { InterviewProblemId, RoundPhase } from '../contracts'
+import type { InterviewProblem, InterviewProblemId } from '../contracts'
 
 export const interviewProblems: Record<InterviewProblemId, { title: string; prompt: string; facts: Record<string, string> }> = {
   'bulk-pickup': {
@@ -46,42 +46,27 @@ export const behavioralPrompts = [
   'Tell me about a disagreement on a project. Explain your contribution to the decision and the result.',
 ] as const
 
-const followUps: Record<string, string> = {
+export function mockProblem(problem: InterviewProblem): {
+  title: string; prompt: string; facts?: Record<string, string>
+} {
+  return typeof problem === 'string' ? interviewProblems[problem] : problem
+}
+
+const storyFollowUps = {
   choice: 'Why did you make that choice?',
-  complexity: 'What are the time and space costs?',
   change: 'What would you change next time?',
-  tests: 'How would you test your code?',
   role: 'What did you personally do?',
   result: 'What evidence showed the result?',
   constraint: 'What constraint shaped your decision?',
   alternative: 'What alternative did you consider?',
   verify: 'What did you check yourself?',
-  intro: 'What draws you to this role?',
-  questions: 'What would you like to know about the team or the work?',
-  assumption: 'State a reasonable assumption and continue.',
-}
+} as const
 
-const phaseOptions: Partial<Record<RoundPhase, readonly string[]>> = {
-  intro: ['intro'],
-  coding: ['constraints', 'example', 'format', 'choice', 'complexity', 'tests', 'assumption'],
-  behavioral: ['choice', 'change', 'role', 'result', 'constraint', 'alternative', 'verify'],
-  questions: ['questions'],
-}
-export function interviewOptions(phase: RoundPhase) {
-  return phaseOptions[phase] ?? []
-}
-
-export function interviewReply(raw: string, phase: RoundPhase, problem: InterviewProblemId) {
-  const choice = raw.trim()
-  if (!interviewOptions(phase).includes(choice)) return undefined
-  return interviewProblems[problem].facts[choice] ?? followUps[choice]
-}
-
-export function storyOptions(genai: boolean) {
-  return genai ? ['verify', 'result', 'change', 'choice'] : interviewOptions('behavioral')
+export function storyOptions(genai: boolean): readonly string[] {
+  return genai ? ['verify', 'result', 'change', 'choice'] : Object.keys(storyFollowUps)
 }
 
 export function storyReply(raw: string, genai: boolean) {
   const choice = raw.trim()
-  return storyOptions(genai).includes(choice) ? followUps[choice] : undefined
+  return storyOptions(genai).includes(choice) ? storyFollowUps[choice as keyof typeof storyFollowUps] : undefined
 }

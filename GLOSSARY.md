@@ -21,7 +21,7 @@ A discipline or practice workflow a subject switches on, such as Math & statisti
 _Avoid_: Template, track
 
 **Mock interview**:
-A timed Practice surface in the Interview pack. One round has Introduction, Live coding, Behavioral and project follow-ups, Candidate questions and Scoring. Its interviewer lane returns prewritten problem facts and neutral follow-ups. The score records four rubric judgments with cited work. The first gap becomes an Interview retry. Nothing in a mock writes mastery evidence. See [ADR 16](docs/adr/0016-interview-pack.md).
+A timed Practice surface in the Interview pack. One round has Introduction, Live coding, Behavioral and project follow-ups, Candidate questions and Scoring. The learner can choose a built-in problem or paste their own. Its interviewer lane returns free-text clarifications and neutral follow-ups through a guard. Asking for a hint marks the round With help. The score records four rubric judgments with cited work. The first gap becomes an Interview retry. Nothing in a mock writes mastery evidence. See [ADR 16](docs/adr/0016-interview-pack.md).
 
 **Story Bank**:
 The Interview pack’s searchable collection of the learner’s STAR and GenAI stories. Stories carry a situation, task, personal actions, a result with evidence, and one or more principles. The learner chooses the principles and targets. A teacher drill sends only the selected story and the learner’s rehearsal answer.

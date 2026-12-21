@@ -36,21 +36,21 @@
     },
     {
       "id": "interview-mock-guard",
-      "rev": 1,
+      "rev": 2,
       "area": "Mock interview",
-      "tag": "new",
+      "tag": "changed",
       "title": "Clarify the prompt, keep your code, and trace the score",
       "why": "A useful mock lets the candidate talk through decisions without receiving a solution.",
       "when": "Taking a timed mock with a synthetic prompt and a teacher fixture.",
       "steps": [
         "Open the synthetic Interview example, start a round, finish Introduction and type the fixture’s sample answer, return 0.",
-        "Ask about constraints, then try a fixture reply containing a code hint",
+        "Ask about constraints. Ask for two follow-ups to exercise the fixture’s approach and code leaks.",
         "Close and reopen Interview, resume the round and continue to Scoring",
         "Ask for a score with a fixture that marks the tests No",
         "Repeat in a narrow window with the clock hidden through Accessibility"
       ],
       "expect": [
-        "The valid reply supplies a problem fact and the hint reply is held",
+        "The clarification uses the interviewer’s wording. Both leaks display only a neutral nudge.",
         "The code and its plain-text formatting survive closing and reopening",
         "The score has four verdicts with excerpts and the first gap names the next retry",
         "Every relevant control remains reachable by keyboard"
@@ -128,6 +128,37 @@
       "open": {
         "command": "review",
         "label": "Open Review in the synthetic subject"
+      }
+    },
+    {
+      "id": "interview-pasted-problem",
+      "rev": 1,
+      "area": "Mock interview",
+      "tag": "new",
+      "title": "Start with a pasted problem and keep a hint request on the round",
+      "why": "The learner can bring a new problem and keep the assistance status on resume.",
+      "when": "Starting a new 60-minute round with a synthetic problem.",
+      "steps": [
+        "In the synthetic Interview example, choose **Paste a problem** and enter a title and a short numbered-tile problem.",
+        "Start the round, finish Introduction, then read the full statement under Live coding.",
+        "Type “Could you give me a hint?” into **Ask the interviewer** and send it.",
+        "Close Interview and reopen the active round."
+      ],
+      "expect": [
+        "The form explains when the problem is sent and the original statement appears in Live coding.",
+        "The app shows a neutral nudge and With help. Asking for clarification alone leaves the flag clear.",
+        "The same statement and With help label return when the round resumes."
+      ],
+      "example": {
+        "kind": "interview",
+        "mode": "mock"
+      },
+      "targets": [
+        "Open synthetic Interview"
+      ],
+      "open": {
+        "command": "interview",
+        "label": "Open Interview after enabling the pack"
       }
     }
   ]

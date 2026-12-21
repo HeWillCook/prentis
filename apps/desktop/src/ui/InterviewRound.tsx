@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  abandonRound, advanceRound, behavioralPrompts, editRound, firstInterviewGap,
-  interviewOptions, interviewPhase, interviewProblems, interviewReply, interviewRubric,
-  interviewStages, interviewTiming, markRoundAssisted, scoreRound,
+  abandonRound, advanceRound, asksForInterviewHint, behavioralPrompts, editRound, firstInterviewGap,
+  guardInterviewReply, interviewNudge, interviewPhase, interviewRubric, interviewStages, interviewTiming,
+  markRoundAssisted, mockProblem, recordInterviewQuestion, scoreRound,
 } from '../app'
 import type { InterviewRound, RoundWork } from '../contracts'
 import { localDay } from './clock'
@@ -10,6 +10,7 @@ import type { InterviewEdit, InterviewSend } from './interviewActions'
 
 const workItems = [
   { key: 'intro', phase: 'intro', label: 'Introduction', max: 1000 },
+  { key: 'approach', phase: 'coding', label: 'Your approach', max: 1000 },
   { key: 'code', phase: 'coding', label: 'Code', max: 4000 },
   { key: 'tests', phase: 'coding', label: 'Normal and boundary tests', max: 1000 },
   { key: 'costs', phase: 'coding', label: 'Time and space costs', max: 600 },
@@ -30,16 +31,16 @@ export function MockInterview({ round, edit, send, back }: {
 }) {
   const [now, setNow] = useState(Date.now)
   const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState<{ phase: string; text: string; choice: string }>()
+  const [answer, setAnswer] = useState<{ phase: string; text: string; held?: boolean }>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [ending, setEnding] = useState(false)
   const turn = useRef<AbortController>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const { phase, deadline } = interviewTiming(round, now)
-  const problem = interviewProblems[round.problem]
+  const problem = mockProblem(round.problem)
   const scoring = !round.abandoned && !round.scored && (phase === 'scoring' || phase === 'finished')
-  const speaking = interviewOptions(phase).length > 0
+  const speaking = phase !== 'scoring' && phase !== 'finished'
   const gap = round.scored ? firstInterviewGap(round.scored.items) : -1
   const stage = interviewStages.find(({ id }) => id === phase)
 
@@ -61,11 +62,21 @@ export function MockInterview({ round, edit, send, back }: {
     }
   }
 
-  async function ask(score: boolean) {
+  async function ask(mode: 'question' | 'follow-up' | 'score') {
     if (!send || turn.current) return
+    const score = mode === 'score'
     const actualPhase = interviewPhase(round, Date.now())
     if (actualPhase !== phase && !(score && actualPhase === 'finished' && phase === 'scoring')) {
       setNow(Date.now())
+      return
+    }
+    const submitted = mode === 'question' ? question.trim() : ''
+    if (!score && phase === 'coding' && asksForInterviewHint(submitted)) {
+      if (edit((live) => recordInterviewQuestion(live, round.id, submitted, Date.now()))) {
+        setError('')
+        setAnswer({ phase, text: interviewNudge })
+        setQuestion('')
+      }
       return
     }
     const controller = new AbortController()
@@ -75,7 +86,7 @@ export function MockInterview({ round, edit, send, back }: {
     const work = Object.fromEntries(workItems.filter(({ phase: workPhase }) => score
       ? workPhase === 'coding' || workPhase === 'behavioral'
       : workPhase === phase,
-    ).map(({ key }) => [key, round[key]]))
+    ).map(({ key }) => [key, round[key] ?? '']))
     const focus = {
       scope: round.id,
       stage: phase,
@@ -83,9 +94,8 @@ export function MockInterview({ round, edit, send, back }: {
       ...(phase === 'behavioral' ? { prompt: behavioralPrompts[round.behavioralPrompt] } : {}),
       work,
       ...(score ? {} : {
-        options: interviewOptions(phase),
-        question: question.trim(),
-        ...(answer?.phase === phase ? { previous: answer.choice } : {}),
+        question: submitted,
+        ...(answer?.phase === phase ? { previous: answer.text } : {}),
       }),
     }
     try {
@@ -97,11 +107,14 @@ export function MockInterview({ round, edit, send, back }: {
           setError('The teacher returned an incomplete score or cited work that wasn’t submitted. Try again.')
         }
       } else if (interviewPhase(round, Date.now()) === phase) {
-        const text = interviewReply(raw, phase, round.problem)
-        if (!text) setError('That reply was held back. Ask again or continue with the round.')
-        else {
-          setAnswer({ phase, text, choice: raw.trim() })
-          setQuestion('')
+        const checked = guardInterviewReply(raw, {
+          ...(phase === 'coding' ? { problem } : {}),
+          approach: phase === 'coding' ? (round.approach ?? '') : '',
+          costs: phase === 'coding' ? round.costs : '',
+        })
+        setAnswer({ phase, ...checked })
+        if (!checked.held && mode === 'question') {
+          setQuestion((current) => current.trim() === submitted ? '' : current)
         }
       }
     } catch (problem) {
@@ -114,7 +127,7 @@ export function MockInterview({ round, edit, send, back }: {
 
   return (
     <section className="interview-section">
-      <div className="interview-stage-head">
+      <div className={stage ? 'interview-stage-head' : undefined}>
         <h3 tabIndex={-1} ref={heading}>{stage?.label ?? (round.abandoned ? 'Round ended early' : round.scored ? 'Round score' : 'Time’s up')}</h3>
         {stage && <span role="timer" data-time>{timeLabel(deadline - now)} left</span>}
       </div>
@@ -128,17 +141,25 @@ export function MockInterview({ round, edit, send, back }: {
         </ol>
       )}
       {phase === 'intro' && <p>Introduce yourself and explain what draws you to the role.</p>}
-      {(phase === 'coding' || scoring || !!round.scored) && (
-        <div className="interview-problem"><strong>{problem.title}</strong><p>{problem.prompt}</p></div>
+      {phase === 'coding' ? (
+        <div className="interview-problem">
+          <strong>{problem.title}</strong>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{problem.prompt}</p>
+        </div>
+      ) : (scoring || phase === 'finished') && (
+        <details>
+          <summary>Problem statement · {problem.title}</summary>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{problem.prompt}</p>
+        </details>
       )}
-      {phase === 'coding' && (
+      {phase === 'coding' && problem.facts && (
         <details><summary>Problem facts</summary><ul>{Object.values(problem.facts).map((fact) => <li key={fact}>{fact}</li>)}</ul></details>
       )}
       {phase === 'behavioral' && <p>{behavioralPrompts[round.behavioralPrompt]}</p>}
       {phase === 'questions' && <p>Ask the questions you’d want time for at the end of a real interview.</p>}
       {workItems.filter((item) => item.phase === phase).map((item) => (
         <label className="interview-field" key={item.key}>{item.label}
-          <textarea rows={item.key === 'code' ? 9 : 3} maxLength={item.max} value={round[item.key]}
+          <textarea rows={item.key === 'code' ? 9 : 3} maxLength={item.max} value={round[item.key] ?? ''}
             className={item.key === 'code' ? 'interview-code' : undefined}
             autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
             onChange={(event) => write(item.key, event.target.value)} />
@@ -159,16 +180,20 @@ export function MockInterview({ round, edit, send, back }: {
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.nativeEvent.isComposing && !pending && question.trim()) {
                   event.preventDefault()
-                  void ask(false)
+                  void ask('question')
                 }
               }} />
           </label>
-          <p>Sending shares the current section’s work and this message.</p>
+          <p>{phase === 'coding'
+            ? 'Sending shares the problem, your current coding work, and this message.'
+            : 'Sending shares the current section’s work and this message.'}</p>
           <div className="interview-actions">
-            <button type="button" disabled={pending || !question.trim()} onClick={() => void ask(false)}>Send question</button>
-            <button type="button" disabled={pending} onClick={() => void ask(false)}>Ask for a follow-up</button>
+            <button type="button" disabled={pending || !question.trim()} onClick={() => void ask('question')}>Send question</button>
+            <button type="button" disabled={pending} onClick={() => void ask('follow-up')}>Ask for a follow-up</button>
           </div>
-          {answer?.phase === phase && <p role="status" className="interview-reply">{answer.text}</p>}
+          {answer?.phase === phase && (
+            <p role="status" className="interview-reply">{answer.held && 'Reply held back. '}{answer.text}</p>
+          )}
         </div>
       )}
       {!send && (speaking || scoring) && <p>Teacher unavailable. You can continue and keep your work.</p>}
@@ -176,10 +201,11 @@ export function MockInterview({ round, edit, send, back }: {
         <label><input type="checkbox" checked={round.assisted ?? false} disabled={pending}
           onChange={(event) => edit((live) => markRoundAssisted(live, round.id, event.target.checked, Date.now()))} /> I used outside help on the code</label>
       )}
+      {round.hintRequested && <p role="status">With help · You asked for a hint during coding.</p>}
       {scoring && (
         <div className="interview-turn">
-          <p>Scoring shares the problem, code, tests, costs and behavioral answer. The teacher judges by tracing.</p>
-          <button type="button" className="primary" disabled={pending || !send} onClick={() => void ask(true)}>Ask teacher to score</button>
+          <p>Scoring shares the problem, approach, code, tests, costs and behavioral answer. The teacher judges by tracing.</p>
+          <button type="button" className="primary" disabled={pending || !send} onClick={() => void ask('score')}>Ask teacher to score</button>
         </div>
       )}
       {round.scored && (
