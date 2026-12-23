@@ -124,6 +124,7 @@ Start live study changes in [StudyRoom](apps/desktop/src/ui/StudyRoom.tsx), [sub
 
 ## Project notes
 
+- [Idea inbox](docs/ideas.md) · Early product, artifact and agent tool ideas
 - [Product and experience](PRODUCT.md) · [Vocabulary](GLOSSARY.md)
 - [Architecture](ARCHITECTURE.md) · [Why a thin Tauri host?](docs/adr/0001-thin-native-host.md)
 - [Two-day proof of concept](docs/superpowers/specs/2026-12-11-manywise-poc-design.md) · [Implementation plan](docs/superpowers/plans/2026-12-11-manywise-poc.md)
