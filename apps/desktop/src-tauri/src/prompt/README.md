@@ -24,3 +24,9 @@ exact byte where the pack's clause starts, so a joined prompt is unchanged. That
 is why some files here begin or end mid-sentence, with a leading space or no
 trailing newline. Keep the cut points: they are what keeps core from naming a
 kind only a pack defines, while every full prompt stays identical.
+
+## The Interview pack
+
+`interview/interviewer.txt` runs a practice interview ([ADR 18](../../../../../docs/adr/0018-conversational-interview.md)).
+`interview/interview.txt` holds the pack's two one-word lanes: the Story Bank
+follow-up and the pack suggestion. Neither is part of the pinned lesson prompt.

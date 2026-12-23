@@ -5,7 +5,7 @@ import { harnessInstall, laneModels, logAttempt, newSubject } from '../app'
 import { subject, type Harness, type Share, type StudioPort, type Subject } from '../contracts'
 import { StudyRoom } from './StudyRoom'
 
-function openRoom(data: Subject, reply?: (share: Share) => string, harness: Harness = 'antigravity') {
+function openRoom(data: Subject, reply?: (share: Share) => string | Promise<string>, harness: Harness = 'antigravity') {
   const save = vi.fn(async (data: Subject, revision: number) => {
     expect(subject.safeParse(data).success).toBe(true)
     return revision + 1
@@ -26,7 +26,7 @@ function openRoom(data: Subject, reply?: (share: Share) => string, harness: Harn
   return { ...view, chat, save, lesson }
 }
 
-const base = newSubject('technical', 'Sample interviews', 'Practice a timed coding interview')
+const base = newSubject('technical', 'Sample interviews', 'Practice for a coding interview')
 const enabled = { ...base, packs: ['interview' as const] }
 
 test('the scoped teacher proposal waits for a saved pack choice', async () => {
@@ -42,51 +42,8 @@ test('the scoped teacher proposal waits for a saved pack choice', async () => {
   await user.click(settings.getByRole('button', { name: 'Save packs' }))
   await user.click(settings.getByRole('button', { name: 'Close' }))
   await user.click(screen.getByRole('button', { name: 'Interview' }))
-  expect(await screen.findByRole('dialog', { name: 'Interview pack' })).toBeVisible()
+  expect(await screen.findByRole('dialog', { name: 'Interview' })).toBeVisible()
   expect(chat.mock.calls[0]?.[0]).toMatchObject({ interview: 'proposal', refs: [], previous: false })
-  expect(lesson).not.toHaveBeenCalled()
-})
-
-test('mock buffers interviewer replies, resumes its code and stores a cited score without progress', async () => {
-  const user = userEvent.setup()
-  let codeReplies = 0
-  const { chat, save, lesson } = openRoom(enabled, ({ interview }) => {
-    if (interview === 'score') return 'yes "return 0"\nno ""\nno ""\nno ""'
-    return [
-      'You can start with a hash map.',
-      'def example(values): return 0',
-      'The input has 0 to 100,000 packages.',
-    ][codeReplies++] ?? 'What would you test first?'
-  })
-  const launch = screen.getByRole('button', { name: 'Interview' })
-  await user.click(launch)
-  let dialog = within(await screen.findByRole('dialog', { name: 'Interview pack' }))
-  await user.click(dialog.getByRole('button', { name: 'Start round' }))
-  await user.click(dialog.getByRole('button', { name: 'Finish section' }))
-  await user.type(dialog.getByRole('textbox', { name: 'Code' }), 'return 0')
-  expect(chat).not.toHaveBeenCalled()
-  await user.click(dialog.getByRole('button', { name: 'Ask for a follow-up' }))
-  expect(await dialog.findByText(/Reply held back/)).toHaveTextContent('Talk me through your reasoning')
-  expect(dialog.queryByText(/hash map/)).not.toBeInTheDocument()
-  await user.click(dialog.getByRole('button', { name: 'Ask for a follow-up' }))
-  await waitFor(() => expect(chat.mock.calls).toHaveLength(2))
-  expect(dialog.queryByText(/def example/)).not.toBeInTheDocument()
-  expect(dialog.queryByText(/With help/)).not.toBeInTheDocument()
-  await user.type(dialog.getByRole('textbox', { name: 'Ask the interviewer' }), 'How big?{Enter}')
-  expect(await dialog.findByText(/input has 0 to 100,000 packages/, { selector: 'p' })).toBeVisible()
-  await user.keyboard('{Escape}')
-  expect(launch).toHaveFocus()
-  await user.click(launch)
-  dialog = within(await screen.findByRole('dialog', { name: 'Interview pack' }))
-  await user.click(dialog.getByRole('button', { name: 'Resume round' }))
-  expect(dialog.getByRole('textbox', { name: 'Code' })).toHaveValue('return 0')
-  for (let i = 0; i < 3; i++) await user.click(dialog.getByRole('button', { name: 'Finish section' }))
-  await user.click(dialog.getByRole('button', { name: 'Ask teacher to score' }))
-  expect(await dialog.findByText('Runnable unaided code · Yes')).toBeVisible()
-  expect(dialog.getByText(/Next retry: Trace one normal input/)).toBeVisible()
-  await waitFor(() => expect(save.mock.calls.at(-1)?.[0].interview?.rounds[0]?.scored).toBeDefined())
-  expect(save.mock.calls.at(-1)?.[0].evidence).toEqual(base.evidence)
-  expect(chat.mock.calls.map(([share]) => share.interview)).toEqual(['mock', 'mock', 'mock', 'score'])
   expect(lesson).not.toHaveBeenCalled()
 })
 
@@ -99,7 +56,7 @@ test('Today serves a LeetCode retry in Review and an unaided solve clears it wit
   await user.click(await screen.findByRole('button', { name: /Review 1 item/ }))
   expect(await screen.findByText('Try a one-element input')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Open retry' }))
-  const dialog = within(await screen.findByRole('dialog', { name: 'Interview pack' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Interview' }))
   expect(dialog.getByRole('textbox', { name: 'Problem title' })).toHaveValue('Synthetic queue')
   await user.type(dialog.getByRole('spinbutton', { name: 'Minutes taken' }), '7')
   await user.click(dialog.getByRole('checkbox', { name: 'Solved' }))
@@ -110,44 +67,105 @@ test('Today serves a LeetCode retry in Review and an unaided solve clears it wit
   expect(lesson).not.toHaveBeenCalled()
 })
 
-
-test.each(['claude', 'codex'] as const)(
-  '%s uses the chat lane for a pasted problem and With help stays through scoring', async (harness) => {
+test('an interview is a saved conversation the learner starts, steers, ends and reopens', async () => {
   const user = userEvent.setup()
-  const problem = 'Input: A row of numbered tiles.\nOutput: The number of tiles in the row.'
-  const { chat, save } = openRoom(enabled, (share) => share.interview === 'score'
-    ? 'yes "return count"\nno ""\nno ""\nno ""'
-    : 'Output: The number of tiles in the row.', harness)
+  const heard: Record<string, unknown>[] = []
+  const { chat, save, lesson } = openRoom(enabled, ({ focus }) => {
+    const work = JSON.parse(focus)
+    heard.push(work)
+    if (work.event === 'open') return 'Hey, I’m glad you made it. What did you build last?'
+    if (work.event === 'debrief') return 'You explained the tradeoff well, but skipped empty input.'
+    return /hint/.test(work.messages.at(-1).text) ? '[help]Remember what you’ve seen.' : 'No, it isn’t sorted. Why does that matter to you?'
+  }, 'claude')
   const launch = screen.getByRole('button', { name: 'Interview' })
   await user.click(launch)
-  const pack = () => within(screen.getByRole('dialog', { name: 'Interview pack' }))
-  await screen.findByRole('dialog', { name: 'Interview pack' })
-  await user.selectOptions(pack().getByLabelText('Coding problem'), 'paste')
-  await user.type(pack().getByRole('textbox', { name: 'Problem title (optional)' }), 'Sample row')
-  await user.click(pack().getByRole('textbox', { name: 'Problem statement' }))
-  await user.paste(problem)
-  await user.click(pack().getByRole('button', { name: 'Start round' }))
-  await user.click(pack().getByRole('button', { name: 'Finish section' }))
-  expect(pack().getByText('Sample row')).toBeVisible()
+  const pack = () => within(screen.getByRole('dialog', { name: 'Interview' }))
+  const brief = await screen.findByRole('textbox', { name: /What are you practicing for/ })
+  expect(brief).toHaveFocus()
+  await user.type(brief, 'Backend role, be tough')
   expect(chat).not.toHaveBeenCalled()
-  await user.type(pack().getByRole('textbox', { name: 'Ask the interviewer' }), 'What should I return?{Enter}')
-  await pack().findByText('Output: The number of tiles in the row.', { selector: '.interview-reply' })
-  const selection = laneModels({ harness, models: {} })
-  expect(chat.mock.calls[0]![0]).toMatchObject({ install: harness, model: selection.chat, interview: 'mock' })
-  expect(JSON.parse(chat.mock.calls[0]![0].focus).problem).toEqual({ title: 'Sample row', prompt: problem })
-  await user.type(pack().getByRole('textbox', { name: 'Ask the interviewer' }), 'Could you give me a hint?{Enter}')
-  expect(pack().getByText(/With help/)).toBeVisible()
-  expect(chat.mock.calls).toHaveLength(1)
-  await user.type(pack().getByRole('textbox', { name: 'Code' }), 'return count')
+  await user.click(pack().getByRole('button', { name: 'Start' }))
+  // The interviewer speaks first, and its words arrive untouched.
+  expect(await pack().findByText('Hey, I’m glad you made it. What did you build last?')).toBeVisible()
+
+  await user.type(pack().getByRole('textbox', { name: 'Scratchpad' }), 'return 0')
+  const answer = pack().getByRole('textbox', { name: 'Your answer' })
+  await user.type(answer, 'Is it sorted?{Enter}')
+  expect(await pack().findByText('No, it isn’t sorted. Why does that matter to you?')).toBeVisible()
+  expect(answer).toHaveValue('')
+  expect(heard[1]).toMatchObject({ event: 'reply', brief: 'Backend role, be tough', scratchpad: 'return 0' })
+  expect(pack().queryByText('With help')).not.toBeInTheDocument()
+
+  // A quick ask leaves the half-typed answer alone and records the help.
+  await user.type(answer, 'Because I could')
+  await user.click(pack().getByRole('button', { name: 'Give me a hint' }))
+  expect(await pack().findByText('Remember what you’ve seen.')).toBeVisible()
+  expect(pack().getByText('With help')).toBeVisible()
+  expect(answer).toHaveValue('Because I could')
+
+  // Closing keeps everything, including the unsent answer.
   await user.keyboard('{Escape}')
+  expect(launch).toHaveFocus()
   await user.click(launch)
-  await screen.findByRole('dialog', { name: 'Interview pack' })
-  await user.click(pack().getByRole('button', { name: 'Resume round' }))
-  expect(pack().getByText(/With help/)).toBeVisible()
-  expect(pack().getByRole('textbox', { name: 'Code' })).toHaveValue('return count')
-  for (let i = 0; i < 3; i++) await user.click(pack().getByRole('button', { name: 'Finish section' }))
-  await user.click(pack().getByRole('button', { name: 'Ask teacher to score' }))
-  expect(await pack().findByText('Runnable unaided code · No')).toBeVisible()
-  expect(chat.mock.calls[1]?.[0]).toMatchObject({ install: harness, model: selection.chat, interview: 'score' })
-  await waitFor(() => expect(save.mock.calls.at(-1)?.[0].evidence).toEqual(base.evidence))
+  await user.click(await screen.findByRole('button', { name: 'Backend role, be tough' }))
+  expect(pack().getByRole('textbox', { name: 'Scratchpad' })).toHaveValue('return 0')
+  expect(pack().getByRole('textbox', { name: 'Your answer' })).toHaveValue('Because I could')
+  expect(chat).toHaveBeenCalledTimes(3)
+
+  await user.click(pack().getByRole('button', { name: 'End and get feedback' }))
+  expect(await pack().findByText('You explained the tradeoff well, but skipped empty input.')).toBeVisible()
+  expect(pack().getByText('Interview ended')).toBeVisible()
+  expect(heard.map(({ event }) => event)).toEqual(['open', 'reply', 'reply', 'debrief'])
+  // Main practice runs on the lesson model of the learner's own teacher.
+  expect(chat.mock.calls[0]![0]).toMatchObject({
+    install: 'claude', interview: 'mock', refs: [], model: laneModels({ harness: 'claude', models: {} }).lesson,
+  })
+  await waitFor(() => expect(save.mock.calls.at(-1)?.[0].interview?.sessions?.[0]?.messages).toHaveLength(6))
+  expect(save.mock.calls.at(-1)?.[0].evidence).toEqual(base.evidence)
+  expect(lesson).not.toHaveBeenCalled()
+})
+
+test('a failed reply keeps the message and can be asked for again', async () => {
+  const user = userEvent.setup()
+  let turns = 0
+  openRoom(enabled, () => {
+    if (++turns === 2) throw 'The teacher didn’t answer.'
+    return turns === 1 ? 'Hi. Ready?' : 'Good. Tell me more.'
+  })
+  await user.click(screen.getByRole('button', { name: 'Interview' }))
+  await user.click(await screen.findByRole('button', { name: 'Start' }))
+  await screen.findByText('Hi. Ready?')
+  await user.type(screen.getByRole('textbox', { name: 'Your answer' }), 'Ready{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('The teacher didn’t answer.')
+  expect(screen.getByText('Ready')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Get a reply' }))
+  expect(await screen.findByText('Good. Tell me more.')).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('ending while a reply is on its way stops it and still gets feedback', async () => {
+  const user = userEvent.setup()
+  let release = (_: string) => {}
+  const { chat } = openRoom(enabled, ({ focus }) => {
+    const { event } = JSON.parse(focus)
+    if (event === 'open') return 'Hi. Ready?'
+    return event === 'reply' ? new Promise<string>((done) => { release = done }) : 'Short, but clear.'
+  })
+  await user.click(screen.getByRole('button', { name: 'Interview' }))
+  await user.click(await screen.findByRole('button', { name: 'Start' }))
+  await screen.findByText('Hi. Ready?')
+  await user.type(screen.getByRole('textbox', { name: 'Your answer' }), 'Ready{Enter}')
+  await waitFor(() => expect(chat).toHaveBeenCalledTimes(2))
+  await user.click(screen.getByRole('button', { name: 'End and get feedback' }))
+  release('A late reply')
+  expect(await screen.findByText('Short, but clear.')).toBeVisible()
+  expect(screen.queryByText('A late reply')).not.toBeInTheDocument()
+})
+
+test('/interview takes what you want in your own words and still waits for Start', async () => {
+  const user = userEvent.setup()
+  const { chat } = openRoom(enabled, () => 'Hi.')
+  await user.type(screen.getByRole('combobox', { name: 'Ask the teacher' }), '/interview system design, go easy{Enter}')
+  expect(await screen.findByRole('textbox', { name: /What are you practicing for/ })).toHaveValue('system design, go easy')
+  expect(chat).not.toHaveBeenCalled()
 })

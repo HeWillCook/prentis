@@ -103,19 +103,20 @@ mod tests {
         assert!(preview(&db, &share).is_err());
     }
     #[test]
-    fn interview_mock_accepts_a_long_statement_only_in_the_scoped_payload() {
-        let work = json!({"scope":"round-1","problem":{"title":"Tile counts","prompt":"a".repeat(12_000)}});
+    fn an_interview_carries_a_long_brief_only_in_its_scoped_payload() {
+        let work = json!({"scope":"talk-1","event":"open","brief":"a".repeat(12_000),"scratchpad":"","messages":[]});
         let data = json!({"packs":["interview"],"name":"Private subject","goal":"Private goal"});
         let share = json!({"thread":"t","refs":[],"focus":work.to_string(),"learnerNotes":"private note"});
         let projected = project_interview(&data, &share, &json!("mock")).unwrap();
         let projected: Value = serde_json::from_str(&projected).unwrap();
-        assert_eq!(projected["visibleWork"]["work"]["problem"], work["problem"]);
+        assert_eq!(projected["visibleWork"]["work"], work);
         assert!(!projected.to_string().contains("Private"));
         assert!(!projected.to_string().contains("private note"));
         assert!(project_interview(&data, &share, &json!("story")).is_err());
+        assert!(project_interview(&data, &share, &json!("score")).is_err());
         let mut oversized = share;
         let mut work = work;
-        work["problem"]["prompt"] = json!("a".repeat(12_001));
+        work["brief"] = json!("a".repeat(48_000));
         oversized["focus"] = json!(work.to_string());
         assert!(project_interview(&data, &oversized, &json!("mock")).is_err());
     }
@@ -668,7 +669,7 @@ const INTERVIEW_PACK: &str = "interview";
 
 fn project_interview(data: &Value, share: &Value, lane: &Value) -> Result<String> {
     let lane = match lane.as_str() {
-        Some(lane @ ("proposal" | "mock" | "score" | "story")) => lane,
+        Some(lane @ ("proposal" | "mock" | "story")) => lane,
         _ => return Err(INVALID),
     };
     if data["sitting"]["status"] == "active"
@@ -681,15 +682,11 @@ fn project_interview(data: &Value, share: &Value, lane: &Value) -> Result<String
     {
         return Err(INVALID);
     }
-    // A pasted problem can occupy 12,000 characters on its own. Keep the
-    // wider envelope scoped to mock and score, including JSON escapes.
-    let focus_limit = if matches!(lane, "mock" | "score") { 48_000 } else { 12_000 };
+    // An interview carries its brief, scratchpad and conversation. The app drops the oldest
+    // messages to fit; the wider envelope stays scoped to this lane.
+    let focus_limit = if lane == "mock" { 48_000 } else { 12_000 };
     let focus: Value =
         serde_json::from_str(string(&share["focus"], focus_limit)?).map_err(|_| INVALID)?;
-    if let Some(problem) = focus.get("problem") {
-        string(&problem["title"], 120)?;
-        string(&problem["prompt"], 12_000)?;
-    }
     if !focus.is_object() || key(&focus["scope"]).is_err() {
         return Err(INVALID);
     }

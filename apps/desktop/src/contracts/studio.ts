@@ -819,7 +819,7 @@ export type Share = {
   // The learner's notes, bounded by the app and checked again by the host (ADR 0014).
   learnerNotes?: TeacherNotes
   brief?: string
-  interview?: 'proposal' | 'mock' | 'score' | 'story'
+  interview?: 'proposal' | 'mock' | 'story'
 }
 // One practice-exam read (ADR 0017): the subject, the chosen file and its page text, and
 // nothing else. The host checks the file is the subject's own and bounds every page.

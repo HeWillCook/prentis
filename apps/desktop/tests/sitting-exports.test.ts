@@ -87,16 +87,15 @@ import {
 } from '../src/contracts'
 
 const sittingGated = [
-  'abandonRound',
-  'advanceRound',
-  'editRound',
+  'editInterview',
+  'endInterview',
+  'hearInterviewer',
+  'removeInterview',
+  'sayInInterview',
+  'startInterview',
   'logAttempt',
-  'markRoundAssisted',
-  'recordInterviewQuestion',
   'saveInterviewSettings',
   'saveStory',
-  'scoreRound',
-  'startRound',
   'addBankEntry',
   'addChatMessage',
   'applyModuleUpdate',
@@ -155,12 +154,12 @@ const sittingGated = [
 const notHelp = [
   'exportFolderName',
   'asksForInterviewHint',
-  'firstInterviewGap',
+  'interviewName',
+  'interviewTurnDue',
+  'oldRoundWork',
+  'readInterviewReply',
   'interviewCoverage',
   'interviewEnabled',
-  'interviewPhase',
-  'interviewTiming',
-  'mockProblem',
   'abandon',
   'acceptPlan',
   'acceptProfileText',
@@ -419,7 +418,7 @@ const notHelp = [
 // takeover tests cover them rather than each function carrying its own gate.
 const blockedByTakeover = [
   'interviewDataFor',
-  'guardInterviewReply',
+  'interviewFocus',
   'interviewRetries',
   'storyOptions',
   'storyReply',
@@ -527,16 +526,17 @@ function fixture() {
 
 function interviewDuringSitting(live: Subject) {
   const data: Subject = { ...live, packs: ['interview'], sitting: undefined }
-  const started = app.startRound(data, 'round', now)!
+  const started = app.startInterview(data, 'talk', 'Sample', now)!
   return { ...started, sitting: live.sitting }
 }
 
 const refusedCases: Record<(typeof sittingGated)[number], (f: ReturnType<typeof fixture>) => boolean> = {
-  abandonRound: ({ live }) => !app.abandonRound(interviewDuringSitting(live), 'round', now),
-  advanceRound: ({ live }) => !app.advanceRound(interviewDuringSitting(live), 'round', 'intro', now),
-  editRound: ({ live }) => !app.editRound(interviewDuringSitting(live), 'round', 'intro', 'Sample', now),
-  markRoundAssisted: ({ live }) => !app.markRoundAssisted(interviewDuringSitting(live), 'round', true, now + 180_000),
-  recordInterviewQuestion: ({ live }) => !app.recordInterviewQuestion(interviewDuringSitting(live), 'round', 'Hint?', now + 180_000),
+  editInterview: ({ live }) => !app.editInterview(interviewDuringSitting(live), 'talk', { pad: 'Sample' }),
+  endInterview: ({ live }) => !app.endInterview(interviewDuringSitting(live), 'talk', now),
+  hearInterviewer: ({ live }) => !app.hearInterviewer(interviewDuringSitting(live), 'talk', 'Sample', now),
+  removeInterview: ({ live }) => !app.removeInterview(interviewDuringSitting(live), 'talk'),
+  sayInInterview: ({ live }) => !app.sayInInterview(interviewDuringSitting(live), 'talk', 'Sample', now),
+  startInterview: ({ live }) => !app.startInterview({ ...live, packs: ['interview'] }, 'talk', '', now),
   logAttempt: ({ live }) => !app.logAttempt(interviewDuringSitting(live), {
     id: 'attempt', title: 'Sample', url: 'https://leetcode.com/problems/sample/', help: 'hinted',
     solved: true, minutes: 10, bug: 'Off by one', retry: 'Check the first element',
@@ -548,9 +548,6 @@ const refusedCases: Record<(typeof sittingGated)[number], (f: ReturnType<typeof 
     id: 'story', title: 'Sample', kind: 'star', situation: 'A device failed', task: 'Find the cause',
     actions: 'I ran a test', result: 'The test passed', principles: ['Ownership'],
   }),
-  scoreRound: ({ live }) => !app.scoreRound(interviewDuringSitting(live), 'round', 'no ""\nno ""\nno ""\nno ""',
-    { day, now: now + 60 * 60_000 }),
-  startRound: ({ live }) => !app.startRound({ ...live, packs: ['interview'] }, 'round', now),
   addBankEntry: (f) =>
     !!addBankEntry(
       f.live,

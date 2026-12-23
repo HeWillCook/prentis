@@ -1,14 +1,8 @@
 import {
-  attemptLimit, interviewRound, interviewSettings, interviewStory, leetCodeAttempt, problemId,
-  roundLimit, roundWork, storyLimit,
-  type InterviewData, type InterviewProblem, type InterviewRound, type InterviewStory, type LeetCodeAttempt,
-  type RoundPhase, type RoundScore, type RoundWork, type Subject,
+  attemptLimit, interviewSession, interviewSessionLimit, interviewSettings, interviewStory, leetCodeAttempt, storyLimit,
+  type InterviewData, type InterviewRound, type InterviewSession, type InterviewStory, type LeetCodeAttempt, type Subject,
 } from '../contracts'
-import {
-  addDays, activeSitting, asksForInterviewHint, interviewRubric, interviewStages, interviewTiming,
-  type ReviewCandidate,
-} from '../learning'
-import { behavioralPrompts, mockProblem } from './interviewProblems'
+import { addDays, activeSitting, type ReviewCandidate } from '../learning'
 
 export const amazonPrinciples = [
   'Customer Obsession', 'Ownership', 'Invent and Simplify', 'Are Right, A Lot', 'Learn and Be Curious',
@@ -76,113 +70,122 @@ export function logAttempt(
   return { ...data, interview: { ...interview, attempts: [...interview.attempts, parsed.data] } }
 }
 
-export const interviewPhase = (round: InterviewRound, now: number) => interviewTiming(round, now).phase
+/** A round from the old timed form that holds something the learner wrote. */
+export function oldRoundWork(round: InterviewRound): { label: string; text: string }[] {
+  return ([
+    ['Introduction', round.intro], ['Approach', round.approach ?? ''], ['Code', round.code], ['Tests', round.tests],
+    ['Costs', round.costs], ['Behavioral answer', round.behavioral], ['Questions', round.questions],
+  ] as const).filter(([, text]) => text.trim()).map(([label, text]) => ({ label, text }))
+}
 
-export function startRound(
-  data: Subject, id: string, now: number, { retryOf, problem }: { retryOf?: string; problem?: InterviewProblem } = {},
-): Subject | undefined {
+/** A short name from what the learner asked for, or from the first thing they said. */
+export function interviewName(session: InterviewSession): string {
+  const source = session.brief.trim() || session.messages.find(({ from }) => from === 'learner')?.text.trim()
+  const line = source?.split('\n')[0]!.trim() ?? ''
+  return line.length > 80 ? line.slice(0, 79).trimEnd() + '…' : line || 'Practice interview'
+}
+
+export function startInterview(data: Subject, id: string, brief: string, now: number): Subject | undefined {
   if (!canEdit(data)) return undefined
   const interview = interviewDataFor(data)
-  if (interview.rounds.some((round) => interviewPhase(round, now) !== 'finished' && interviewPhase(round, now) !== 'scoring')) return undefined
-  if (interview.rounds.length >= roundLimit || interview.rounds.some((round) => round.id === id)) return undefined
-  const retry = retryOf ? interview.rounds.find((round) => round.id === retryOf) : undefined
-  if (retryOf && !interviewRetries(data).some(({ source, entry }) => source === 'mock' && entry === retryOf)) return undefined
-  const fresh = interview.rounds.filter((round) => !round.retryOf)
-  const builtInCount = fresh.filter((round) => typeof round.problem === 'string').length
-  const parsed = interviewRound.safeParse({
-    id, startedAt: now, stageAt: now, stage: 'intro',
-    problem: retry?.problem ?? problem ?? problemId.options[builtInCount % problemId.options.length],
-    behavioralPrompt: retry?.behavioralPrompt ?? fresh.length % behavioralPrompts.length,
-    intro: '', code: '', tests: '', costs: '', behavioral: '', questions: '', ...(retryOf ? { retryOf } : {}),
-  })
-  if (!parsed.success) return undefined
-  return { ...data, interview: { ...interview, rounds: [...interview.rounds, parsed.data] } }
+  const sessions = interview.sessions ?? []
+  const parsed = interviewSession.safeParse({ id, brief: brief.trim(), messages: [], pad: '', draft: '', startedAt: now })
+  if (!parsed.success || sessions.length >= interviewSessionLimit || sessions.some((item) => item.id === id)) return undefined
+  return { ...data, interview: { ...interview, sessions: [...sessions, parsed.data] } }
 }
 
-function updateRound(data: Subject, id: string, change: (round: InterviewRound) => InterviewRound | undefined) {
-  if (!canEdit(data) || !data.interview) return undefined
-  const current = data.interview.rounds.find((round) => round.id === id)
+function updateInterview(data: Subject, id: string, change: (session: InterviewSession) => InterviewSession | undefined) {
+  if (!canEdit(data) || !data.interview?.sessions) return undefined
+  const current = data.interview.sessions.find((session) => session.id === id)
   const next = current && change(current)
-  if (!next) return undefined
+  if (!next || !interviewSession.safeParse(next).success) return undefined
   return {
     ...data,
-    interview: { ...data.interview, rounds: data.interview.rounds.map((round) => round === current ? next : round) },
+    interview: { ...data.interview, sessions: data.interview.sessions.map((item) => item === current ? next : item) },
   }
 }
 
-export function editRound(data: Subject, id: string, field: keyof RoundWork, text: string, now: number) {
-  const fields = { approach: 'coding', intro: 'intro', code: 'coding', tests: 'coding', costs: 'coding', behavioral: 'behavioral', questions: 'questions' }
-  return updateRound(data, id, (round) => {
-    if (interviewPhase(round, now) !== fields[field] || !roundWork.shape[field].safeParse(text).success) return undefined
-    return { ...round, [field]: text }
+/** Everything the learner can reshape while the interview runs. A timer only informs; it never ends anything. */
+export function editInterview(
+  data: Subject, id: string, change: Partial<Pick<InterviewSession, 'brief' | 'pad' | 'draft' | 'timer'>>,
+) {
+  return updateInterview(data, id, (session) => {
+    const next = { ...session, ...change }
+    if ('timer' in change && !change.timer) delete next.timer
+    return next
   })
 }
 
-export function markRoundAssisted(data: Subject, id: string, assisted: boolean, now: number) {
-  return updateRound(data, id, (round) => {
-    const phase = interviewPhase(round, now)
-    return round.scored || round.abandoned || phase === 'intro' ? undefined : { ...round, assisted }
-  })
+/** Adds what the learner said and clears their draft. Asking for help stays on the record. */
+export function sayInInterview(data: Subject, id: string, text: string, now: number) {
+  const said = text.trim()
+  return updateInterview(data, id, (session) => said ? {
+    ...session, draft: '', messages: [...session.messages, { from: 'learner', text: said, at: now }],
+    ...(!session.ended && asksForInterviewHint(said) ? { helped: true as const } : {}),
+  } : undefined)
 }
 
-export function recordInterviewQuestion(data: Subject, id: string, question: string, now: number) {
-  if (!canEdit(data)) return undefined
-  const round = data.interview?.rounds.find((candidate) => candidate.id === id)
-  if (!round || interviewPhase(round, now) !== 'coding') return undefined
-  if (round.hintRequested || !asksForInterviewHint(question)) return data
-  return updateRound(data, id, (current) => ({ ...current, hintRequested: true }))
+const helpMark = '[help]'
+/**
+ * The interviewer opens a reply with [help] when it gives something away. The mark is recorded and
+ * never shown, including while a reply is still arriving.
+ */
+export function readInterviewReply(raw: string): { text: string; helped: boolean } {
+  const text = raw.trimStart()
+  if (text.toLowerCase().startsWith(helpMark)) return { text: text.slice(helpMark.length).trim(), helped: true }
+  return { text: text && helpMark.startsWith(text.toLowerCase()) ? '' : text.trim(), helped: false }
 }
 
-export function advanceRound(data: Subject, id: string, phase: RoundPhase, now: number) {
-  return updateRound(data, id, (round) => {
-    if (phase !== interviewPhase(round, now)) return undefined
-    const index = interviewStages.findIndex((stage) => stage.id === phase)
-    return index < 0 ? undefined : { ...round, stage: interviewStages[index + 1]?.id ?? 'finished', stageAt: now }
-  })
+export function hearInterviewer(data: Subject, id: string, raw: string, now: number) {
+  const { text, helped } = readInterviewReply(raw)
+  return updateInterview(data, id, (session) => text ? {
+    ...session, messages: [...session.messages, { from: 'interviewer', text: text.slice(0, 8000), at: now }],
+    ...(helped && !session.ended ? { helped: true as const } : {}),
+  } : undefined)
 }
 
-export function abandonRound(data: Subject, id: string, now: number) {
-  return updateRound(data, id, (round) =>
-    interviewPhase(round, now) === 'finished' ? undefined : { ...round, abandoned: true },
-  )
+export function endInterview(data: Subject, id: string, now: number) {
+  return updateInterview(data, id, (session) => session.ended
+    ? undefined : { ...session, ended: { at: now, after: session.messages.length } })
 }
 
-export function interviewScore(raw: string, round: InterviewRound): RoundScore | undefined {
-  const normalized = raw.trim().split(/\r?\n/)
-  if (normalized.length !== interviewRubric.length) return undefined
-  const results: RoundScore = []
-  for (const [index, rule] of interviewRubric.entries()) {
-    const matched = /^(yes|no) ("(?:[^"\\]|\\.)*")$/.exec(normalized[index]!)
-    if (!matched) return undefined
-    let quote: string
-    try {
-      quote = JSON.parse(matched[2]!) as string
-    } catch {
-      return undefined
-    }
-    const yes = matched[1] === 'yes'
-    if ((yes && !quote.trim()) || quote.length > 300 || (quote && !round[rule.field].includes(quote))) return undefined
-    results.push({ yes: index === 0 && (round.assisted || round.hintRequested) ? false : yes, quote })
+export function removeInterview(data: Subject, id: string) {
+  if (!canEdit(data) || !data.interview?.sessions?.some((session) => session.id === id)) return undefined
+  return { ...data, interview: { ...data.interview, sessions: data.interview.sessions.filter((session) => session.id !== id) } }
+}
+
+export type InterviewTurn = 'open' | 'reply' | 'debrief'
+/** The reply the interviewer owes, if any. It is read from the conversation, so a failed one can be asked for again. */
+export function interviewTurnDue(session: InterviewSession): InterviewTurn | undefined {
+  const last = session.messages.at(-1)
+  if (session.ended && !session.messages.slice(session.ended.after).some(({ from }) => from === 'interviewer')) return 'debrief'
+  if (!last) return 'open'
+  return last.from === 'learner' ? 'reply' : undefined
+}
+
+// The host accepts 48,000 characters of interview context. The brief and the scratchpad always
+// go whole; the oldest messages go first, and the interviewer is told some are missing.
+const maxInterviewFocus = 48_000
+export function interviewFocus(session: InterviewSession, event: InterviewTurn, now: number) {
+  const minutes = (since: number) => Math.max(0, Math.floor((now - since) / 60_000))
+  const messages = session.messages.map(({ from, text }) => ({ from, text }))
+  const focus = {
+    scope: session.id, event, brief: session.brief, scratchpad: session.pad,
+    minutesElapsed: minutes(session.startedAt),
+    ...(session.timer && !session.ended
+      ? { timer: { minutes: session.timer.minutes, minutesLeft: session.timer.minutes - minutes(session.timer.at) } } : {}),
+    ...(session.ended ? { ended: true } : {}),
   }
-  return results
-}
-
-export function firstInterviewGap(score: RoundScore) {
-  return score.findIndex(({ yes }) => !yes)
-}
-
-export function scoreRound(data: Subject, id: string, raw: string, clock: InterviewClock) {
-  return updateRound(data, id, (round) => {
-    const phase = interviewPhase(round, clock.now)
-    if (round.abandoned || round.scored || (phase !== 'scoring' && phase !== 'finished')) return undefined
-    const items = interviewScore(raw, round)
-    return items && { ...round, stage: 'finished', stageAt: clock.now, scored: { items, at: clock.now, day: clock.day } }
-  })
+  let size = JSON.stringify(focus).length + 100
+  let from = messages.length
+  while (from > 0 && size + JSON.stringify(messages[from - 1]).length + 1 <= maxInterviewFocus) {
+    size += JSON.stringify(messages[--from]).length + 1
+  }
+  return { ...focus, messages: messages.slice(from), ...(from ? { earlierMessagesLeftOut: from } : {}) }
 }
 
 type Retry = {
-  source: 'mock' | 'leetcode'; entry: string; title: string; next: string; day: string; at: number
-  attempt?: LeetCodeAttempt
+  source: 'leetcode'; entry: string; title: string; next: string; day: string; at: number; attempt: LeetCodeAttempt
 }
 
 export function interviewRetries(data: Subject): Retry[] {
@@ -199,20 +202,7 @@ export function interviewRetries(data: Subject): Retry[] {
       day: first?.day ?? attempt.day, at: first?.at ?? attempt.at, attempt,
     })
   }
-  const mocks = new Map<string, Retry>()
-  const rounds = data.interview.rounds.filter((round) => round.scored)
-    .sort((left, right) => left.scored!.at - right.scored!.at)
-  for (const { id, problem, retryOf, scored } of rounds) {
-    const root = retryOf ?? id
-    const first = mocks.get(root)
-    const gap = firstInterviewGap(scored!.items)
-    if (gap < 0) mocks.delete(root)
-    else mocks.set(root, {
-      source: 'mock', entry: root, title: mockProblem(problem).title,
-      next: interviewRubric[gap]!.retry, day: first?.day ?? scored!.day, at: first?.at ?? scored!.at,
-    })
-  }
-  return [...attempts.values(), ...mocks.values()]
+  return [...attempts.values()]
 }
 
 export function interviewReviewCandidates(data: Subject): ReviewCandidate[] {
@@ -224,4 +214,32 @@ export function interviewReviewCandidates(data: Subject): ReviewCandidate[] {
   }))
 }
 
-export { asksForInterviewHint, guardInterviewReply, interviewNudge, interviewRubric, interviewStages, interviewTiming } from '../learning'
+export function asksForInterviewHint(question: string) {
+  return question.normalize('NFKC').replace(/[‘’]/g, "'").toLowerCase().split(/\n+|(?<=[.!?])\s+/).map((line) => line.trim()).some((text) => {
+    if (/\b(?:don.t|do not|never) (?:give|provide|offer|show|need|want|share|suggest)\b/.test(text)) return false
+    return /^(?:please )?(?:a |one |any )?(?:hint|nudge)(?: please)?[.!?]*$/.test(text) ||
+      /\b(?:give|offer|share|provide|show|send|write|suggest|need|want) (?:me )?(?:(?:a|an|the|one|some|another|quick|small) )*(?:hint|nudge|solution|algorithm|approach|pseudocode|code)\b/.test(text) ||
+      /\b(?:can|could|may) i (?:have|get|see) (?:a |the |some )?(?:hint|nudge|solution)\b/.test(text) ||
+      /\b(?:what|which) (?:algorithm|approach|data structure) (?:should i (?:use|try)|would you (?:use|try)|fits here)\b/.test(text) ||
+      /\b(?:tell me how to solve|point me in the right direction|(?:solve|write (?:it|the code)) (?:it )?for me)\b/.test(text)
+  })
+}
+
+const storyFollowUps = {
+  choice: 'Why did you make that choice?',
+  change: 'What would you change next time?',
+  role: 'What did you personally do?',
+  result: 'What evidence showed the result?',
+  constraint: 'What constraint shaped your decision?',
+  alternative: 'What alternative did you consider?',
+  verify: 'What did you check yourself?',
+} as const
+
+export function storyOptions(genai: boolean): readonly string[] {
+  return genai ? ['verify', 'result', 'change', 'choice'] : Object.keys(storyFollowUps)
+}
+
+export function storyReply(raw: string, genai: boolean) {
+  const choice = raw.trim()
+  return storyOptions(genai).includes(choice) ? storyFollowUps[choice as keyof typeof storyFollowUps] : undefined
+}

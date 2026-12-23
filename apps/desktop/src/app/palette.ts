@@ -55,7 +55,7 @@ const baseCommands: readonly Command[] = [
   { id: 'notebook', slash: 'library', title: 'Open the Library', uses: 'local' },
   { id: 'clips', slash: 'notes', title: 'Open your notes', uses: 'local' },
   { id: 'settings', slash: 'settings', title: 'Subject settings and packs', keys: '⌘,', uses: 'local' },
-  { id: 'interview', slash: 'interview', title: 'Open the Interview pack', uses: 'local', pack: 'interview' },
+  { id: 'interview', slash: 'interview', title: 'Practice an interview', uses: 'local', arg: 'what for', pack: 'interview' },
   { id: 'sheet', slash: 'sheet', title: 'Build the exam sheet', uses: 'local', arg: 'topic', pack: 'math-stats' },
   { id: 'errors', slash: 'errors', title: 'See your mistake ledger', uses: 'local' },
   { id: 'watch', slash: 'watch', title: 'Jump to Watch for', uses: 'local' },

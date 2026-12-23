@@ -185,7 +185,7 @@ export function dueReview(
     dueToday: plan.items.length,
     backlog: plan.backlog,
     estimateMinutes: Math.ceil(plan.items.reduce((seconds, item) =>
-      seconds + (item.ref.kind === 'interview' ? (item.ref.source === 'mock' ? 60 : 25) * 60 : reviewItemSeconds), 0) / 60),
+      seconds + (item.ref.kind === 'interview' ? 25 * 60 : reviewItemSeconds), 0) / 60),
     ceiling: plan.ceiling,
     ...(plan.next ? { next: plan.next } : {}),
   }

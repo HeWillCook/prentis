@@ -20,8 +20,9 @@ _Avoid_: Fixed syllabus, checklist
 A discipline or practice workflow a subject switches on, such as Math & statistics, Languages or Interview. A pack selects which prompt sections, block kinds, Bank entry types, engines and commands the subject has; turning it off hides them and deletes nothing. The teacher proposes packs and the learner confirms them.
 _Avoid_: Template, track
 
-**Mock interview**:
-A timed Practice surface in the Interview pack. One round has Introduction, Live coding, Behavioral and project follow-ups, Candidate questions and Scoring. The learner can choose a built-in problem or paste their own. Its interviewer lane returns free-text clarifications and neutral follow-ups through a guard. Asking for a hint marks the round With help. The score records four rubric judgments with cited work. The first gap becomes an Interview retry. Nothing in a mock writes mastery evidence. See [ADR 16](docs/adr/0016-interview-pack.md).
+**Practice interview**:
+A saved conversation with an interviewer beside a scratchpad, in the Interview pack. The learner says how it should go and can change that at any point; a timer is optional and never ends anything. Asking for a hint, or being given one, marks it **With help**. Ending it brings feedback in prose. It never writes evidence, a score or a review item. See [ADR 18](docs/adr/0018-conversational-interview.md).
+_Avoid_: Mock interview, round, stage
 
 **Story Bank**:
 The Interview pack’s searchable collection of the learner’s STAR and GenAI stories. Stories carry a situation, task, personal actions, a result with evidence, and one or more principles. The learner chooses the principles and targets. A teacher drill sends only the selected story and the learner’s rehearsal answer.
@@ -30,7 +31,7 @@ The Interview pack’s searchable collection of the learner’s STAR and GenAI s
 The Interview pack’s record of work completed on LeetCode. Each attempt keeps the problem title and link, whether it was Unaided or Hinted, whether it was solved, minutes taken, first bug and next retry. A hinted or unsolved attempt adds an Interview retry. A later unaided solve for that problem clears the retry without changing mastery.
 
 **Interview retry**:
-A review item pointing to the first unresolved gap from a mock or a LeetCode attempt. It returns from the next day through Review and Today. Missing a day adds no new work. A further miss keeps the original order, and a successful retry closes the item.
+A review item pointing to an unresolved LeetCode attempt. It returns from the next day through Review and Today. Missing a day adds no new work. A further miss keeps the original order, and a successful retry closes the item.
 
 **Class contract**:
 How this class wants work written: its notation, constant values, rounding, essay frame, citation style and preferred methods. It is convention, not a claim about the learner, so it shapes hints and checks but never progress. It travels with each teacher request as its own bounded field, outside the brief, and is absent for a subject that has none.
