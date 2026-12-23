@@ -147,7 +147,7 @@ export function SubjectSettings({
           <div className="settings-warning">
             {interviewProposal === 'ready' ? (
               <>
-                <p role="status">The teacher suggests Interview for timed mocks, stories and coding retries.</p>
+                <p role="status">The teacher suggests Interview for practice interviews, stories and coding retries.</p>
                 <button type="button" onClick={() => {
                   toggle('interview')
                   setInterviewProposal(undefined)

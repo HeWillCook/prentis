@@ -402,7 +402,7 @@ export function StudyRoom({
   const [librarySection, setLibrarySection] = useState<LibrarySection>('all')
   const [subjectSettings,showSubjectSettings]=useState(false)
   const [exporting, showExport] = useState(false)
-  const [interview, setInterview] = useState<{ retry?: InterviewRetryRef }>()
+  const [interview, setInterview] = useState<{ retry?: InterviewRetryRef; brief?: string }>()
   const interviewRequest = useRef(false)
   const [exam, showExam] = useState<{ mode: 'mix' | 'sit' | 'blind' | 'paper'; size?: number; name?: string; itemIds?: string[] }>()
   const closeExam = () => showExam(undefined)
@@ -1750,7 +1750,7 @@ export function StudyRoom({
         showExport(true)
         return
       case 'interview':
-        setInterview({})
+        setInterview(arg.trim() ? { brief: arg.trim() } : {})
         return
       case 'sheet':
         showSheet({ ...(arg.trim() ? { topic: arg.trim() } : {}) })
@@ -1815,13 +1815,13 @@ export function StudyRoom({
   const full = thread.entries.length >= (busy ? 499 : 500)
   const locked = busy && !sending && !checking
   const examBusy = busy || !!chatBusyId || !!otherTeacher
-  const editInterview: InterviewEdit = (change) => {
+  const saveInterview: InterviewEdit = (change) => {
     const next = change(journal.data)
     if (!next) return false
     edit({ interview: next.interview })
     return true
   }
-  const sendInterview: InterviewSend | undefined = port.previewChat && port.chat ? async (lane, focus, signal) => {
+  const sendInterview: InterviewSend | undefined = port.previewChat && port.chat ? async (lane, focus, signal, onText) => {
     const initial = journal.data
     if (examBusy || interviewRequest.current) throw 'Wait for the current teacher reply to finish.'
     if (lane !== 'proposal' && !interviewEnabled(initial)) throw 'Turn on the Interview pack in Settings.'
@@ -1842,13 +1842,14 @@ export function StudyRoom({
       }
       const share: Share = {
         id: live.id, thread: live.active, revision, entryCount: 0, install,
-        model: laneModel(teacher, model, { chat: true }), refs: [],
+        // An interview is main practice, so it gets the lesson model. One-word lanes stay light.
+        model: laneModel(teacher, model, { chat: lane !== 'mock' }), refs: [],
         focus: JSON.stringify(focus), catalog: false, previous: false, proposal: false, interview: lane,
       }
       const approved = await port.previewChat!(share)
       if (signal.aborted) throw 'Stopped.'
       sending = true
-      const raw = await port.chat!(share, approved)
+      const raw = await port.chat!(share, approved, onText)
       if (signal.aborted || activeSitting(journal.data) ||
         (lane !== 'proposal' && !interviewEnabled(journal.data)) || journal.data.active !== initial.active) throw 'Stopped.'
       return raw
@@ -4461,8 +4462,8 @@ export function StudyRoom({
       {interview && interviewEnabled(data) && (
         <SurfaceBoundary close={() => setInterview(undefined)}>
           <Suspense fallback={<p role="status">Opening interview practice…</p>}>
-            <InterviewPack data={data} edit={editInterview} send={sendInterview}
-              retry={interview.retry} close={() => setInterview(undefined)} />
+            <InterviewPack data={data} edit={saveInterview} send={sendInterview}
+              retry={interview.retry} brief={interview.brief} close={() => setInterview(undefined)} />
           </Suspense>
         </SurfaceBoundary>
       )}

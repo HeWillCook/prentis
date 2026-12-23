@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted, partly superseded by [ADR 18](0018-conversational-interview.md)
 ---
 
 # Give Mock interview its own interviewer lane
+
+> The stages, reply guard, score and mock retries below were replaced by [ADR 18](0018-conversational-interview.md). The Story Bank, LeetCode log, pack confirmation and scoped lane still stand.
 
 A Sitting blocks teacher and chat sends until submission. Technical interviews include clarifying questions and spoken follow-ups while the candidate still has work to do.
 

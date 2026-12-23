@@ -10,7 +10,7 @@ export const exampleLab = z.discriminatedUnion('kind', [
       'formula', 'legend', 'symbols', 'math', 'recall', 'help',
     ]),
   }),
-  z.strictObject({ kind: z.literal('interview'), mode: z.enum(['settings', 'mock', 'story', 'review']) }),
+  z.strictObject({ kind: z.literal('interview'), mode: z.enum(['settings', 'talk', 'story', 'review']) }),
   z.strictObject({ kind: z.literal('sheet'), mode: z.enum(['sheet', 'topic', 'print']) }),
   z.strictObject({ kind: z.literal('access'), mode: z.enum(['all', 'line-focus']) }),
   z.strictObject({

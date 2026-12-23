@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { addDays, deferReview, logAttempt, newSubject } from '../app'
+import { addDays, asksForInterviewHint, deferReview, logAttempt, newSubject, type interviewFocus } from '../app'
 import type { Subject } from '../contracts'
 import type { InterviewEdit, InterviewRetryRef, InterviewSend } from './interviewActions'
 import { InterviewPack } from './InterviewPack'
@@ -7,17 +7,17 @@ import { PracticeCard } from './PracticeCard'
 import { SubjectSettings } from './SubjectSettings'
 import { localClock, localDay } from './clock'
 
-type Mode = 'settings' | 'mock' | 'story' | 'review'
+type Mode = 'settings' | 'talk' | 'story' | 'review'
 
 const openLabels: Record<Mode, string> = {
   settings: 'Open synthetic Settings',
-  mock: 'Open synthetic Interview',
+  talk: 'Open synthetic Interview',
   story: 'Open synthetic Story Bank',
   review: 'Open synthetic Review',
 }
 
 function sample(mode: Mode) {
-  const base = newSubject('interview-lab', 'Synthetic interview practice', 'Practice timed technical interviews')
+  const base = newSubject('interview-lab', 'Synthetic interview practice', 'Practice technical interviews')
   if (mode === 'settings') return base
   const data: Subject = { ...base, packs: ['interview'] }
   if (mode !== 'review') return data
@@ -32,22 +32,26 @@ export function VisualInterviewLab({ mode }: { mode: Mode }) {
   const [data, setData] = useState(() => sample(mode))
   const [surface, open] = useState<'settings' | 'interview' | 'review'>()
   const [retry, setRetry] = useState<InterviewRetryRef>()
-  const [mockTurns, count] = useState(0)
   const edit: InterviewEdit = (change) => {
     const next = change(data)
     if (next) setData(next)
     return !!next
   }
-  const send: InterviewSend = async (lane) => {
+  const send: InterviewSend = async (lane, focus, signal, onText) => {
     if (lane === 'proposal') return 'interview'
     if (lane === 'story') return 'verify'
-    if (lane === 'score') return 'yes "return 0"\nno ""\nno ""\nno ""'
-    count((turns) => turns + 1)
-    return [
-      'The input has 0 to 100,000 packages. How would you test your approach?',
-      'Start with a map of weights to indices.',
-      'Here is the code: `return []`.',
-    ][mockTurns % 3]!
+    const { event, messages } = focus as ReturnType<typeof interviewFocus>
+    const said = messages.at(-1)?.text ?? ''
+    const text = event === 'open' ? 'Hey, good to meet you. Before we start, what kind of role is this for?'
+      : event === 'debrief' ? 'Stepping out of the role. **Strongest moment:** you said what you’d check first. **To fix:** you didn’t say what happens on empty input. Next, try the same question and start with the edge cases.'
+      : asksForInterviewHint(said) ? '[help]Think about what you’d want to remember about each number after you’ve passed it.'
+      : 'Okay, say more about that. What would break first if the input were a hundred times bigger?'
+    for (let end = 12; end < text.length && onText; end += 12) {
+      await new Promise((done) => setTimeout(done, 30))
+      if (signal.aborted) throw 'Stopped.'
+      onText(text.slice(0, end))
+    }
+    return text
   }
   return (
     <div>

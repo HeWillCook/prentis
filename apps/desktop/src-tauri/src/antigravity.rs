@@ -119,7 +119,8 @@ fn prompt_sections(packs: Option<&[&str]>) -> String {
 // the native Interview projection, never by a question or by visible work.
 fn chat_instructions(payload: &Value) -> &'static str {
     match payload["interviewLane"].as_str() {
-        Some("mock" | "score" | "story" | "proposal") => include_str!("prompt/interview/interview.txt"),
+        Some("mock") => include_str!("prompt/interview/interviewer.txt"),
+        Some("story" | "proposal") => include_str!("prompt/interview/interview.txt"),
         _ => include_str!("chat.txt"),
     }
 }
@@ -254,9 +255,11 @@ mod tests {
     }
     #[test]
     fn interview_chat_uses_its_prompt_only_with_the_host_lane_marker() {
-        for lane in ["mock", "score", "story", "proposal"] {
-            assert!(chat_instructions(&json!({"interviewLane":lane})).contains("Do not give hints"));
+        assert!(chat_instructions(&json!({"interviewLane":"mock"})).contains("You are the interviewer"));
+        for lane in ["story", "proposal"] {
+            assert!(chat_instructions(&json!({"interviewLane":lane})).contains("You help with interview practice"));
         }
+        assert_eq!(chat_instructions(&json!({"interviewLane":"score"})), include_str!("chat.txt"));
         let nested = json!({"visibleWork":{"interviewLane":"mock"}});
         assert_eq!(chat_instructions(&nested), include_str!("chat.txt"));
         assert_eq!(chat_instructions(&json!({"interviewLane":"unknown"})), include_str!("chat.txt"));

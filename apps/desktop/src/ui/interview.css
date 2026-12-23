@@ -3,24 +3,43 @@
   max-width: 94vw;
   overflow: auto;
 }
-.interview-nav, .interview-actions, .interview-stage-head, .interview-tags {
+.study-modal.interview-open {
+  --mod-accent: var(--accent);
+  --sheet: var(--canvas);
+  width: min(80rem, 94vw);
+  height: 88dvh;
+}
+.interview-open[open], .interview-talk, .interview-conversation, .interview-pad {
+  display: flex;
+  flex-direction: column;
+}
+.interview-talk, .interview-panes, .interview-conversation { flex: 1; min-height: 0; min-width: 0; }
+.interview-nav, .interview-actions, .interview-tags {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: .45rem;
 }
-.interview-stage-head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--canvas);
-  justify-content: space-between;
+.interview-actions select { width: auto; margin: 0; }
+.interview-open details { margin: .5rem 0; }
+.interview-panes { display: flex; gap: 1rem; }
+.interview-panes .interview-pad { display: flex; flex: 1; min-width: 0; margin: 0; }
+.interview-pad textarea { flex: 1; resize: none; }
+.interview-said { white-space: pre-wrap; }
+.interview-talk .primary { flex-shrink: 0; }
+.interview-talk .suggestion { margin: 0; }
+.interview-end { margin-left: auto; }
+.interview-section h3 { margin-top: 1.6rem; }
+.interview-list { list-style: none; padding: 0; }
+.interview-conversation > .interview-actions { margin-top: .45rem; }
+@media (max-width: 760px) {
+  .interview-panes { flex-direction: column; }
+  .interview-panes .interview-pad { flex: 0 0 30%; }
 }
-.interview-nav button[aria-pressed="true"], .interview-stages [aria-current="step"] { font-weight: 700; }
+.interview-pack button[aria-pressed="true"] { color: var(--accent); text-decoration: underline; text-underline-offset: 5px; }
 .interview-pack label.interview-field { margin: .55rem 0; }
 .interview-field input, .interview-field textarea { width: 100%; }
 .interview-actions .interview-field { max-width: 8rem; }
-.interview-field textarea.interview-code { font-family: ui-monospace, monospace; white-space: pre; }
+.interview-pack .interview-code { font-family: ui-monospace, monospace; }
 .interview-pack dd { margin: 0 0 .55rem; }
 .interview-pack dt { font-weight: 650; }
-.interview-pack blockquote { margin-inline: .7rem; white-space: pre-wrap; }

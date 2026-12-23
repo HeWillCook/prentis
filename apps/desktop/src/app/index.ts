@@ -62,9 +62,7 @@ export * from './lessonShare'
 export * from './teacherChoice'
 
 export {
-  abandonRound, advanceRound, amazonPrinciples, asksForInterviewHint, editRound, firstInterviewGap,
-  guardInterviewReply, interviewCoverage, interviewNudge,
-  interviewDataFor, interviewEnabled, interviewPhase, interviewRetries, interviewRubric, interviewStages,
-  interviewTiming, logAttempt, markRoundAssisted, recordInterviewQuestion, saveInterviewSettings, saveStory, scoreRound, startRound,
+  amazonPrinciples, asksForInterviewHint, editInterview, endInterview, hearInterviewer, interviewCoverage, interviewDataFor,
+  interviewEnabled, interviewFocus, interviewName, interviewRetries, interviewTurnDue, logAttempt, oldRoundWork,
+  readInterviewReply, removeInterview, saveInterviewSettings, saveStory, sayInInterview, startInterview, storyOptions, storyReply,
 } from './interview'
-export { behavioralPrompts, interviewProblems, mockProblem, storyOptions, storyReply } from './interviewProblems'

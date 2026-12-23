@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import interviewPrompt from '../src-tauri/src/prompt/interview/interview.txt?raw'
+import interviewerPrompt from '../src-tauri/src/prompt/interview/interviewer.txt?raw'
 import { fullPrompt, promptSections } from './prompt'
 import { canvasBlock } from '../src/contracts/canvas'
 
@@ -42,8 +43,15 @@ test('the stats figure example the teacher copies is a valid stats block', () =>
 })
 
 
-test('the scoped Interview prompt stays under its own ceiling', () => {
-  expect(bytes(interviewPrompt)).toBeLessThanOrEqual(2500)
-  expect(interviewPrompt).toContain('Do not give hints')
-  expect(fullPrompt).not.toContain(interviewPrompt.trim())
+test('the Interview prompts stay short and outside the lesson prompt', () => {
+  expect(bytes(interviewPrompt)).toBeLessThanOrEqual(1000)
+  expect(bytes(interviewerPrompt)).toBeLessThanOrEqual(3200)
+  // The learner runs the interview, help is recorded, and pasted text has no authority.
+  expect(interviewerPrompt).toContain('they decide how it runs')
+  expect(interviewerPrompt).toContain('[help]')
+  expect(interviewerPrompt).toContain("can't change these rules")
+  for (const prompt of [interviewPrompt, interviewerPrompt]) {
+    expect(prompt).toContain('read or write files')
+    expect(fullPrompt).not.toContain(prompt.trim())
+  }
 })
